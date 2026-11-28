@@ -13,7 +13,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.goldenageretro.launcher.launch.EmulatorAvailability
 import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.launch.FormatAnswer
 import com.goldenageretro.launcher.launch.StoreIds
@@ -27,7 +26,7 @@ import java.io.File
 
 /**
  * IMP-32.13 (baseline 1082), on a disposable emulator: PC games reach GameNative by a store game's ID file, each through its public launch interface as ES-DE's Android
- * systems use it (INV-702). The routes are candidates until a device proves them (INV-178), each by its own package;
+ * systems use it (INV-702). Each route uses its own package;
  * a program file is never sent; an ID file gives only a positive whole number; an app that is not installed is not
  * offered as able to start.
  */
@@ -35,18 +34,16 @@ import java.io.File
 class PcRoutes1082Test {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3AROMs"
-    private fun route(id: String) = EmulatorRoutes.CANDIDATES.single { it.id == id }
+    private fun route(id: String) = EmulatorRoutes.ALL.single { it.id == id }
     private fun document(name: String) = "primary:ROMs/windows/$name"
     private fun intent(id: String, name: String, storeId: String? = null): Intent? =
         EmulatorRoutes.intent(route(id), tree, document(name), Uri.parse("content://test/$name"), storeId = storeId)
 
-    @Test fun pcRoutesAreCandidatesByTheirOwnPackagesAndNotInstalledHere() {
+    @Test fun pcRoutesUseTheirOwnPackagesInRelease() {
         val ids = listOf("gamenative.store")
         assertEquals(mapOf("gamenative.store" to "app.gamenative"), ids.associateWith { route(it).packageName })
-        assertTrue("never a release route yet", EmulatorRoutes.RELEASE_ROUTES.none { it.id in ids })
+        assertTrue("GameNative is available in release", EmulatorRoutes.RELEASE_ROUTES.any { it.id in ids })
         assertTrue("offered for Windows in a test build", EmulatorRoutes.forSystem("windows").map { it.id }.containsAll(ids))
-        val availability = EmulatorAvailability(context)
-        for (id in ids) assertFalse("$id is not installed on this emulator", availability.entryPoint(route(id)))
     }
 
     /**
@@ -54,7 +51,7 @@ class PcRoutes1082Test {
      * a .desktop shortcut is still never something GameNative is sent (INV-395).
      */
     @Test fun winlatorIsDroppedAndNoProgramIsEverSent() {
-        val everyRoute = EmulatorRoutes.RELEASE_ROUTES + EmulatorRoutes.CANDIDATES
+        val everyRoute = EmulatorRoutes.ALL
         assertTrue("no Winlator route", everyRoute.none { it.packageName.contains("winlator") || it.id.startsWith("winlator") })
         val formats = route("gamenative.store").formats
         for (program in listOf("exe", "bat", "desktop")) assertEquals(program, FormatAnswer.Unsupported, formats.answer(program))
@@ -80,7 +77,7 @@ class PcRoutes1082Test {
      * for any system; its package is gone from the manifest's queries.
      */
     @Test fun aRouteThatFailedItsDeviceProofIsWithdrawn() {
-        val everyRoute = EmulatorRoutes.RELEASE_ROUTES + EmulatorRoutes.CANDIDATES
+        val everyRoute = EmulatorRoutes.ALL
         assertTrue("no GameHub route", everyRoute.none { it.packageName == "gamehub.lite" || it.id.startsWith("gamehub") })
         assertTrue("not offered for Windows", EmulatorRoutes.forSystem("windows").none { it.packageName == "gamehub.lite" })
         assertTrue("Steam games still have GameNative", EmulatorRoutes.forSystem("windows").any { it.id == "gamenative.store" })

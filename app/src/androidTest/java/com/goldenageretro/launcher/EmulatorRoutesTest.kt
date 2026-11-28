@@ -53,7 +53,7 @@ class EmulatorRoutesTest {
      */
     @Test fun vita3kStartsTheInstalledTitleAsItsOwnShortcutsDo() {
         val vita = "1234-ABCD:Roms/PS Vita/Foosball 2012 [PCSE00039].vpk"
-        fun vita3k() = EmulatorRoutes.CANDIDATES.single { it.id == "vita3k.title" }
+        fun vita3k() = EmulatorRoutes.ALL.single { it.id == "vita3k.title" }
         val intent = EmulatorRoutes.intent(vita3k(), tree, vita, document)!!
         assertEquals("org.vita3k.emulator.Emulator", intent.component?.className)
         assertEquals("LAUNCH_PCSE00039", intent.action)
@@ -132,7 +132,7 @@ class EmulatorRoutesTest {
      * the previous game's file, never the one sent. Routes not known to need it keep Android's ordinary task (ES-DE).
      */
     @Test fun azaharStartsInAFreshTaskWithTheSentGame() {
-        fun any(id: String) = (EmulatorRoutes.ALL + EmulatorRoutes.CANDIDATES).single { it.id == id }
+        fun any(id: String) = EmulatorRoutes.ALL.single { it.id == id }
         val fresh = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         val azahar = EmulatorRoutes.intent(any("azahar.view"), tree, documentId, document)!!
         assertEquals(Intent.ACTION_VIEW, azahar.action)
@@ -324,7 +324,7 @@ class EmulatorRoutesTest {
      * November 4, 2026: with the number the game started; without it Yaba answered "This game is not registered".
      */
     @Test fun yabaSanshiroIsSentTheDiscsProductNumber1124() {
-        val yaba = (EmulatorRoutes.ALL + EmulatorRoutes.CANDIDATES).single { it.id == "yabasanshiro-pro.uri" }
+        val yaba = EmulatorRoutes.ALL.single { it.id == "yabasanshiro-pro.uri" }
         val rom = "1234-ABCD:Roms/Sega Saturn/Game (USA).chd"
         val link = android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(tree), rom)
         val intent = EmulatorRoutes.intent(yaba, tree, rom, link, gameCode = "T-15906H")!!

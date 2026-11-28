@@ -201,8 +201,7 @@ internal object AndroidGameList {
                 lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
             }
         } catch (_: IOException) { emptySet() }
-        val routes = (com.goldenageretro.launcher.launch.EmulatorRoutes.ALL +
-            com.goldenageretro.launcher.launch.EmulatorRoutes.CANDIDATES).map { it.packageName }
+        val routes = com.goldenageretro.launcher.launch.EmulatorRoutes.ALL.map { it.packageName }
         (bundled + routes).also { emulatorList = it }
     }
 

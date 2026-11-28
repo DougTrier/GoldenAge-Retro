@@ -42,7 +42,7 @@ class GraphicsGap773Test {
         assertEquals("operator", InstrumentationRegistry.getArguments().getString("graphics773-mode"))
     }
     private fun routes773(): List<EmulatorRoute> {
-        val routes773 = EmulatorRoutes.ALL + EmulatorRoutes.CANDIDATES
+        val routes773 = EmulatorRoutes.ALL
         assertEquals(routes773.size, routes773.map { it.id }.toSet().size)
         assertEquals(contract773.keys, routes773.filterNot { it.handoff is Handoff.RetroArchCore }.map { it.id }.toSet())
         assertTrue(routes773.any { it.id == "retroarch.aarch64.nes" })

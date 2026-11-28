@@ -271,7 +271,7 @@ internal object EmulatorRoutes {
         setOf("gcm", "tgc", "bin", "iso", "ciso", "gcz", "wbfs", "wia", "rvz", "nfs", "wad", "dol", "elf", "json", "dff", "m3u"),
         RouteFormats.ARCHIVES)
 
-    val ALL: List<EmulatorRoute> = listOf(
+    private val baseRoutes: List<EmulatorRoute> = listOf(
         EmulatorRoute("ppsspp.view", "org.ppsspp.ppsspp", "org.ppsspp.ppsspp.PpssppActivity", setOf("psp"), formats = PPSSPP),
         EmulatorRoute("drastic.view", "com.dsemu.drastic", "com.dsemu.drastic.DraSticActivity", setOf("nintendo-ds"),
             formats = DRASTIC),
@@ -298,8 +298,6 @@ internal object EmulatorRoutes {
         EmulatorRoute("dolphin-handheld.autostart", "org.dolphinemu.handheld", "org.dolphinemu.dolphinemu.ui.main.TvMainActivity",
             setOf("gamecube", "wii"), Handoff.ExtraLink(Intent.ACTION_MAIN, "AutoStartFile", Intent.CATEGORY_LEANBACK_LAUNCHER, path = true),
             DOLPHIN),
-        // Baseline 499 (IMP-03.15–.19): the new emulators are CANDIDATES below until each is proven cold and warm on a
-        // device (INV-178), by its own package (INV-406); Citron is withdrawn (it opened its own game list cold).
     ) + retroArchPackages.flatMap { pkg -> retroArchCores.keys.map { retroArch(pkg, it) } } +
         retroArchPackages.flatMap { pkg ->
             retroArchAlternatives.flatMap { (system, cores) -> cores.map { retroArchAlternative(pkg, system, it) } }
@@ -312,7 +310,7 @@ internal object EmulatorRoutes {
             }
         }
 
-    // What each candidate emulator opens (baseline 499: its public source, ES-DE and the issues named there).
+    // What each emulator opens (baseline 499: its public source, ES-DE and the issues named there).
     private val AZAHAR = RouteFormats(setOf("3ds", "3dsx", "app", "axf", "cci", "cxi", "elf", "z3dsx", "zcxi"),
         // Azahar #1922: a front-end launch of a .zcci gave "invalid format". Encrypted games it refuses itself (INV-742).
         setOf("zcci"), refusesEncrypted = true)
@@ -327,12 +325,8 @@ internal object EmulatorRoutes {
     private val STORE_FILES = setOf("steam", "epic", "gog", "amazon", "pcgame")
     private val GAMENATIVE = RouteFormats(STORE_FILES, setOf("desktop", "exe", "bat"))
 
-    /**
-     * Routes built and contracted but not yet proven cold and warm on a device (IMP-03.15 to IMP-03.19; INV-178).
-     * They are offered only in a test build, where the final device run proves each or withdraws it; a release build
-     * never offers them. Each is its own package (INV-406).
-     */
-    val CANDIDATES: List<EmulatorRoute> = listOf(
+    /** Built-in handoffs, in their existing chooser order. Route IDs also identify saved choices. */
+    val ALL: List<EmulatorRoute> = baseRoutes + listOf(
         // Each app by its own published package only: ES-DE's find rules also list renamed builds that borrow other
         // apps' package names (a benchmark's, a game's), which Goldenage never sends a game to (baseline 1082).
         EmulatorRoute("gamenative.store", "app.gamenative", "app.gamenative.MainActivity", setOf("windows"),
@@ -354,7 +348,7 @@ internal object EmulatorRoutes {
         EmulatorRoute("yabasanshiro-pro.uri", "org.devmiyax.yabasanshioro2.pro", "org.uoyabause.android.Yabause",
             setOf("saturn"), Handoff.ExtraLink(Intent.ACTION_VIEW, "org.uoyabause.android.FileNameUri", clearTask = true,
                 gameCodeExtra = "org.uoyabause.android.gamecode"), YABA_PRO),
-        // Eden: cold proven on the Flip 2; warm still shutting the previous game down at 25 s (baseline 499).
+        // Eden opens the selected Switch game cold and warm on Thor (baseline 1102).
         EmulatorRoute("eden.view", "dev.eden.eden_emulator", "org.yuzu.yuzu_emu.activities.EmulationActivity",
             setOf("switch"), formats = YUZU),
         // X1 Box (xemu for Android): its launcher activity declares "view this file" for any content (baseline 1049).
@@ -364,14 +358,11 @@ internal object EmulatorRoutes {
         // disc each time. Its own per-game Home shortcuts start the game, and Goldenage keeps and starts those (INV-627).
     )
 
-    /** Whether candidate routes are offered: in a test build only. */
-    val candidatesOffered: Boolean get() = com.goldenageretro.launcher.BuildConfig.DEBUG
-
     /** Flycast's ignored warm request (baseline 784) keeps it in qualification builds until its contract is proved. */
     val RELEASE_ROUTES: List<EmulatorRoute> = ALL.filterNot { it.id == "flycast.view" }
 
     /** Release-eligible routes, with unqualified contracts retained only in a test build. */
-    fun offered(): List<EmulatorRoute> = if (candidatesOffered) ALL + CANDIDATES else RELEASE_ROUTES
+    fun offered(): List<EmulatorRoute> = if (com.goldenageretro.launcher.BuildConfig.DEBUG) ALL else RELEASE_ROUTES
 
     /** The routes for [system], in presentation order. */
     fun forSystem(system: String): List<EmulatorRoute> = offered().filter { system in it.systems }

@@ -73,13 +73,13 @@ class EmulatorRun1049Test {
      * game through, has none and is reached through its own kept shortcuts (INV-627).
      */
     @Test fun theXboxEmulatorHasARouteAndX360MobileNone() {
-        val x1 = EmulatorRoutes.CANDIDATES.single { it.id == "x1box.view" }
+        val x1 = EmulatorRoutes.ALL.single { it.id == "x1box.view" }
         assertEquals("com.izzy2lost.x1box", x1.packageName)
         assertEquals("com.izzy2lost.x1box.LauncherActivity", x1.activity)
         assertEquals(setOf("xbox"), x1.systems)
-        assertTrue("not in a release build until proven", EmulatorRoutes.ALL.none { it.id == "x1box.view" })
+        assertTrue("on-device Xbox handoff is available in release", EmulatorRoutes.RELEASE_ROUTES.any { it.id == "x1box.view" })
         assertTrue("no route sends X360 Mobile a game it cannot start",
-            (EmulatorRoutes.ALL + EmulatorRoutes.CANDIDATES).none { it.packageName == "emu.x360mobile.com" })
+            EmulatorRoutes.ALL.none { it.packageName == "emu.x360mobile.com" })
     }
 
     /** INV-625: a double extension's inner part ("Game (USA).xiso.iso") is never shown as part of the region. */
