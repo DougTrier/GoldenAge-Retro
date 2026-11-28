@@ -1,12 +1,10 @@
 # GoldenAge Retro
 
+![GoldenAge Retro on a purple AYN Thor, with the game library on the top display and the selected game on the lower display](docs/images/goldenage-retro-hero.jpg)
+
 A free, controller-first Android launcher for the games and emulators you already own. Pick a folder, browse your collection by box art, and press **Play**. Your library works offline on one screen or two. You can set it up entirely on the handheld.
 
-**[Install the app](#install)** · [Explore the library](#inside-the-launcher) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.0.0.md) · [Get help](SUPPORT.md)
-
-![GoldenAge Retro Library on AYN Thor with a platform sidebar and the illustrated covers for Astral Courier and Cloud Harbor Dash](docs/images/library.webp)
-
-*The Library on AYN Thor, shown with fictional games and artwork for this demonstration.*
+**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.0.0.md) · [Get help](SUPPORT.md)
 
 ## Install
 
@@ -36,6 +34,19 @@ Run the command for your system and compare the result with the [release checksu
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. On builds with an update feed, **Settings › Updates** checks for a release when you ask and requests confirmation before installing it.
 
 </details>
+
+## Screenshots
+
+**One game, two screens.** On this AYN Thor, selecting *Astral Courier* in the Library brings its artwork, description and **Play** button onto the companion display. Both captures use the same fictional game from the demo collection.
+
+<p>
+  <a href="docs/images/library.webp"><img src="docs/images/library.webp" alt="Thor main display with Astral Courier selected beside Cloud Harbor Dash in the Library" width="490"></a>
+  <a href="docs/images/companion.webp"><img src="docs/images/companion.webp" alt="Thor companion display showing Astral Courier details, emulator settings and the Play button" width="298"></a>
+</p>
+
+**Theme studio on a computer.** Here the browser is paired with an Odin. Changing the body font previews it on a sample button, and **Undo last change** lets you try another. The handheld keeps the theme.
+
+[![GoldenAge Retro Theme studio showing a serif font preview, the font picker and Undo last change](docs/images/theme-studio.webp)](docs/images/theme-studio.webp)
 
 ## Inside the launcher
 
