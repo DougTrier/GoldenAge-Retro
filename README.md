@@ -74,7 +74,7 @@ The signed 1.33.0.0 APK upgraded in place on both handhelds below. Each run exer
 
 On Thor, testing used the primary screen with its companion display active. Other hands-on coverage includes the Retroid Pocket Flip 2, Pocket 5 and Pocket Duo, ANBERNIC RG556, and a Samsung Galaxy S25. An earlier signed build also ran on a Sansui Google TV with a USB game library.
 
-GoldenAge Retro detects the displays and capabilities available on Android 11+ handhelds. Phone support is best effort. Gameplay compatibility and performance depend on your chosen emulator and hardware. The companion website includes a gallery of these devices. [Website on GitHub Pages (at launch)](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Preview the website locally](https://github.com/DougTrier/GoldenAge-Retro-Website#preview-locally)
+GoldenAge Retro detects the displays and capabilities available on Android 11+ handhelds. Phone support is best effort. Gameplay compatibility and performance depend on your chosen emulator and hardware. The companion website includes a gallery of these devices. [Website on GitHub Pages (at launch)](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Website source](https://github.com/DougTrier/GoldenAge-Retro-Website)
 
 ## Privacy
 
