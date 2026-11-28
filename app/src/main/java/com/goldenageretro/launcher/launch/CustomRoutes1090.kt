@@ -37,7 +37,8 @@ internal object CustomRoutes {
     /** One addition: an app's file-opening activity, or a RetroArch core, for [system]. */
     data class Entry(val system: String, val app: String? = null, val activity: String? = null, val core: String? = null) {
         val route: EmulatorRoute? get() = when {
-            app != null && activity != null -> EmulatorRoute("custom.app.$system.$app", app, activity, setOf(system),
+            app != null && activity != null -> EmulatorRoute(EmulatorRoutes.customRouteId("custom.app.$system.$app"),
+                app, activity, setOf(system),
                 Handoff.ViewData())
             else -> null
         }

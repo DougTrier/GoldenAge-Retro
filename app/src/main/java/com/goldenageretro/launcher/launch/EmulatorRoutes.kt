@@ -14,6 +14,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
+import java.security.MessageDigest
 
 /**
  * How a route hands a game over (IMPLEMENTATION-BASELINE-52). Each form is the emulator's own public launch interface:
@@ -239,9 +240,16 @@ internal object EmulatorRoutes {
             setOf(system), Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
     }
 
+    /** Previously valid IDs keep their spelling. Long user-defined names must also fit a saved launch choice. */
+    internal fun customRouteId(name: String): String {
+        if (name.length <= 64) return name
+        return MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
     /** A core the person named for [system] (IMP-32.10, baseline 1090): offered only where its file is verified. */
     internal fun customCore(packageName: String, system: String, core: String) = EmulatorRoute(
-        "custom.core.${packageName.substringAfterLast('.')}.$system.$core", packageName, RETROARCH_ACTIVITY, setOf(system),
+        customRouteId("custom.core.${packageName.substringAfterLast('.')}.$system.$core"), packageName, RETROARCH_ACTIVITY, setOf(system),
         Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
 
     private fun retroArchAlternative(packageName: String, system: String, core: String) = EmulatorRoute(
@@ -301,13 +309,6 @@ internal object EmulatorRoutes {
     ) + retroArchPackages.flatMap { pkg -> retroArchCores.keys.map { retroArch(pkg, it) } } +
         retroArchPackages.flatMap { pkg ->
             retroArchAlternatives.flatMap { (system, cores) -> cores.map { retroArchAlternative(pkg, system, it) } }
-        } +
-        // IMP-32.23: the systems that had none, after every earlier route (INV-378).
-        retroArchPackages.flatMap { pkg ->
-            retroArchAddedCores.map { (system, core) ->
-                EmulatorRoute("retroarch.${pkg.substringAfterLast('.')}.$system", pkg, RETROARCH_ACTIVITY, setOf(system),
-                    Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
-            }
         }
 
     // What each emulator opens (baseline 499: its public source, ES-DE and the issues named there).
@@ -352,11 +353,18 @@ internal object EmulatorRoutes {
         EmulatorRoute("eden.view", "dev.eden.eden_emulator", "org.yuzu.yuzu_emu.activities.EmulationActivity",
             setOf("switch"), formats = YUZU),
         // X1 Box (xemu for Android): its launcher activity declares "view this file" for any content (baseline 1049).
-        EmulatorRoute("x1box.view", "com.izzy2lost.x1box", "com.izzy2lost.x1box.LauncherActivity", setOf("xbox")),
+        EmulatorRoute("x1box.view", "com.izzy2lost.x1box", "com.izzy2lost.x1box.LauncherActivity", setOf("xbox"), formats = RouteFormats(setOf("iso"))),
         // X360 Mobile has no route (baseline 1049): on the Thor its main activity did not recognise a content link ("External
         // intent did not contain recognized Xbox 360 games") and a file path only opened the game's page, adding a linked
         // disc each time. Its own per-game Home shortcuts start the game, and Goldenage keeps and starts those (INV-627).
-    )
+    ) +
+        // IMP-32.23: the systems that had none, after every earlier route (INV-378).
+        retroArchPackages.flatMap { pkg ->
+            retroArchAddedCores.map { (system, core) ->
+                EmulatorRoute("retroarch.${pkg.substringAfterLast('.')}.$system", pkg, RETROARCH_ACTIVITY, setOf(system),
+                    Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
+            }
+        }
 
     /** Flycast's ignored warm request (baseline 784) keeps it in qualification builds until its contract is proved. */
     val RELEASE_ROUTES: List<EmulatorRoute> = ALL.filterNot { it.id == "flycast.view" }
