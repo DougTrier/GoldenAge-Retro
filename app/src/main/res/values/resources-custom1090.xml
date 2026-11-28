@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.10: a platform's own apps and RetroArch cores, shareable as a file. -->
+    <string name="custom1090_row">Your own apps and cores for this platform</string>
+    <string name="custom1090_line">Add any app that opens files, or a RetroArch core by its name. They are offered when you play, beside the ones Goldenage knows.</string>
+    <string name="custom1090_core_named">RetroArch core: %1$s</string>
+    <string name="custom1090_remove">Remove</string>
+    <string name="custom1090_removed">Removed.</string>
+    <string name="custom1090_not_removed">That could not be removed. Try again.</string>
+    <string name="custom1090_add_app">Add an app</string>
+    <string name="custom1090_share">Share as a file</string>
+    <string name="custom1090_import">Add from a file</string>
+    <string name="custom1090_core_field">RetroArch core name, such as nestopia</string>
+    <string name="custom1090_add_core">Add the core</string>
+    <string name="custom1090_core_added">Core added. It is offered when RetroArch has its file.</string>
+    <string name="custom1090_core_refused">That is not a core name: small letters, numbers and underscores.</string>
+    <string name="custom1090_app_added">App added.</string>
+    <string name="custom1090_not_added">That app could not be added.</string>
+    <string name="custom1090_shared">Saved in Download, Goldenage, Platforms.</string>
+    <string name="custom1090_not_shared">The file could not be saved. Try again.</string>
+    <string name="custom1090_imported">Added from the file.</string>
+    <string name="custom1090_import_refused">That file is not one Goldenage can use. Nothing was added.</string>
+    <string name="custom1090_unreadable">Some saved apps and cores, for this platform or another, could not be read. Nothing is added, removed or replaced over them until you choose to keep only the ones that can be read.</string>
+    <string name="custom1090_keep_readable">Keep only the ones that can be read</string>
+    <string name="custom1090_keep_confirm">This removes the saved apps and cores that cannot be read, for every platform, and keeps the rest. It cannot be undone.</string>
+    <string name="custom1090_keep_yes">Keep only those</string>
+    <string name="custom1090_keep_no">Not now</string>
+    <string name="custom1090_kept_readable">Only the apps and cores that could be read are kept, for every platform.</string>
+    <string name="custom1090_keep_failed">That could not be saved. Nothing was changed. Try again.</string>
+    <string name="custom1090_unreadable_refused">Nothing was changed: some saved apps and cores could not be read. Choose what to keep first.</string>
+    <string name="custom1090_choose_app">Choose an app</string>
+    <string name="custom1090_reading">Finding the apps that open files…</string>
+    <string name="custom1090_no_apps">No installed app says it opens files.</string>
+    <string name="custom1090_close">Close</string>
+</resources>

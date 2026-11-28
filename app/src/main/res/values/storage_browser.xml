@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="storage_bbs_title">Choose a BBS folder</string>
+    <string name="storage_bbs_note">GoldenAge BBS files folders belong to this app and are removed if you uninstall it. Shared and previously authorized writable folders keep their original access scope. To browse shared storage, allow access in Android settings.</string>
+    <string name="storage_selection_rejected">This folder could not be accessed or kept. Choose another folder.</string>
+    <string name="storage_browser_title">Choose a game folder</string>
+    <string name="storage_picker_unavailable">Android has no compatible folder picker. Choose accessible storage here.</string>
+    <string name="storage_picker_failed">Android could not open its folder picker. Choose accessible storage here.</string>
+    <string name="storage_cancel">Cancel</string>
+    <string name="storage_up">Up</string>
+    <string name="storage_choose">Use this folder</string>
+    <string name="storage_first_page">First page</string>
+    <string name="storage_next_page">More folders</string>
+    <string name="storage_unavailable">This location could not be read or retained. Go Up and choose another location.</string>
+    <string name="storage_empty">No subfolders here. You can choose this folder when access is available.</string>
+</resources>

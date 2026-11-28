@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 516: a game the Library last found incomplete (a missing disc, or its folder unreachable when the Library was published) is never sent. -->
+    <string name="launch516_incomplete">Your library last found this game\'s files incomplete, so nothing was sent. Scan your folders to check them again.</string>
+</resources>

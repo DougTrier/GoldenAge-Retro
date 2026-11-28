@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Art limit and Remove downloaded art (IMP-32.01, baseline 1055). -->
+<resources>
+    <string name="art_limit_label">Downloaded art limit</string>
+    <string name="art_limit_none">No limit</string>
+    <string name="art_limit_line">Art downloads stop by themselves once downloaded art, videos and manuals together reach this size (now %1$s). What was saved is kept.</string>
+    <string name="art_limit_not_saved">The art limit could not be saved. Please choose it again.</string>
+    <string name="art_limit_room">Your art limit is %1$s; %2$s is used.</string>
+    <string name="art_limit_reached">Stopped at your art limit. What was saved is kept; raise the limit in Settings, Storage, or remove the art of a platform you play less.</string>
+    <string name="art_remove_title">Remove downloaded art</string>
+    <string name="art_remove_line">The pictures, videos and manuals downloaded for these games. Details and your own pictures stay, and the art can be downloaded again.</string>
+    <string name="art_remove_confirm">Press again to remove the downloaded art for %1$s.</string>
+    <string name="art_remove_done">Removed %1$s of downloaded art.</string>
+    <string name="art_remove_partly">Some downloaded art could not be removed. Nothing else was changed.</string>
+    <string name="art_remove_nothing">There was no downloaded art to remove for these games.</string>
+    <string name="art_remove_busy">Art is downloading. This is available again when it finishes.</string>
+</resources>

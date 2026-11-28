@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Settings tile title for play history and My most played. -->
+    <string name="history497_tile_title">Play history</string>
+    <!-- Settings tile line describing the play history section. -->
+    <string name="history497_tile_line">My most played and what is recorded</string>
+    <!-- Title of the play history settings page. -->
+    <string name="history497_title">Play history</string>
+    <!-- Subtitle explaining how playtime is measured. -->
+    <string name="history497_subtitle">Playtime is measured on this device only, while a game is out and the screen is on. Time the launcher could not see is never counted.</string>
+    <!-- Shown while the recording choice is being read. -->
+    <string name="history497_reading">Reading play history…</string>
+    <!-- Shown when the play history store cannot be read. -->
+    <string name="history497_unavailable">Play history can\'t be read right now. Games still launch.</string>
+    <!-- Retry reading or saving. -->
+    <string name="history497_retry">Try again</string>
+    <!-- Option: record play history. -->
+    <string name="history497_record_on">Record play history</string>
+    <!-- Option: do not record play history. -->
+    <string name="history497_record_off">Don\'t record</string>
+    <!-- Durable state: recording is on. -->
+    <string name="history497_state_on">Recording is on.</string>
+    <!-- Durable state: recording is off. -->
+    <string name="history497_state_off">Recording is off. New play isn\'t recorded; games still launch and what is already recorded stays until you clear it.</string>
+    <!-- Pending state while the recording choice is saved. -->
+    <string name="history497_saving">Saving your choice…</string>
+    <!-- Failed save; argument is the state that still applies. -->
+    <string name="history497_not_saved">Not saved. %1$s</string>
+    <!-- Choice changed elsewhere; the current stored choice is shown. -->
+    <string name="history497_changed">Your choice changed elsewhere; this is the current one.</string>
+    <!-- Heading of the most played list. -->
+    <string name="history497_most_played">My most played</string>
+    <!-- Period option: this week. -->
+    <string name="history497_period_week">This week</string>
+    <!-- Period option: this month. -->
+    <string name="history497_period_month">This month</string>
+    <!-- Period option: all time. -->
+    <string name="history497_period_all">All time</string>
+    <!-- Period detail; argument is the localized first day of the period. -->
+    <string name="history497_period_since">Sessions started since %1$s</string>
+    <!-- Period detail for all time. -->
+    <string name="history497_period_everything">Every recorded session</string>
+    <!-- Empty list for the chosen period. -->
+    <string name="history497_empty">No measured play in this period.</string>
+    <!-- One ranked game; arguments are its place and title. -->
+    <string name="history497_rank">%1$d. %2$s</string>
+    <!-- Title used when a session kept no title. -->
+    <string name="history497_untitled">Untitled game</string>
+    <!-- Hours and minutes of measured play. -->
+    <string name="history497_hours">%1$d h %2$d min</string>
+    <!-- Minutes of measured play. -->
+    <string name="history497_minutes">%1$d min</string>
+    <!-- Less than one minute of measured play. -->
+    <string name="history497_under_minute">Under a minute</string>
+    <!-- Measured time and session count of one game. -->
+    <plurals name="history497_sessions">
+        <item quantity="one">%1$s · %2$d session</item>
+        <item quantity="other">%1$s · %2$d sessions</item>
+    </plurals>
+    <!-- Quality of one game's sessions: all measured. -->
+    <string name="history497_quality_measured">Fully measured</string>
+    <!-- Quality of one game's sessions: some not fully measured. -->
+    <plurals name="history497_quality_incomplete">
+        <item quantity="one">%1$d session not fully measured; only its measured time counts</item>
+        <item quantity="other">%1$d sessions not fully measured; only their measured time counts</item>
+    </plurals>
+    <!-- Period summary of sessions that could not be fully measured. -->
+    <plurals name="history497_period_incomplete">
+        <item quantity="one">%1$d session in this period could not be fully measured. Unseen time, such as after a restart or while the launcher was closed, is not counted.</item>
+        <item quantity="other">%1$d sessions in this period could not be fully measured. Unseen time, such as after a restart or while the launcher was closed, is not counted.</item>
+    </plurals>
+    <!-- Confirmation for clearing one game's history; argument is its title. -->
+    <string name="history497_clear_game_prompt">Clear the play history of %1$s? Its favorites, emulator choice and settings stay.</string>
+    <!-- Confirm clearing one game's history. -->
+    <string name="history497_clear_game">Clear its history</string>
+    <!-- Keep the history instead of clearing. -->
+    <string name="history497_keep">Keep</string>
+    <!-- Action that asks to clear all play history. -->
+    <string name="history497_clear_all">Clear all play history</string>
+    <!-- Confirmation for clearing all play history. -->
+    <string name="history497_clear_all_prompt">Clear all play history? Favorites, emulator choices, settings and your recording choice stay.</string>
+    <!-- Confirm clearing all play history. -->
+    <string name="history497_clear_all_confirm">Clear all</string>
+    <!-- Clearing finished. -->
+    <string name="history497_cleared">Play history cleared.</string>
+    <!-- Clearing failed; nothing was removed. -->
+    <string name="history497_clear_failed">Play history could not be cleared. Nothing was removed.</string>
+</resources>

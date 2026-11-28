@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-30.05 step 3: the Library sidebar's provider rows, under the retro platforms. -->
+    <string name="unified_provider_android">Android</string>
+    <string name="unified_provider_moonlight">Moonlight</string>
+    <string name="unified_provider_steam">Steam</string>
+    <!-- INV-839: a provider row's name differs from every place row's. -->
+    <string name="unified1152_android_games">Android games</string>
+    <string name="unified1152_shortcuts">Shortcuts</string>
+    <!-- IMP-30.05 step 4: Play on a game whose copies start from their own app's page. -->
+    <string name="unified_play_elsewhere">This game starts from its own app. Open it from Android or PC and Steam in the Library.</string>
+</resources>

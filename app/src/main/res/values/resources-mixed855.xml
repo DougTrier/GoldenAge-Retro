@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- Baseline 260: the Library's Play with sheet; existing play_with_*, card_play_with and launch_* strings are reused. -->
+<resources>
+    <string name="mixed855_local_copy">Local copy</string>
+    <string name="mixed855_local_unavailable">The local copy is unavailable from this library.</string>
+</resources>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
+Other names for the shipped pages and Goldenage Settings tiles, searched with their labels (baseline 128). English
+source names only; a translation adds its own in a resource overlay. At most eight per destination, and never a
+current value, account or game title.
+-->
+<resources>
+    <string-array name="navigation_aliases_bbs">
+        <item>private bbs</item>
+    </string-array>
+    <string-array name="navigation_aliases_library">
+        <item>games</item>
+    </string-array>
+    <string-array name="navigation_aliases_apps">
+        <item>applications</item>
+    </string-array>
+    <string-array name="navigation_aliases_settings">
+        <item>setting</item>
+    </string-array>
+    <string-array name="navigation_aliases_manual">
+        <item>help</item>
+        <item>user guide</item>
+    </string-array>
+    <string-array name="navigation_aliases_folders">
+        <item>folders</item>
+        <item>add games</item>
+    </string-array>
+    <string-array name="navigation_aliases_arrange">
+        <item>screens</item>
+        <item>display settings</item>
+    </string-array>
+    <string-array name="navigation_aliases_voice">
+        <item>voice</item>
+        <item>search</item>
+    </string-array>
+    <string-array name="navigation_aliases_review">
+        <item>review</item>
+    </string-array>
+    <string-array name="navigation_aliases_ignored">
+        <item>ignored</item>
+    </string-array>
+    <string-array name="navigation_aliases_artwork">
+        <item>artwork</item>
+        <item>game art</item>
+        <item>game artwork</item>
+    </string-array>
+    <string-array name="navigation_aliases_advanced">
+        <item>advanced settings</item>
+    </string-array>
+</resources>

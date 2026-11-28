@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- PC and Steam (IMP-26.05): the person's own Steam ID and Steam Web API key, read only. -->
+    <string name="steam_title">PC and Steam</string>
+    <string name="steam_tile_line">Your Steam games, played through Steam Link</string>
+    <string name="steam_games">Your games</string>
+    <string name="steam_message">Optional. Enter your 17-digit Steam ID and a Steam Web API key from steamcommunity.com/dev/apikey. Your game details must be public on Steam for the list to show. The key is kept encrypted on this device.</string>
+    <string name="steam_id">Steam ID</string>
+    <string name="steam_key">Steam Web API key</string>
+    <string name="steam_key_kept">Steam Web API key (kept; type a new one to replace it)</string>
+    <string name="steam_refresh">Refresh games</string>
+    <string name="steam_signed_in">Signed in as %1$s.</string>
+    <string name="steam_signed_out">Not signed in.</string>
+    <string name="steam_wrong_key">Steam did not accept that key.</string>
+    <string name="steam_unavailable">Steam could not be reached. Try again later.</string>
+    <string name="steam_private">Steam did not share the games. Set Game details to Public in your Steam privacy settings.</string>
+    <string name="steam_bad_entry">A Steam ID is 17 digits starting 7656119, and a key is 32 letters and digits.</string>
+    <string name="steam_listed">Games listed: %1$d.</string>
+    <string name="steam_not_cleared">Your Steam games list could not be removed, so you are still signed in. Try again.</string>
+    <string name="steam_not_kept">Games listed: %1$d. They could not be kept on this device, so they show again after the next refresh.</string>
+    <string name="steam_no_games">No games listed yet.</string>
+    <string name="steam_game_played">%1$s · %2$d h</string>
+    <string name="steam_started">Sent to Steam.</string>
+    <string name="steam_opened_link">Opened Steam Link. Choose the game there.</string>
+    <string name="steam_no_app">Install Steam Link to play your Steam games on this device.</string>
+    <string-array name="navigation_aliases_steam_2605">
+        <item>Steam</item>
+        <item>PC games</item>
+        <item>Steam Link</item>
+    </string-array>
+</resources>

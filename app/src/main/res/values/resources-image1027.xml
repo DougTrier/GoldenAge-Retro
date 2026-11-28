@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1027_browse">Browse preserved history</string>
+    <string name="image1027_start">Start preserved history</string>
+    <string name="image1027_refresh">Refresh preserved history</string>
+    <string name="image1027_previous">Previous preserved entries</string>
+    <string name="image1027_next">Next preserved entries</string>
+    <string name="image1027_earlier">Earlier preserved history</string>
+    <string name="image1027_later">Later preserved history</string>
+    <string name="image1027_scope">These older status records stay in their preserved group. Browsing does not restore, publish or remove files.</string>
+    <string name="image1027_page">Preserved entries: page %1$d of %2$d in this batch</string>
+    <string name="image1027_failed">This history read could not finish. Previous entries are kept. Refresh or Start to retry.</string>
+    <string name="image1027_empty">No entries in this batch.</string>
+    <string name="image1027_unreadable">This preserved group cannot be safely read. Its data is kept.</string>
+    <string name="image1027_discarded_status">Discarded export status</string>
+</resources>

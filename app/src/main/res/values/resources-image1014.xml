@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1014_export">Export image</string>
+    <string name="image1014_history">Image export status</string>
+    <string name="image1014_review">Review image export</string>
+    <string name="image1014_original">Original file</string>
+    <string name="image1014_png">PNG still copy</string>
+    <string name="image1014_back">Back to sharing</string>
+    <string name="image1014_confirm">Export image and credits</string>
+    <string name="image1014_destination">Downloads / Goldenage / Images. The image and its credits are saved together. Nothing is exported until you confirm.</string>
+    <string name="image1014_preview">Still preview</string>
+    <string name="image1014_preview_unavailable">Preview unavailable. You can go back and select the image again.</string>
+    <string name="image1014_dimensions">%1$d × %2$d · %3$s</string>
+    <string name="image1014_checking">Checking image export status…</string>
+    <string name="image1014_preparing">Preparing your image for review…</string>
+    <string name="image1014_working">Finishing your request… You can return to sharing while it finishes.</string>
+    <string name="image1014_refused">This image cannot be exported safely. Select one available background with its source credits, then try again.</string>
+    <string name="image1014_saved">Image and credits saved</string>
+    <string name="image1014_saved_detail">Both files were verified in Downloads / Goldenage / Images. Keep the credits with the image when sharing.</string>
+    <string name="image1014_pending">Unfinished image export</string>
+    <string name="image1014_pending_detail">Choose whether to continue this confirmed export or remove its remaining unpublished files. Published or changed files are kept.</string>
+    <string name="image1014_blocked">Image export needs attention</string>
+    <string name="image1014_blocked_detail">The saved status is interrupted or cannot be verified. Nothing will resume automatically. Preserve it for later recovery, or resume an available recovery action.</string>
+    <string name="image1014_empty">No active image export</string>
+    <string name="image1014_failed">The request could not be completed. Check the current status before trying again.</string>
+    <string name="image1014_removed">Remaining unpublished files removed. Published files and private recovery copies are kept.</string>
+    <string name="image1014_preserved">Private recovery information preserved. Shared files are kept.</string>
+    <string name="image1014_retired">Completed export record kept in private history. Your shared files are kept.</string>
+    <string name="image1014_continue">Continue confirmed export</string>
+    <string name="image1014_remove">Remove unpublished files</string>
+    <string name="image1014_resume_remove">Resume unpublished-file removal</string>
+    <string name="image1014_recover">Recover saved status</string>
+    <string name="image1014_resume_recovery">Resume private recovery</string>
+    <string name="image1014_preserve">Preserve for later recovery</string>
+    <string name="image1014_retire">Keep record in private history</string>
+    <string name="image1014_refresh">Refresh status</string>
+    <string name="image1014_archives">Retained private recovery groups: %1$d</string>
+    <string name="image1014_more">More private groups may exist. This list is bounded.</string>
+</resources>

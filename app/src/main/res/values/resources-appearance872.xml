@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="look872_dropdown">%1$s ▾</string>
+    <string name="look872_cancel">Cancel selection</string>
+    <string name="look872_theme_value">Theme value</string>
+    <string name="look872_your_value">Your value</string>
+    <string name="look872_select_named">Choose a named look</string>
+    <string name="look872_no_named">No named looks yet</string>
+    <string name="look872_colours_background">Background</string>
+    <string name="look872_colours_surface">Panels</string>
+    <string name="look872_colours_text">Main text</string>
+    <string name="look872_colours_muted">Secondary text</string>
+    <string name="look872_colours_accent">Accent</string>
+    <string name="look872_colours_focus">Focus highlight</string>
+    <string name="look872_colours_inset">Fields and cards</string>
+    <string name="look872_colours_terminal">BBS background</string>
+    <string name="look872_colours_terminal_text">BBS text</string>
+    <string name="look872_colours_terminal_green">BBS green text</string>
+    <string name="look872_colours_record">Recording indicator</string>
+    <string name="look872_colours_cabinet">Slot cabinet</string>
+    <string name="look872_colours_trim">Cabinet trim</string>
+    <string name="look872_colours_chrome">Chrome</string>
+    <string name="look872_colours_chrome_shade">Chrome shading</string>
+    <string name="look872_colours_reel">Reel paper</string>
+    <string name="look872_colours_reel_text">Reel text</string>
+    <string name="look872_colours_payline">Payline</string>
+    <string name="look872_colours_bulb">Marquee bulbs</string>
+    <string name="look872_colours_lever">Lever</string>
+    <string name="look872_colours_night">Belly glass dark</string>
+    <string name="look872_colours_neon">Belly glass neon</string>
+    <string name="look872_metrics_body">Body text size</string>
+    <string name="look872_metrics_title">Page title size</string>
+    <string name="look872_metrics_brand">Brand size</string>
+    <string name="look872_metrics_gap">Spacing</string>
+    <string name="look872_metrics_padding">Panel padding</string>
+    <string name="look872_metrics_corner">Corner rounding</string>
+    <string name="look872_metrics_action">Touch target size</string>
+    <string name="look872_metrics_outline">Outline thickness</string>
+    <string name="look872_metrics_head">Heading size</string>
+    <string name="look872_metrics_caption">Caption size</string>
+    <string name="look872_metrics_compact">Compact button face</string>
+    <string name="look872_metrics_backdrop_shade">Background dimming</string>
+    <string name="look872_metrics_glass">Panel opacity</string>
+    <string name="look872_fonts_body">Body font</string>
+    <string name="look872_fonts_title">Title font</string>
+    <string name="look872_fonts_brand">Brand font</string>
+    <string name="look872_fonts_terminal">Terminal font</string>
+</resources>

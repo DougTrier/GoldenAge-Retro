@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1025_review">Review preserved export group</string>
+    <string name="image1025_scope">Only saved status records are shown. Reviewing does not resume an export. Other preserved history and data stay in this group.</string>
+    <string name="image1025_failed">This review could not finish. Any previous details remain shown. Choose Review again to retry.</string>
+    <string name="image1025_conflicting">These saved records conflict. No record has been selected or restored.</string>
+    <string name="image1025_current">Current status record</string>
+    <string name="image1025_interrupted">Interrupted write record</string>
+    <string name="image1025_backup">Backup status record</string>
+    <string name="image1025_selected">Recovery selection record</string>
+    <string name="image1025_missing">Not present</string>
+    <string name="image1025_unreadable">Cannot safely read this status record. Its data is kept.</string>
+</resources>

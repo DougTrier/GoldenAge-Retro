@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="favorite266_jobs">Favorite jobs</string>
+    <string name="favorite266_add_selected">Add selected to Favorites</string>
+    <string name="favorite266_add_all">Add all %1$s to Favorites</string>
+    <string name="favorite266_inspection">Saved jobs stay paused until you choose Resume. Closing this panel keeps an admitted run working.</string>
+    <string name="favorite266_empty">No Favorite jobs yet.</string>
+    <string name="favorite266_loading">Reading Favorite jobs…</string>
+    <string name="favorite266_job">Job %1$s</string>
+    <string name="favorite266_processed">Processed %1$s of %2$s</string>
+    <string name="favorite266_refresh">Refresh jobs</string>
+    <string name="favorite266_next">Next jobs</string>
+    <string name="favorite266_close">Keep browsing</string>
+    <string name="favorite266_running">Running from your explicit action</string>
+    <string name="favorite266_paused">Paused</string>
+    <string name="favorite266_cancelled">Cancelled — committed additions remain</string>
+    <string name="favorite266_complete">Original targets processed</string>
+    <string name="favorite266_undo_paused">Undo paused</string>
+    <string name="favorite266_undone">Undo completed</string>
+    <string name="favorite266_undo_conflict">Undo finished with retained conflicts</string>
+    <string name="favorite266_counts">Processed %1$s / %2$s · Added %3$s · Already Favorite %4$s · Missing %5$s · Conflict %6$s · Remaining %7$s</string>
+    <string name="favorite266_undo_counts">Undo processed %1$s · Removed %2$s · Missing %3$s · Conflict %4$s</string>
+    <string name="favorite266_resume">Resume additions</string>
+    <string name="favorite266_cancel">Cancel remaining work</string>
+    <string name="favorite266_undo">Undo this job’s additions</string>
+    <string name="favorite266_resume_undo">Resume Undo</string>
+    <string name="favorite266_uncertain">An acknowledgment is uncertain. Resolve its original request before new work; earlier effects may already be durable.</string>
+    <string name="favorite266_resolve">Resolve acknowledgment</string>
+    <string name="favorite266_no_receipt">No retained receipt was found. This does not prove earlier effects were rolled back. Refresh and inspect the job.</string>
+    <string name="favorite266_undo_unavailable">Undo reservation is unavailable or expired. Further additions cannot run without that protection.</string>
+    <string name="favorite266_capacity">Not enough available storage or protected recovery capacity. Previous durable work is retained.</string>
+    <string name="favorite266_changed">The job or its authority changed. Refresh before choosing another action.</string>
+    <string name="favorite266_page_changed">This jobs page changed. Choose Refresh to read the current inventory.</string>
+    <string name="favorite266_unavailable">Favorite job state could not be verified. No automatic action was started.</string>
+    <string name="favorite266_busy">Another Favorite action is still working or awaiting acknowledgment.</string>
+    <string name="favorite266_refused">This request could not be accepted. Refresh and inspect the original job.</string>
+</resources>

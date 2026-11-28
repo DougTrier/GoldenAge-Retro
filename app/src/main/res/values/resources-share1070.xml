@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Share Goldenage, the hotspot when there is no Wi-Fi (IMP-32.17, baseline 1070). -->
+<resources>
+    <string name="share1070_make">Make a hotspot</string>
+    <string name="share1070_make_line">No Wi-Fi here? This device can make its own small Wi-Fi for the other device to join. It has no internet and a new password each time.</string>
+    <string name="share1070_own_hotspot">No Wi-Fi here? Turn on this device\'s hotspot in Android\'s settings, then press Start sharing nearby. The other device joins that hotspot first.</string>
+    <string name="share1070_join_step">1. On the other device, join this Wi-Fi: scan this code with its camera, or choose the name below and type the password.</string>
+    <string name="share1070_join_qr">Code to join this device\'s Wi-Fi</string>
+    <string name="share1070_join_words">Wi-Fi name: %1$s\nPassword: %2$s</string>
+    <string name="share1070_page_step">2. Then open the page.</string>
+    <string name="share1070_nearby_refused">Goldenage needs access to nearby devices to make a hotspot. You can allow it in Android\'s settings for Goldenage.</string>
+    <string name="share1070_incompatible">This device can\'t make a hotspot right now, for example while its own hotspot or tethering is on. You can use Android\'s own hotspot instead, then press Start sharing nearby.</string>
+    <string name="share1070_disallowed">Hotspots aren\'t allowed on this device.</string>
+    <string name="share1070_no_channel">No Wi-Fi channel is free for a hotspot right now. Try again in a moment.</string>
+    <string name="share1070_failed">Android could not make the hotspot. You can turn on Android\'s own hotspot in its settings, then press Start sharing nearby.</string>
+</resources>

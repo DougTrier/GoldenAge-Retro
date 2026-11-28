@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.20, INV-782: each launch's report says whether the game reached its emulator, kept seven days. -->
+    <string name="report1118_open">Launch reports</string>
+    <string name="report1118_title">Launch reports</string>
+    <string name="report1118_line">Each time this game was started in the last seven days: whether it reached its emulator, or what stopped it first. Keep a report to hold it longer. Reports stay on this device.</string>
+    <string name="report1118_reading">Reading the reports…</string>
+    <string name="report1118_none">This game has not been started in the last seven days.</string>
+    <string name="report1118_handed_over">Reached %1$s. Goldenage handed the game over, so anything after this happened in %1$s. Android does not tell Goldenage how another app ended.</string>
+    <string name="report1118_checked">Checked first: the game’s file, the emulator and its version, the file type, and any BIOS file it needs.</string>
+    <string name="report1118_stopped">Not handed over: %1$s</string>
+    <string name="report1118_back">Back in Goldenage after %1$s.</string>
+    <string name="report1118_not_back">No return to Goldenage was recorded.</string>
+    <string name="report1118_emulator">Emulator: %1$s</string>
+    <string name="report1118_sent">Sent: %1$s</string>
+    <string name="report1118_no_emulator">its emulator</string>
+    <string name="report1118_keep">Keep</string>
+    <string name="report1118_let_go">Kept · Stop keeping</string>
+    <string name="report1118_keep_failed">That report could not be changed. Try again.</string>
+    <string name="report1118_close">Close</string>
+</resources>

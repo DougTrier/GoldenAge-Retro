@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-30.04 (baseline 646): pairing with a PC running Sunshine, in PC and Steam. -->
+    <string name="gamestream_title">Your PC with Sunshine</string>
+    <string name="gamestream_subtitle">Pair once with a PC running Sunshine to bring its games into the Library. They play through Moonlight.</string>
+    <string name="gamestream_address_label">PC address</string>
+    <string name="gamestream_address_hint">The PC\'s address, like 192.168.1.20</string>
+    <string name="gamestream_pair">Pair with this PC</string>
+    <string name="gamestream_checking">Looking for Sunshine at that address…</string>
+    <string name="gamestream_pin_label">On your PC, open Sunshine\'s page, choose PIN, and enter:</string>
+    <string name="gamestream_pin_help">This waits up to three minutes for the PIN.</string>
+    <string name="gamestream_paired">Paired with %1$s. Choose Find games to bring in its games.</string>
+    <string name="gamestream_wrong_pin">That PIN didn\'t match, so nothing was paired. Try again with the new PIN.</string>
+    <string name="gamestream_busy">That PC is pairing with another device right now. Try again in a moment.</string>
+    <string name="gamestream_bad_signature">That PC didn\'t prove it is the one that answered, so nothing was paired.</string>
+    <string name="gamestream_unconfirmed">The PC paired, but Goldenage could not confirm it was saved. If it is not in the list, pair again.</string>
+    <string name="gamestream_failed">Pairing didn\'t finish, so nothing was kept. Check that Sunshine is running and try again.</string>
+    <string name="gamestream_not_address">Enter the PC\'s address as numbers, like 192.168.1.20.</string>
+    <string name="gamestream_not_private">That address isn\'t on your home network. Enter the PC\'s local address, like 192.168.1.20.</string>
+    <string name="gamestream_no_host">Sunshine didn\'t answer at that address. Check that the PC is on and Sunshine is running.</string>
+    <string name="gamestream_too_old">That PC\'s streaming host is too old to pair with. Update Sunshine on the PC.</string>
+    <string name="gamestream_find_games">Find games</string>
+    <string name="gamestream_finding">Finding games on %1$s…</string>
+    <plurals name="gamestream_found">
+        <item quantity="one">Found %1$d game on %2$s.</item>
+        <item quantity="other">Found %1$d games on %2$s.</item>
+    </plurals>
+    <string name="gamestream_games_not_kept">Couldn\'t save the complete games list for %1$s. Check the pairing and try Find games again.</string>
+    <string name="gamestream_unreachable">%1$s didn\'t answer. Check that the PC is on and Sunshine is running.</string>
+    <string name="gamestream_list_refused">%1$s sent a games list that couldn\'t be read.</string>
+    <string name="gamestream_forget">Forget</string>
+    <!-- INV-836: a Sunshine title starts through Moonlight. -->
+    <string name="moonlight1147_no_app">Install Moonlight to play this game from your PC.</string>
+    <string name="moonlight1147_no_host">This PC is no longer paired. Pair it again in PC and Steam.</string>
+    <!-- INV-838: a PC still streaming after Back in Moonlight. -->
+    <string name="moonlight1149_running">%1$s is still running on %2$s.</string>
+    <string name="moonlight1149_running_unnamed">A game is still running on %1$s.</string>
+    <string name="moonlight1149_quit">Quit it</string>
+    <string name="moonlight1149_quitting">Quitting…</string>
+    <string name="moonlight1149_quit_done">Closed on your PC.</string>
+    <string name="moonlight1149_quit_no_answer">Your PC didn’t answer. Close the game on the PC.</string>
+    <string name="moonlight1149_quit_refused">Your PC didn’t close it. Close the game on the PC.</string>
+    <string name="moonlight1147_refused">Moonlight didn’t take the request. Open Moonlight and try again.</string>
+    <!-- 19-02: Sunshine ends a client's trust only from its own web page; nothing is sent to the PC. -->
+    <string name="gamestream_forgotten">Forgot %1$s here. That PC still trusts this handheld until you remove the client named “goldenage” in Sunshine’s web page on it.</string>
+    <string name="gamestream_forget_unconfirmed">Goldenage couldn’t confirm %1$s left the list. If it is still listed, forget it again.</string>
+    <string name="gamestream_not_saved">That change couldn\'t be saved. Try again.</string>
+    <string name="gamestream_changed">%1$s was paired again or forgotten since this list was shown, so nothing was forgotten. The list now shows the hosts as they are.</string>
+    <string name="gamestream_full">16 hosts are paired already, the most there can be. Forget one to pair another.</string>
+    <string name="gamestream_list_unreadable">The list of paired hosts couldn\'t be read, so nothing was paired and nothing in it was changed.</string>
+</resources>

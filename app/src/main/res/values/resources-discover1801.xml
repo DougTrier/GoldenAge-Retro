@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-18.01 to IMP-18.04: Discover, from Wikidata. -->
+    <string name="discover_title">Discover</string>
+    <string name="discover_starter_order">Platforms in a starter order (not a popularity ranking).</string>
+    <string name="discover_not_read">This platform\'s catalog has not been read yet. Reading it asks Wikidata, a free public database, for the list once; it is kept on this handheld afterwards.</string>
+    <string name="discover_read">Read the catalog from Wikidata</string>
+    <string name="discover_refresh">Read again</string>
+    <string name="discover_reading">Reading… %1$d of %2$d</string>
+    <string name="discover_unreachable">Wikidata could not be reached. What was read before stays.</string>
+    <string name="discover_source">From Wikidata (CC0), read %3$s. Releases kept: %1$d of %2$d.</string>
+    <string name="discover_platforms">All platforms</string>
+    <string name="discover_count">Shown: %1$d</string>
+    <string name="discover_all">All</string>
+    <string name="discover_in_library">In Library</string>
+    <string name="discover_not_in_library">Not in Library</string>
+    <string name="discover_offline">Storage offline</string>
+    <string name="discover_uncertain">Match uncertain</string>
+    <string name="discover_checking">Checking library</string>
+    <string name="discover_rated">Rated</string>
+    <string name="discover_any_decade">Any decade</string>
+    <string name="discover_decade">The %1$ds</string>
+    <string name="discover_score">%1$s (%2$s)</string>
+    <string name="discover_no_rating">No rating</string>
+    <string name="discover_favorite">Favorite</string>
+    <string name="discover_unfavorite">Unfavorite</string>
+    <string name="discover_link_favorite">Add to Library Favorites</string>
+    <string name="discover_linked">Added to your Library Favorites.</string>
+    <string name="discover_not_linked">That Favorite could not be kept. Try again.</string>
+</resources>

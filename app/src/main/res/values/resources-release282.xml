@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Display ordinal prefix for release titles in the library grid. -->
+    <string name="release282_ordinal">%1$d.</string>
+    <!-- Accessible release selection name with display ordinal. -->
+    <string name="release282_selection_numbered">%1$d. %2$s</string>
+    <!-- Accessible release selection name combining title, qualifiers, and source label. -->
+    <string name="release282_selection_full">%1$s (%2$s) · %3$s</string>
+    <!-- Accessible release selection name combining title and qualifiers. -->
+    <string name="release282_selection_qualifiers">%1$s (%2$s)</string>
+    <!-- Accessible release selection name combining title and source label. -->
+    <string name="release282_selection_source">%1$s · %2$s</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- Baseline 260: the Library's Play with sheet; existing play_with_*, card_play_with and launch_* strings are reused. -->
+<resources>
+    <string name="provider847_choose">Choose an app</string>
+    <string name="provider847_unreadable">App choices could not be checked. Nothing was sent.</string>
+    <string name="provider847_missing">Not available on this device</string>
+    <string name="provider847_elsewhere">Open this game from its provider’s page.</string>
+    <string name="provider847_changed">The game or its choices changed. Nothing was sent. Check the choices again.</string>
+    <string name="provider847_ask_on">Ask every time: on</string>
+    <string name="provider847_ask_off">Ask every time: off</string>
+    <string name="provider847_game">Just this game</string>
+    <string name="provider847_confirm">Play with this app</string>
+    <string name="provider847_note">Another app may use different saves and controls.</string>
+    <string name="provider847_unknown">The choice could not be confirmed. Nothing was sent.</string>
+    <string name="provider847_resolve">Check saved choice</string>
+    <string name="provider847_saved">Your choice was recorded. Nothing was sent. Check the current choices before playing.</string>
+</resources>

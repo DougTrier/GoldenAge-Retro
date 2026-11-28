@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-16.01 to IMP-16.06: File Transfer. -->
+    <string name="transfer_title">File Transfer</string>
+    <string name="transfer_tile_line">Copy games from a computer over Wi-Fi or a cable</string>
+    <string name="transfer_subtitle">Receiving is open only while you choose. Files arrive in Download, Goldenage, Received; nothing already on the handheld is changed or replaced.</string>
+    <string name="transfer_channel">File Transfer</string>
+    <string name="transfer_receiving">Receiving files</string>
+    <string name="transfer_start">Start receiving</string>
+    <string name="transfer_stop">Stop receiving</string>
+    <string name="transfer_open_line">On a computer on the same Wi-Fi, open this address in a browser:</string>
+    <string name="transfer_code">Code: %1$s</string>
+    <string name="transfer_locked">Too many wrong codes were typed. To pair a computer, stop receiving and start it again for a new code. Remembered computers still connect.</string>
+    <string name="transfer_warning_line">The browser warns once that it does not know this handheld\'s certificate. Check that the fingerprint below matches the one the browser shows, then continue.</string>
+    <string name="transfer_fingerprint">Certificate fingerprint: %1$s</string>
+    <string name="transfer_no_network">Connect the handheld to Wi-Fi or Ethernet first. Receiving never uses mobile data.</string>
+    <string name="transfer_failed">Receiving could not start on this device.</string>
+    <string name="transfer_time_limit">Android stopped receiving after its daily time limit. Start receiving again to go on; files already received are kept.</string>
+    <string name="transfer_destination">Free space: %1$s</string>
+    <string name="transfer_counts">Received %1$d, unfinished %2$d, failed %3$d</string>
+    <string name="transfer_resume_line">Send the same files again to finish them: what was already checked is not sent twice.</string>
+    <string name="transfer_discard">Discard unfinished files</string>
+    <string name="transfer_discard_pending">Discarding unfinished files…</string>
+    <string name="transfer_discard_failed">Could not discard files. Try again.</string>
+    <plurals name="transfer_discard_done">
+        <item quantity="one">Removed %1$d unfinished file.</item>
+        <item quantity="other">Removed %1$d unfinished files.</item>
+    </plurals>
+    <string name="transfer_remembered">Remembered computers</string>
+    <string name="transfer_forget">Forget</string>
+    <string name="transfer_cable_title">With a cable</string>
+    <string name="transfer_cable_line">Connect a USB cable, choose File transfer in the handheld\'s USB notification, and copy into the handheld\'s games folder from the computer. No network or code is needed.</string>
+    <string name="transfer_bluetooth_title">Bluetooth headphones and speakers</string>
+    <string name="transfer_bluetooth_line">Android pairs and plays Bluetooth audio itself; games and Goldenage use it like any sound output.</string>
+    <string name="transfer_bluetooth_open">Open Bluetooth settings</string>
+    <string name="transfer_bluetooth_missing">This device has no Bluetooth settings.</string>
+    <!-- IMP-31.05: games on a network share, through Goldenage's own SMB 3 client (baseline 1139). -->
+    <string name="transfer_nas_title">Games on a network share (NAS)</string>
+    <string name="transfer_nas_line">In Settings, Game folders, choose Network share, then Add a share with the server, the share, and its username and password; or send them from the File Transfer page on your computer, under Send an account. Then choose a folder on the share. Goldenage signs in with SMB 3 and encryption, reads the share like any folder and never writes to it.</string>
+    <!-- IMP-16.06: files shared from other apps. -->
+    <string name="share_label">Save to Goldenage</string>
+    <string name="share_choose_message">Choose the files you want to save to Download/Goldenage/Received. If a file is only available in the sharing app, save it to your device there first.</string>
+    <string name="share_choose_files">Choose files</string>
+    <string name="share_picker_unavailable">Android’s file picker is unavailable. Save the file from the sharing app instead.</string>
+    <string name="share_picker_interrupted">File selection was interrupted. Share the file again to continue.</string>
+    <string name="share_received">Saved to Download, Goldenage, Received: %1$d</string>
+    <string name="share_partly">Saved %1$d of %2$d to Download, Goldenage, Received. The rest were too large, unreadable or there was not enough space.</string>
+    <string-array name="navigation_aliases_transfer_1601">
+        <item>File Transfer</item>
+        <item>Transfer</item>
+        <item>Copy games</item>
+        <item>Wi-Fi transfer</item>
+        <item>Bluetooth</item>
+    </string-array>
+</resources>

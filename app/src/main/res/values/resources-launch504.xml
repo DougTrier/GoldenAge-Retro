@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 504: a game's file moved or deleted since the last scan is said as such and never sent. -->
+    <string name="launch504_file_missing">This game\'s file is no longer where your library last found it. Scan your folders to update the library.</string>
+</resources>

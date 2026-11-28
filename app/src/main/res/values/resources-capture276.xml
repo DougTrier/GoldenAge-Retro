@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="capture276_history">Capture history</string>
+    <string name="capture276_inspection">Historical selection captures for this query.</string>
+    <string name="capture276_loading">Loading…</string>
+    <string name="capture276_empty">No captured selections for this query.</string>
+    <string name="capture276_page_changed">History changed; refresh needed.</string>
+    <string name="capture276_unavailable">Inspection unavailable.</string>
+    <string name="capture276_close">Close</string>
+
+    <string name="capture276_capture">Capture %1$s</string>
+    <string name="capture276_counts">%1$s of %2$s targets (%3$s visited)</string>
+    <string name="capture276_capturing">Capturing…</string>
+    <string name="capture276_ready">Ready</string>
+    <string name="capture276_cancelled">Cancelled</string>
+    <string name="capture276_deadline">Deadline exceeded</string>
+    <string name="capture276_capacity">Capacity reached</string>
+    <string name="capture276_scope_changed">Selection changed</string>
+    <string name="capture276_invalid">Invalid request</string>
+    <string name="capture276_incomplete">Incomplete</string>
+
+    <string name="capture276_refresh">Refresh</string>
+    <string name="capture276_previous">Previous</string>
+    <string name="capture276_next">Next</string>
+
+    <string name="capture276_forget">Forget captured selection</string>
+    <string name="capture276_confirm_prompt">Forget this captured selection? Game library and selection drafts remain unchanged.</string>
+    <string name="capture276_cancel_confirm">Keep history</string>
+    <string name="capture276_confirm_forget">Confirm forget</string>
+
+    <string name="capture276_uncertain">Operation status uncertain; resolve needed.</string>
+    <string name="capture276_resolve">Resolve</string>
+
+    <string name="capture276_retired">Capture history forgotten.</string>
+    <string name="capture276_referenced">A retained job uses this selection; forget that job first.</string>
+    <string name="capture276_busy">Capture or store is busy; try again later.</string>
+    <string name="capture276_no_receipt">Cleanup not recorded.</string>
+    <string name="capture276_refused">Cleanup command refused.</string>
+    <string name="capture276_changed">Selection changed elsewhere.</string>
+</resources>

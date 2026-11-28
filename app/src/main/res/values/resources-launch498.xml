@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 498: an emulator that cannot open a game's file type is never sent it, and the player is told why. -->
+    <string name="launch498_cannot_open_archive">%1$s can\'t open .%2$s files. Extract the game from the archive, or choose an emulator that can open it.</string>
+    <string name="launch498_cannot_open">%1$s can\'t open .%2$s files. Use a copy of the game in a format it opens, or choose another emulator.</string>
+    <string name="launch498_chosen_cannot_open">The emulator chosen for this game can\'t open .%1$s files. Choose another.</string>
+    <string name="launch498_not_offered">Not offered for this game: %1$s can\'t open .%2$s files.</string>
+</resources>

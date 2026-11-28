@@ -1,0 +1,17 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="panels819_reset">Start panel choices again</string>
+    <string name="panels819_confirm">Turn every panel off and keep the old panel files on this device? Your library and other settings stay as they are.</string>
+    <string name="panels819_start">Start again</string>
+    <string name="panels819_keep">Keep as is</string>
+    <string name="panels819_ready">Panel choices are ready. The old files are preserved on this device.</string>
+    <string name="panels819_failed">Panel recovery could not finish. The old files are preserved. Try again.</string>
+    <string name="panels819_unfinished">Unfinished panel choices</string>
+</resources>

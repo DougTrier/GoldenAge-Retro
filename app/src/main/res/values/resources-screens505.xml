@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-05.02 and IMP-05.05: which screen this game starts on while two screens are in use, and how screens swap while it plays. -->
+    <string name="screens505_on_games">Starts on your games screen</string>
+    <string name="screens505_on_library">Starts on your library screen</string>
+    <string name="screens505_use_library">Start on the other screen</string>
+    <string name="screens505_use_games">Start on the games screen</string>
+    <string name="screens505_not_saved">That change could not be saved. Try again.</string>
+    <string name="screens505_swap_help">To swap screens while this game plays, use the emulator\'s own swap control. Goldenage never restarts a game to move it.</string>
+</resources>

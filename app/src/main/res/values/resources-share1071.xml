@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Share Goldenage, to and from a friend who already has Goldenage (IMP-32.17, baseline 1071). -->
+<resources>
+    <string name="share1071_offer_title">To a friend\'s Goldenage, over your BBS</string>
+    <string name="share1071_offer_line">A friend who already has Goldenage can get this version from one of your BBS file areas. The BBS carries it encrypted; your friend then installs it from Update from a friend, and it installs only if it is newer than theirs and signed the same way.</string>
+    <string name="share1071_no_area">Make a file area on the BBS page first, under Files. Then come back here.</string>
+    <string name="share1071_offer_in">Offer in %1$s</string>
+    <string name="share1071_offered">Offered. Friends who can see that area can download this version.</string>
+    <string name="share1071_already">This version is already offered there.</string>
+    <string name="share1071_full">That area can\'t take another file. Remove one on the BBS page, then try again.</string>
+    <string name="share1071_not_offered">It could not be offered. Try again.</string>
+    <string name="share1071_update_title">Update from a friend</string>
+    <string name="share1071_update_line">Got a newer Goldenage from a friend, over the BBS or any other way? Choose the file. It installs only if it is Goldenage, newer than this copy, and signed exactly like it, and Android asks you to confirm.</string>
+    <string name="share1071_choose">Choose the file</string>
+    <string name="share1071_choose_another">Choose another file</string>
+    <string name="share1071_checking">Checking the file…</string>
+    <string name="share1071_ready">Goldenage %1$s: newer than this copy and signed like it.</string>
+    <string name="share1071_install">Install the update</string>
+    <string name="share1071_confirming">Android is asking you to confirm the update.</string>
+    <string name="share1071_installed">The update is installed.</string>
+    <string name="share1071_failed">Not installed: %1$s</string>
+</resources>

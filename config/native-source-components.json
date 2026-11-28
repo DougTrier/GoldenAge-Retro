@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "component": ":core:sqlite",
+  "source_pins": "core/sqlite/source-pins.json",
+  "source_pins_sha256": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51",
+  "build_report": "core/sqlite/build/generated/sqlite-jni/native-build.json",
+  "release_archive": "core/sqlite/build/outputs/aar/sqlite-release.aar",
+  "compiler_sha256": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc",
+  "sqlite_source": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip",
+  "androidx_source": "https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/",
+  "licences": [
+    {"name": "SQLite public domain dedication", "url": "https://www.sqlite.org/copyright.html"},
+    {"name": "The Apache Software License, Version 2.0", "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"}
+  ],
+  "ownership": "Local source-derived build. Original SQLite/AndroidX authorship retained; not an upstream published binary."
+}

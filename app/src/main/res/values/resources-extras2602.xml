@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-26.02: optional video previews and manuals from ScreenScraper, off by default. -->
+    <string name="extras_title">Video previews and manuals</string>
+    <string name="extras_line">Off: none are downloaded. On: they can be chosen when you get art, up to 2 GB on this device. Turning it off keeps what you already have.</string>
+</resources>

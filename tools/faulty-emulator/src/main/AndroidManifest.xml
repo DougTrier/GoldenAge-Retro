@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
+  A stand-in emulator with one fault per activity (IMPLEMENTATION-BASELINE-529). It declares no permissions: it needs
+  none to receive a game, and a host check keeps it that way.
+
+  Each activity is exported because the launcher only ever hands a game to an exported entry point (INV-13), and is
+  started by its exact name, as every emulator route is. None declares an intent filter: an explicit start does not
+  need one, and a "view this file" filter would offer this fixture in Android's "Open with" list for every file on the
+  test device while it is installed.
+
+  The crash and the hang each run in their own process, so a hung or dead process never takes the other faults with
+  it, and a phased test can leave a hung emulator and a waiting one running together while the launcher is killed.
+
+  testOnly: Android installs it only when asked to with `-t`, and lets the test shell disable one of its activities at
+  the moment of the send, which is how the refusal is made real.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      It stores nothing and has no launchable entry, so there is no backup surface to describe with extraction rules
+      and nothing an icon would label. allowBackup stays false regardless, as in the untrusted probe.
+    -->
+    <application
+        android:allowBackup="false"
+        android:label="Faulty Emulator"
+        android:testOnly="true"
+        android:usesCleartextTraffic="false"
+        tools:ignore="DataExtractionRules,MissingApplicationIcon">
+
+        <activity android:name=".ExitsAtOnceActivity" android:exported="true" />
+        <activity android:name=".CrashesActivity" android:exported="true" android:process=":crashes" />
+        <activity android:name=".HangsActivity" android:exported="true" android:process=":hangs" />
+        <activity android:name=".WaitsActivity" android:exported="true" />
+        <activity android:name=".RefusesActivity" android:exported="true" />
+
+        <!--
+          The receipts, read-only, for the launcher test in the launcher's own process. Exported without a permission
+          because the reader is the launcher under test, whose manifest must not change for a fixture; it holds only
+          the test's own receipt lines and refuses every write.
+        -->
+        <provider
+            android:name=".ReceiptsProvider"
+            android:authorities="com.faulty.emulator.receipts"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+    </application>
+
+</manifest>

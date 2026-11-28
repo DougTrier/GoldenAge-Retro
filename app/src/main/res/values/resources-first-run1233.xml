@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="browser_empty_published">No games shown. Check your game folders, filters and hidden games. Games and emulators are supplied separately.</string>
+    <string name="browser_check_folders">Check game folders</string>
+    <string name="first_run_open_library">Open Library</string>
+</resources>

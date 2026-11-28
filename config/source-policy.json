@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "mpl_license_sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
+  "preserved_source_byte_limits": {
+    "core/sqlite/upstream/sqlite/sqlite3.c": 10485760,
+    "core/persistence/src/main/assets/verified-genres-v1.tsv": 132629
+  },
+  "preserved": {
+    "core/persistence/src/main/assets/verified-genres-v1.tsv": "0ab6435650187c4456f2a392fd72783e2bcc8c5524c9b2da3ab5006d7d82e351",
+    "gradlew": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59",
+    "gradlew.bat": "59328c7a17f673b1a63040bfb380a0c749e5d6df3406f7f18641060314cd9aa1",
+    "gradle/wrapper/gradle-wrapper.jar": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
+    "gradle/wrapper/gradle-wrapper.properties": "c629b14195c2b627ef184fba4416f5dfce6f69c8b088230965bf3f77b8a1a7b4",
+    "gradle/verification-metadata.xml": "d38876561c6919c5156800ffad2537d6b641a025737356ab1f5bf9a16952b2cb",
+    "core/peer/src/test/resources/vectors/bip340/LICENSE": "e4974cd8532036eda7e540a9930fee0c020cb297d455033232606298a89adbd4",
+    "core/peer/src/test/resources/vectors/bip340/test-vectors.csv": "01c8cabba63b4c9b2f44c975902990086a4fe56eee9d265b187d1e2c1d98ccfb",
+    "core/peer/src/test/resources/vectors/cacophony/LICENSE": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
+    "core/peer/src/test/resources/vectors/cacophony/cacophony.txt": "3bde7c09a6f349ee11c825c50fcc02649f8f02a47c857a459206b357f9386cae",
+    "core/peer/src/test/resources/vectors/wycheproof/LICENSE": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+    "core/peer/src/test/resources/vectors/wycheproof/aes_gcm_test.json": "985e5ecc172e181eaf49e89508b9470dcf478002eb7e8559c707eb42dc97dfe7",
+    "core/peer/src/test/resources/vectors/wycheproof/ecdh_secp256r1_test.json": "cdb8bd5d1206fddb6618c69ffa18f303b4752caba321d348d4aacae3f20cbec4",
+    "core/peer/src/test/resources/vectors/wycheproof/ecdsa_secp256r1_sha256_test.json": "182db4f3e230f6f9fa9f800d2a614dede30284b8e8438bbfe1171905402e9332",
+    "core/sqlite/upstream/androidx/BundledSQLite.jvmAndAndroid.kt": "47d3e37c6864ab9696f05c32708e03a6b451e810aab0cdee867ec67819d31f8e",
+    "core/sqlite/upstream/androidx/BundledSQLiteConnection.jvmAndAndroid.kt": "254e5b7ac7738ad486619ca7eefe911228e8a8fdff624f2b36d68d111bcab1d7",
+    "core/sqlite/upstream/androidx/BundledSQLiteDriver.jvmAndAndroid.kt": "6e0456ceae39af54a20f7e88445edf0e9402c47686001d7177c7dce528317bda",
+    "core/sqlite/upstream/androidx/BundledSQLiteStatement.jvmAndAndroid.kt": "02a0e54a5118f91b26499750a0eb9dc2cfb521a76c28a6215992354fe98fbe72",
+    "core/sqlite/upstream/androidx/NativeLibraryLoader.android.kt": "102739d65bc2aa9f39633e31dae96fd45a1e0a2f82daa8bba1c4f9721f17115c",
+    "core/sqlite/upstream/androidx/BundledSQLite.kt": "fca33d39e7e1cd96d51bda3eb64ee6e9b1183cbe1da802507660a3632f3d2466",
+    "core/sqlite/upstream/androidx/FastNative.android.kt": "e835fc640017a53bb88139cab09b52b26f09eee89a3c071bae5e69262bb29020",
+    "core/sqlite/upstream/androidx/rules.keep": "295f55543f0c9b958c870aa4c94ceb936f0b3ed9c967f42b8973dc0c5676f29c",
+    "core/sqlite/upstream/androidx/sqlite_bindings.cpp": "f9f4747111a6635dffd5991126247ca0f2f6c851de1eaf4add3866a0518ac2e0",
+    "core/sqlite/upstream/androidx/LICENSE.txt": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+    "core/sqlite/upstream/androidx/sqlite-bundled-android-2.7.1.pom": "60dc211b19abb1cb9d3212c1f914b0100a8012b7204fb8c8190756c90b921a2d",
+    "core/sqlite/upstream/sqlite/sqlite3.c": "b1dd5d74ec7f29055a6684fa06fb3c2f6821c87dd38f9a458dfd2e8a1db28189",
+    "core/sqlite/upstream/sqlite/sqlite3.h": "919e7f2e8ed1d8f56ac17b412b8971c76aa5d1a879752cc6058f75e7d5910e1d",
+    "core/sqlite/upstream/sqlite/sqlite3ext.h": "ac9645e5c9ff0cf176efdd6e75cb5e98f46295d38e02db5c4d208826a39ab4be"
+  },
+  "untouched_untracked": {
+    "scripts/Test-PersistencePower2.ps1": "Owner-restored diagnostic copy; never read, modify, execute or stage as a replacement."
+  },
+  "bbs_entrypoints": [
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+      "entrypoint": "MainActivity.onCreate (shared identity provision)",
+      "line": "com.goldenageretro.bbs.android.BbsService.identity = {"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+      "entrypoint": "MainActivity.markMainInFront (onStart and admitted native Home fallback lifecycle)",
+      "line": "com.goldenageretro.bbs.android.AndroidBbs.inFront = true"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+      "entrypoint": "MainActivity.onStop (foreground lifecycle)",
+      "line": "com.goldenageretro.bbs.android.AndroidBbs.inFront = false"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/IncomingNavigation.kt",
+      "entrypoint": "incomingNavigation (notice navigation; moved from MainActivity.readOpen, IMP-17.03 baseline 493)",
+      "line": "private val NOTICE = com.goldenageretro.bbs.android.AndroidBbs.EXTRA_OPEN to com.goldenageretro.bbs.android.AndroidBbs.OPEN_BBS"
+    },
+    {
+      "path": "app/src/main/res/values/strings.xml",
+      "entrypoint": "HeaderTab BBS label",
+      "line": "<string name=\"bbs_tab\">BBS</string>"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+      "entrypoint": "MainScreen (BBS tab navigation)",
+      "line": "HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_BBS) { pageName = Page.BBS.name }"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+      "entrypoint": "bbsPageEntry",
+      "line": "com.goldenageretro.bbs.android.ui.BbsPage(theme, bbsUiHost())"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+      "entrypoint": "incomingBbsEntry",
+      "line": "com.goldenageretro.bbs.android.ui.IncomingCallPrompt(theme, bbsUiHost())"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+      "entrypoint": "bbsUiHost (Apache primitive wiring)",
+      "line": "internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.content.ComponentName?)? = null): com.goldenageretro.bbs.android.ui.BbsUiHost {"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+      "entrypoint": "bbsUiHost (Apache primitive wiring)",
+      "line": "com.goldenageretro.bbs.android.ui.BbsUiHost("
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/LocalNavigationDestination.kt",
+      "entrypoint": "LocalNavigationDestination.BBS_PAGE (closed page key and bundled label only)",
+      "line": "BBS_PAGE(NavigationKind.PAGE, \"page.bbs\", R.string.bbs_tab, R.array.navigation_aliases_bbs),"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/ManualAppsBbsTopics.kt",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "id = \"manual.bbs_start\","
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/ManualAppsBbsTopics.kt",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "id = \"manual.bbs_call\","
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/ManualAppsBbsTopics.kt",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "id = \"manual.bbs_content\","
+    },
+    {
+      "path": "app/src/main/res/values/manual_apps_bbs_help.xml",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "<!-- Topic: manual.bbs_start -->"
+    },
+    {
+      "path": "app/src/main/res/values/manual_apps_bbs_help.xml",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "<!-- Topic: manual.bbs_call -->"
+    },
+    {
+      "path": "app/src/main/res/values/manual_apps_bbs_help.xml",
+      "entrypoint": "Manual259 passive stable topic ID/resource comment only; no BBS implementation",
+      "line": "<!-- Topic: manual.bbs_content -->"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+      "entrypoint": "bbsUiHost (shared folder service adapter construction only)",
+      "line": "val browser = remember(context) { com.goldenageretro.bbs.android.BbsStorageFolderBrowser(context) }"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/recovery/StartupPreparation.kt",
+      "entrypoint": "StartupPreparation (process-start removal of a cut voice recording or play copy, baseline 540)",
+      "line": "com.goldenageretro.bbs.android.VoiceLeftovers.discard(app.cacheDir)"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+      "entrypoint": "MainActivity.onResume (Keep my BBS on, once a run; baseline 653, INV-45 as amended)",
+      "line": "Thread({ com.goldenageretro.bbs.android.AndroidBbs.turnOnIfKept(app) }, \"goldenage-keep-on\").start()"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/appearance/ThemingElements1052.kt",
+      "entrypoint": "labelName1052 (Words: the BBS tab's bundled label only; baseline 1052)",
+      "line": "ThemeLabel.TAB_BBS -> R.string.bbs_tab"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/share/FriendRoute.kt",
+      "entrypoint": "FriendRoute.areas (Share Goldenage: the SYSOP's file area ids and names; baseline 1071)",
+      "line": "com.goldenageretro.bbs.android.AndroidBbs.view(context).areas.map { it.id to it.name }"
+    },
+    {
+      "path": "app/src/main/java/com/goldenageretro/launcher/share/FriendRoute.kt",
+      "entrypoint": "FriendRoute.offer (Share Goldenage: this copy's own installed file offered in a file area by reference; baseline 1071)",
+      "line": "(com.goldenageretro.bbs.android.AndroidBbs.share(context, areaId, listOf(uri)).single() as? com.goldenageretro.bbs.android.AndroidBbs.ShareResult.NotShared)?.reason?.name"
+    },
+    {
+      "path": "app/src/main/res/values/resources-legal1204.xml",
+      "entrypoint": "Manual1204 passive sound-attribution filename only; no BBS implementation",
+      "line": "bbs_dial.ogg       83,013 bytes, SHA-256 534aa8cefb94a7cb59eba81ccbcae34a93027dbad3cc9e5ca438426900caa0d3"
+    },
+    {
+      "path": "app/src/main/res/values/resources-legal1204.xml",
+      "entrypoint": "Manual1204 passive sound-attribution filename only; no BBS implementation",
+      "line": "bbs_handshake.ogg 527,831 bytes, SHA-256 a7ad3598e2cd5c4818ef4a2fdd94aad23cd4bee715215c6e8597e5c7319b85e7"
+    }
+  ]
+}

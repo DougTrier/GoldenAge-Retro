@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="workspace871_more">More · Follow: %1$s ▾</string>
+    <string name="workspace871_more_loading">More · Reading… ▾</string>
+    <string name="workspace871_actions">Workspace actions</string>
+    <string name="workspace871_close_description">Close workspace</string>
+    <string name="workspace871_cancel">Cancel</string>
+</resources>

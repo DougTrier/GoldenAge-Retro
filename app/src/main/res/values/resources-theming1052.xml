@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 1052 (INV-633 to INV-636): Settings, Theming. -->
+    <string name="theming1052_elements">Elements</string>
+    <string name="theming1052_words">Words</string>
+    <string name="theming1052_elements_line">Choose an element, then slide its colours, roundness and size. Tick Match all to give every element the same value.</string>
+    <string name="theming1052_hue">Colour</string>
+    <string name="theming1052_strength">Colour strength</string>
+    <string name="theming1052_brightness">Brightness</string>
+    <string name="theming1052_show_code">Show colour code</string>
+    <string name="theming1052_hide_code">Hide colour code</string>
+    <string name="theming1052_code">Colour code, such as #FFD966</string>
+    <string name="theming1052_el_button">Buttons</string>
+    <string name="theming1052_el_primary">Main buttons</string>
+    <string name="theming1052_el_play">Play button</string>
+    <string name="theming1052_el_favorite">Favorite button</string>
+    <string name="theming1052_el_card">Game cards</string>
+    <string name="theming1052_el_row">Platform list</string>
+    <string name="theming1052_el_tab">Top tabs</string>
+    <string name="theming1052_el_panel">Panels</string>
+    <string name="theming1052_el_dialog">Pop-up windows</string>
+    <string name="theming1052_el_search">Search box</string>
+    <string name="theming1052_el_focus">Selection outline</string>
+    <string name="theming1052_el_overlay">Shade behind pop-ups</string>
+    <string name="theming1052_fill">Fill</string>
+    <string name="theming1052_content">Text</string>
+    <string name="theming1052_border">Outline</string>
+    <string name="theming1052_round">Roundness</string>
+    <string name="theming1052_height">Height</string>
+    <string name="theming1052_width">Width</string>
+    <string name="theming1052_opacity">Strength</string>
+    <string name="theming1052_no_fill">No fill</string>
+    <string name="theming1052_match_all_on">☑ Match all</string>
+    <string name="theming1052_match_all_off">☐ Match all</string>
+    <string name="theming1052_match_all_hint">Match all: every element uses the same %1$s</string>
+    <string name="theming1052_matched">Shared by all</string>
+    <string name="theming1052_all_elements">All elements</string>
+    <string name="theming1052_reset_element">Reset this element</string>
+    <string name="theming1052_adjusted">%1$s changed so it stays readable. You chose %2$s.</string>
+    <string name="theming1052_sample">Sample</string>
+    <string name="theming1052_words_line">Change the words on buttons and tabs. Screen readers, voice and search still use the original names.</string>
+    <string name="theming1052_original">Use “%1$s”</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="manual1229_random_title">Random game and the slot machine</string>
+    <string name="manual1229_random_body">Choose Random game in the Library, or press Start or Menu to open Quick actions and choose Random game. Choose Spin or pull the handle. The four reels show Generation, Platform, Genre and Game; wait for them to stop before choosing Play. Spin only picks a game: it never starts one by itself. Spin again for another pick.\n\nThe reels choose from unhidden Library games with identified systems. Library searches and emulator setup do not affect the pick. Systems lists every identified system. Use its switch to keep a system out of future spins. If Play confirms a system has no usable emulator, core or launch route, Goldenage temporarily leaves that system out and shows why. After changing setup, choose Re-enable on reels. The temporary exclusion is separate from your switch.\n\nPlay uses your saved emulator choice or asks which emulator to use. It hands the game to that emulator; this does not guarantee how the game will run. A failed check keeps the game on the reels. Use Spin again, View game or Help &amp; Resources. If Goldenage cannot verify RetroArch core access, the Library’s Play with page shows Verify cores when Android offers a usable folder picker. Storage and per-game failures leave the system eligible.\n\nBack closes an open Systems panel or emulator chooser first. Back again, or Close on the cabinet, leaves Random game. No game is launched just by closing it.</string>
+    <string name="manual1229_content_updated">The Manual has been updated. Your search is kept, but saved reading positions have been reset.</string>
+</resources>

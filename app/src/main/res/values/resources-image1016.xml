@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1016_historical">Private history records past status. Shared files may have moved or changed.</string>
+    <string name="image1016_receipt">Retained export record</string>
+    <string name="image1016_discarded">Unpublished-file removal record</string>
+    <string name="image1016_namespace">Preserved recovery group</string>
+    <string name="image1016_unverified">Details have not been verified. This group is preserved.</string>
+    <string name="image1016_completed">Recorded as completed</string>
+    <string name="image1016_unfinished">Recorded as unfinished</string>
+</resources>

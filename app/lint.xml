@@ -1,0 +1,34 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<lint>
+    <!-- Pins are upgraded through dependency review, never by a moving lint baseline.
+         These are update notices, not correctness/security checks. See BUILDING.md. -->
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <!-- Baseline1229 / INV-274, reviewed by Codex root: only this exact Compose BOM update-availability notice.
+         Keep the qualified 2026.09.00 pin during candidate stabilization; this message reports no security or
+         compatibility defect. Other GradleDependency findings remain enforced. Review on a pin/latest/message change
+         or relevant security/compatibility advisory. Regexp alone is intentional: path+regexp is not an AND filter. -->
+    <issue id="GradleDependency">
+        <ignore regexp="^A newer version of androidx\.compose:compose-bom than 2026\.09\.00 is available: 2026\.11\.01$" />
+    </issue>
+    <!-- Baseline275: owner-requested, explicitly granted shared-storage file browser; no Play eligibility claim.
+         Filter only this permission's policy message, keeping other ScopedStorage diagnostics active.
+         Keep lint metadata out of the source manifest so the unchanged freshness gate can compare it exactly. -->
+    <issue id="ScopedStorage">
+        <ignore regexp=".*MANAGE_EXTERNAL_STORAGE.*" />
+    </issue>
+    <!-- Baseline1070: NEARBY_WIFI_DEVICES' usesPermissionFlags="neverForLocation" is read from Android 12 up; the
+         permission itself exists only from Android 13, so on 11 there is nothing it should mean. Filter only this
+         attribute's notice, kept out of the source manifest for the freshness gate as above. -->
+    <issue id="UnusedAttribute">
+        <ignore regexp=".*usesPermissionFlags.*" />
+    </issue>
+</lint>

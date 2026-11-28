@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Group header for emulator routes recommended on this device. -->
+    <string name="emulator280_recommended">Recommended for this device</string>
+    <!-- Group header for verified alternative emulators installed on this device. -->
+    <string name="emulator280_installed_alternatives">Installed alternatives</string>
+    <!-- Section header for persistence scope and confirmation controls in Review. -->
+    <string name="emulator280_remember_choice">Remember my choice</string>
+    <!-- Guidance when RetroArch core directory or grant cannot be verified. -->
+    <string name="emulator280_core_inventory_unknown">RetroArch cores cannot be verified on this device. Open RetroArch to check them, or choose a verified alternative.</string>
+    <!-- Notice when required cores for the system are confirmed missing from RetroArch. -->
+    <string name="emulator280_missing_cores">Required RetroArch cores are not installed.</string>
+</resources>

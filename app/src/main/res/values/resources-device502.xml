@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-02.02: this device against the bundled device catalog, in Arrange your screens. -->
+    <string name="device502_matched">This device: %1$s</string>
+    <string name="device502_generic">This device is not in Goldenage\'s device list, so it uses the general settings.</string>
+    <string name="device502_ambiguous">This device matches more than one entry in Goldenage\'s device list, so it uses the general settings.</string>
+    <string name="device502_variant_ask">Which version of this device is it?</string>
+    <string name="device502_variant_is">Version: %1$s</string>
+    <string name="device502_not_saved">That choice could not be saved. Try again.</string>
+    <string name="device787_saving">Saving your choice…</string>
+</resources>

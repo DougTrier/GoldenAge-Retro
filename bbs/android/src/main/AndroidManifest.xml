@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Private BBS
+A Trier OS Technology
+
+Copyright © 2026 Doug Trier
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+-->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The BBS's foreground service type on Android 14+ (DOC-26.05, "All approved"; config/manifest-surface.json). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Notice a network change and find friends again instead of hanging (DOC-26.05). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <queries>
+        <!-- The hotline speaks with the device's speech engine; Android 11+ hides it without this (INV-755). -->
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
+
+    <application>
+        <!-- Runs only while the SYSOP has the BBS on; never exported, never restarted by Android (INV-140, INV-276). -->
+        <service
+            android:name=".BbsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="A private BBS the user turned on for friends to connect" />
+        </service>
+        <!-- Only while a call the user placed lasts, so it survives Goldenage leaving the screen; never exported or restarted (INV-317). -->
+        <service
+            android:name=".BbsCallService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="A call the user placed to a friend's private BBS" />
+        </service>
+        <!-- A call notice's Let in for 1 hour and Decline; never exported, so only Goldenage's own notice reaches it (baseline 653). -->
+        <receiver
+            android:name=".BbsCallActions"
+            android:exported="false" />
+    </application>
+</manifest>

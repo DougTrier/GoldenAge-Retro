@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- INV-630: Settings, Storage section and its heading. -->
+    <string name="bios1050_title">RetroArch BIOS check</string>
+    <string name="bios1050_line">Some RetroArch cores cannot start a game without a BIOS file. Choose RetroArch\'s system folder, and GoldenAge will say which file is missing when that is why a game cannot start. The folder is only read.</string>
+    <string name="bios1050_folder">System folder: %1$s</string>
+    <string name="bios1050_folder_none">No system folder chosen, so nothing is checked.</string>
+    <string name="bios1050_choose">Choose RetroArch\'s system folder</string>
+    <string name="bios1050_folder_kept">GoldenAge will check this folder before starting a RetroArch game.</string>
+    <string name="bios1050_folder_refused">Android did not give read access to that folder. Nothing was changed.</string>
+    <!-- INV-630: Play refused; %1$s is the RetroArch core, %2$s the file or files, by name only. -->
+    <string name="bios1050_missing">RetroArch\'s %1$s core cannot start this game without %2$s, which is not in the RetroArch system folder you chose.</string>
+    <string name="bios1050_missing_one_of">RetroArch\'s %1$s core cannot start this game without a BIOS file, and none of these is in the RetroArch system folder you chose: %2$s.</string>
+</resources>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 260: Minimal Recovery help and apps strings -->
+    <string name="recovery_help_choice">Offline help</string>
+    <string name="recovery_apps_choice">Open an app</string>
+    <string name="recovery_back_to_safe">◀ Safe mode menu</string>
+    <string name="recovery_back_to_topics">◀ Back to topics</string>
+    <string name="recovery_help_title">Safe mode help</string>
+    <string name="recovery_help_loading">Loading offline help topics…</string>
+    <string name="recovery_help_fallback_title">What is safe mode?</string>
+    <string name="recovery_help_fallback_body">Goldenage Retro entered safe mode because it had trouble starting normally. Goldenage does not delete your game or save files to recover.\n\nWhile in safe mode, you can:\n• Choose ‘Try Goldenage again’ to attempt a normal start.\n• Choose ‘Change Home app’ to select a different launcher so you can keep using your handheld.\n• Open Android settings or App info to manage applications. Note: using Android to clear app data removes settings and caches.\n• Open an installed application directly using ‘Open an app’.</string>
+    <string name="recovery_help_error">The offline help catalog could not be loaded. Showing basic safe mode guidance.</string>
+    <string name="recovery_apps_title">Installed applications</string>
+    <string name="recovery_apps_loading">Loading installed applications…</string>
+    <string name="recovery_apps_empty">No installed applications found.</string>
+    <string name="recovery_apps_unavailable">Installed applications could not be read. Choose Refresh to try again.</string>
+    <string name="recovery_apps_partial">Some apps could not be read and may be missing.</string>
+    <string name="recovery_apps_partial_empty">No apps could be read for this profile right now.</string>
+    <string name="recovery_apps_refresh_failed_empty">Could not refresh installed applications. No apps are currently listed. Choose Refresh to try again.</string>
+    <string name="recovery_apps_open_failed">Could not open %1$s. It may have been uninstalled or disabled.</string>
+    <string name="recovery_apps_opened">Request to open %1$s was accepted by Android.</string>
+    <string name="recovery_escape_accepted">Android accepted opening %1$s.</string>
+    <string name="recovery_escape_fallback">%1$s was unavailable; Android accepted opening Android settings instead.</string>
+    <string name="recovery_escape_refused">Android refused to open that settings screen.</string>
+    <string name="recovery_retry_pending">A start attempt is in progress…</string>
+    <string name="recovery_retry_failed">The start request was not acknowledged. Safe mode remains active.</string>
+    <string name="recovery_screen_name_home">Change Home app</string>
+    <string name="recovery_screen_name_settings">Android settings</string>
+    <string name="recovery_screen_name_app_info">App info</string>
+    <string name="recovery_starting_title">Starting Goldenage Retro…</string>
+    <string name="recovery_starting_body">Preparing to start. If startup takes a while or stops, safe recovery options remain available.</string>
+    <string name="recovery_updating_title">Applying a library update</string>
+    <string name="recovery_updating_body">This update happens once. Your library is being prepared for this version of Goldenage. Your game files and saves stay unchanged.</string>
+    <string name="recovery_update_checking">Checking your library…</string>
+    <string name="recovery_update_copying">Making a recovery copy…</string>
+    <string name="recovery_update_applying">Updating your library…</string>
+    <string name="recovery_update_verifying">Checking the updated library…</string>
+    <string name="recovery_update_finishing">Finishing the update…</string>
+    <string name="recovery_update_wait">Keep Goldenage open while the update finishes.</string>
+</resources>

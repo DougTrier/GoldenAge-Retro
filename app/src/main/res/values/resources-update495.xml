@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- The Settings tile for Check for updates (IMPLEMENTATION-BASELINE-495). -->
+    <string name="update495_tile">Updates</string>
+    <string name="update495_tile_line">Check for a newer Goldenage Retro release</string>
+    <!-- %1$s: the installed version name, such as 0.2.0. -->
+    <string name="update495_tile_state">Version %1$s</string>
+
+    <!-- The Updates page. -->
+    <string name="update495_title">Updates</string>
+    <string name="update495_intro">Goldenage Retro looks for a new version only when you choose Check for updates. Updates come from the project\'s signed releases, and Android asks you to confirm before anything is installed.</string>
+    <string name="update495_check">Check for updates</string>
+    <string name="update495_check_again">Check again</string>
+    <string name="update495_checking">Checking for updates…</string>
+    <!-- %1$s: the installed version name. -->
+    <string name="update495_up_to_date">You have the newest version, %1$s.</string>
+    <!-- %1$s: the new version name; %2$s: the installed version name. -->
+    <string name="update495_available">Version %1$s is available. You have %2$s.</string>
+    <!-- %1$s: the download size, such as 42 MB. -->
+    <string name="update495_size">%1$s to download</string>
+    <string name="update495_download">Download update</string>
+    <!-- %1$s: the new version name; %2$d: whole percent received. -->
+    <string name="update495_downloading">Downloading version %1$s… %2$d%%</string>
+    <string name="update495_verifying">Checking the download\'s fingerprint and signature…</string>
+    <!-- %1$s: the new version name. -->
+    <string name="update495_ready">Version %1$s is downloaded and checked. Android will ask you to confirm the installation.</string>
+    <string name="update495_install">Install</string>
+    <string name="update495_confirming">Waiting for your answer in Android\'s installer.</string>
+    <!-- %1$s: the new version name. -->
+    <string name="update495_installed">Version %1$s is installed.</string>
+    <!-- %1$s: one of the reasons below. -->
+    <string name="update495_failed">The update stopped. %1$s</string>
+    <string name="update495_unchanged">Your current version and everything in it are unchanged.</string>
+
+    <!-- Why an update stopped. Each is one sentence that follows "The update stopped." -->
+    <string name="update495_reason_self_unknown">Android didn\'t report this app\'s own signature, so no update can be matched to it.</string>
+    <string name="update495_reason_offline">The release page couldn\'t be reached. Check the network connection.</string>
+    <string name="update495_reason_rate_limited">GitHub is limiting requests from this network for now. Try again later.</string>
+    <string name="update495_reason_source_moved">The release page has moved, so it is no longer the one this version trusts.</string>
+    <string name="update495_reason_no_release">No finished release has been published yet.</string>
+    <string name="update495_reason_service">The release page answered with an error.</string>
+    <string name="update495_reason_feed_unreadable">The release information couldn\'t be read safely.</string>
+    <string name="update495_reason_not_this_source">The release points to a download outside Goldenage Retro\'s own releases.</string>
+    <string name="update495_reason_no_digest">The release doesn\'t publish a fingerprint for its download, so it can\'t be checked.</string>
+    <string name="update495_reason_redirect_refused">The download was sent somewhere other than GitHub\'s release storage.</string>
+    <string name="update495_reason_download_refused">The download was refused by the server.</string>
+    <string name="update495_reason_too_large">The download is larger than the release says it is.</string>
+    <string name="update495_reason_incomplete">The download ended before it was complete.</string>
+    <string name="update495_reason_interrupted">The download was interrupted.</string>
+    <string name="update495_reason_storage">There isn\'t enough free space to keep the download.</string>
+    <string name="update495_reason_digest_mismatch">The download doesn\'t match its published fingerprint, so it was deleted.</string>
+    <string name="update495_reason_not_an_app">Android couldn\'t read the download as an app, so it was deleted.</string>
+    <string name="update495_reason_wrong_app">The download is a different app, so it was deleted.</string>
+    <string name="update495_reason_release_mismatch">The download\'s version doesn\'t match the release, so it was deleted.</string>
+    <string name="update495_reason_not_newer">The download isn\'t newer than the version you have, so it was deleted.</string>
+    <string name="update495_reason_wrong_signer">The download isn\'t signed with Goldenage Retro\'s own key, so it was deleted.</string>
+    <string name="update495_reason_test_build">The download is a test build, which never replaces a release, so it was deleted.</string>
+    <string name="update495_reason_altered">The download changed after it was checked, so it was not installed.</string>
+    <string name="update495_reason_cancelled">The installation was cancelled.</string>
+    <string name="update495_reason_install_blocked">Android blocked the installation. Allow Goldenage Retro to install updates in Android\'s settings, then try again.</string>
+    <string name="update495_reason_install_conflict">Android found a conflict with the installed app and kept it.</string>
+    <string name="update495_reason_install_incompatible">This version isn\'t compatible with this device.</string>
+    <string name="update495_reason_install_invalid">Android refused the download as an invalid app.</string>
+    <string name="update495_reason_install_storage">There isn\'t enough free space to install the update.</string>
+    <string name="update495_reason_install_failed">Android\'s installer couldn\'t finish.</string>
+</resources>

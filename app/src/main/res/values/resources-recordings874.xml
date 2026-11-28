@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="recordings874_recording">Recording</string>
+    <string name="recordings874_shortcut">Shortcut</string>
+    <string name="recordings874_control">On-screen control</string>
+    <string name="recordings874_setup">Stream setup</string>
+    <string name="recordings874_destinations">Stream destinations</string>
+    <string name="recordings874_recovery">Recovery</string>
+    <string name="recordings874_no_recovery">No recording recovery notice.</string>
+    <string name="recordings874_service">Add a service</string>
+    <string name="recordings874_no_destinations">No stream destinations yet. Add one in Stream setup.</string>
+    <string name="recordings874_destination">Destination %1$d · %2$s</string>
+</resources>

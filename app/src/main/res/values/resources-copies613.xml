@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- IMP-31.06 and IMP-31.08 (baseline 613): copies of network games on this device. -->
+<resources>
+    <string name="copies_keep">Keep a copy on this device</string>
+    <string name="copies_copy_and_play">Copy and play</string>
+    <string name="copies_kept_unusable">The copy kept on this device (%1$s) no longer matches the game on the network. Copy and play makes a fresh copy.</string>
+    <string name="copies_open_for_copy_and_play">%1$s Open the game and choose Copy and play.</string>
+    <string name="copies_copying">Copying: %1$s of %2$s…</string>
+    <string name="copies_checking">Checking the copy: %1$s of %2$s</string>
+    <string name="copies_stop">Stop copying</string>
+    <string name="copies_kept">A copy is kept on this device (%1$s). It plays when the network is away; a changed original plays from the network.</string>
+    <string name="copies_remove">Remove the copy</string>
+    <string name="copies_removed">The copy is removed. The original on the network is unchanged.</string>
+    <string name="copies_not_removed">The copy could not be removed. Try again.</string>
+    <string name="copies_busy">Another game is being copied. Try again when it finishes.</string>
+    <string name="copies_no_folder">Choose where copies go first, in Settings, Storage.</string>
+    <string name="copies_folder_lost">Goldenage can no longer write to the copies folder. Choose it again in Settings, Storage.</string>
+    <string name="copies_end_kept">The copy is kept and checked.</string>
+    <string name="copies_end_stopped">Copying stopped. Nothing was kept.</string>
+    <string name="copies_end_failed">The copy could not be made or did not match the original. Nothing was kept.</string>
+    <string name="copies_end_changed">The original changed while it was copied. Nothing was kept; try again.</string>
+    <string name="copies_end_no_room">This device does not have room for the copy. Nothing was kept.</string>
+    <string name="copies_end_set_incomplete">The files this sheet or playlist names are not all in its folder, or it could not be read safely. Nothing was kept.</string>
+    <string name="copies_end_over_limit">The copy would pass your copies limit, even after removing older ones. Raise the limit or remove a copy in Settings, Storage.</string>
+    <string name="copies_title">Copies of network games</string>
+    <string name="copies_line">Games from network folders can be kept here, so they start on this device and play when the network is away. Only the copies are ever removed, never the originals or saves.</string>
+    <string name="copies_folder">Copies folder: %1$s</string>
+    <string name="copies_folder_none">No copies folder chosen</string>
+    <string name="copies_left_at">Recorded at %1$s</string>
+    <string name="copies_left_none">No copies are recorded.</string>
+    <string name="copies_earlier_recorded">An earlier version of Goldenage could keep copies of network games on this device. Any names it recorded are listed here. Goldenage does not check them, and no longer changes or deletes anything there.</string>
+    <string name="copies_earlier_changed">A file may since have been moved, renamed, replaced or deleted, and an interrupted copy can leave a file under a name not shown, such as the game\'s own name or one ending in .part or .previous.</string>
+    <string name="copies_earlier_unsafe">This list cannot tell you which files are safe to delete.</string>
+    <string name="copies_earlier_decide">If you clean up the folder with a file manager, decide for each file yourself and keep anything you are not sure of: your own files and an emulator\'s saves may be in the same folder. The originals on the network are not affected.</string>
+    <string name="copies_record_partial">Part of the record of earlier copies could not be read, so this list may be missing entries.</string>
+    <string name="copies_card_volume">SD card or USB drive (volume %1$s)</string>
+    <string name="copies_place">%2$s on %1$s</string>
+    <string name="copies_untitled">Untitled copy</string>
+    <string name="copies_left_unfinished">Recorded by an interrupted copy: %1$s</string>
+    <string name="copies_off">Keeping copies of network games is not in this version. A game in a network folder plays from the network while it is on.</string>
+    <string name="copies_choose_folder">Choose the copies folder</string>
+    <string name="copies_folder_refused">That folder is not on this device’s own storage. Choose a folder on this device.</string>
+    <string name="copies_limit">Use at most %1$s for copies (%2$s used)</string>
+    <string name="copies_change_limit">Change the limit</string>
+    <string name="copies_pin">Keep</string>
+    <string name="copies_unpin">Allow removal</string>
+    <string name="copies_entry">%1$s · %2$s</string>
+    <string name="copies_entry_pinned">%1$s · %2$s · kept</string>
+    <!-- INV-881: the record of kept copies cannot be read; it is kept as it is and nothing is changed over it. -->
+    <string name="copies_record_unreadable">The list of kept copies can’t be read, so nothing in it is changed. The copied files stay in their folder.</string>
+    <string name="copies_record_unreadable_off">The record of earlier copies can’t be read, so nothing is listed or changed.</string>
+</resources>

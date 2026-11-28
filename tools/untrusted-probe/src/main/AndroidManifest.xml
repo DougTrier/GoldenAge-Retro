@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
+  Deliberately empty of permissions. Not one uses-permission element may be added here: the value
+  of this app as evidence is precisely that it holds nothing, so a refusal it receives is a
+  refusal any installed app would receive. A host check asserts this file declares none.
+
+  The queries element is not a permission. Android 11 filters package visibility, and an
+  invisible target produces ActivityNotFoundException, which is a refusal but the wrong one.
+  Naming the target here removes that confound so the guards themselves are what answer.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <queries>
+        <package android:name="com.goldenageretro.launcher" />
+        <package android:name="com.goldenageretro.launcher.debug" />
+        <package android:name="com.goldenageretro.launcher.proof" />
+    </queries>
+
+    <!--
+      Two lint errors are answered here rather than by a baseline file, because a baseline mutes
+      every future finding too. Both are about a shipping app's concerns that this one does not
+      have: it stores nothing, so there is no backup surface to describe with extraction rules,
+      and it has no launchable UI, so there is nothing an icon would label. allowBackup stays
+      false regardless, since the deprecated attribute is still what older platforms read.
+    -->
+    <application
+        android:allowBackup="false"
+        android:label="Untrusted Probe"
+        android:usesCleartextTraffic="false"
+        tools:ignore="DataExtractionRules,MissingApplicationIcon">
+
+        <!--
+          The probe's own control receiver. Not exported: no other app may reach it, and it is
+          not part of any surface under review. It exists so the guarded-receiver test can first
+          prove that it is capable of noticing a receiver that runs.
+        -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.untrusted.probe.action.CONTROL" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>

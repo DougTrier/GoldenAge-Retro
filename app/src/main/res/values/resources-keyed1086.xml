@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.03: art sources used with the person's own key, one game at a time. -->
+    <string name="keyed1086_rate_limited">%1$s asked to pause. Try again later.</string>
+    <string name="keyed1086_title">Artwork accounts</string>
+    <string name="keyed1086_line">These providers accept your own key. Once a provider validates it, the provider is available from a game’s artwork actions.</string>
+    <string name="keyed1086_find">Find art on %1$s</string>
+    <string name="keyed1086_your_key">Your key</string>
+    <string name="keyed1086_close">Close</string>
+    <string name="keyed1086_key_title">Your %1$s key</string>
+    <string name="keyed1086_key_kept">A key is kept (type a new one to change it)</string>
+    <string name="keyed1086_no_key">No key kept yet.</string>
+    <string name="keyed1086_has_key">Validated key saved on this device.</string>
+    <string name="keyed1086_kept">%1$s accepted the key. It is kept, encrypted, on this device.</string>
+    <string name="keyed1086_wrong">%1$s did not accept that key. Check it and try again.</string>
+    <string name="keyed1086_bad_entry">That does not look like a %1$s key. Copy it whole.</string>
+    <string name="keyed1086_unavailable">%1$s could not be reached. Try again later.</string>
+    <string name="keyed1086_forgotten">The key is forgotten.</string>
+    <string name="keyed1086_keep">Check and keep</string>
+    <string name="keyed1086_forget">Forget the key</string>
+    <string name="keyed1086_asking">Asking %1$s…</string>
+    <string name="keyed1086_saved">%1$s box art kept. If the game had a picture, both are kept; choose one in the picture menu.</string>
+    <string name="keyed1086_not_found">%1$s has no box art for this game.</string>
+    <string name="sgdb1086_source">SteamGridDB</string>
+    <string name="sgdb1086_line">SteamGridDB has box art made by its community. Make a free account there and copy the API key from your preferences.</string>
+    <string name="sgdb1086_key">SteamGridDB API key</string>
+    <string name="tgdb1086_source">TheGamesDB</string>
+    <string name="tgdb1086_line">TheGamesDB has box art for most systems. Ask for a free API key on its site, then enter it here; it allows a number of requests each month.</string>
+    <string name="tgdb1086_key">TheGamesDB API key</string>
+</resources>

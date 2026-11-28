@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- INV-632: Settings, Library and files, BIOS files. -->
+    <string name="bios1051_title">BIOS files</string>
+    <string name="bios1051_tile_line">Which BIOS files this device has for your systems</string>
+    <string name="bios1051_line">GoldenAge looks through this device\'s storage and SD cards for BIOS files and recognises each one by its contents, whatever it is called. It only reads; nothing is moved or changed. Each emulator decides where it looks for its BIOS.</string>
+    <string name="bios1051_needs_access">To look through all of your storage, GoldenAge needs All files access. Other apps\' private folders stay closed to it.</string>
+    <string name="bios1051_allow">Allow all files access</string>
+    <string name="bios1051_scan">Look for BIOS files</string>
+    <string name="bios1051_scan_again">Look again</string>
+    <string name="bios1051_scanning">Looking through your storage… Files checked: %1$d</string>
+    <string name="bios1051_last_scan">Last looked %1$s. Files checked: %2$d.</string>
+    <string name="bios1051_last_scan_partial">Last looked %1$s, stopped before the end. Files checked: %2$d.</string>
+    <string name="bios1051_systems">Your systems</string>
+    <string name="bios1051_no_systems">None of the systems in your Library uses a BIOS file GoldenAge recognises.</string>
+    <string name="bios1051_not_found">Not found on this device</string>
+    <string name="bios1051_present">%1$s, in %2$s</string>
+    <string name="bios1051_more">More found: %1$d</string>
+    <string name="bios1051_other_systems">Systems not listed here use no BIOS file GoldenAge recognises.</string>
+    <string name="bios1051_unrecognised">Files named like a BIOS but not recognised by their contents: %1$d</string>
+    <string name="bios1051_show">Show them</string>
+    <string name="bios1051_hide">Hide them</string>
+    <string-array name="navigation_aliases_bios_1051">
+        <item>BIOS</item>
+        <item>BIOS files</item>
+        <item>Firmware</item>
+    </string-array>
+</resources>

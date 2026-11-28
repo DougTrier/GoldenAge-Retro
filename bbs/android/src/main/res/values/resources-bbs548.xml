@@ -1,0 +1,22 @@
+<!--
+Goldenage Private BBS
+A Trier OS Technology
+
+Copyright © 2026 Doug Trier
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+-->
+
+<resources>
+    <!-- Baseline 548: a greeting or voice message being recorded when Goldenage left the screen; nothing of it was kept or sent. -->
+    <string name="bbs_recording_hidden">The recording stopped when Goldenage left the screen, and nothing of it was kept. Record again when you are ready.</string>
+    <!-- Why a call ended (BBS-CONNECTION-CONTRACT.md §6): the friend's time-limited approval ran out. The first sentence is the contract's own. -->
+    <string name="bbs_call_time_up">Your time on this BBS is up. Call again to ask the SYSOP to let you back in.</string>
+    <!-- Why a call ended: the SYSOP chose Kick for this friend. -->
+    <string name="bbs_call_kicked">The SYSOP disconnected you from this BBS.</string>
+    <!-- Why a call ended: the BBS closed it (turned off, or the SYSOP paused, removed or blocked this friend; which is not said). -->
+    <string name="bbs_call_closed">The BBS closed the call.</string>
+</resources>

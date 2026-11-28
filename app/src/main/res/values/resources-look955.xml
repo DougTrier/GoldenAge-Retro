@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="look955_whole">Scope: whole look</string>
+    <plurals name="look955_selected_count">
+        <item quantity="one">Scope: %1$d selected element</item>
+        <item quantity="other">Scope: %1$d selected elements</item>
+    </plurals>
+    <string name="look955_choose">Choose what to include</string>
+    <string name="look955_categories">Categories</string>
+    <string name="look955_elements">Individual elements</string>
+    <string name="look955_colours">Colours</string>
+    <string name="look955_sizes">Sizes and spacing</string>
+    <string name="look955_fonts">Fonts</string>
+    <string name="look955_brand">Title artwork</string>
+    <string name="look955_artwork">Bundled artwork choices</string>
+    <string name="look955_backgrounds">Background pictures</string>
+    <string name="look955_checked">%1$s · Selected: %2$d / %3$d</string>
+    <string name="look955_all">Select all</string>
+    <string name="look955_none">Clear selection</string>
+    <string name="look955_done">Done</string>
+    <string name="look955_inherit">%1$s: inherit the default</string>
+    <string name="look955_import_summary">Changes: %1$d · Other elements retained: %2$d · Refused selections: %3$d</string>
+    <string name="look955_kept_refused">Some selected elements could not be imported. Their previous choices were kept.</string>
+</resources>

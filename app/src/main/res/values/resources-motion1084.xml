@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.08: Motion and sound's cover spin and interface sounds, each off by default. -->
+    <string name="motion1084_spin_title">Cover and disc spin</string>
+    <string name="motion1084_spin_line">The chosen cover sways gently, and a disc in a game\'s details turns. Nothing moves while Android\'s animations are off.</string>
+    <string name="motion1084_spin_on">Cover and disc spin: On</string>
+    <string name="motion1084_spin_off">Cover and disc spin: Off</string>
+    <string name="motion1084_sounds_title">Interface sounds</string>
+    <string name="motion1084_sounds_line">A soft click as you move and choose with the controller.</string>
+    <string name="motion1084_sounds_on">Interface sounds: On</string>
+    <string name="motion1084_sounds_off">Interface sounds: Off</string>
+</resources>

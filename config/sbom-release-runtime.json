@@ -1,0 +1,4568 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:0983f647-3db1-5866-b691-3f3b66a72285",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:generic/goldenage-retro",
+      "name": "Goldenage Retro",
+      "description": "Release runtime dependencies and bundled native libraries. Not yet a release SBOM: it is bound to no release-candidate hash. Licence entries are actual publisher declarations; metadata-only components are labelled."
+    },
+    "tools": [
+      {
+        "name": "scripts/generate_sbom.py",
+        "vendor": "Goldenage Retro"
+      }
+    ],
+    "properties": [
+      {
+        "name": "goldenage:first-party-modules",
+        "value": ":app,:bbs,:bbs:android,:core:hardware,:core:peer,:core:persistence,:core:security,:core:theme"
+      },
+      {
+        "name": "goldenage:source-derived-modules",
+        "value": ":core:sqlite"
+      },
+      {
+        "name": "goldenage:source",
+        "value": "app/build/sbom/release-runtime-inputs.tsv"
+      },
+      {
+        "name": "goldenage:completeness",
+        "value": "no-candidate-binding"
+      },
+      {
+        "name": "goldenage:licence-source",
+        "value": "app/build/sbom/release-runtime-licences.tsv"
+      },
+      {
+        "name": "goldenage:native-libraries",
+        "value": "8"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "native:arm64-v8a/libandroidx.graphics.path.so",
+      "name": "libandroidx.graphics.path.so",
+      "version": "1.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        },
+        {
+          "name": "goldenage:licence-publisher",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "10096"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-upstream",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:arm64-v8a/libsqliteJni.so",
+      "name": "libsqliteJni.so",
+      "version": "3.53.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "SQLite public domain dedication",
+            "url": "https://www.sqlite.org/copyright.html"
+          }
+        },
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de39be5329f1a91872193573b90d91e14175542ef45c1cfa48eacffd62657d2a"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:sqlite"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1048880"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "source-derived-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source-pins-sha256",
+          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+        },
+        {
+          "name": "goldenage:sqlite-source-id",
+          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+        },
+        {
+          "name": "goldenage:sqlite-source",
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+        },
+        {
+          "name": "goldenage:androidx-source",
+          "value": "https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/"
+        },
+        {
+          "name": "goldenage:androidx-version",
+          "value": "2.7.1"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-DHAVE_USLEEP=1 -DSQLITE_DEFAULT_AUTOVACUUM=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_HAVE_ISNAN -DSQLITE_OMIT_BUILTIN_TEST -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_SECURE_DELETE -DSQLITE_TEMP_STORE=3 -DSQLITE_THREADSAFE=2"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:armeabi-v7a/libandroidx.graphics.path.so",
+      "name": "libandroidx.graphics.path.so",
+      "version": "1.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41399eba6fc2a60f6f14642375c1824f3cf25eb8fec7397d753730a3ceda3e2b"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        },
+        {
+          "name": "goldenage:licence-publisher",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "7252"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-upstream",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:armeabi-v7a/libsqliteJni.so",
+      "name": "libsqliteJni.so",
+      "version": "3.53.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "SQLite public domain dedication",
+            "url": "https://www.sqlite.org/copyright.html"
+          }
+        },
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0a2c67c5922bd5403b7ec4a91ba81d18634e4fe43619ce1ec60b5f5580bd432"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:sqlite"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1026132"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "source-derived-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source-pins-sha256",
+          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+        },
+        {
+          "name": "goldenage:sqlite-source-id",
+          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+        },
+        {
+          "name": "goldenage:sqlite-source",
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+        },
+        {
+          "name": "goldenage:androidx-source",
+          "value": "https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/"
+        },
+        {
+          "name": "goldenage:androidx-version",
+          "value": "2.7.1"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-DHAVE_USLEEP=1 -DSQLITE_DEFAULT_AUTOVACUUM=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_HAVE_ISNAN -DSQLITE_OMIT_BUILTIN_TEST -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_SECURE_DELETE -DSQLITE_TEMP_STORE=3 -DSQLITE_THREADSAFE=2"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:x86/libandroidx.graphics.path.so",
+      "name": "libandroidx.graphics.path.so",
+      "version": "1.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "eb0570b41fd3bff25d8204a967c03bd7550719e768b791f680cc40cbe35f29af"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        },
+        {
+          "name": "goldenage:licence-publisher",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "9284"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-upstream",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:x86/libsqliteJni.so",
+      "name": "libsqliteJni.so",
+      "version": "3.53.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "SQLite public domain dedication",
+            "url": "https://www.sqlite.org/copyright.html"
+          }
+        },
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d2a9b70a7d5e840f7d5da885c6a53f4e0b78809738a60bff0eaa8638e4b3e398"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:sqlite"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1037856"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "source-derived-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source-pins-sha256",
+          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+        },
+        {
+          "name": "goldenage:sqlite-source-id",
+          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+        },
+        {
+          "name": "goldenage:sqlite-source",
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+        },
+        {
+          "name": "goldenage:androidx-source",
+          "value": "https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/"
+        },
+        {
+          "name": "goldenage:androidx-version",
+          "value": "2.7.1"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-DHAVE_USLEEP=1 -DSQLITE_DEFAULT_AUTOVACUUM=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_HAVE_ISNAN -DSQLITE_OMIT_BUILTIN_TEST -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_SECURE_DELETE -DSQLITE_TEMP_STORE=3 -DSQLITE_THREADSAFE=2"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:x86_64/libandroidx.graphics.path.so",
+      "name": "libandroidx.graphics.path.so",
+      "version": "1.0.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4e56c996f13670e70082658de7880c4020eabf4f25e43387f88ed78a713fc9f0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        },
+        {
+          "name": "goldenage:licence-publisher",
+          "value": "androidx.graphics:graphics-path:1.0.1"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "10760"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-upstream",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:x86_64/libsqliteJni.so",
+      "name": "libsqliteJni.so",
+      "version": "3.53.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "SQLite public domain dedication",
+            "url": "https://www.sqlite.org/copyright.html"
+          }
+        },
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7791af1016eeea27a401e15d5690f7de30bde037ca8e3583f62b706005572b9e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:sqlite"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1044120"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "source-derived-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source-pins-sha256",
+          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+        },
+        {
+          "name": "goldenage:sqlite-source-id",
+          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+        },
+        {
+          "name": "goldenage:sqlite-source",
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+        },
+        {
+          "name": "goldenage:androidx-source",
+          "value": "https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/"
+        },
+        {
+          "name": "goldenage:androidx-version",
+          "value": "2.7.1"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-DHAVE_USLEEP=1 -DSQLITE_DEFAULT_AUTOVACUUM=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_NORMALIZE -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_HAVE_ISNAN -DSQLITE_OMIT_BUILTIN_TEST -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_SECURE_DELETE -DSQLITE_TEMP_STORE=3 -DSQLITE_THREADSAFE=2"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.activity/activity-compose@1.13.0",
+      "group": "androidx.activity",
+      "name": "activity-compose",
+      "version": "1.13.0",
+      "purl": "pkg:maven/androidx.activity/activity-compose@1.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2b5da3033d4924e833868e140c3edfc0c03208710b6b9fb2c9d9a47560ba55fa"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "activity-compose-1.13.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "144321"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.activity/activity-ktx@1.13.0",
+      "group": "androidx.activity",
+      "name": "activity-ktx",
+      "version": "1.13.0",
+      "purl": "pkg:maven/androidx.activity/activity-ktx@1.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5541dc5f74e35389f1e9fdca8b5770c49d2c1360de16f398ce5c1e07a003244"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "activity-ktx-1.13.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5745"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.activity/activity@1.13.0",
+      "group": "androidx.activity",
+      "name": "activity",
+      "version": "1.13.0",
+      "purl": "pkg:maven/androidx.activity/activity@1.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd4f19a5f00effed0eecad0a310b1f2169b9fc66236a3ba743a222eb77747ee1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "activity-1.13.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "222940"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.annotation/annotation-experimental@1.5.0",
+      "group": "androidx.annotation",
+      "name": "annotation-experimental",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.annotation/annotation-experimental@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "02b0a4256618f85386c92e5cec166dc7f300820888a290227a3c0c65b82cbb36"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "annotation-experimental-1.5.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "45139"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.annotation/annotation-jvm@1.9.1",
+      "group": "androidx.annotation",
+      "name": "annotation-jvm",
+      "version": "1.9.1",
+      "purl": "pkg:maven/androidx.annotation/annotation-jvm@1.9.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "annotation-jvm-1.9.1.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "60577"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.annotation/annotation@1.9.1",
+      "group": "androidx.annotation",
+      "name": "annotation",
+      "version": "1.9.1",
+      "purl": "pkg:maven/androidx.annotation/annotation@1.9.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c733881c2e17d5f7c8661cc02a9159cb160b7b2094a27d593916c87d3e250636"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "annotation-1.9.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2008"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.arch.core/core-common@2.2.0",
+      "group": "androidx.arch.core",
+      "name": "core-common",
+      "version": "2.2.0",
+      "purl": "pkg:maven/androidx.arch.core/core-common@2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "core-common-2.2.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "11657"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.arch.core/core-runtime@2.2.0",
+      "group": "androidx.arch.core",
+      "name": "core-runtime",
+      "version": "2.2.0",
+      "purl": "pkg:maven/androidx.arch.core/core-runtime@2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "core-runtime-2.2.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "7577"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.autofill/autofill@1.0.0",
+      "group": "androidx.autofill",
+      "name": "autofill",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.autofill/autofill@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c9468f56e05006ea151a426c54957cd0799b8b83a579d2846dd22061f33e5ecd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "autofill-1.0.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4280"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.collection/collection-jvm@1.5.0",
+      "group": "androidx.collection",
+      "name": "collection-jvm",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.collection/collection-jvm@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "collection-jvm-1.5.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "877998"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.collection/collection-ktx@1.5.0",
+      "group": "androidx.collection",
+      "name": "collection-ktx",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.collection/collection-ktx@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "939b4a8697640e77d83e4e8b4c4a9d18f8130198c5961194af8dd9db9dc7c353"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "collection-ktx-1.5.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4799"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.collection/collection@1.5.0",
+      "group": "androidx.collection",
+      "name": "collection",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.collection/collection@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2d65c8d0b36d4b4faadc44aff9bade23d871d7159eedf2b3f02d802b34b77a57"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "collection-1.5.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2561"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.animation/animation-android@1.12.1",
+      "group": "androidx.compose.animation",
+      "name": "animation-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.animation/animation-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4a619ca869b9724e9cf6127ead53d8fb7dd8601a931c4006b15caf5bb3bf19f8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "animation.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "687148"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.animation/animation-core-android@1.12.1",
+      "group": "androidx.compose.animation",
+      "name": "animation-core-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.animation/animation-core-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "29e26959b2c5645c53a42aa8302570bf8cc3644755d6ca97bf1028d08a665b97"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "animation-core.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "428059"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.animation/animation-core@1.12.1",
+      "group": "androidx.compose.animation",
+      "name": "animation-core",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.animation/animation-core@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "142d28c4f8e8400c1f74a6da8aca28cc00c32a2dbaba46bdeff9e670543bd7d8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "animation-core-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3333"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.animation/animation@1.12.1",
+      "group": "androidx.compose.animation",
+      "name": "animation",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.animation/animation@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c12490bf8596c728f8751b592bf6ef8eefb2b434dffeb05266acd729047514bd"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "animation-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3811"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.foundation/foundation-android@1.12.1",
+      "group": "androidx.compose.foundation",
+      "name": "foundation-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.foundation/foundation-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "444749ea7b5a563e530504b9035c87e47ed0fb62b9f7ba00e90af8aa81e6bfb8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "foundation.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4441822"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.foundation/foundation-layout-android@1.12.1",
+      "group": "androidx.compose.foundation",
+      "name": "foundation-layout-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.foundation/foundation-layout-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "274370a88621e001417e76c2d862ffad61ebc8ca2d9f151c7b60dd02d65ebe51"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "foundation-layout.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "686659"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.foundation/foundation-layout@1.12.1",
+      "group": "androidx.compose.foundation",
+      "name": "foundation-layout",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.foundation/foundation-layout@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c107ae42dc0e04a426693dba984e6689b10b1b3bb8e02f3c9ae4b06611312b90"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "foundation-layout-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2698"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.foundation/foundation@1.12.1",
+      "group": "androidx.compose.foundation",
+      "name": "foundation",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.foundation/foundation@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0386f50c27bc2f62949c81a3c5e36f0b7449e68803785629ea4903bd1964eba3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "foundation-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3406"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-android@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1701a61d06d2f6144f2cd8b015abbc5ad6952eacb70c24c208cdfd2bb188dde7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1997053"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-annotation-android@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-annotation-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-annotation-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "071d6200f5f34ffb5ce69cc19ee8db577c188832bb472779213d4633eca26565"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-annotation.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "8879"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-annotation@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-annotation",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-annotation@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7e65281b333ab81af736debc19a8e4ea86ab7b6e82eb1cd7a4b3e8c6ca695c8f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-annotation-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3902"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-retain-android@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-retain-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-retain-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6e32111eed0f67ef2ae70c2d9c83cb6bfb54095fe2fb2fdc800febd14d0d7a61"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-retain.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "106961"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-retain@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-retain",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-retain@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7970172550ae0e9f3e7ab08599e49d8b7efcb696c6cb01e2b53c85fb9007a4ec"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-retain-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4561"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-saveable-android@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-saveable-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-saveable-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0c83d47820fbc8ffb6e3e49311ccd4755676d6f94bb8c6d8564ab4c799df8779"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-saveable.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "103620"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime-saveable@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime-saveable",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime-saveable@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bc2a53c601e1d310a067fd9cb7df780283389e1f5885690c28ce33363fa521ee"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-saveable-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4879"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.runtime/runtime@1.12.1",
+      "group": "androidx.compose.runtime",
+      "name": "runtime",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.runtime/runtime@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0bcb66c1b123a7421fd088d2620ee04d2e56213bb5d2c9c427a6b1a41a687fcb"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "runtime-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4716"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3f1ae17e237d9dc0a2a0f42cb04b85b8de6e12f67adc5f5c12173fe31e501cb2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4048262"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-geometry-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-geometry-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-geometry-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "09a23c76f5d52ea5ec61d4a78d4876940f0f033c975e5c604246f89a63532754"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-geometry.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "59374"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-geometry@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-geometry",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-geometry@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b02a764da7873e1bd46078821039c629c2ec9d666640ff3a6371223473539ad0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-geometry-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5339"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-graphics-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-graphics-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-graphics-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e6451f05ad569e306e7022b3c41d16aa75080bb2c99b59c4d67e7dbf6f428e7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-graphics.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "755768"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-graphics@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-graphics",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-graphics@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "41b804f94842fe837ac84720cd7f8ab77f4b61b0dbb1964b647fa60be990ab43"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-graphics-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5668"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-text-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-text-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-text-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e710a5776966537df09a2e5c4ca1dacc14ca11d7b20a6af16c0e992ddd3aecd3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-text.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "826234"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-text@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-text",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-text@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6dbbafb73dbee767ee4e1aac8aa8cc4fcdd3f0790cbc1f472969638dfb97c1c1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-text-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5688"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-unit-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-unit-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-unit-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97d2bf062395d981435bc8d571b1d5d75587a7f26f3444671b2287f233e18ae7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-unit.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "100425"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-unit@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-unit",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-unit@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b57b8f4ccce140913333bf2f82e0dc426d788f83b4269872618803cff05b4fe1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-unit-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5680"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-util-android@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-util-android",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-util-android@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cd47f06626c19a06086e16823a32e49e0a0c7d903451668da2f777d063507aa5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-util.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "22858"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui-util@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui-util",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui-util@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "220323318362065e7220d374dfda659ecead3a9bc71a67318cdfd0c95e11fc43"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-util-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5328"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose.ui/ui@1.12.1",
+      "group": "androidx.compose.ui",
+      "name": "ui",
+      "version": "1.12.1",
+      "purl": "pkg:maven/androidx.compose.ui/ui@1.12.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9e026fe4bcd75595b11bb2330568887c323c7559718c5b75847f627bf654f393"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "ui-1.12.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "7452"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.compose/compose-bom@2026.09.00",
+      "group": "androidx.compose",
+      "name": "compose-bom",
+      "version": "2026.09.00",
+      "purl": "pkg:maven/androidx.compose/compose-bom@2026.09.00",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "74791c31313009659bd0bf09008bd514a163aa04452dd4cb82df2fb971c757c3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "compose-bom-2026.09.00.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "41126"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.concurrent/concurrent-futures@1.1.0",
+      "group": "androidx.concurrent",
+      "name": "concurrent-futures",
+      "version": "1.1.0",
+      "purl": "pkg:maven/androidx.concurrent/concurrent-futures@1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "concurrent-futures-1.1.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "25987"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.core/core-ktx@1.18.0",
+      "group": "androidx.core",
+      "name": "core-ktx",
+      "version": "1.18.0",
+      "purl": "pkg:maven/androidx.core/core-ktx@1.18.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c7c511e3df838fcbcb61ace36944de6bb7c10eb597be546974f001119939c85d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "core-ktx-1.18.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "184113"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.core/core-viewtree@1.0.0",
+      "group": "androidx.core",
+      "name": "core-viewtree",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.core/core-viewtree@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dc1b678d58ebcf2bfa1587be68ff826694ce3d221251b9ef30d4d4b36297e6de"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "core-viewtree-1.0.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6980"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.core/core@1.18.0",
+      "group": "androidx.core",
+      "name": "core",
+      "version": "1.18.0",
+      "purl": "pkg:maven/androidx.core/core@1.18.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "311d83ac67d394076ec21d12ed2d10a44b59cb2929b7dce00e5a90a93842e37d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "core-1.18.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1364590"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.customview/customview-poolingcontainer@1.0.0",
+      "group": "androidx.customview",
+      "name": "customview-poolingcontainer",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.customview/customview-poolingcontainer@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3584102fc49bf399c56e3b7be4bfe12000c46112320cd8cf85cc0a8f93f3e752"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "customview-poolingcontainer-1.0.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6608"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.emoji2/emoji2@1.4.0",
+      "group": "androidx.emoji2",
+      "name": "emoji2",
+      "version": "1.4.0",
+      "purl": "pkg:maven/androidx.emoji2/emoji2@1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "433febd3434a45667176c76a64f3f205ca6335a6b544c5b5d57f25a38a375242"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "emoji2-1.4.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "143546"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.graphics/graphics-path@1.0.1",
+      "group": "androidx.graphics",
+      "name": "graphics-path",
+      "version": "1.0.1",
+      "purl": "pkg:maven/androidx.graphics/graphics-path@1.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8ca4032b6d79b351f0b59ad4b580eddbb9423e1652f7c958830687f1eee2ec03"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "graphics-path-1.0.1.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "39380"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.interpolator/interpolator@1.0.0",
+      "group": "androidx.interpolator",
+      "name": "interpolator",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.interpolator/interpolator@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "interpolator-1.0.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "7669"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-common-jvm@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-common-jvm",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-common-jvm@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-common-jvm-2.9.4.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "60804"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-common@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-common",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-common@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0e3a0c8798d26f49238550a3dc4d6bd465d49b82bcb759ca3c463a31600e721c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-common-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5916"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-livedata-core@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-livedata-core",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-livedata-core@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-livedata-core-2.9.4.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "34182"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-process@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-process",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-process@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-process-2.9.4.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "19920"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime-android@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime-android",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-android@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-release.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "82853"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime-compose-android@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime-compose-android",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-compose-android@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b6803f906a89fd85c77df343dd4aeeb349125ca79e12d55d68d4cf42f42231f6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-compose-release.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1020096"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime-compose@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime-compose",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-compose@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0ef3fb28f89b80b90c78ad6ba345164d5590889ee3459b027f26695936291575"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-compose-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5854"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime-ktx-android@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime-ktx-android",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-ktx-android@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-ktx.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5765"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime-ktx@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime-ktx",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime-ktx@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0af68ccd282a3f98d832f391b6655098d476f19d91f40f909d3c695814a11cab"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-ktx-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5999"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-runtime@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-runtime",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-runtime@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d617a519ddb36a308213f5b9af99163b0a3a3739ce0381b6c8d0fa6814613a08"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-runtime-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6149"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-android@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-viewmodel-android",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-android@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-viewmodel-release.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "65737"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-ktx@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-viewmodel-ktx",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-ktx@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-viewmodel-ktx-2.9.4.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5810"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-savedstate-android@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-viewmodel-savedstate-android",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-savedstate-android@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-viewmodel-savedstate-release.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "57514"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-savedstate@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-viewmodel-savedstate",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel-savedstate@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6912b55c745c579ec6fcbeb0065d5a17d8b5f06dd0a58788037d41e40db50202"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-viewmodel-savedstate-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6771"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel@2.9.4",
+      "group": "androidx.lifecycle",
+      "name": "lifecycle-viewmodel",
+      "version": "2.9.4",
+      "purl": "pkg:maven/androidx.lifecycle/lifecycle-viewmodel@2.9.4",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "054db6f92d9230103b3aca8b0dabcc0d63de26e440ff98eb5b19a2555d3eb037"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "lifecycle-viewmodel-2.9.4.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5981"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.navigationevent/navigationevent-android@1.0.0",
+      "group": "androidx.navigationevent",
+      "name": "navigationevent-android",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.navigationevent/navigationevent-android@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cda4bb83d1c892a208732e99c2d59e4f247ab5c23a1d2524fc004db2e4e9a780"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "navigationevent.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "45507"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.navigationevent/navigationevent-compose-android@1.0.0",
+      "group": "androidx.navigationevent",
+      "name": "navigationevent-compose-android",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.navigationevent/navigationevent-compose-android@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5cee018dbe130b538d2c43cc6f383a109a98f19ba9c8d7a6dda8ca90a2034671"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "navigationevent-compose.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "29998"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.navigationevent/navigationevent-compose@1.0.0",
+      "group": "androidx.navigationevent",
+      "name": "navigationevent-compose",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.navigationevent/navigationevent-compose@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "58899c64fefa0768066621c8994385182c52a0848a78c882705f5e7dabd98471"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "navigationevent-compose-1.0.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2737"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.navigationevent/navigationevent@1.0.0",
+      "group": "androidx.navigationevent",
+      "name": "navigationevent",
+      "version": "1.0.0",
+      "purl": "pkg:maven/androidx.navigationevent/navigationevent@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de7fae42b4234f6fedc7762510bcb5db9860187be56f3bfec34b73db6e4a22a2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "navigationevent-1.0.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3354"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.profileinstaller/profileinstaller@1.4.0",
+      "group": "androidx.profileinstaller",
+      "name": "profileinstaller",
+      "version": "1.4.0",
+      "purl": "pkg:maven/androidx.profileinstaller/profileinstaller@1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d502141fcce902430f62b674c32aecd0f75262e7ee2cd15c74adb617cd13130a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "profileinstaller-1.4.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "53890"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.room/room-common-jvm@2.8.5",
+      "group": "androidx.room",
+      "name": "room-common-jvm",
+      "version": "2.8.5",
+      "purl": "pkg:maven/androidx.room/room-common-jvm@2.8.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dc7b4e1a75a790f29c97afd5516b8bf8002d9b6e83e295bc569b33566f3b1ec0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "room-common-jvm-2.8.5.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "62722"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.room/room-common@2.8.5",
+      "group": "androidx.room",
+      "name": "room-common",
+      "version": "2.8.5",
+      "purl": "pkg:maven/androidx.room/room-common@2.8.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "74d2d936b97a34c53f1823435394c947779de5760c18c5e4e4794e6d687860b4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "room-common-2.8.5.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5134"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.room/room-runtime-android@2.8.5",
+      "group": "androidx.room",
+      "name": "room-runtime-android",
+      "version": "2.8.5",
+      "purl": "pkg:maven/androidx.room/room-runtime-android@2.8.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ab6f951f6e7b63ed419eaf740b34dbe51560532f78289fd9c5dadabf46401dba"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "room-runtime.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "572156"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.room/room-runtime@2.8.5",
+      "group": "androidx.room",
+      "name": "room-runtime",
+      "version": "2.8.5",
+      "purl": "pkg:maven/androidx.room/room-runtime@2.8.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0f13072c552ae6171780ecfb746bee061769fc17ca215455d548dc3384553b37"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "room-runtime-2.8.5.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6292"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.savedstate/savedstate-android@1.3.2",
+      "group": "androidx.savedstate",
+      "name": "savedstate-android",
+      "version": "1.3.2",
+      "purl": "pkg:maven/androidx.savedstate/savedstate-android@1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e26f137705596d09d3f4f52559a29026d9a1a6688be7f1a948316a4f1e39b20"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "savedstate-release.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "141149"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.savedstate/savedstate-compose-android@1.3.2",
+      "group": "androidx.savedstate",
+      "name": "savedstate-compose-android",
+      "version": "1.3.2",
+      "purl": "pkg:maven/androidx.savedstate/savedstate-compose-android@1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "93426691f25441cc3179494b25f401a8a468aabbee4c40b90c0327413fd65523"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "savedstate-compose.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "16497"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.savedstate/savedstate-compose@1.3.2",
+      "group": "androidx.savedstate",
+      "name": "savedstate-compose",
+      "version": "1.3.2",
+      "purl": "pkg:maven/androidx.savedstate/savedstate-compose@1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "95ffc22b591ec37aeab8c7738f434d0ecd8831da2084f207396839a7f71c0083"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "savedstate-compose-1.3.2.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2670"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.savedstate/savedstate-ktx@1.3.2",
+      "group": "androidx.savedstate",
+      "name": "savedstate-ktx",
+      "version": "1.3.2",
+      "purl": "pkg:maven/androidx.savedstate/savedstate-ktx@1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1c300732ece8e9d0001fb19cc693b0f77f19e77cdf90ca5c4cd56d5e6951d02b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "savedstate-ktx-1.3.2.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "5763"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.savedstate/savedstate@1.3.2",
+      "group": "androidx.savedstate",
+      "name": "savedstate",
+      "version": "1.3.2",
+      "purl": "pkg:maven/androidx.savedstate/savedstate@1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "950c897dca07c256745da55b861b9e8a57fe7a41758ba098a3c30821d941e7f8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "savedstate-1.3.2.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3368"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.sqlite/sqlite-android@2.7.1",
+      "group": "androidx.sqlite",
+      "name": "sqlite-android",
+      "version": "2.7.1",
+      "purl": "pkg:maven/androidx.sqlite/sqlite-android@2.7.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f4c8887570a1cca255fd263ddb29a34c77eee64ada1cf8062de6aa23bf649b6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "sqlite.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "40317"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.sqlite/sqlite-framework-android@2.7.1",
+      "group": "androidx.sqlite",
+      "name": "sqlite-framework-android",
+      "version": "2.7.1",
+      "purl": "pkg:maven/androidx.sqlite/sqlite-framework-android@2.7.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "18ccafddeae782ee2dbf763190bc7b9ce8f46e95f2b9b88de16924019a4c1a5f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "sqlite-framework.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "60286"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.sqlite/sqlite-framework@2.7.1",
+      "group": "androidx.sqlite",
+      "name": "sqlite-framework",
+      "version": "2.7.1",
+      "purl": "pkg:maven/androidx.sqlite/sqlite-framework@2.7.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "96b3069ffef5beae1617d813e68f3733efb32650d90b8d8ba35cee51fe591a56"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "sqlite-framework-2.7.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3333"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.sqlite/sqlite@2.7.1",
+      "group": "androidx.sqlite",
+      "name": "sqlite",
+      "version": "2.7.1",
+      "purl": "pkg:maven/androidx.sqlite/sqlite@2.7.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "67945c1ed0bb9531c634287592c6a3bf4449635e60bb3ed3a3453fc612ad3065"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "sqlite-2.7.1.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3073"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.startup/startup-runtime@1.1.1",
+      "group": "androidx.startup",
+      "name": "startup-runtime",
+      "version": "1.1.1",
+      "purl": "pkg:maven/androidx.startup/startup-runtime@1.1.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "startup-runtime-1.1.1.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "19371"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.tracing/tracing@1.2.0",
+      "group": "androidx.tracing",
+      "name": "tracing",
+      "version": "1.2.0",
+      "purl": "pkg:maven/androidx.tracing/tracing@1.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6faa90390d1fdbf0adb9a99bf99de67b94c6c6f35aea9510593a9d17973736a2"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "tracing-1.2.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "6060"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.versionedparcelable/versionedparcelable@1.1.1",
+      "group": "androidx.versionedparcelable",
+      "name": "versionedparcelable",
+      "version": "1.1.1",
+      "purl": "pkg:maven/androidx.versionedparcelable/versionedparcelable@1.1.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "versionedparcelable-1.1.1.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "31061"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.window/window-core-android@1.5.0",
+      "group": "androidx.window",
+      "name": "window-core-android",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.window/window-core-android@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0d50db0756194a6d49a66ad8dafd17b24b4c5fbd8379375056e2eb9bdfeaf22"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "window-core.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "18779"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.window/window-core@1.5.0",
+      "group": "androidx.window",
+      "name": "window-core",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.window/window-core@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e38a30fe9a9ccb575531b265fec8e23207bda9818977aae495f3fe74b9c9e1f3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "window-core-1.5.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3189"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/androidx.window/window@1.5.0",
+      "group": "androidx.window",
+      "name": "window",
+      "version": "1.5.0",
+      "purl": "pkg:maven/androidx.window/window@1.5.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5de2d48aa578402f46deb5294a955cee62f0c7d8c1840ef626fc7afb8abe22f9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "window-1.5.0.aar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "485264"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/com.google.guava/listenablefuture@1.0",
+      "group": "com.google.guava",
+      "name": "listenablefuture",
+      "version": "1.0",
+      "purl": "pkg:maven/com.google.guava/listenablefuture@1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "listenablefuture-1.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3149"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "parent:com.google.guava:guava-parent:26.0-android"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.4.10",
+      "group": "org.jetbrains.kotlin",
+      "name": "kotlin-stdlib",
+      "version": "2.4.10",
+      "purl": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.4.10",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4ec0293bc3751423b203f1d8493251c57c42e73eb6377a6b8560d0974ff0a6df"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlin-stdlib-2.4.10.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1841933"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-android@1.9.0",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-coroutines-android",
+      "version": "1.9.0",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-android@1.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd783acd2f9738845d58380f46f45b5cde95d0cb03027d56725338b26bfc4d72"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-coroutines-android-1.9.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "19247"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-bom@1.9.0",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-coroutines-bom",
+      "version": "1.9.0",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-bom@1.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bea5511e9001f2c593ab5080df131b219ab5e2085cc5979ce583eacd4946fd78"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-coroutines-bom-1.9.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4291"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm@1.9.0",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-coroutines-core-jvm",
+      "version": "1.9.0",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm@1.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-coroutines-core-jvm-1.9.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "1463587"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-core@1.9.0",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-coroutines-core",
+      "version": "1.9.0",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-coroutines-core@1.9.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "770f2793d05e2b027b9c799938ec1d2d4ef141ce5819c780c32c3995cadb0a47"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-coroutines-core-1.9.0.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2057"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-bom@1.7.3",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-serialization-bom",
+      "version": "1.7.3",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-bom@1.7.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4226a491c5b59ce909f73b65aa98944191c8dcac3825637c6be1069e6b589a46"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-serialization-bom-1.7.3.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "4037"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm@1.7.3",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-serialization-core-jvm",
+      "version": "1.7.3",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm@1.7.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f0adde45864144475385cf4aa7e0b7feb27f61fcf9472665ed98cc971b06b1eb"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-serialization-core-jvm-1.7.3.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "390987"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-core@1.7.3",
+      "group": "org.jetbrains.kotlinx",
+      "name": "kotlinx-serialization-core",
+      "version": "1.7.3",
+      "purl": "pkg:maven/org.jetbrains.kotlinx/kotlinx-serialization-core@1.7.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "31d111776b9af777ca167103f2d61fbeeaa32dae6dd6635906b76d8278ba5730"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "kotlinx-serialization-core-1.7.3.pom"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "2086"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external-metadata"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jetbrains/annotations@23.0.0",
+      "group": "org.jetbrains",
+      "name": "annotations",
+      "version": "23.0.0",
+      "purl": "pkg:maven/org.jetbrains/annotations@23.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache Software License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "annotations-23.0.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "29371"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:maven/org.jspecify/jspecify@1.0.0",
+      "group": "org.jspecify",
+      "name": "jspecify",
+      "version": "1.0.0",
+      "purl": "pkg:maven/org.jspecify/jspecify@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "The Apache License, Version 2.0",
+            "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:artifact",
+          "value": "jspecify-1.0.0.jar"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "3819"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "external"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "own"
+        }
+      ]
+    }
+  ]
+}

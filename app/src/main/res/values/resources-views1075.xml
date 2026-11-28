@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.05: Library views, kept in the look. IMP-32.07: built-in looks and scanlines. -->
+    <string name="views1075_row">View for this platform</string>
+    <string name="views1075_row_all">View for every platform</string>
+    <string name="views1075_list">List</string>
+    <string name="views1075_grid">Grid</string>
+    <string name="views1075_carousel">Carousel</string>
+    <string name="views1075_same_as_all">Same as every platform</string>
+    <string name="views1075_not_saved">The view could not be saved.</string>
+    <string name="look1075_views">Library views</string>
+    <string name="look1075_view_of">Library view: %1$s</string>
+    <string name="look1075_view_default_name">every platform</string>
+    <string name="look1075_scanlines">Scanlines</string>
+    <string name="looks1075_heading">Built-in looks</string>
+    <string name="looks1075_line">Looks that come with Goldenage. Try one, then keep it or go back; Undo brings back the look you had.</string>
+    <string name="looks1075_try">Try %1$s</string>
+</resources>

@@ -1,0 +1,12 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="panels821_older">Addition order is unavailable for some older games.</string>
+    <string name="panels821_unavailable">Recently added could not be read. Your library has not been changed.</string>
+</resources>

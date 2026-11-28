@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-30.03 and IMP-30.04: game shortcuts from Moonlight, GameNative, Steam Link and the Xbox app. -->
+    <string name="shortcuts_title">PC and Steam</string>
+    <string name="shortcuts_subtitle">Games from your PC or Steam, through Moonlight or GameNative. Use the app\'s own Add to Home screen for a game, or add one of its shortcuts below. Steam Link and the Xbox app don\'t offer game shortcuts; open them from Apps.</string>
+    <string name="shortcuts_not_home">Android lets only the Home app add and start other apps\' shortcuts. Make Goldenage your Home app in Settings, Android Home, to use them.</string>
+    <string name="shortcuts_none">No game shortcuts yet.</string>
+    <string name="shortcuts_offered">From your apps</string>
+    <string name="shortcuts_add">Add %1$s</string>
+    <string name="shortcuts_remove">Remove</string>
+    <string name="shortcuts_gone">That shortcut is no longer available in its app.</string>
+    <string name="shortcuts_refused">Android did not allow that shortcut to start.</string>
+    <string name="shortcuts_not_saved">That shortcut could not be kept. Try again.</string>
+    <string name="shortcuts_not_removed">That shortcut could not be removed. Try again.</string>
+    <string name="shortcuts_unreadable">Your saved game shortcuts could not be read, so nothing was changed. They are kept exactly as they are.</string>
+    <string name="shortcuts_added">Added to Goldenage: %1$s</string>
+    <string name="shortcuts_not_added">Could not add %1$s to Goldenage.</string>
+    <string name="shortcuts_add_unconfirmed">Goldenage could not confirm %1$s was added, so it was not pinned. Check Game shortcuts in Goldenage, and add it again if it is not there.</string>
+    <string name="shortcuts_unconfirmed">Goldenage could not confirm that change was kept. The list below shows your game shortcuts as they are now; change one again if it is not as you left it.</string>
+    <string name="shortcuts_pin_title">Add shortcut to Goldenage?</string>
+    <string name="shortcuts_pin_message">%1$s wants to add the shortcut \"%2$s\" to Goldenage.</string>
+    <string name="shortcuts_pin_source">App package: %1$s. Only allow shortcuts from apps you trust.</string>
+    <string name="shortcuts_pin_allow">Add shortcut</string>
+    <string name="shortcuts_pin_decline">Cancel</string>
+    <string name="shortcuts_pin_saving">Adding shortcut…</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="storage275_allow_access">Allow shared storage access</string>
+    <string name="storage275_access_note">Browse GoldenAge folders and folders you have authorized. Connect a USB drive or SD card before choosing its game folder. To browse shared storage, allow access in Android settings.</string>
+</resources>

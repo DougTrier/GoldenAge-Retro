@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Shared TV/handheld eligibility (baseline269): neither TV nor a touchscreen is mandatory. -->
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Wi-Fi is optional: an Ethernet-only TV still installs Goldenage (Share Goldenage's hotspot, baseline 1070). -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- Push-to-talk voice search while the talk control is held (INV-161), BBS voice messages and greetings while one is
+         recorded, and a game's sound in a screen recording (Android's playback capture); see config/manifest-surface.json. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A user-started scan continues while a game is in front, under an ongoing notification named for Goldenage Retro
+         (IMPLEMENTATION-BASELINE-38; Doug approved all three on 2026-09-26, recorded in config/manifest-surface.json). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The network, added with its first user, ScreenScraper (IMP-09.06; OPEN-DECISIONS 1h, Doug 2026-09-25 "Network and
+         internet is always available", and 2026-09-28). Everything that worked offline still does (INV-47). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Explicit BBS calls and receiving on Android 17+ (INV-328; Doug approved IMP-25.10). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Share Goldenage's hotspot when there is no Wi-Fi (IMP-32.17, baseline 1070): Android 13+'s local-only hotspot,
+         asked only at Make a hotspot and never used for location. Earlier Android needs location access for it, which
+         Goldenage never asks for; there the person turns on Android's own hotspot. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Optional internal browser on devices without SAF. User grants Android special access explicitly;
+         selected Library sources remain read-only and other apps' private directories are excluded. -->
+    <!-- The reviewed Play-policy diagnostic is filtered narrowly in app/lint.xml; runtime access checks remain. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Check for updates (IMP-17.04, IMPLEMENTATION-BASELINE-495; Doug 2026-09-24): hands this app's own signed release
+         to Android's installer, which asks the user to confirm every update. Never automatic (INV-138); reviewed in
+         config/manifest-surface.json. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Apps page Uninstall (IMP-07.07, baseline 590): asks Android's own confirmation; the person decides there. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Recording (IMP-24.01, baseline 601): the foreground service Android requires while a recording runs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Play from game details on another screen (INV-851, baseline 1161): brings the Library's own task to the front
+         before the game starts, without Android 11's recents route, which put Home over the details and removed them. -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <!-- Android 11+ package visibility: without this the platform speech recognizer cannot be found. -->
+    <queries>
+        <!-- Installed icon packs (baseline 651, INV-87): only packs that declare themselves to launchers are seen. -->
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" /></intent>
+        <intent><action android:name="android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION" /></intent>
+        <!-- Capability-first folder selection270: query just compatible tree-picker handlers. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
+        <!-- Android 11–14 share receiving asks the user to choose files in a system document picker. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- The Apps page (baseline 54; INV-191): apps with a launcher icon, the narrowest query that lists them; never
+             every installed package. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Apps recovery (baseline 258): discover only public Home handlers and Android's Home settings route. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.HOME_SETTINGS" />
+        </intent>
+        <!-- Apps page (IMP-07.07, baseline 590): Android's own uninstall confirmation. -->
+        <intent>
+            <action android:name="android.intent.action.DELETE" />
+            <data android:scheme="package" />
+        </intent>
+        <!-- Apps page (IMP-07.07, baseline 590): the installed store's app page, where an update is offered. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
+        <!-- PC and Steam (IMP-26.05, baseline 589): only an app that opens steam:// links, never every package. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="steam" />
+        </intent>
+        <!-- Game shortcut providers (IMP-30.03, baseline 607): only these apps' shortcuts are listed, never all packages. -->
+        <package android:name="com.limelight" />
+        <package android:name="com.limelight.root" />
+        <package android:name="app.gamenative" />
+        <package android:name="app.gamenative.gold" />
+        <package android:name="com.valvesoftware.steamlink" />
+        <package android:name="com.microsoft.xboxone.smartglass" />
+        <!-- Candidate launch routes (IMP-03.15 to IMP-03.19, baseline 598): only these emulators, never all packages. -->
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="me.magnum.melonds" />
+        <package android:name="org.vita3k.emulator" />
+        <package android:name="org.devmiyax.yabasanshioro2.pro" />
+        <package android:name="dev.eden.eden_emulator" />
+        <!-- A platform's own apps (IMP-32.10, baseline 1090): only apps that say they open a file, never all packages. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <!-- Launch routes (IMPLEMENTATION-BASELINE-52): only the emulators the launcher can hand a game to, never all packages. -->
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="com.dsemu.drastic" />
+        <package android:name="org.mupen64plusae.v3.fzurita" />
+        <package android:name="org.yuzu.yuzu_emu" />
+        <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="com.armsx2" />
+        <package android:name="io.recompiled.redream" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.dolphinemu.handheld" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch.ra32" />
+    </queries>
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:banner="@drawable/tv_banner"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Goldenage"
+        android:usesCleartextTraffic="false">
+        <service android:name=".ScanService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <!-- Recording (IMP-24.01, baseline 601): only with Android's consent for each session; not exported. -->
+        <service android:name=".capture.CaptureService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+        <!-- File Transfer (IMP-16, baseline 604): receiving open behind a game only while the person chose it. -->
+        <service android:name=".transfer.TransferService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <!-- Share Goldenage's nearby page (IMP-32.17, baseline 1063): open only while the person keeps it, with Stop. -->
+        <service android:name=".share.NearbyService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <!-- The nearby page's last step (IMP-32.17, baseline 1069): opens the new copy to tell the sharing device it is
+             installed. Only goldenage-share://report; the link is checked and nothing is sent without the person's yes. -->
+        <activity android:name=".share.ShareReportActivity" android:exported="true" android:excludeFromRecents="true"
+            android:label="@string/share1069_title">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="goldenage-share" android:host="report" />
+            </intent-filter>
+        </activity>
+        <!-- An app's request to pin a game shortcut to the Home app (IMP-30.03, baseline 607): Android's documented
+             CONFIRM_PIN_SHORTCUT; only a genuine request from LauncherApps.getPinItemRequest is accepted. -->
+        <activity android:name=".shortcuts.PinShortcutActivity" android:exported="true" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|uiMode|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+        <!-- Files shared from other apps (IMP-16.06, baseline 605): copied as new files into Download/Goldenage/Received. -->
+        <activity android:name=".transfer.ShareReceiveActivity" android:exported="true" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|uiMode|navigation"
+            android:label="@string/share_label" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <!-- Record and Go live tiles (IMP-24.03, baseline 603): only the system's Quick Settings may bind them. -->
+        <service android:name=".capture.RecordTileService" android:exported="true"
+            android:icon="@android:drawable/presence_video_online" android:label="@string/capture_record"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".capture.GoLiveTileService" android:exported="true"
+            android:icon="@android:drawable/presence_video_busy" android:label="@string/stream_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <!-- Android's recording consent for a tile's start; not exported, opened only by the tiles' own PendingIntents. -->
+        <activity android:name=".capture.CaptureConsentActivity" android:exported="false"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Android installer's answer for an update session this app committed (baseline 495): not exported, no filter. -->
+        <receiver android:name=".update.UpdateResultReceiver" android:exported="false" />
+        <!-- Ephemeral same-process rendering lease only; no game/launch commands or exported entry. -->
+        <activity android:name=".CompanionActivity" android:exported="false" android:taskAffinity=""
+            android:excludeFromRecents="true" android:resizeableActivity="true" />
+        <!-- Share Goldenage (IMP-32.17, baseline 1062): this app's own installed file, read-only, to the app the person
+             picks in Android's share menu; not exported, reached only through a one-time read grant. -->
+        <provider android:name=".share.AppPackageProvider" android:authorities="com.goldenageretro.launcher.apppackage"
+            android:exported="false" android:grantUriPermissions="true" />
+        <!-- Network shares (IMP-31.05): registers the app's SMB client as the owned folders' share backend at process
+             start; it answers nothing itself. -->
+        <provider android:name=".smb.SmbShareRegistration" android:authorities="com.goldenageretro.launcher.smbregistration"
+            android:exported="false" />
+        <!-- Own-UID browser/scanner only. Emulators receive scoped, read-only per-file URI grants. -->
+        <provider android:name="com.goldenageretro.persistence.OwnedGameDocumentsProvider"
+            android:authorities="com.goldenageretro.launcher.ownedfolders"
+            android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Stable Home entry272. Android/user selection owns the role; installation never selects it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- The same entry and navigation-only incoming intent (IMP-17.03), visible in Android TV's app row. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".scrape.ScreenScraperRequestService" android:exported="false" android:process=":screenscraper" />
+    </application>
+</manifest>

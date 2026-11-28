@@ -1,0 +1,281 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.apps
+
+import com.goldenageretro.launcher.storage.BoundedRead
+import com.goldenageretro.launcher.storage.ListEdit
+import com.goldenageretro.launcher.storage.StoredList
+import com.goldenageretro.launcher.storage.StoredListFile
+import com.goldenageretro.launcher.themedSurface
+import com.goldenageretro.launcher.backup.BackupFileWrites
+import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.goldenageretro.launcher.Action
+import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.ink
+import com.goldenageretro.persistence.KeptAtomicFile
+import com.goldenageretro.persistence.NativeGameSync
+import com.goldenageretro.persistence.NativeGameSyncResult
+import com.goldenageretro.persistence.providers.AndroidGameInventory
+import com.goldenageretro.persistence.providers.AndroidGameLocator
+import com.goldenageretro.persistence.providers.leavingOut
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/**
+ * The apps a person added to the Library by hand (IMP-07.07 slice 4; INV-503): package and profile, one per line, kept
+ * in one small file replaced whole, so the choice is durable as soon as it is pressed. Re-reading installed apps never
+ * changes it; removing one leaves the app installed and its Goldenage history as it was. Game-tagged apps are not kept
+ * here: they leave the Library through Hide. Kept as a [StoredListFile] (INV-854; the pre-audit sweep before Codex's
+ * fourteenth re-audit): a file that is there but cannot be read, or a line that cannot, is unreadable and never written
+ * over, so one Add or Remove never forgets every other app added by hand.
+ */
+internal class AndroidGameChoices(context: Context) {
+    private val file = KeptAtomicFile(File(context.applicationContext.filesDir, "android-games-added"))
+    private val list = StoredListFile(LOCK, { BoundedRead.atomic(file, MAX_BYTES) },
+        { BoundedRead.replaceChecked(file, it, MAX_BYTES) }, ::decode) { rows ->
+        rows.joinToString("\n") { "${it.first}|${it.second}" }.toByteArray(Charsets.UTF_8)
+    }
+
+    /** The apps added by hand that can be read; none when the file cannot be read. */
+    fun added(): Set<Pair<String, Long>> = list.read().rows.toSet()
+
+    /** What the file holds, unreadable included, for a backup that must not record an unreadable list as none. */
+    fun stored(): StoredList<Pair<String, Long>> = list.read()
+
+    /** Adds or removes [packageName] in profile [userSerial]; true once the whole file is replaced on disk. */
+    fun set(packageName: String, userSerial: Long, add: Boolean): Boolean =
+        BackupFileWrites.changing {
+            list.edit { rows ->
+                val now = rows.toSet()
+                (if (add) now + (packageName to userSerial) else now - (packageName to userSerial)).toList()
+            } == ListEdit.SAVED
+        }
+
+    private companion object {
+        val LOCK = Any()
+        const val MAX_BYTES = 1 shl 20
+
+        /** Every line "package|profile"; one that is not makes the whole file unreadable. */
+        fun decode(bytes: ByteArray): List<Pair<String, Long>> =
+            String(bytes, Charsets.UTF_8).lines().filter { it.isNotEmpty() }.map { line ->
+                val bar = line.lastIndexOf('|')
+                val serial = if (bar <= 0) null else line.substring(bar + 1).toLongOrNull()
+                serial?.let { line.substring(0, bar) to it } ?: throw IOException("not an added app")
+            }
+    }
+}
+
+/** One installed Android game as the Android view lists it. */
+internal data class AndroidGameRow(val title: String, val locator: AndroidGameLocator)
+
+/**
+ * The installed Android games: game-tagged apps and the ones added by hand, read through the one Android source, then
+ * brought into the provider store so they join the unified Library as it grows (slice 1). A partial read lists what it
+ * read; nothing is ever removed by a read (INV-504). Blocking; call it off the main thread.
+ */
+internal object AndroidGameList {
+    suspend fun read(context: Context): List<AndroidGameRow> = read(context, sync = true)
+
+    private suspend fun read(context: Context, sync: Boolean): List<AndroidGameRow> {
+        // Emulators tag themselves as games but open games rather than being one (found on the Odin, October 14:
+        // AetherSX2, ARMSX2, Dolphin and DraStic listed as Android games). They are left out before anything is admitted
+        // or listed; one added by hand stays (baseline 615).
+        val inventory = NativeAndroidGames(context).read()
+            .leavingOut(emulatorPackages(context), AndroidGameChoices(context).added())
+        val groups = when (inventory) {
+            AndroidGameInventory.Unavailable -> return emptyList()
+            is AndroidGameInventory.Complete -> inventory.catalog.groups
+            is AndroidGameInventory.Partial -> inventory.catalog.groups
+        }
+        if (sync) try {
+            val synced = NativeGameSync.open(context).sync(inventory)
+            // Games newly admitted join the unified index now, not at the next scan, and once a run for games admitted
+            // before this run (docs/plans/UNIFIED-LIBRARY-UI.md); on its own job, so the list is never held up by it.
+            if (synced is NativeGameSyncResult.Done && (synced.imported > 0 || !refreshedThisRun.get())) {
+                refreshUnified(context.applicationContext)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
+            // The store's copy catches up on the next read; the list below is Android's own answer.
+        }
+        return groups.mapNotNull { group -> group.targets.firstOrNull()?.let { AndroidGameRow(group.observedTitle, it) } }
+            .sortedBy { it.title.lowercase() }
+    }
+
+    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val refreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * One unified refresh at a time; a failed one is left for the next scan, which publishes the index anyway. The
+     * Library's kept lists (shortcuts, Steam) use it too after a new admission.
+     */
+    internal fun refreshUnified(context: Context) {
+        if (!refreshing.compareAndSet(false, true)) return
+        refreshScope.launch {
+            try {
+                val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(context, unifiedLeftOut(context))
+                if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) refreshedThisRun.set(true)
+                notePublished(outcome)
+            }
+            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            finally { refreshing.set(false) }
+        }
+    }
+
+    private val refreshedThisRun = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * How many times this process has published the unified index (INV-747): the open Library reloads on each, since its
+     * change watch reads only the scanned library's clocks (the Thor, 2026-11-03: Find games' titles waited for a restart).
+     */
+    private val published = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val unifiedPublished: kotlinx.coroutines.flow.StateFlow<Long> get() = published
+
+    internal fun notePublished(outcome: com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome) {
+        if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) published.value++
+    }
+
+    @Volatile private var emulatorList: Set<String>? = null
+
+    /**
+     * What the unified Library leaves out (INV-540): the same emulators the sync leaves out, so ones admitted before
+     * the list, or listed by a later update, never become cards; one the person added stays.
+     */
+    internal fun unifiedLeftOut(context: Context): com.goldenageretro.persistence.UnifiedLibraryLeftOut {
+        val app = context.applicationContext
+        return com.goldenageretro.persistence.UnifiedLibraryLeftOut.listed(emulatorPackages(app)) {
+            AndroidGameChoices(app).added()
+        }
+    }
+
+    /** Goldenage's own route packages and the bundled emulator list (assets/emulator-packages.txt, baseline 615). */
+    internal fun emulatorPackages(context: Context): Set<String> = emulatorList ?: run {
+        val bundled = try {
+            context.assets.open(EMULATOR_LIST).bufferedReader().useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+            }
+        } catch (_: IOException) { emptySet() }
+        val routes = (com.goldenageretro.launcher.launch.EmulatorRoutes.ALL +
+            com.goldenageretro.launcher.launch.EmulatorRoutes.CANDIDATES).map { it.packageName }
+        (bundled + routes).also { emulatorList = it }
+    }
+
+    private const val EMULATOR_LIST = "emulator-packages.txt"
+}
+
+/**
+ * Android in the Library (IMP-07.07 slice 2): the installed Android games, each with its own launcher icon until
+ * artwork is added (INV-502), started only from a press while Goldenage is in front through the exact component and
+ * profile (INV-501). A refusal is said on the row's line, never claimed as playing.
+ */
+@Composable
+internal fun AndroidGamesPanel(theme: Theme, onClose: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val icons = remember { AndroidGameIcons(context) }
+    val starts = remember { AndroidGameStarts(PlatformAndroidGameStartPort(context)) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
+    var games by remember { mutableStateOf<List<AndroidGameRow>?>(null) }
+    var status by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        games = withContext(Dispatchers.IO) {
+            try { AndroidGameList.read(context) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
+        }
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.widthIn(max = 640.dp).padding(16.dp)
+            .themedSurface(theme)
+            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
+            .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Copy(stringResource(R.string.android_games_title), theme, MetricRole.TITLE, ColorRole.ACCENT) }
+                Action(stringResource(R.string.reel_close), theme, compact = true, action = onClose)
+            }
+            status?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when (val list = games) {
+                    null -> Copy(stringResource(R.string.android_games_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    else -> if (list.isEmpty()) Copy(stringResource(R.string.android_games_empty), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    else list.forEach { game ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AndroidGameIcon(icons, game.locator)
+                            Action(game.title, theme, Modifier.weight(1f)) {
+                                status = when (val started = starts.start(game.locator)) {
+                                    AndroidGameStart.HandoffSent -> { onClose(); null }
+                                    is AndroidGameStart.Refused -> refusalText(started.reason)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The app's own icon at the row's size, read off the main thread; nothing shown while it loads or when it fails. */
+@Composable
+private fun AndroidGameIcon(icons: AndroidGameIcons, locator: AndroidGameLocator) {
+    val sizePx = with(LocalDensity.current) { ICON.dp.roundToPx() }
+    val look by com.goldenageretro.launcher.appearance.Appearance.shown.collectAsState()
+    val iconChanges by com.goldenageretro.launcher.appearance.IconPacks.changes.collectAsState()
+    val bitmap by produceState<android.graphics.Bitmap?>(null, locator, sizePx, look.iconDependency, iconChanges) {
+        value = null
+        value = withContext(Dispatchers.IO) { icons.icon(locator, sizePx) }
+    }
+    bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(ICON.dp)) }
+}
+
+internal fun refusalText(reason: AndroidGameRefusal): Int = when (reason) {
+    AndroidGameRefusal.NOT_IN_FRONT -> R.string.android_games_not_in_front
+    AndroidGameRefusal.UNAVAILABLE -> R.string.android_games_unavailable
+    AndroidGameRefusal.NOT_ALLOWED -> R.string.android_games_not_allowed
+    AndroidGameRefusal.FAILED -> R.string.android_games_failed
+}
+
+private const val ICON = 40

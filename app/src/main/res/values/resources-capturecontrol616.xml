@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- IMP-24.03 (baseline 616): the lower-screen capture control. -->
+<resources>
+    <string name="capture_control_record">● Record</string>
+    <string name="capture_control_stop">■ Stop</string>
+    <string name="capture_control_move">Move the recording control</string>
+    <string name="capture_control_moving">Moving: use the D-pad, then A to finish</string>
+    <string name="capture_control_title">Recording control on the other screen</string>
+    <string name="capture_control_line">On two screens, a Record and Stop control can sit on the screen that is not showing the game, so it never covers a game or takes its touches. Move it by its handle, or press the handle and use the D-pad. Stop is also always in the notification and Quick actions.</string>
+    <string name="capture_control_while">While recording</string>
+    <string name="capture_control_always">Always</string>
+    <string name="capture_control_hidden">Hidden</string>
+    <string name="capture_control_reset">Return it to its place</string>
+    <string name="capture_control_reset_done">The control is back in its corner.</string>
+    <string name="capture_control_not_saved">That could not be kept. Try again.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="settings882_library">Library and files</string>
+    <string name="settings882_device">Device and controls</string>
+    <string name="settings882_look">Theming and panels</string>
+    <string name="settings882_online">Online services</string>
+    <string name="settings882_tools">Tools and transfer</string>
+    <string name="settings882_maintenance">App maintenance</string>
+</resources>

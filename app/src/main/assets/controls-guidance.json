@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "emulators": [
+    {
+      "packages": ["com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32"],
+      "name": "RetroArch",
+      "checkedVersion": null,
+      "game": "While the game runs, open the Quick Menu, then Controls, Manage Remap Files, Save Game Remap File.",
+      "system": "In the same menu, Save Content Directory Remap File applies to every game in this game's folder; Save Core Remap File to every game of this core.",
+      "everything": "Settings, Input, RetroPad Binds sets the controls for every game.",
+      "importNote": "RetroArch reads remap files from its remaps folder by itself; copy a kit there with a file manager when RetroArch uses a folder you can reach.",
+      "source": "https://docs.libretro.com/guides/overrides/"
+    },
+    {
+      "packages": ["org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"],
+      "name": "PPSSPP",
+      "checkedVersion": null,
+      "game": "On the game's icon choose Game settings, then Create game config; its Controls then apply to this game only.",
+      "system": "Settings, Controls, Control mapping sets the controls for every game.",
+      "everything": "",
+      "importNote": "PPSSPP keeps one mapping file, PSP/SYSTEM/controls.ini. Importing a kit means replacing that file, so keep a copy of your own first.",
+      "source": "https://www.ppsspp.org/docs/settings/controls/"
+    },
+    {
+      "packages": ["com.github.stenzek.duckstation"],
+      "name": "DuckStation",
+      "checkedVersion": null,
+      "game": "Long-press the game in DuckStation's list and open Game Properties; its controller settings apply to this game only.",
+      "system": "Settings, Controllers sets the controls for every game.",
+      "everything": "",
+      "importNote": "",
+      "source": "https://www.duckstation.org/"
+    },
+    {
+      "packages": ["org.dolphinemu.dolphinemu", "org.dolphinemu.handheld"],
+      "name": "Dolphin",
+      "checkedVersion": null,
+      "game": "Long-press the game, open Game Settings, and choose a controller profile for this game.",
+      "system": "Settings, GameCube Input or Wii Input sets the controls for every game; save them there as a profile.",
+      "everything": "",
+      "importNote": "Dolphin loads controller profiles from its Config/Profiles folder with its own Load button.",
+      "source": "https://wiki.dolphin-emu.org/index.php?title=Controller_Profiles"
+    }
+  ]
+}

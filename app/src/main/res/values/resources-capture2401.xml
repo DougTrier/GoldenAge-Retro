@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-24.01, IMP-24.03 to IMP-24.05: local recording and the recordings view. -->
+    <string name="capture_title">Recordings</string>
+    <string name="capture_tile_line">Record your games and share the clips</string>
+    <string name="capture_subtitle">Android asks each time before recording starts. Only the game\'s screen is recorded; the second screen never is. Clips are saved to Movies, Goldenage.</string>
+    <string name="capture_channel">Recording</string>
+    <string name="capture_record">Record</string>
+    <string name="capture_stop">Stop recording</string>
+    <string name="capture_idle">Not recording.</string>
+    <string name="capture_starting">Starting…</string>
+    <string name="capture_recording">Recording the screen.</string>
+    <string name="capture_recording_audio">Recording the screen and sound.</string>
+    <string name="capture_finishing">Finishing the clip…</string>
+    <string name="capture_recovering">Recovering the interrupted recording…</string>
+    <string name="capture_recovered">Recovered the interrupted recording. Its last unfinished portion may be missing.</string>
+    <string name="capture_recovered_extent">Recovered %1$s of the interrupted recording. Its last unfinished portion may be missing.</string>
+    <string name="capture_recovery_failed">The recording was interrupted. Its recovery data has been kept, but the clip could not be recovered. Check free space and try again.</string>
+    <string name="capture_recovery_retry">Try recovery again</string>
+    <string name="capture_recovery_dismiss">Dismiss notice</string>
+    <string name="capture_saved">Saved to Movies, Goldenage.</string>
+    <string name="capture_no_space">Stopped because storage is nearly full. What was recorded is saved.</string>
+    <string name="capture_revoked">Recording ended because Android stopped it.</string>
+    <string name="capture_encoder_failed">Recording stopped because the device\'s encoder failed.</string>
+    <string name="capture_storage_failed">The clip could not be saved.</string>
+    <string name="capture_nothing">Nothing was recorded, so no clip was kept.</string>
+    <string name="capture_declined">Recording was not allowed, so nothing started.</string>
+    <string name="capture_request_expired">The capture request was interrupted. Nothing started. Try again.</string>
+    <string name="capture_unavailable">This device cannot record its screen.</string>
+    <string name="capture_frame_rate">Frame rate</string>
+    <string name="capture_fps">%1$d fps</string>
+    <string name="capture_rate_line">30 is the default. A rate this device cannot record at this screen size is not used.</string>
+    <string name="capture_rate_unsupported">This device cannot record at that frame rate.</string>
+    <string name="capture_audio">Game sound</string>
+    <string name="capture_audio_line">Records the game\'s own sound when the game allows it. The microphone is never used.</string>
+    <string name="capture_audio_denied">Without that permission, recordings have no sound.</string>
+    <string name="capture_clips">Your clips</string>
+    <string name="capture_no_clips">No clips yet.</string>
+    <string name="capture_clip_line">%1$s · %2$s · %3$s</string>
+    <string name="capture_play">Play</string>
+    <string name="capture_share">Share</string>
+    <string name="capture_delete">Delete</string>
+    <string name="capture_dot">Record or go live</string>
+    <string name="capture_go_live_short">Go live</string>
+    <string name="capture_deleted">Clip deleted.</string>
+    <string name="capture_delete_failed">This clip could not be deleted here. It may already be gone; choose Refresh.</string>
+    <string name="capture_refresh">Refresh</string>
+    <string name="capture_no_player">No app here can play this clip.</string>
+    <string name="capture_no_share">No app here can receive this clip.</string>
+    <string-array name="navigation_aliases_capture_2401">
+        <item>Recordings</item>
+        <item>Record</item>
+        <item>Capture</item>
+        <item>Clips</item>
+    </string-array>
+</resources>

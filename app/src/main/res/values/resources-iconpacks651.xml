@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 651: installed icon packs for app icons (INV-87) and moving background pictures (INV-85). -->
+    <string name="look_icon_packs">App icons</string>
+    <string name="look_icon_packs_line">Choose an installed icon pack for the apps and games Goldenage shows. Apps the pack doesn\'t draw keep their own icon.</string>
+    <string name="look_icon_pack_identity">%1$s (%2$s)</string>
+    <string name="look_icon_pack_none">Apps\' own icons</string>
+    <string name="look_icon_packs_empty">No icon packs are installed.</string>
+    <string name="look_icon_pack_missing">The icon pack %1$s isn\'t installed, so apps show their own icons.</string>
+    <string name="look_animated_line">A moving GIF or WebP plays while this screen is shown, and stays still when Android\'s Reduce motion is on.</string>
+    <string name="app_icon_own">Use this app\'s own icon</string>
+    <string name="app_icon_pack">Use the icon pack\'s icon</string>
+    <string name="app_icon_pending">Keeping your icon choice…</string>
+    <string name="app_icon_not_saved">Your icon choice could not be confirmed. Try again to keep this choice.</string>
+    <string name="app_icon_retry">Try again: %1$s</string>
+    <string name="app_icon_read_retry1001">Read icon choice again</string>
+    <string name="app_icon_confirm_recovered1001">Keep recovered choice: %1$s</string>
+    <string name="app_icon_keep_current1001">Keep current icon; discard unfinished request</string>
+    <string name="app_icon_value_own1001">Original app icon</string>
+    <string name="app_icon_value_pack1001">Icon pack</string>
+    <string name="app_icon_value_unknown1001">Could not read current choice</string>
+    <string name="app_icon_current1001">Current icon: %1$s</string>
+    <string name="app_icon_recovered1001">An unfinished icon choice was found. Review it before continuing. Nothing has been retried.</string>
+    <string name="app_icon_read_unavailable1001">The current icon choice could not be read.</string>
+    <string name="app_icon_request_unreadable1001">The unfinished request could not be read. Try reading again, or keep the current icon and preserve the unfinished files.</string>
+    <string name="app_icon_retirement_failed1001">Your icon choice is kept, but its unfinished request could not be cleared. Try again to finish.</string>
+    <string name="app_icon_unretained1001">The unfinished choice could not be kept for a restart. Try again before closing the app.</string>
+    <string name="app_icon_busy1001">Icon choices are busy. Try again shortly.</string>
+</resources>

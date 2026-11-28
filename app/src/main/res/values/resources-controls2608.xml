@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-26.08: Controls for this game, and button mapping kits. -->
+    <string name="controls_open">Controls</string>
+    <string name="controls_title">Controls for this game</string>
+    <string name="controls_reading">Finding this game\'s emulator…</string>
+    <string name="controls_no_route">Choose an emulator with Play with first; its own settings hold this game\'s controls.</string>
+    <string name="controls_no_guide">This emulator sets its controls in its own settings. Goldenage has no guide for it yet.</string>
+    <string name="controls_checked">Checked with version %1$s.</string>
+    <string name="controls_not_checked_version">Not checked for this version (%1$s installed). The menus may differ.</string>
+    <string name="controls_not_checked">Not checked for this version. The menus may differ.</string>
+    <string name="controls_this_game">This game only</string>
+    <string name="controls_this_system">This system</string>
+    <string name="controls_every_game">Every game</string>
+    <string name="controls_kit_ready">A button mapping for %1$s on this device is ready. Save it, then import it in the emulator.</string>
+    <string name="controls_save_kit">Save mapping kit (checked with %1$s)</string>
+    <string name="controls_kit_saved">Saved to Download, Goldenage, Button mappings.</string>
+    <string name="controls_kit_not_saved">The mapping kit could not be saved.</string>
+    <string name="controls_kit_dismiss">Got it</string>
+</resources>

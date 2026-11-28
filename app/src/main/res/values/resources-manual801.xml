@@ -1,0 +1,13 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="manual801_no_specific_help">No specific help for this setting.</string>
+    <string name="manual801_related_copies">Related help: Copies of network games</string>
+</resources>

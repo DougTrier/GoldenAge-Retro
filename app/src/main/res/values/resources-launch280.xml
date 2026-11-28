@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="launch280_core_missing">RetroArch is installed, but it has no core for this game. In RetroArch, open Online Updater, then Core Downloader, and install a core for this system. Then press Play again.</string>
+    <!-- INV-842: the system and the missing core are named; Online Updater › Core Downloader is in RetroArch's Play Store and website builds alike. -->
+    <string name="launch1154_core_missing">RetroArch has no core for %1$s games (%2$s is not installed). In RetroArch, open Online Updater, then Core Downloader, and install a %1$s core. Then press Play again.</string>
+    <string name="launch280_core_unknown">RetroArch is installed, but its core installation could not be verified. GoldenAge needs Android-authorized access to the installed cores before handing off this game. Touch and hold the game, choose Play with, then Verify cores.</string>
+</resources>

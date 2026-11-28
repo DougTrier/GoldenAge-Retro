@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "component": ":core:sqlite",
+  "sqlite_version": "3.53.4",
+  "source_id": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+  "androidx_driver_version": "2.7.1",
+  "androidx_commit": "7bbade5b385ef86084f186d9ec7874cd27316545",
+  "ndk": "30.0.16248370",
+  "minimum_api": 30,
+  "files": [
+    {
+      "path": "core/sqlite/upstream/androidx/BundledSQLite.jvmAndAndroid.kt",
+      "sha256": "47d3e37c6864ab9696f05c32708e03a6b451e810aab0cdee867ec67819d31f8e",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/BundledSQLiteConnection.jvmAndAndroid.kt",
+      "sha256": "254e5b7ac7738ad486619ca7eefe911228e8a8fdff624f2b36d68d111bcab1d7",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/BundledSQLiteDriver.jvmAndAndroid.kt",
+      "sha256": "6e0456ceae39af54a20f7e88445edf0e9402c47686001d7177c7dce528317bda",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/BundledSQLiteStatement.jvmAndAndroid.kt",
+      "sha256": "02a0e54a5118f91b26499750a0eb9dc2cfb521a76c28a6215992354fe98fbe72",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/NativeLibraryLoader.android.kt",
+      "sha256": "102739d65bc2aa9f39633e31dae96fd45a1e0a2f82daa8bba1c4f9721f17115c",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/BundledSQLite.kt",
+      "sha256": "fca33d39e7e1cd96d51bda3eb64ee6e9b1183cbe1da802507660a3632f3d2466",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/FastNative.android.kt",
+      "sha256": "e835fc640017a53bb88139cab09b52b26f09eee89a3c071bae5e69262bb29020",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/rules.keep",
+      "sha256": "295f55543f0c9b958c870aa4c94ceb936f0b3ed9c967f42b8973dc0c5676f29c",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/sqlite_bindings.cpp",
+      "sha256": "f9f4747111a6635dffd5991126247ca0f2f6c851de1eaf4add3866a0518ac2e0",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX published2.7.1/source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/LICENSE.txt",
+      "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX published2.7.1/source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/androidx/sqlite-bundled-android-2.7.1.pom",
+      "sha256": "60dc211b19abb1cb9d3212c1f914b0100a8012b7204fb8c8190756c90b921a2d",
+      "licence": "Apache-2.0",
+      "origin": "AndroidX published2.7.1/source commit7bbade5b385ef86084f186d9ec7874cd27316545"
+    },
+    {
+      "path": "core/sqlite/upstream/sqlite/sqlite3.c",
+      "sha256": "b1dd5d74ec7f29055a6684fa06fb3c2f6821c87dd38f9a458dfd2e8a1db28189",
+      "licence": "Public domain",
+      "origin": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+    },
+    {
+      "path": "core/sqlite/upstream/sqlite/sqlite3.h",
+      "sha256": "919e7f2e8ed1d8f56ac17b412b8971c76aa5d1a879752cc6058f75e7d5910e1d",
+      "licence": "Public domain",
+      "origin": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+    },
+    {
+      "path": "core/sqlite/upstream/sqlite/sqlite3ext.h",
+      "sha256": "ac9645e5c9ff0cf176efdd6e75cb5e98f46295d38e02db5c4d208826a39ab4be",
+      "licence": "Public domain",
+      "origin": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+    }
+  ],
+  "licence_evidence": [
+    "Exact AndroidX repository Apache LICENSE/published2.7.1 POM",
+    "https://www.sqlite.org/copyright.html"
+  ],
+  "modifications": "None to raw files. Listed Android-only expect/actual adaptation and three failed-open closes happen only in generated build inputs, with notices retained."
+}

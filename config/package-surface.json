@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "comment": "The reviewed contents of the shipping package, as they appear in the built release APK rather than in source. Two properties are held here. First, no private symbol artifact may be packaged: R8 produces mapping.txt, seeds.txt and usage.txt, which deobfuscate the shipped code, and they must be retained beside the build and never inside it. Second, every bundled native library is listed with the symbol state it was reviewed with, so a library that arrives unstripped, or one that appears at all, fails rather than passes quietly. A .debug_* section is refused outright. A retained .symtab is recorded per library and compared, because it is a third-party packaging choice this project observes rather than sets. Doug or a reviewer adds an entry deliberately; no tool may add one.",
+  "release_apk": "app/build/outputs/apk/release/app-release-unsigned.apk",
+  "retained_outside_package": [
+    "app/build/outputs/mapping/release/mapping.txt",
+    "app/build/outputs/mapping/release/seeds.txt",
+    "app/build/outputs/mapping/release/usage.txt"
+  ],
+  "native_libraries": [
+    {
+      "name": "libandroidx.graphics.path.so",
+      "symtab": false,
+      "reason": "Bundled by androidx.graphics:graphics-path. Arrives stripped of both debug sections and its symbol table."
+    },
+    {
+      "name": "libsqliteJni.so",
+      "symtab": false,
+      "reason": "Source-derived :core:sqlite, pinned SQLite3.53.4/AndroidX2.7.1. All four compiled distributable copies are deliberately stripped; full symbol files remain outside packaging. Source/build/resolved-AAR/native hashes are verified separately. This143 reviewed packaging choice requires qualification on the resulting release candidate; historical stock2.7.1 payloads retained .symtab and do not qualify the replacement."
+    }
+  ],
+  "expected_abis": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86",
+    "x86_64"
+  ]
+}

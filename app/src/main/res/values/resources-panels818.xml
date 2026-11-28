@@ -1,0 +1,15 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="panels818_reading">Reading your panel choices…</string>
+    <string name="panels818_unreadable">Your panel choices could not be read. Nothing was replaced.</string>
+    <string name="panels818_conflict">Panel choices changed elsewhere. Use saved to review the current choices.</string>
+    <string name="panels818_saved">Last kept panels: %1$s.</string>
+    <string name="panels818_none">None</string>
+</resources>

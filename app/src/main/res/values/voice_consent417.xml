@@ -1,0 +1,12 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="voice417_remembering">Remembering your approval…</string>
+    <string name="voice417_remember_failed">Your speech-service approval could not be remembered. Please try again.</string>
+</resources>

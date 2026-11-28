@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- A password field on a device that will not hide the screen from captures (baseline 674). -->
+<resources>
+    <string name="secret_window_refused">This device does not hide this page from screenshots or screen recordings. Before you type a password or key, make sure nothing is recording.</string>
+    <!-- INV-760: a hidden password or key is shown only on request, to check what was typed. -->
+    <string name="secret_show">Show</string>
+    <string name="secret_hide">Hide</string>
+</resources>

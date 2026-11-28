@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-26.04: Random game, the four-reel slot machine (LAUNCHER-PARITY-DECISIONS section 5). -->
+    <string name="reel_title">Random game</string>
+    <string name="reel_reading">Reading your library…</string>
+    <string name="reel_empty">There are no games to choose from yet.</string>
+    <!-- INV-887: the library could not be read whole; Spin reads it again. -->
+    <string name="reel_unreadable">Your library can’t be read right now. Spin to try again.</string>
+    <!-- INV-889: no game that can start here has turned up yet, and some are still unasked. -->
+    <string name="reel_generation">Generation</string>
+    <string name="reel_platform">Platform</string>
+    <string name="reel_genre">Genre</string>
+    <string name="reel_game">Game</string>
+    <string name="reel_unknown_genre">Unknown genre</string>
+    <string name="reel_spin">Spin</string>
+    <string name="reel_play">Play</string>
+    <string name="reel_close">Close</string>
+    <string name="reel_needs_choice">This game asks which emulator to use. Open it in the Library to choose, then play.</string>
+    <string name="reel_gen_8bit">8-bit</string>
+    <string name="reel_gen_16bit">16-bit</string>
+    <string name="reel_gen_32bit">32/64-bit</string>
+    <string name="reel_gen_128bit">128-bit</string>
+    <string name="reel_gen_modern">Modern</string>
+    <string name="reel_gen_arcade">Arcade</string>
+    <string name="reel_gen_pc">PC</string>
+    <string name="reel_gen_other">Other</string>
+    <!-- Baseline 677: the slot-machine cabinet's words (Doug's target, October 15, 2026). -->
+    <string name="reel_motto">Play the past • Discover again • Always a win</string>
+    <string name="reel_side_spin">Spin</string>
+    <string name="reel_side_discover">Discover</string>
+    <string name="reel_side_play">Play</string>
+    <string name="reel_side_repeat">Repeat</string>
+    <string name="reel_belly_first">Nostalgia</string>
+    <string name="reel_belly_second">Jackpot</string>
+    <string name="reel_handle_plate">One more game</string>
+    <!-- Baseline 681: the Systems panel. -->
+    <string name="reels_systems">Systems</string>
+    <string name="reels_title">Systems on the reels</string>
+    <string name="reels_status_on">On the reels</string>
+    <string name="reels_status_no_emulator">No emulator for it on this device</string>
+    <string name="reels_status_retroarch">Unable to verify RetroArch core access</string>
+    <string name="reels_status_core">RetroArch\'s core for it isn\'t installed</string>
+    <!-- Baseline 682: each system's switch. -->
+    <string name="reels_status_switched_off">Switched off by you</string>
+    <string name="reels_switch_on">On</string>
+    <string name="reels_switch_off">Off</string>
+    <string name="reels_keeping">Keeping your switch…</string>
+    <string name="reels_failed">Your last switch wasn\'t kept.</string>
+    <string name="reels_failed_unknown">Your last switch may not have been kept.</string>
+    <string name="reels_failed_busy">Your last switch wasn\'t kept yet: the app was busy.</string>
+    <string name="reels_failed_conflict">Your switches were changed somewhere else. Use the saved ones, then switch again.</string>
+    <string name="reels_retry">Try again</string>
+    <string name="reels_use_saved">Use saved</string>
+    <string name="reels_switches_unreadable">Your switches can\'t be read right now, so every system stays on the reels.</string>
+    <string name="reel_all_off">Every system with games is switched off. Turn one on in Systems.</string>
+    <plurals name="reels_games">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <plurals name="reels_away">
+        <item quantity="one">%1$s not reachable now</item>
+        <item quantity="other">%1$s not reachable now</item>
+    </plurals>
+    <plurals name="reels_unsorted">
+        <item quantity="one">%1$s game still needs a system before it can be on the reels.</item>
+        <item quantity="other">%1$s games still need a system before they can be on the reels.</item>
+    </plurals>
+    <!-- WF-10: controller quick actions, opened with the Menu/Start control. -->
+    <string name="quick_title">Quick actions</string>
+    <string name="quick_voice">Voice search</string>
+    <string name="reel_all_excluded">All enabled systems are temporarily off the reels. Open Systems to see why and re-enable one.</string>
+    <string name="reels_status_no_route">No usable launch route configured</string>
+    <string name="reels_launch_no_route">%1$s has no usable launch route. Open Help &amp; Resources for setup guidance.</string>
+    <string name="reels_reenable">Re-enable on reels</string>
+    <string name="reels_clear_exclusion">Clear temporary exclusion</string>
+    <string name="reels_exclusions_unreadable">The temporary exclusions could not be checked or saved. Try again in Systems.</string>
+    <string name="reels_spin_again">Spin again</string>
+    <string name="reels_view_game">View game</string>
+</resources>

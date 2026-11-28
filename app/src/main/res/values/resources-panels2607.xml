@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-26.07: the launcher's own optional panels, shown at the top of the Library's platform list. -->
+    <string name="panels_title">Panels</string>
+    <string name="panels_tile_line">Continue playing, Recently added, clock and battery</string>
+    <string name="panels_subtitle">Choose what the Library shows above its platforms. Each one is off until you turn it on.</string>
+    <string name="panels_continue">Continue playing</string>
+    <string name="panels_added">Recently added</string>
+    <string name="panels_clock">Clock and battery</string>
+    <string name="panels_on">On</string>
+    <string name="panels_off">Off</string>
+    <string name="panels_not_saved">That change could not be saved. Try again.</string>
+    <string name="panels_clock_battery">%1$s · battery %2$d%%</string>
+    <string-array name="navigation_aliases_panels_2607">
+        <item>continue playing</item>
+        <item>recently added</item>
+        <item>clock</item>
+        <item>battery</item>
+    </string-array>
+</resources>

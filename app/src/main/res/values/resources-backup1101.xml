@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-11.01 to IMP-11.04: Settings, Backup. -->
+    <string name="backup_title">Backup</string>
+    <string name="backup_tile_line">Keep your setup safe, or move it to another device</string>
+    <string name="backup_subtitle">A backup holds your look, settings, Favorites, hidden games, collections, Android games, custom art source and the game details you edited by hand. It never holds your games, saves, BIOS, emulator settings, keys or passwords.</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_working">Working…</string>
+    <string name="backup_written">Backed up to Download, Goldenage, Backups. Items: %1$d.</string>
+    <string name="backup_not_written">The backup could not be written. Nothing was changed.</string>
+    <string name="backup_too_large_to_write">The backup would be too large for this device to open again, so it was not written. Nothing was changed. Removing some background pictures or overlays you chose in Appearance makes it smaller.</string>
+    <string name="backup_preview">Backup from %1$s (Goldenage %2$s)</string>
+    <string name="backup_preview_line">Nothing has changed yet. Choose what to restore; what you have now is backed up first.</string>
+    <string name="backup_folders">Game folders named in it: %1$d. Choose them again in Folders on this device.</string>
+    <string name="backup_restore_chosen">Restore chosen</string>
+    <string name="backup_no_recovery">A backup of what you have now could not be made, so nothing was restored.</string>
+    <string name="backup_no_recovery_too_large">A backup of what you have now would be too large for this device to open again, so nothing was restored and your last one is kept. Removing some background pictures or overlays you chose in Appearance makes it smaller.</string>
+    <string name="backup_results">Restored</string>
+    <string name="backup_result_line">%1$s: applied %2$d, not on this device %3$d, failed %4$d</string>
+    <plurals name="backup_collections_full">
+        <item quantity="one">%1$d collection was not added: Goldenage keeps at most %2$d collections.</item>
+        <item quantity="other">%1$d collections were not added: Goldenage keeps at most %2$d collections.</item>
+    </plurals>
+    <string name="backup_recovery_kept">What you had before was saved as a new backup in Download/Goldenage/Backups. Restore can open it.</string>
+    <string name="backup_section_appearance">Appearance</string>
+    <string name="backup_section_settings">Settings choices</string>
+    <string name="backup_section_favorites">Favorites</string>
+    <string name="backup_section_hidden">Hidden games</string>
+    <string name="backup_section_collections">Collections</string>
+    <string name="backup_section_android">Android games added by hand</string>
+    <string name="backup_section_custom">Custom art source</string>
+    <string name="backup_section_folders">Game folders</string>
+    <string name="backup_section_game_edits">Game details edited by hand</string>
+    <string name="backup_not_backup">That file is not a Goldenage backup. Nothing was changed.</string>
+    <string name="backup_newer">That backup needs a newer Goldenage. Nothing was changed.</string>
+    <string name="backup_damaged">That backup is damaged or incomplete. Nothing was changed.</string>
+    <string name="backup_too_large">That backup is larger than Goldenage reads. Nothing was changed.</string>
+    <string name="backup_unsafe">That backup contains paths Goldenage does not accept. Nothing was changed.</string>
+    <string-array name="navigation_aliases_backup_1101">
+        <item>Backup</item>
+        <item>Restore</item>
+        <item>Export settings</item>
+        <item>Move to new device</item>
+    </string-array>
+</resources>

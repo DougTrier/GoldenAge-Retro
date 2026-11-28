@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- IMP-32.08 launch animation (baseline 1085): Goldenage steps back and fades as the game opens over it. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="320"
+    android:interpolator="@android:interpolator/accelerate_cubic">
+    <scale android:fromXScale="1.0" android:toXScale="1.08" android:fromYScale="1.0" android:toYScale="1.08"
+        android:pivotX="50%" android:pivotY="50%" />
+    <alpha android:fromAlpha="1.0" android:toAlpha="0.0" />
+</set>

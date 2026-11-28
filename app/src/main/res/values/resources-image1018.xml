@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1018_scope">Cleanup checks only this record’s private temporary copy. Shared files and this history record are kept.</string>
+    <string name="image1018_clean">Clean verified temporary copy</string>
+    <string name="image1018_removed">Verified temporary copy removed. Shared files and history are kept.</string>
+    <string name="image1018_unfinished">Temporary cleanup unfinished. Any remaining private copy is kept for another attempt. Shared files and history are kept.</string>
+</resources>

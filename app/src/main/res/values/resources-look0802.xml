@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-08.02 to IMP-08.05: Settings, Appearance. -->
+    <string name="look_title">Theming</string>
+    <string name="look_tile_line">Buttons, cards, colours, shapes, sizes, words and background</string>
+    <string name="look_subtitle">Every change is kept as soon as you make it. Undo goes back one change; Reset this shows the theme\'s own value again.</string>
+    <string name="look_trying">Trying: %1$s. Keep it, or cancel to go back.</string>
+    <string name="look_keep">Keep</string>
+    <string name="look_cancel_trial">Cancel</string>
+    <string name="look_undo">Undo</string>
+    <string name="look_reset_all">Reset all</string>
+    <string name="look_reset_this">Reset this</string>
+    <string name="look_refused">Not used, so the theme\'s own values show: %1$s. Text must stay readable on every surface.</string>
+    <string name="look_not_saved">That change could not be kept. Nothing was changed.</string>
+    <string name="look_colours">Colours</string>
+    <string name="look_colours_line">Type a colour as #RRGGBB. A palette that would make text hard to read is not used.</string>
+    <string name="look_sizes">Sizes</string>
+    <string name="look_fonts">Fonts</string>
+    <string name="look_next_font">Next font</string>
+    <string name="look_bolder">Weight</string>
+    <string name="look_background">Background</string>
+    <string name="look_scope_both">Both screens</string>
+    <string name="look_scope_main">Main screen</string>
+    <string name="look_scope_companion">Second screen</string>
+    <string name="look_picture_yours">Your picture is shown here.</string>
+    <string name="look_picture_theme">The theme\'s background is shown here.</string>
+    <string name="look_choose_picture">Choose picture</string>
+    <string name="look_remove_picture">Use the theme\'s background</string>
+    <string name="look_backdrop_none">Plain background</string>
+    <string name="look_backdrop_arcade">Arcade background</string>
+    <string name="look_picture_too_large">That picture is larger than 32 MB.</string>
+    <string name="look_picture_too_many_pixels">That picture is larger than 8192 pixels on a side or 40 megapixels.</string>
+    <string name="look_picture_no_room">There is not enough free space to keep that picture.</string>
+    <string name="look_picture_unreadable">That file could not be read as a picture.</string>
+    <string name="look_named">Named looks</string>
+    <string name="look_name_field">Name for this look</string>
+    <string name="look_name_this">Name this look</string>
+    <string name="look_name_after_trial">Keep or cancel this trial before naming a look.</string>
+    <string name="look_named_kept">Named copy kept. Your theme still saves automatically.</string>
+    <string name="look_name_too_long">That name is too long. Use 48 characters or fewer.</string>
+    <string name="look_names_full">20 looks are named already, the most there can be. Name this one as one of them to replace it.</string>
+    <string name="look_unreadable">Your saved theme could not be read, so the default is shown and nothing is saved over it. Reset all starts a new saved theme.</string>
+    <string name="look_use_named">Use %1$s</string>
+    <string name="look_share">Share a look</string>
+    <string name="look_share_line">Export saves this look and your background pictures to Download, Goldenage, Looks. Nothing else from Goldenage is in it.</string>
+    <string name="look_author">Author (optional)</string>
+    <string name="look_credits">Picture credits (optional)</string>
+    <string name="look_export">Export</string>
+    <string name="look_exported">Exported to Download, Goldenage, Looks.</string>
+    <string name="look_not_exported">The look could not be exported.</string>
+    <string name="look_import">Import</string>
+    <string name="look_import_name">%1$s, by %2$s</string>
+    <string name="look_import_credits">Credits: %1$s</string>
+    <string name="look_import_counts">Usable settings in this look: %1$d. Background pictures: %2$d.</string>
+    <string name="look_import_refused">Not usable here, so the theme\'s own values stay: %1$s</string>
+    <string name="look_import_unknown">Parts this version does not know, left out: %1$s</string>
+    <string name="look_import_missing">Pictures missing or damaged, left out: %1$d</string>
+    <string name="look_import_try">Try it</string>
+    <string name="look_import_back">Back to sharing</string>
+    <string name="look_import_preview_only">Preview only. Try it is temporary; Keep is what saves the look.</string>
+    <string name="look_import_note_close">Back to preview</string>
+    <string name="look_import_credit_title">Credits</string>
+    <string name="look_import_refused_count">Not usable here (%1$d)</string>
+    <string name="look_import_unknown_count">Parts left out (%1$d)</string>
+    <string name="look_import_missing_count">Missing pictures (%1$d)</string>
+    <string name="look_import_not_package">That file is not a Goldenage look.</string>
+    <string name="look_import_newer">That look needs a newer Goldenage.</string>
+    <string name="look_import_too_large">That file is larger than 64 MB.</string>
+    <string-array name="navigation_aliases_look_0802">
+        <item>Appearance</item>
+        <item>Theming</item>
+        <item>Buttons</item>
+        <item>Theme</item>
+        <item>Colours</item>
+        <item>Colors</item>
+        <item>Wallpaper</item>
+        <item>Background</item>
+    </string-array>
+    <string name="look900_review">Review export</string>
+    <string name="look900_included">Included items</string>
+    <string name="look900_credits">Credits</string>
+    <string name="look900_excluded">Not included</string>
+    <string name="look900_confirm">Export this look</string>
+    <string name="look900_preparing">Preparing review…</string>
+    <string name="look900_publishing">Exporting this reviewed look…</string>
+    <string name="look900_by">By %1$s</string>
+    <string name="look900_fixed_selection">Only this fixed selection will be shared. Nothing has been written yet.</string>
+    <string name="look900_writing_selection">Writing only the reviewed selection.</string>
+    <string name="look900_no_credits">No credits supplied.</string>
+    <string name="look900_property">%1$s: %2$s</string>
+    <string name="look900_other_property">Visual setting</string>
+    <string name="look900_image_backdrop">Default backdrop</string>
+    <string name="look900_image_cabinet">Slot-machine cabinet</string>
+    <string name="look900_brand_gradient">Brand gradient</string>
+    <string name="look900_brand_shadow">Brand shadow</string>
+    <string name="look900_brand_offset">Brand shadow offset</string>
+    <string name="look900_brand_shadow_stroke">Brand shadow thickness</string>
+    <string name="look900_brand_stroke">Brand outline thickness</string>
+    <string name="look900_brand_spacing">Brand word spacing</string>
+    <string name="look900_brand_size">Brand design size</string>
+    <string name="look900_brand_swash">Brand flourish</string>
+    <string name="look900_brand_swash_stroke">Brand flourish thickness</string>
+    <string name="look900_brand_initials">Brand initials</string>
+    <string name="look900_brand_scale">Brand solid scale</string>
+    <string name="look900_background">Background — %1$s: original picture included</string>
+    <string name="look900_background_missing">Background — %1$s: original picture unavailable</string>
+    <string name="look900_pictures">Original pictures included: %1$d. Source credits are in Credits.</string>
+    <string name="look900_invalid_properties">Some settings are unsupported, invalid or beyond the portable limits. Nothing can be exported until they are changed or reset.</string>
+    <string name="look900_credits_full">The source credits and new notes exceed the portable credit limit. Shorten the new notes; inherited credits stay intact.</string>
+    <string name="look900_missing_art">An original picture is unavailable or changed. Restore it or change the background before exporting. Nothing will be omitted silently.</string>
+    <string name="look900_prepare_failed">This look could not be reviewed. No export was created. Go back and try again.</string>
+    <string name="look900_excluded_icons">Installed icon packs and per-app icon choices stay on this device. They are app resources and device-local preferences.</string>
+    <string name="look900_excluded_accounts">Accounts, keys and peer trust are private state and are not part of an appearance package.</string>
+    <string name="look900_excluded_library">Library choices, games, saves, BIOS files and emulator settings are personal content and are not included.</string>
+    <string name="look900_excluded_device">Device settings and folder locations are not portable appearance data and are not included.</string>
+    <string name="look902_private_references">Local file references or URL sign-in information cannot be shared. Use portable names and credits.</string>
+</resources>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Network shares (IMP-31.05, baseline 1139): a NAS or computer share, signed in with SMB 3 and read only. -->
+    <string name="smb_open">Network share</string>
+    <string name="smb_title">Network shares</string>
+    <string name="smb_note">Games on a NAS or another computer are read where they are, over your own network. Nothing on the share is changed.</string>
+    <string name="smb_none">No servers yet. Choose Add a server, or send one from the File Transfer page on your computer.</string>
+    <string name="smb_add">Add a server</string>
+    <string name="smb_add_title">Add a server</string>
+    <string name="smb_browse">Browse</string>
+    <string name="smb_browse_hint">Type the server’s name or address and its username and password, then Browse to choose a share and a folder on it.</string>
+    <string name="smb_server">Server address, such as 192.168.1.20</string>
+    <string name="smb_user">Username</string>
+    <string name="smb_password">Password</string>
+    <string name="smb_domain">Domain or workgroup (usually empty)</string>
+    <string name="smb_checking">Signing in to the server…</string>
+    <string name="smb_kept_folder">%1$s, added to Game folders (choose Scan games on the handheld)</string>
+    <string name="smb_forget">Forget</string>
+    <string name="smb_forget_unconfirmed">The sign-in for %1$s is removed, but Goldenage could not confirm the share left the list. If it is still listed, forget it again.</string>
+    <string name="smb_forget_failed">Could not finish forgetting this share. Try again.</string>
+    <string name="smb_forgotten">Forgot %1$s and its sign-in.</string>
+    <string name="smb_close">Close</string>
+    <string name="smb_back">Back</string>
+    <string name="smb_unreadable">This share could not be read. Check that it is on and on the same network, then try again.</string>
+    <string name="smb_refused_entry">Fill in the server, the share, the username and the password.</string>
+    <string name="smb_refused_signin">The share did not accept that username and password.</string>
+    <string name="smb_refused_share">The server has no share by that name, or this user cannot open it. Leave the share empty to see the server’s shares.</string>
+    <string name="smb_refused_folder">The share is there, but that folder is not. Check its name, or leave it out and choose the folder after.</string>
+    <string name="smb_refused_encryption">The server does not offer SMB 3 with encryption. Turn on SMB 3 in the NAS settings and try again.</string>
+    <string name="smb_refused_unreachable">That server could not be reached. Check the name or address, and that both are on the same network.</string>
+    <string name="smb_refused_not_local">That server is not on your own network. Goldenage opens shares on your home network only.</string>
+    <string name="smb_refused_vault">The sign-in could not be kept. Try again.</string>
+    <string name="smb_refused_domain_left">The new sign-in is kept and used, but the list of shares still shows the earlier domain. Add the share again to update it.</string>
+    <string name="smb_refused_key_left">The share could not be kept, and its sign-in could not be removed yet. Goldenage tries again to remove it the next time you add or forget a share.</string>
+    <string name="smb_refused_pending">Goldenage could not read its list of sign-ins waiting to be removed, or it is full, so nothing was kept. Forgetting a share lets it try those sign-ins again.</string>
+    <string name="smb_refused_unconfirmed">Goldenage could not confirm the list of network shares was saved. Check the share in the list; if it is not right, add it again.</string>
+    <string name="smb_refused_full">32 network shares are kept already, the most there can be. Forget one to add another.</string>
+    <string name="smb_refused_list_unreadable">The list of network shares could not be read, so nothing was added and nothing in it was changed.</string>
+    <string name="smb_play_share_away">This game’s network share is not answering. Check that it is switched on and on your network, then press Play again.</string>
+</resources>

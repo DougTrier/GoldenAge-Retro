@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-13.02 and IMP-13.03: the Manual and Settings workspace. -->
+    <string name="workspace_switch_pane">Switch pane</string>
+    <string name="workspace_go_to">Go to %1$s</string>
+    <string name="workspace_return">Return to instructions</string>
+    <string name="workspace_follow">Follow settings</string>
+    <string name="workspace_close">Close</string>
+    <string name="workspace_settings_back">Back to Settings</string>
+</resources>

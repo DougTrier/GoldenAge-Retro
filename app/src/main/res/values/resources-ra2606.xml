@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- RetroAchievements (IMP-26.06): the person's own username and web API key, read only. -->
+    <string name="ra_title">RetroAchievements</string>
+    <string name="ra_tile_line">Your achievements and points, with your own key</string>
+    <string name="ra_details">Your progress</string>
+    <string name="ra_message">Optional. Enter your RetroAchievements username and your web API key from your account\'s Settings page on retroachievements.org. Goldenage only reads your progress; the key is kept encrypted on this device.</string>
+    <string name="ra_user">Username</string>
+    <string name="ra_key">Web API key</string>
+    <string name="ra_key_kept">Web API key (kept; type a new one to replace it)</string>
+    <string name="ra_signed_in">Signed in as %1$s.</string>
+    <string name="ra_signed_out">Not signed in. Achievements stay off until you add your key.</string>
+    <string name="ra_connected">Connected as %1$s.</string>
+    <string name="ra_points">Points: %1$d</string>
+    <string name="ra_no_recent">No recently played games yet.</string>
+    <string name="ra_recent">%1$s · %2$s</string>
+    <string name="ra_recent_progress">%1$s · %2$s · %3$d of %4$d</string>
+    <string name="ra_wrong_key">RetroAchievements did not accept that username and key.</string>
+    <string name="ra_unavailable">RetroAchievements could not be reached. Try again later.</string>
+    <string name="ra_game_get">Achievements</string>
+    <string name="ra_game_asking">Asking RetroAchievements…</string>
+    <string name="ra_game_progress">Achievements: %1$d of %2$d.</string>
+    <string name="ra_game_none">This game has no achievements.</string>
+    <string name="ra_game_not_signed_in">Add your RetroAchievements key in Settings to see achievements.</string>
+    <string name="ra_game_no_system">RetroAchievements does not cover this system.</string>
+    <string name="ra_game_not_found">RetroAchievements does not know this game.</string>
+    <string name="panels_achievements">Achievements</string>
+    <string-array name="navigation_aliases_ra_2606">
+        <item>RetroAchievements</item>
+        <item>Achievements</item>
+        <item>RA</item>
+        <item>Trophies</item>
+    </string-array>
+</resources>

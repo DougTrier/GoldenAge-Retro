@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Share Goldenage, the nearby page (IMP-32.17, baseline 1063). -->
+<resources>
+    <string name="share1063_title">Nearby, on the same Wi-Fi</string>
+    <string name="share1063_line">The other device opens a page in its browser and downloads Goldenage from this one. Nothing else on this device can be reached, and the page closes when you stop it.</string>
+    <string name="share1063_start">Start sharing nearby</string>
+    <string name="share1063_starting">Starting…</string>
+    <string name="share1063_stop">Stop sharing</string>
+    <string name="share1063_scan">On the other device, scan this with the camera, or open the address in its browser and type the code.</string>
+    <string name="share1063_qr">QR code for the nearby page</string>
+    <string name="share1063_address">Address: %1$s</string>
+    <string name="share1063_code">Code: %1$s</string>
+    <string name="share1063_apart">If the other device cannot open the page, check that both are on the same Wi-Fi. Guest networks often keep devices apart.</string>
+    <string name="share1063_downloads">Downloads finished: %1$d</string>
+    <string name="share1063_risk">This page is plain web on your Wi-Fi, so someone else on it could tamper with the file. After installing, compare the fingerprints under Check the file on both devices. Android\'s share menu is the safer way when it works.</string>
+    <string name="share1063_no_network">Connect this device to Wi-Fi first. Mobile data is never used for sharing.</string>
+    <string name="share1063_failed">The nearby page could not start. Try again, or use Android\'s share menu.</string>
+    <string name="share1063_timed_out">Android ended background sharing for today. Use Android\'s share menu or Save a copy.</string>
+    <string name="share1063_locked">Too many wrong codes were typed, so the page closed. Start it again for a new code.</string>
+    <string name="share1063_network_refused">Goldenage needs local network access to share nearby. Allow it when Android asks.</string>
+    <string name="share1063_channel">Sharing Goldenage</string>
+    <string name="share1063_sharing">Sharing Goldenage on this Wi-Fi</string>
+</resources>

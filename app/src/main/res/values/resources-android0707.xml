@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-07.07: installed Android games in the Library, and the Apps page's Library, uninstall and store actions. -->
+    <string name="android_games_title">Android</string>
+    <string name="android_games_reading">Reading installed games…</string>
+    <string name="android_games_empty">No Android games yet. Games from the Play Store appear here; add any other app from the Apps page with Add to Library.</string>
+    <string name="android_games_not_in_front">Goldenage was not in front, so nothing was started.</string>
+    <string name="android_games_unavailable">This game cannot be started now. It may be disabled, removed or in a paused profile.</string>
+    <string name="android_games_not_allowed">Android did not allow Goldenage to start this game.</string>
+    <string name="android_games_failed">Android could not start this game.</string>
+    <string name="apps_add_to_library">Add to Library</string>
+    <string name="apps_remove_from_library">Remove from Library</string>
+    <string name="apps_added_to_library">Added to the Library under Android.</string>
+    <string name="apps_removed_from_library">Removed from the Library. The app stays installed.</string>
+    <string name="apps_library_not_saved">That choice could not be kept. Try again.</string>
+    <string name="apps_uninstall">Uninstall</string>
+    <string name="apps_store_page">Store page</string>
+</resources>

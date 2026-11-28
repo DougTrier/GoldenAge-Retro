@@ -1,0 +1,69 @@
+Goldenage Retro
+Copyright © 2026 Doug Trier
+Original developer and project author: Doug Trier
+Canonical original repository: https://github.com/DougTrier/GoldenAge-Retro
+
+Goldenage Retro first-party source is licensed under the Apache License,
+Version 2.0. See LICENSE for the terms.
+This NOTICE is informational and does not modify the license.
+
+This source tree includes the Gradle Wrapper, licensed under Apache 2.0.
+Its original notices are retained in gradlew and gradlew.bat:
+Copyright 2015 the original author or authors.
+The wrapper JAR retains its upstream META-INF/LICENSE.
+
+Goldenage Private BBS
+A Trier OS Technology
+Copyright © 2026 Doug Trier
+Original implementation under bbs/ is licensed under the Mozilla Public
+License, Version 2.0 (MPL-2.0 only; never dual-licensed), not Apache 2.0.
+The unmodified MPL-2.0 text is at LICENSES/MPL-2.0.txt. Reusable infrastructure the BBS uses (identity, pairing,
+transfer, networking, persistence, theming) remains Apache 2.0. See
+bbs/README.md for the boundary. The source of the MPL-2.0 modules is the
+bbs/ directory of the repository above, at the tag of each release; the
+project collects no telemetry and embeds no watermarks or tracking identifiers.
+
+Bundled fonts (app/src/main/res/font), unmodified, under the SIL Open Font
+License 1.1; the full licence texts ship in app/src/main/assets/licenses:
+- Selawik (selawik_regular, selawik_semibold, selawik_bold): Copyright 2015,
+  Microsoft Corporation, with Reserved Font Name Selawik. Selawik is a
+  trademark of Microsoft Corporation. OFL-Selawik.txt.
+- Monoton (monoton_regular): Copyright (c) 2011 by vernon adams, with
+  Reserved Font Names "Monoton". OFL-Monoton.txt.
+- VT323 (vt323_regular): Copyright 2011, The VT323 Project Authors.
+  OFL-VT323.txt.
+
+BBS call sounds (the dial and handshake sounds in
+bbs/android/src/main/res/raw): cut and loudness-matched from "Dial up modem noises.ogg"
+by William Termini, released into the public domain (Wikimedia Commons; also
+CC0 on Freesound). Source and changes: SOUND-Dial-up-modem-noises.txt.
+
+BIOS checksums (app/src/main/assets/bios-checksums.txt): derived from
+libretro-database dat/System.dat by the libretro team
+(https://github.com/libretro/libretro-database), licensed under the Creative
+Commons Attribution-ShareAlike 4.0 International License
+(https://creativecommons.org/licenses/by-sa/4.0/). Only file sizes and MD5
+checksums are kept, mapped to Goldenage platform IDs; the file itself is
+licensed under CC BY-SA 4.0. No BIOS file is included.
+
+Offline genre pack (core/persistence/src/main/assets/verified-genres-v1.tsv):
+each game's release name and file size reference the No-Intro catalog as
+published in libretro-database by the libretro team
+(https://github.com/libretro/libretro-database), licensed under the Creative
+Commons Attribution-ShareAlike 4.0 International License
+(https://creativecommons.org/licenses/by-sa/4.0/). The genres are Goldenage's
+own reviewed classifications. The file itself is licensed under CC BY-SA 4.0.
+No game file is included.
+
+Third-party dependencies retain their own copyrights and licenses; their
+notices ship in the app (app/src/main/assets/licenses/THIRD-PARTY-NOTICES.txt).
+The source-derived SQLite module (core/sqlite) contains SQLite 3.53.4,
+dedicated to the public domain by its authors (https://www.sqlite.org/copyright.html),
+and AndroidX SQLite 2.7.1 driver/JNI sources from the Android Open Source Project,
+licensed under Apache 2.0. Original notices and the complete Apache licence
+remain in core/sqlite/upstream/androidx. source-pins.json records exact source
+origins and hashes. Generated Android adaptations remove platform modifiers
+and the duplicate common expect annotation; generated JNI closes SQLite handles
+on three failed-open exits. These modifications retain upstream authorship.
+This file is not a claim that every dependency is authored by Doug Trier.
+Artwork is not relicensed by this notice.

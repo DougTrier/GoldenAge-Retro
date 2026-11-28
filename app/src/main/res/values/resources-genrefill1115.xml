@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- A bulk run's genre tally (INV-781), no-system skips (INV-783) and a full job journal (INV-784). -->
+    <string name="batch_genres">Genres: %1$s added · %2$s with none ScreenScraper lists that Goldenage can use</string>
+    <string name="batch_needs_system">%1$s skipped: no system yet. Give them one in Settings, Library and files, Needs review.</string>
+    <string name="batch_jobs_full">There is no room for another artwork job. Resume one, or forget a finished one, in Artwork jobs.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- INV-770: back from a game, the person may close its emulator through Android's own Force stop. -->
+    <string name="still_open_game_in">%1$s may still be open in %2$s.</string>
+    <string name="still_open_in">Your game may still be open in %1$s.</string>
+    <string name="still_open_save_first">Close it to free memory. Save in the game first: an emulator closed from outside can lose progress since your last save. Close it opens Android\'s page for the emulator, where you press Force stop.</string>
+    <string name="still_open_close">Close it</string>
+    <string name="still_open_leave">Leave it running</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- IMP-30.05 (baselines 612, 643, 648): the Library's provider games in its search. -->
+<resources>
+    <string name="unified_search_also">Also in your library:</string>
+</resources>

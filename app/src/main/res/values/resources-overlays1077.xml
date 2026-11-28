@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.09: cartridge and case overlays from local pictures, per platform or game. -->
+    <string name="overlays1077_row">Cover overlay for this platform</string>
+    <string name="overlays1077_line">A cartridge or case picture with a see-through window, drawn over every cover of this platform.</string>
+    <string name="overlays1077_choose">Choose a picture</string>
+    <string name="overlays1077_choose_game">Choose an overlay</string>
+    <string name="overlays1077_remove">Remove the overlay</string>
+    <string name="overlays1077_kept">Overlay kept on this device.</string>
+    <string name="overlays1077_removed">The overlay was removed.</string>
+    <string name="overlays1077_not_saved">The overlay could not be saved.</string>
+    <string name="overlays1077_no_see_through">That picture has nothing see-through, so it would hide the cover. Choose one with a transparent window, such as a PNG.</string>
+    <string name="overlays1077_group">Cover overlays</string>
+    <string name="overlays1077_part">Cover overlay: %1$s</string>
+</resources>

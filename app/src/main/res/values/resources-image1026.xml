@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1026_current">Restore current status</string>
+    <string name="image1026_interrupted">Restore interrupted status</string>
+    <string name="image1026_backup">Restore backup status</string>
+    <string name="image1026_selected">Restore recovery selection</string>
+    <string name="image1026_scope">Restores this status and verified temporary copies. Shared files and originals stay as they are. Continue is separate.</string>
+    <string name="image1026_restored">Saved export status restored. Choose Continue separately to check or finish publication.</string>
+</resources>

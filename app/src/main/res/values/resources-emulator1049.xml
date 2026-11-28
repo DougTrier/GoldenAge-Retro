@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- INV-622: which RetroArch builds' cores Goldenage has not been allowed to check yet. -->
+    <string name="emulator1049_cores_unchecked">Cores not checked yet: %1$s. Choose Verify cores to use them.</string>
+    <!-- INV-622: RetroArch builds whose cores cannot be checked here and offer no Verify cores. -->
+    <string name="emulator1049_cores_uncheckable">Cores cannot be checked for %1$s on this device.</string>
+    <!-- INV-622: which RetroArch cores are not installed, each as "RetroArch build · core". -->
+    <string name="emulator1049_cores_missing">Not installed in RetroArch: %1$s.</string>
+    <!-- INV-621: Android's folder picker opens elsewhere; how to reach RetroArch's cores folder in it. -->
+    <string name="emulator1049_verify_steps">In the folder picker, open its menu, choose %1$s, open cores, then Use this folder and Allow.</string>
+</resources>

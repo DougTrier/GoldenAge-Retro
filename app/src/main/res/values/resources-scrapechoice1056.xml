@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- The scrape chooser: videos and manuals, and each kind's typical size (baseline 1056). -->
+<resources>
+    <string name="scrape_choose_extras_hint">Videos and manuals take the most space. Leave them unticked to save room.</string>
+    <string name="scrape_choose_each">about %1$s each</string>
+</resources>

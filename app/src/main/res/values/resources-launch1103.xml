@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 1103 (INV-742): an encrypted 3DS game is not sent to an emulator that refuses it, and the player is told why. -->
+    <string name="launch1103_encrypted">This game file is encrypted, and %1$s doesn\'t open encrypted 3DS games. Use a decrypted copy of the game.</string>
+    <string name="launch1103_chosen_encrypted">This game file is encrypted, and %1$s, chosen for this game, doesn\'t open encrypted 3DS games. Use a decrypted copy, or choose another emulator.</string>
+    <string name="launch1103_not_offered_encrypted">Not offered for this game: the file is encrypted, and %1$s doesn\'t open encrypted 3DS games.</string>
+</resources>

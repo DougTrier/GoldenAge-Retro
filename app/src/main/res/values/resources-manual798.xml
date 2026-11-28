@@ -1,0 +1,22 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="manual798_reading">Reading the saved Follow choice…</string>
+    <string name="manual798_pending">Keeping this choice…</string>
+    <string name="manual798_not_kept">That choice could not be kept. Try again.</string>
+    <string name="manual798_unretained">The unfinished choice could not be kept either. Keep this page open and try again.</string>
+    <string name="manual798_unreadable">The saved or unfinished choice could not be read. Nothing was replaced.</string>
+    <string name="manual798_clear_failed">The unfinished choice could not be removed. Your saved choice is still kept.</string>
+    <string name="manual798_recovered">An unfinished choice was recovered. Review it before trying again.</string>
+    <string name="manual798_saved">Last kept choice: %1$s.</string>
+    <string name="manual798_using_saved">Using the saved choice, %1$s, until you retry.</string>
+    <string name="manual798_retry">Try again</string>
+    <string name="manual798_use_saved">Use saved</string>
+</resources>

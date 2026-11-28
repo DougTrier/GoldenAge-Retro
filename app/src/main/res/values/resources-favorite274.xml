@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="favorite274_forget_history">Forget job history</string>
+    <string name="favorite274_confirm_prompt">Favorites on games remain intact. Undo history for this job will be discarded. Forget history?</string>
+    <string name="favorite274_cancel_confirm">Keep history</string>
+    <string name="favorite274_confirm_forget">Confirm forget</string>
+    <string name="favorite274_retired">Job history forgotten.</string>
+    <string name="favorite274_recovery_protected">Recovery protected; history cannot be forgotten.</string>
+</resources>

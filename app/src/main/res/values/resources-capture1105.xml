@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 1105 (INV-748): Android records only the main screen; a game on the other screen is never substituted. -->
+    <string name="capture1105_other_screen">Can\u2019t record while games open on screen 2: Android records screen 1 only.</string>
+</resources>

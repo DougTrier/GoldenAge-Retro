@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.03: IGDB covers with the person's own Twitch application. -->
+    <string name="igdb1087_source">IGDB</string>
+    <string name="igdb1087_line">IGDB has covers for most games, free for personal use. Register an application at dev.twitch.tv (Twitch asks for two-factor sign-in), then enter its client ID and a client secret here. Game data from IGDB.com.</string>
+    <string name="igdb1087_client">Twitch client ID</string>
+    <string name="igdb1087_secret">Twitch client secret</string>
+</resources>

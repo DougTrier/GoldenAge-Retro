@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- Games stored twice, in Settings, Storage (baseline 621). -->
+<resources>
+    <string name="twice_title">Games stored twice</string>
+    <string name="twice_line">These games are in two folders, byte for byte the same. Show once keeps one, the copy on this device when there is one, and hides the other; its favorite and collections move to the one you keep. Show once changes no file, and Show both again brings the other back.</string>
+    <string name="twice_pair">%1$s: in %2$s and %3$s</string>
+    <string name="twice_show_once">Show once</string>
+    <plurals name="twice_show_all_once">
+        <item quantity="one">Show this game once</item>
+        <item quantity="other">Show each of these %1$d games once</item>
+    </plurals>
+    <string name="twice_differs">Not offered: they differ in %1$s. Choose the same for both to show it once.</string>
+    <string name="twice_differs_emulator">emulator</string>
+    <string name="twice_differs_genres">genres</string>
+    <string name="twice_differs_screens">screen order</string>
+    <string name="twice_shown_once">%1$s from %2$s is shown once</string>
+    <string name="twice_show_both">Show both again</string>
+    <string name="twice_changed">That game changed meanwhile, so this stopped there. Anything finished before it is kept; check the list and try again.</string>
+    <string name="twice_not_saved">That could not be saved, so this stopped there. Anything finished before it is kept; check the list and try again.</string>
+    <string name="twice_different">These two differ in a choice you made, so both stay shown.</string>
+    <string name="twice_show_more">Show more</string>
+    <string name="twice_unreadable">Games stored twice could not be read just now.</string>
+</resources>

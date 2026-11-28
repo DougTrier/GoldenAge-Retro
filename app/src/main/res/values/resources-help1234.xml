@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="help_instructions">Instructions</string>
+    <string name="help_resources">Help &amp; Resources</string>
+    <string name="help_resources_intro">Find a useful guide, learn your device, or get help from the people who make the emulators.</string>
+    <string name="help_resources_loading">Opening your resource catalogue…</string>
+    <string name="help_resources_unavailable">Resources could not be opened. Your offline instructions are still available.</string>
+    <string name="help_resources_search">Search Help &amp; Resources</string>
+    <string name="help_resources_search_hint">Search guides, devices and emulators</string>
+    <string name="help_resources_categories">Browse categories</string>
+    <string name="help_resources_back">Back to resources</string>
+    <string name="help_resources_none">No matching resources. Clear the search or choose another category.</string>
+    <string name="help_resources_guide">Guide</string>
+    <string name="help_resources_video">Video</string>
+    <string name="help_resources_documentation">Documentation</string>
+    <string name="help_resources_community">Community</string>
+    <string name="help_resources_pdf">PDF manual</string>
+    <string name="help_resources_official">Official source</string>
+    <string name="help_resources_independent">Independent guide</string>
+    <string name="help_resources_community_source">Community advice</string>
+    <string name="help_resources_open">Open resource</string>
+    <string name="help_resources_cast">Open in YouTube to cast</string>
+    <string name="help_resources_cast_hint">Choose Cast in YouTube to select your TV. Control playback and Stop there.</string>
+    <string name="help_resources_open_failed">This resource could not be opened. Try a compatible browser or viewer.</string>
+    <string name="help_resources_youtube_missing">YouTube could not be opened. You can open the video normally, or install the YouTube app.</string>
+    <string name="help_resources_return_hint">Return here to keep browsing.</string>
+    <string name="help_resources_verified">Link checked %1$s · %2$s</string>
+    <string name="help_resources_external">The catalogue works offline. External guides and videos need internet access.</string>
+    <string name="help_resources_notice">These resources belong to their authors and organizations. GoldenAge Retro is independent and is not affiliated with or endorsed by them. Firmware and emulator instructions may change.</string>
+    <string name="help_resources_general">General Android guidance</string>
+    <string name="help_resources_general_hint">A current device-specific guide is not available here. These guides cover general Android setup.</string>
+    <string name="help_resources_testbed">Testbed handhelds</string>
+    <string name="help_resources_phone_tv">Phone &amp; TV guides</string>
+    <string name="help_resources_more_devices">More Android handhelds</string>
+    <string name="help_resources_companion">Open on smaller screen</string>
+    <string name="help_resources_android_settings">Open Android settings on larger screen</string>
+    <string name="help_resources_companion_hint">Open the guide on the smaller screen and Android settings on the larger one. Use the viewer’s playback controls and Back to close it. Your saved screen arrangement stays the same.</string>
+    <string name="help_resources_companion_requested">Requested the selected screen. The viewer controls playback and return.</string>
+    <string name="help_resources_companion_failed">That screen or viewer is unavailable. Nothing was opened on another screen. You can choose Open resource instead.</string>
+</resources>

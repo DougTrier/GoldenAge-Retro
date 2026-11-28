@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="launch264_game_scope">Just this game</string>
+    <string name="launch264_system_scope">All %1$s games</string>
+    <string name="launch264_ask_on">Ask every time: On</string>
+    <string name="launch264_ask_off">Ask every time: Off</string>
+    <string name="launch264_confirm">Play with %1$s</string>
+    <string name="launch264_refresh">Refresh choices</string>
+    <string name="launch264_uncertain">The choice could not be confirmed. Nothing was sent. Retry checks the same choice.</string>
+    <string name="launch264_changed">The choices changed. Nothing was sent. Refresh before choosing again.</string>
+    <string name="launch264_installation_changed">The chosen emulator or its launch route changed. Choose again.</string>
+    <string name="launch264_ask_note">Ask every time is on. Choose an emulator for this launch.</string>
+    <string name="launch264_first_choice">Choose which emulator to use. GoldenAge will remember your choice.</string>
+    <string name="launch264_identity_unavailable">Some installations could not be verified and cannot be selected. Refresh to check again.</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 519: a provider's request to slow down outlives a restart (INV-434). %1$s is the time on this device's clock, in its own format. -->
+    <string name="scraper519_paused">ScreenScraper asked Goldenage to wait until %1$s. Nothing was sent.</string>
+    <string name="scraper519_batch_waiting">ScreenScraper asked Goldenage to wait until %1$s. What was saved is kept; press it again after that.</string>
+</resources>

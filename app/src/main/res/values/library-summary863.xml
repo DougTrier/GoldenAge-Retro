@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <plurals name="library_count_games">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <plurals name="library_count_files">
+        <item quantity="one">%1$s file</item>
+        <item quantity="other">%1$s files</item>
+    </plurals>
+    <string name="library_line_current_count">%1$s · nothing changed since the last scan</string>
+    <string name="library_line_updated_counts">%1$s in %2$s · %3$s unavailable</string>
+    <string name="library_line_updated_game_count">%1$s · %2$s unavailable</string>
+    <string name="scan_status_published_counts">Library updated. Found %1$s in %4$s · Unavailable: %2$s · Review: %3$s.</string>
+    <string name="scan_status_current_counts">Your library is up to date. %1$s in %2$s — nothing changed.</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="connected875_source">Source</string>
+    <string name="connected875_definition">Definition</string>
+    <string name="connected875_key">Optional key</string>
+    <string name="connected875_no_header">This source has no key header. Set a header name in Source to use a key.</string>
+</resources>

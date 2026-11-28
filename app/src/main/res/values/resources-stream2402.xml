@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-24.02 and IMP-24.06: streaming with the person's own stream keys, to one or several destinations. -->
+    <string name="stream_title">Streaming</string>
+    <string name="stream_subtitle">Go live with your own stream key from each service. No sign-in: copy the key from the service\'s live dashboard. One stream can go to several services at once.</string>
+    <string name="stream_add">Add %1$s</string>
+    <string name="stream_adding">New %1$s destination</string>
+    <string name="stream_server">Server address (rtmps://…)</string>
+    <string name="stream_key">Stream key</string>
+    <string name="stream_plain_refused">rtmp:// would send your stream key unencrypted, so only rtmps:// addresses are used.</string>
+    <string name="stream_save">Save</string>
+    <string name="stream_cancel">Cancel</string>
+    <string name="stream_bad_entry">Enter an rtmps:// server address and a stream key.</string>
+    <string name="stream_key_not_saved">The stream key could not be kept. Try again.</string>
+    <string name="stream_not_saved">That change could not be kept. Try again.</string>
+    <string name="stream_key_left">The destination could not be kept, and its stream key could not be removed yet. Goldenage tries again to remove it the next time you add or remove a destination.</string>
+    <string name="stream_pending_unreadable">Goldenage could not read its list of keys waiting to be removed, or it is full, so nothing was kept. Removing a destination lets it try those keys again.</string>
+    <string name="stream_unconfirmed">Goldenage could not confirm that change was kept. Check the list, and add or remove the destination again if it is not as you left it. A stream key left over is removed the next time you add or remove a destination.</string>
+    <string name="stream_full">Eight destinations are kept already. Remove one to add another.</string>
+    <string name="stream_unreadable">Your saved stream destinations could not be read, so nothing was changed. They are kept exactly as they are.</string>
+    <string name="stream_key_not_forgotten">That destination\'s stream key could not be removed, so the destination is kept. Try again.</string>
+    <string name="stream_choose">Choose</string>
+    <string name="stream_chosen">Chosen</string>
+    <string name="stream_remove">Remove</string>
+    <string name="stream_no_key">No key kept</string>
+    <string name="stream_unusable">Address not usable (rtmps:// only)</string>
+    <string name="stream_ready">Ready</string>
+    <string name="stream_also_record">Also record while live</string>
+    <string name="stream_too_slow">This connection may be too slow for that many destinations at once (%1$d). The stream may stutter.</string>
+    <string name="stream_go_live">Go live (chosen: %1$d)</string>
+    <string name="stream_none_chosen">Choose at least one destination with a kept key.</string>
+    <string name="stream_connecting">Connecting…</string>
+    <string name="stream_live">Live</string>
+    <string name="stream_failed">Connection lost</string>
+    <string name="stream_refused">Refused by the service (check the key and address)</string>
+    <string name="stream_ended">Ended</string>
+    <string name="capture_streamed">The stream has ended.</string>
+    <!-- IMP-24.03: the Go live tile and the recording shortcut. -->
+    <string name="stream_tile">Go live</string>
+    <string name="capture_shortcut_line">Controller shortcut: %1$s</string>
+    <string name="capture_shortcut_none">none</string>
+    <string name="capture_shortcut_assign">Assign</string>
+    <string name="capture_shortcut_press">Press a button now</string>
+    <string name="capture_shortcut_remove">Remove</string>
+    <string name="capture_shortcut_refused">Goldenage already uses that button. Choose L2, R2, a stick press or the mode button.</string>
+</resources>

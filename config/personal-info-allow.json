@@ -1,0 +1,40 @@
+{
+  "comment": "INV-853: addresses the personal-information gate allows. Test fixtures on reserved domains, GitHub URL fixtures in the update tests, the two font authors' contacts their OFL licences require. Kotlin's this@Label is code, not an address. drive_path_files: with --drive-paths (the public repository; Doug, 2026-11-26), the only files allowed to hold a drive path: tests that feed a fake one in to prove it is refused or reduced to a name, unmodified upstream SQLite, and this gate and its own test.",
+  "emails": [
+    "vern@newtypography.co.uk",
+    "peter.hull@oikoi.com",
+    "user@github.com",
+    "u@github.com",
+    "user@api.github.com",
+    "user@release-assets.githubusercontent.com"
+  ],
+  "email_domains": [
+    "example",
+    "example.com",
+    "example.org",
+    "example.net",
+    "example.test",
+    "example.provider",
+    "invalid",
+    "test",
+    "localhost",
+    "users.noreply.github.com"
+  ],
+  "drive_path_files": [
+    "app/src/androidTest/java/com/goldenageretro/launcher/FrontEndMediaTest.kt",
+    "app/src/androidTest/java/com/goldenageretro/launcher/appearance/ImagePreparation1006Test.kt",
+    "app/src/androidTest/java/com/goldenageretro/launcher/appearance/LookShareUi896Test.kt",
+    "app/src/androidTest/java/com/goldenageretro/launcher/appearance/LookSharing894Test.kt",
+    "app/src/test/java/com/goldenageretro/launcher/GameTitlesReleaseTest.kt",
+    "app/src/test/java/com/goldenageretro/launcher/graphics/DriverPackageInspectorTest.kt",
+    "app/src/test/java/com/goldenageretro/launcher/transfer/TransferManifest1200Test.kt",
+    "bbs/src/test/kotlin/com/goldenageretro/bbs/FileAreasRestoreTest.kt",
+    "core/persistence/src/androidTest/java/com/goldenageretro/persistence/DescriptorSyntaxTest.kt",
+    "core/persistence/src/test/java/com/goldenageretro/persistence/DescriptorMembersTest.kt",
+    "core/persistence/src/test/java/com/goldenageretro/persistence/ScannerInputFuzz1046Test.kt",
+    "core/sqlite/upstream/sqlite/sqlite3.c",
+    "core/sqlite/upstream/sqlite/sqlite3.h",
+    "scripts/check_personal_info.py",
+    "scripts/test_check_personal_info.py"
+  ]
+}

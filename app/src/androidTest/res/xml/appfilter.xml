@@ -1,0 +1,17 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <item component="ComponentInfo{com.goldenageretro.launcher.proof/com.goldenageretro.launcher.MainActivity}"
+        drawable="icon824_red" />
+    <item component="ComponentInfo{com.goldenageretro.launcher.proof/com.goldenageretro.launcher.MainActivity}"
+        drawable="icon824_blue" />
+    <item component="ComponentInfo{games.owned824/.Relative}" drawable="icon824_blue" />
+    <item component="ComponentInfo{bad/../Bad}" drawable="icon824_red" />
+    <item component="ComponentInfo{games.invalid824/.Main}" drawable="../bad" />
+</resources>

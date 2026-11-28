@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="nav_scope_platforms">Platforms</string>
+    <string name="platform_search_group">Platforms · %1$s</string>
+    <string name="platform_search_loading">Reading platforms…</string>
+    <string name="platform_search_unavailable">Platforms could not be read. Try again.</string>
+    <string name="platform_search_limit">The platform inventory exceeds the current search limit.</string>
+    <string name="platform_search_empty">No platforms match this search.</string>
+    <string name="platform_search_stale">The Library changed. Search again before opening this platform.</string>
+    <string name="platform_search_count">%1$s games in this view</string>
+    <string name="platform_search_partial">This Library scan is incomplete; counts cover the published games.</string>
+    <string name="platform_search_more">Show more platforms</string>
+    <string name="platform_search_capped">Showing %1$s of %2$s matching platforms. Narrow the search to see the rest.</string>
+    <string name="platform_view_filter">%1$s · %2$s</string>
+    <string name="platform_search_opening">Checking this platform…</string>
+    <string name="search_group_games">Games · %1$s</string>
+</resources>

@@ -1,0 +1,171 @@
+Third-party runtime notices
+
+The libraries below retain their own authorship and licences. Their declared licence names and source references are retained here. Read the complete Apache License 2.0 and AndroidX upstream licence in the adjacent Manual topics.
+
+Runtime libraries (Apache License 2.0)
+androidx.activity:activity-compose:1.13.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.activity:activity-ktx:1.13.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.activity:activity:1.13.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.annotation:annotation-experimental:1.5.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.annotation:annotation-jvm:1.9.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.arch.core:core-common:2.2.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.arch.core:core-runtime:2.2.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.autofill:autofill:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.collection:collection-jvm:1.5.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.collection:collection-ktx:1.5.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.animation:animation-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.animation:animation-core-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.foundation:foundation-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.foundation:foundation-layout-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.runtime:runtime-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.runtime:runtime-annotation-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.runtime:runtime-retain-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.runtime:runtime-saveable-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-geometry-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-graphics-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-text-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-unit-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.compose.ui:ui-util-android:1.12.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.concurrent:concurrent-futures:1.1.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.core:core-ktx:1.18.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.core:core-viewtree:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.core:core:1.18.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.customview:customview-poolingcontainer:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.emoji2:emoji2:1.4.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.graphics:graphics-path:1.0.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.interpolator:interpolator:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-common-jvm:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-livedata-core:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-process:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-runtime-android:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-android:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.navigationevent:navigationevent-android:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.navigationevent:navigationevent-compose-android:1.0.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.profileinstaller:profileinstaller:1.4.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.room:room-common-jvm:2.8.5
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.room:room-runtime-android:2.8.5
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.savedstate:savedstate-android:1.3.2
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.savedstate:savedstate-compose-android:1.3.2
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.savedstate:savedstate-ktx:1.3.2
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.sqlite:sqlite-android:2.7.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.sqlite:sqlite-framework-android:2.7.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.startup:startup-runtime:1.1.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.tracing:tracing:1.2.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.versionedparcelable:versionedparcelable:1.1.1
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.window:window-core-android:1.5.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+androidx.window:window:1.5.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+com.google.guava:listenablefuture:1.0
+The Apache Software License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+org.jetbrains.kotlin:kotlin-stdlib:2.4.10
+Apache-2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
+The Apache Software License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0
+The Apache Software License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3
+The Apache Software License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
+org.jetbrains:annotations:23.0.0
+The Apache Software License, Version 2.0 — https://www.apache.org/licenses/LICENSE-2.0.txt
+org.jspecify:jspecify:1.0.0
+The Apache License, Version 2.0 — http://www.apache.org/licenses/LICENSE-2.0.txt
+
+Native libraries
+arm64-v8a/libandroidx.graphics.path.so — androidx.graphics:graphics-path:1.0.1
+arm64-v8a/libsqliteJni.so — :core:sqlite
+armeabi-v7a/libandroidx.graphics.path.so — androidx.graphics:graphics-path:1.0.1
+armeabi-v7a/libsqliteJni.so — :core:sqlite
+x86/libandroidx.graphics.path.so — androidx.graphics:graphics-path:1.0.1
+x86/libsqliteJni.so — :core:sqlite
+x86_64/libandroidx.graphics.path.so — androidx.graphics:graphics-path:1.0.1
+x86_64/libsqliteJni.so — :core:sqlite
+
+Source-derived SQLite and AndroidX
+SQLite 3.53.4 is dedicated to the public domain by its authors.
+https://www.sqlite.org/copyright.html
+Source: https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip
+
+The original SQLite source notice states:
+2001-09-15
+
+The author disclaims copyright to this source code.  In place of
+a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.
+
+AndroidX SQLite 2.7.1 driver/JNI sources:
+Copyright 2023 The Android Open Source Project
+Copyright 2025 The Android Open Source Project
+Apache License 2.0.
+https://android.googlesource.com/platform/frameworks/support/+/7bbade5b385ef86084f186d9ec7874cd27316545/sqlite/sqlite-bundled/
+Generated Android adaptations remove platform modifiers and the duplicate common expect annotation; generated JNI closes SQLite handles on three failed-open exits. These are local source-derived builds retaining the upstream authorship.
+
+BIOS checksum data
+Derived from libretro-database dat/System.dat at 2a8de0276fd7d3095f2501c3de3799a14c37e910, by the libretro team,
+https://github.com/libretro/libretro-database, licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International License (https://creativecommons.org/licenses/by-sa/4.0/).
+Changes: only platform, size and MD5 are kept, with libretro's system names mapped to Goldenage platform IDs.
+This file is licensed under CC BY-SA 4.0. Generated by scripts/generate_bios_checksums.py; do not edit.
+No BIOS image is included.

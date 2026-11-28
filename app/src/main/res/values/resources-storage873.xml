@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="storage873_cleanup">Cleanup</string>
+    <string name="storage873_extras">Downloaded videos and manuals</string>
+    <string name="storage873_fingerprints">Game file fingerprints</string>
+    <string name="storage873_temporary">Temporary files</string>
+    <string name="storage873_reading_matches">Reading saved duplicate-game matches…</string>
+    <string name="storage873_no_matches">No matching game copies to review.</string>
+</resources>

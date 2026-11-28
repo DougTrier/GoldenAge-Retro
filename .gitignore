@@ -1,0 +1,68 @@
+# Goldenage Retro
+# Copyright © 2026 Doug Trier
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for license information.
+# SPDX-License-Identifier: Apache-2.0
+
+# Generated Android/build outputs.
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.apk
+*.aab
+*.apks
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+# Personal device data, game content, downloaded executables and scratch work.
+local-only/
+/test-fixtures-private/
+downloads/
+devices/
+backups/
+logs/
+*.zip
+*.7z
+*.rar
+*.iso
+*.chd
+*.nsp
+*.xci
+*.nds
+*.3ds
+*.cia
+*.sav
+*.srm
+*.db
+*.db-wal
+*.db-shm
+*.log
+Thumbs.db
+Desktop.ini
+
+# Local Python verification outputs.
+__pycache__/
+*.pyc
+
+# Owner-restored diagnostic copy; never staged (config/source-policy.json untouched_untracked).
+scripts/Test-PersistencePower2.ps1
+
+# Owner concept art with unreviewed provenance (BBS, 2026-09-24); kept on disk, never committed.
+/Premium Features Concepts/BBS Concepts/
+# Owner-requested private competitor research (third-party research stays out of Git).
+/docs/Launcher Comparison.MD
+
+# Root-owned live dispatcher state; no release input or Git acceptance evidence.
+/agent_queue.json
+/agent_status/
+
+# INV-853: the owner's private values (device serials and identity, the personal-information token list) never reach Git.
+*.local.json
+
+# Archived historical multi-model audit reports (preserved locally, never committed).
+/audit-archive/

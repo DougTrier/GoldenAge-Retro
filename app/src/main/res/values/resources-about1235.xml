@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- About and Update in the Settings header (IMPLEMENTATION-BASELINE-1235). -->
+    <string name="about1235_button">About</string>
+    <string name="about1235_update">Update</string>
+    <string name="about1235_by">By Doug Trier</string>
+    <!-- The installed version name and its build number (Android's version code). -->
+    <string name="about1235_version">Version %1$s · build %2$d</string>
+    <string name="about1235_support_head">Support the project</string>
+    <string name="about1235_sponsors">GitHub Sponsors</string>
+    <string name="about1235_open_collective">Open Collective</string>
+    <string name="about1235_coffee">Buy Me a Coffee</string>
+    <string name="about1235_links_head">Find it online</string>
+    <string name="about1235_website">Website</string>
+    <string name="about1235_repository">Source on GitHub</string>
+    <string name="about1235_dougtrier">More from Doug Trier</string>
+    <string name="about1235_contact_head">Questions?</string>
+    <string name="about1235_email">Email GoldenAge Retro</string>
+    <string name="about1235_no_email">No email app on this device. Write to %1$s from a phone or computer.</string>
+    <!-- No app on this device opens web pages (many Android TVs have no browser). %1$s is the address. -->
+    <string name="about1235_no_browser">No web browser on this device. Visit %1$s on a phone or computer.</string>
+    <string name="about1235_footer">Free, with no ads or tracking. Licences and credits are in the Manual.</string>
+    <string name="about1235_close">Close</string>
+</resources>

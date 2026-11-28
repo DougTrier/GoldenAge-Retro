@@ -1,0 +1,1187 @@
+{
+  "copyright": "Copyright © 2026 Doug Trier",
+  "license": "Apache-2.0",
+  "format": 1,
+  "catalog_version": 1,
+  "advertised_languages": [
+    "en",
+    "ja",
+    "zh-Hans",
+    "zh-Hant",
+    "es"
+  ],
+  "entries": [
+    {
+      "id": "action",
+      "key": "genre_label_action",
+      "parent": null,
+      "english": "Action"
+    },
+    {
+      "id": "beat-em-up",
+      "key": "genre_label_beat_em_up",
+      "parent": "action",
+      "english": "Beat ’em up"
+    },
+    {
+      "id": "hack-and-slash",
+      "key": "genre_label_hack_and_slash",
+      "parent": "action",
+      "english": "Hack and slash"
+    },
+    {
+      "id": "adventure",
+      "key": "genre_label_adventure",
+      "parent": null,
+      "english": "Adventure"
+    },
+    {
+      "id": "point-and-click",
+      "key": "genre_label_point_and_click",
+      "parent": "adventure",
+      "english": "Point and click"
+    },
+    {
+      "id": "action-adventure",
+      "key": "genre_label_action_adventure",
+      "parent": "adventure",
+      "english": "Action adventure"
+    },
+    {
+      "id": "visual-novel",
+      "key": "genre_label_visual_novel",
+      "parent": "adventure",
+      "english": "Visual novel"
+    },
+    {
+      "id": "fighting",
+      "key": "genre_label_fighting",
+      "parent": null,
+      "english": "Fighting"
+    },
+    {
+      "id": "platform",
+      "key": "genre_label_platform",
+      "parent": null,
+      "english": "Platform games"
+    },
+    {
+      "id": "shooter",
+      "key": "genre_label_shooter",
+      "parent": null,
+      "english": "Shooting"
+    },
+    {
+      "id": "shoot-em-up",
+      "key": "genre_label_shoot_em_up",
+      "parent": "shooter",
+      "english": "Shoot ’em up"
+    },
+    {
+      "id": "first-person-shooter",
+      "key": "genre_label_first_person_shooter",
+      "parent": "shooter",
+      "english": "First-person shooter"
+    },
+    {
+      "id": "light-gun",
+      "key": "genre_label_light_gun",
+      "parent": "shooter",
+      "english": "Light gun"
+    },
+    {
+      "id": "run-and-gun",
+      "key": "genre_label_run_and_gun",
+      "parent": "shooter",
+      "english": "Run and gun"
+    },
+    {
+      "id": "racing",
+      "key": "genre_label_racing",
+      "parent": null,
+      "english": "Racing and driving"
+    },
+    {
+      "id": "kart-racing",
+      "key": "genre_label_kart_racing",
+      "parent": "racing",
+      "english": "Kart racing"
+    },
+    {
+      "id": "sports",
+      "key": "genre_label_sports",
+      "parent": null,
+      "english": "Sports"
+    },
+    {
+      "id": "football",
+      "key": "genre_label_football",
+      "parent": "sports",
+      "english": "Football / soccer"
+    },
+    {
+      "id": "american-football",
+      "key": "genre_label_american_football",
+      "parent": "sports",
+      "english": "American football"
+    },
+    {
+      "id": "basketball",
+      "key": "genre_label_basketball",
+      "parent": "sports",
+      "english": "Basketball"
+    },
+    {
+      "id": "baseball",
+      "key": "genre_label_baseball",
+      "parent": "sports",
+      "english": "Baseball"
+    },
+    {
+      "id": "golf",
+      "key": "genre_label_golf",
+      "parent": "sports",
+      "english": "Golf"
+    },
+    {
+      "id": "tennis",
+      "key": "genre_label_tennis",
+      "parent": "sports",
+      "english": "Tennis"
+    },
+    {
+      "id": "hockey",
+      "key": "genre_label_hockey",
+      "parent": "sports",
+      "english": "Hockey"
+    },
+    {
+      "id": "wrestling",
+      "key": "genre_label_wrestling",
+      "parent": "sports",
+      "english": "Wrestling"
+    },
+    {
+      "id": "boxing",
+      "key": "genre_label_boxing",
+      "parent": "sports",
+      "english": "Boxing"
+    },
+    {
+      "id": "skating",
+      "key": "genre_label_skating",
+      "parent": "sports",
+      "english": "Skating"
+    },
+    {
+      "id": "role-playing",
+      "key": "genre_label_role_playing",
+      "parent": null,
+      "english": "Role-playing games"
+    },
+    {
+      "id": "action-rpg",
+      "key": "genre_label_action_rpg",
+      "parent": "role-playing",
+      "english": "Action role-playing"
+    },
+    {
+      "id": "tactical-rpg",
+      "key": "genre_label_tactical_rpg",
+      "parent": "role-playing",
+      "english": "Tactical role-playing"
+    },
+    {
+      "id": "dungeon-crawler",
+      "key": "genre_label_dungeon_crawler",
+      "parent": "role-playing",
+      "english": "Dungeon crawler"
+    },
+    {
+      "id": "strategy",
+      "key": "genre_label_strategy",
+      "parent": null,
+      "english": "Strategy"
+    },
+    {
+      "id": "real-time-strategy",
+      "key": "genre_label_real_time_strategy",
+      "parent": "strategy",
+      "english": "Real-time strategy"
+    },
+    {
+      "id": "turn-based-strategy",
+      "key": "genre_label_turn_based_strategy",
+      "parent": "strategy",
+      "english": "Turn-based strategy"
+    },
+    {
+      "id": "puzzle",
+      "key": "genre_label_puzzle",
+      "parent": null,
+      "english": "Puzzle"
+    },
+    {
+      "id": "simulation",
+      "key": "genre_label_simulation",
+      "parent": null,
+      "english": "Simulation"
+    },
+    {
+      "id": "flight",
+      "key": "genre_label_flight",
+      "parent": "simulation",
+      "english": "Flight simulation"
+    },
+    {
+      "id": "life-sim",
+      "key": "genre_label_life_sim",
+      "parent": "simulation",
+      "english": "Life simulation"
+    },
+    {
+      "id": "music",
+      "key": "genre_label_music",
+      "parent": null,
+      "english": "Music and rhythm"
+    },
+    {
+      "id": "pinball",
+      "key": "genre_label_pinball",
+      "parent": null,
+      "english": "Pinball"
+    },
+    {
+      "id": "board-card",
+      "key": "genre_label_board_card",
+      "parent": null,
+      "english": "Board and card games"
+    },
+    {
+      "id": "casino",
+      "key": "genre_label_casino",
+      "parent": "board-card",
+      "english": "Casino"
+    },
+    {
+      "id": "party",
+      "key": "genre_label_party",
+      "parent": null,
+      "english": "Party"
+    },
+    {
+      "id": "educational",
+      "key": "genre_label_educational",
+      "parent": null,
+      "english": "Educational"
+    },
+    {
+      "id": "compilation",
+      "key": "genre_label_compilation",
+      "parent": null,
+      "english": "Compilation"
+    }
+  ],
+  "translations": [
+    {
+      "key": "genre_label_action",
+      "locale": "ja",
+      "text": "アクション"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "zh-Hans",
+      "text": "动作"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "zh-Hant",
+      "text": "動作"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "es",
+      "text": "Acción"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "ja",
+      "text": "ベルトスクロールアクション"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "zh-Hans",
+      "text": "清版动作"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "zh-Hant",
+      "text": "清版動作"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "es",
+      "text": "Beat ’em up"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "ja",
+      "text": "ハック＆スラッシュ"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "zh-Hans",
+      "text": "砍杀动作"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "zh-Hant",
+      "text": "砍殺動作"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "es",
+      "text": "Hack and slash"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "ja",
+      "text": "アドベンチャー"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "zh-Hans",
+      "text": "冒险"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "zh-Hant",
+      "text": "冒險"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "es",
+      "text": "Aventura"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "ja",
+      "text": "ポイント＆クリック"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "zh-Hans",
+      "text": "点击冒险"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "zh-Hant",
+      "text": "點擊冒險"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "es",
+      "text": "Aventura gráfica"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "ja",
+      "text": "アクションアドベンチャー"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "zh-Hans",
+      "text": "动作冒险"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "zh-Hant",
+      "text": "動作冒險"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "es",
+      "text": "Acción y aventura"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "ja",
+      "text": "ビジュアルノベル"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "zh-Hans",
+      "text": "视觉小说"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "zh-Hant",
+      "text": "視覺小說"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "es",
+      "text": "Novela visual"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "ja",
+      "text": "格闘"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "zh-Hans",
+      "text": "格斗"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "zh-Hant",
+      "text": "格鬥"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "es",
+      "text": "Lucha"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "ja",
+      "text": "プラットフォームゲーム"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "zh-Hans",
+      "text": "平台跳跃"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "zh-Hant",
+      "text": "平台跳躍"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "es",
+      "text": "Plataformas"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "ja",
+      "text": "シューティング"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "zh-Hans",
+      "text": "射击"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "zh-Hant",
+      "text": "射擊"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "es",
+      "text": "Disparos"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "ja",
+      "text": "シューティング（STG）"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "zh-Hans",
+      "text": "飞行射击"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "zh-Hant",
+      "text": "飛行射擊"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "es",
+      "text": "Shoot ’em up"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "ja",
+      "text": "一人称シューティング"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "zh-Hans",
+      "text": "第一人称射击"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "zh-Hant",
+      "text": "第一人稱射擊"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "es",
+      "text": "Disparos en primera persona"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "ja",
+      "text": "ガンシューティング"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "zh-Hans",
+      "text": "光枪射击"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "zh-Hant",
+      "text": "光槍射擊"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "es",
+      "text": "Pistola de luz"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "ja",
+      "text": "ラン＆ガン"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "zh-Hans",
+      "text": "横版射击"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "zh-Hant",
+      "text": "橫版射擊"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "es",
+      "text": "Run and gun"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "ja",
+      "text": "レース・ドライブ"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "zh-Hans",
+      "text": "竞速"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "zh-Hant",
+      "text": "競速"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "es",
+      "text": "Carreras y conducción"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "ja",
+      "text": "カートレース"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "zh-Hans",
+      "text": "卡丁车竞速"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "zh-Hant",
+      "text": "卡丁車競速"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "es",
+      "text": "Carreras de karts"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "ja",
+      "text": "スポーツ"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "zh-Hans",
+      "text": "体育"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "zh-Hant",
+      "text": "運動"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "es",
+      "text": "Deportes"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "ja",
+      "text": "サッカー"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "zh-Hans",
+      "text": "足球"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "zh-Hant",
+      "text": "足球"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "es",
+      "text": "Fútbol"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "ja",
+      "text": "アメリカンフットボール"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "zh-Hans",
+      "text": "美式橄榄球"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "zh-Hant",
+      "text": "美式足球"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "es",
+      "text": "Fútbol americano"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "ja",
+      "text": "バスケットボール"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "zh-Hans",
+      "text": "篮球"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "zh-Hant",
+      "text": "籃球"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "es",
+      "text": "Baloncesto"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "ja",
+      "text": "野球"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "zh-Hans",
+      "text": "棒球"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "zh-Hant",
+      "text": "棒球"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "es",
+      "text": "Béisbol"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "ja",
+      "text": "ゴルフ"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "zh-Hans",
+      "text": "高尔夫"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "zh-Hant",
+      "text": "高爾夫"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "es",
+      "text": "Golf"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "ja",
+      "text": "テニス"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "zh-Hans",
+      "text": "网球"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "zh-Hant",
+      "text": "網球"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "es",
+      "text": "Tenis"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "ja",
+      "text": "アイスホッケー"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "zh-Hans",
+      "text": "冰球"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "zh-Hant",
+      "text": "冰球"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "es",
+      "text": "Hockey"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "ja",
+      "text": "プロレス"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "zh-Hans",
+      "text": "摔角"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "zh-Hant",
+      "text": "摔角"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "es",
+      "text": "Lucha libre"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "ja",
+      "text": "ボクシング"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "zh-Hans",
+      "text": "拳击"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "zh-Hant",
+      "text": "拳擊"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "es",
+      "text": "Boxeo"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "ja",
+      "text": "スケート"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "zh-Hans",
+      "text": "滑板与滑冰"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "zh-Hant",
+      "text": "滑板與滑冰"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "es",
+      "text": "Patinaje"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "ja",
+      "text": "ロールプレイングゲーム"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "zh-Hans",
+      "text": "角色扮演"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "zh-Hant",
+      "text": "角色扮演"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "es",
+      "text": "Juegos de rol"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "ja",
+      "text": "アクションRPG"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "zh-Hans",
+      "text": "动作角色扮演"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "zh-Hant",
+      "text": "動作角色扮演"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "es",
+      "text": "Rol de acción"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "ja",
+      "text": "シミュレーションRPG"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "zh-Hans",
+      "text": "战棋角色扮演"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "zh-Hant",
+      "text": "戰棋角色扮演"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "es",
+      "text": "Rol táctico"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "ja",
+      "text": "ダンジョンRPG"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "zh-Hans",
+      "text": "地牢探索"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "zh-Hant",
+      "text": "地牢探索"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "es",
+      "text": "Exploración de mazmorras"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "ja",
+      "text": "ストラテジー"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "zh-Hans",
+      "text": "策略"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "zh-Hant",
+      "text": "策略"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "es",
+      "text": "Estrategia"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "ja",
+      "text": "リアルタイムストラテジー"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "zh-Hans",
+      "text": "即时战略"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "zh-Hant",
+      "text": "即時戰略"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "es",
+      "text": "Estrategia en tiempo real"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "ja",
+      "text": "ターン制ストラテジー"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "zh-Hans",
+      "text": "回合制策略"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "zh-Hant",
+      "text": "回合制策略"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "es",
+      "text": "Estrategia por turnos"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "ja",
+      "text": "パズル"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "zh-Hans",
+      "text": "益智"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "zh-Hant",
+      "text": "益智"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "es",
+      "text": "Rompecabezas"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "ja",
+      "text": "シミュレーション"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "zh-Hans",
+      "text": "模拟"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "zh-Hant",
+      "text": "模擬"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "es",
+      "text": "Simulación"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "ja",
+      "text": "フライトシミュレーション"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "zh-Hans",
+      "text": "飞行模拟"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "zh-Hant",
+      "text": "飛行模擬"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "es",
+      "text": "Simulación de vuelo"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "ja",
+      "text": "生活シミュレーション"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "zh-Hans",
+      "text": "生活模拟"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "zh-Hant",
+      "text": "生活模擬"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "es",
+      "text": "Simulación de vida"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "ja",
+      "text": "音楽・リズム"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "zh-Hans",
+      "text": "音乐节奏"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "zh-Hant",
+      "text": "音樂節奏"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "es",
+      "text": "Música y ritmo"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "ja",
+      "text": "ピンボール"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "zh-Hans",
+      "text": "弹珠台"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "zh-Hant",
+      "text": "彈珠台"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "es",
+      "text": "Pinball"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "ja",
+      "text": "ボード・カードゲーム"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "zh-Hans",
+      "text": "棋牌"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "zh-Hant",
+      "text": "棋牌"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "es",
+      "text": "Juegos de mesa y cartas"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "ja",
+      "text": "カジノ"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "zh-Hans",
+      "text": "赌场"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "zh-Hant",
+      "text": "賭場"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "es",
+      "text": "Casino"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "ja",
+      "text": "パーティー"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "zh-Hans",
+      "text": "派对"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "zh-Hant",
+      "text": "派對"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "es",
+      "text": "Juegos de fiesta"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "ja",
+      "text": "教育"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "zh-Hans",
+      "text": "教育"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "zh-Hant",
+      "text": "教育"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "es",
+      "text": "Educativos"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "ja",
+      "text": "コレクション"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "zh-Hans",
+      "text": "合集"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "zh-Hant",
+      "text": "合集"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "es",
+      "text": "Recopilación"
+    }
+  ]
+}

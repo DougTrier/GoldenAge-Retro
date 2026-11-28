@@ -1,0 +1,295 @@
+{
+  "schema": 1,
+  "comment": "The reviewed exported surface of the shipping app, as it appears in the MERGED release manifest rather than the source one. Dependencies inject components the source manifest never declares, so the source is not the surface an attacker sees. Every exported component here has been read, and both its guard and its exact intent filters confirmed. A guard alone is not the surface: an unguarded launcher activity is safe because its filter is MAIN/LAUNCHER with no data element, and adding a deep link or custom scheme would change that without changing the guard. A component absent from this list is unreviewed and fails the check; Doug or a reviewer adds one deliberately, with its guard and reason, and no tool may add one.",
+  "module": "app",
+  "merged_release_manifest": "app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml",
+  "required_application_attributes": {
+    "android:allowBackup": "false",
+    "android:usesCleartextTraffic": "false"
+  },
+  "forbidden_application_attributes": [
+    "android:debuggable"
+  ],
+  "exported": [
+    {
+      "name": "com.goldenageretro.launcher.MainActivity",
+      "kind": "activity",
+      "guard": "none",
+      "reason": "Existing launcher activity: MAIN/LAUNCHER plus MAIN/LEANBACK_LAUNCHER for TV app-row admission, requested explicitly by Doug October4,2026 (baseline269). No new permission/component/data filter. An incoming intent is read at exactly one reviewed site (MainActivity.incoming into incomingNavigation; IMP-17.03, baseline 493, held by the ExportedActivityReadsOnlyNavigation host check and IncomingNavigationTest): its action and categories for role-held Home navigation and cold-start placement, and only the BBS notice's own EXTRA_OPEN string, which can open the BBS page and nothing else. Data and every other extra are never read; explicit starts gain no action and no trusted input channel. Handheld and Home recovery entry behavior are preserved. Owner explicitly requests default Home on Thor October4 (baseline272); stable MAIN/HOME/DEFAULT entry uses singleTask, actual role-held navigation and root Back guard. No URI/extra gains launch authority.",
+      "filters": [
+        {
+          "actions": [
+            "android.intent.action.MAIN"
+          ],
+          "categories": [
+            "android.intent.category.LAUNCHER"
+          ],
+          "data": []
+        },
+        {
+          "actions": [
+            "android.intent.action.MAIN"
+          ],
+          "categories": [
+            "android.intent.category.LEANBACK_LAUNCHER"
+          ],
+          "data": []
+        },
+        {
+          "actions": [
+            "android.intent.action.MAIN"
+          ],
+          "categories": [
+            "android.intent.category.HOME",
+            "android.intent.category.DEFAULT"
+          ],
+          "data": []
+        }
+      ]
+    },
+    {
+      "name": "androidx.profileinstaller.ProfileInstallReceiver",
+      "kind": "receiver",
+      "guard": "android.permission.DUMP",
+      "reason": "Injected by androidx.profileinstaller, not declared by this project. DUMP is signature|privileged, so only the shell and system can reach it; an ordinary app cannot hold it. Accepts INSTALL_PROFILE, SKIP_FILE, SAVE_PROFILE and BENCHMARK_OPERATION.",
+      "filters": [
+        {
+          "actions": [
+            "androidx.profileinstaller.action.INSTALL_PROFILE"
+          ],
+          "categories": [],
+          "data": []
+        },
+        {
+          "actions": [
+            "androidx.profileinstaller.action.SKIP_FILE"
+          ],
+          "categories": [],
+          "data": []
+        },
+        {
+          "actions": [
+            "androidx.profileinstaller.action.SAVE_PROFILE"
+          ],
+          "categories": [],
+          "data": []
+        },
+        {
+          "actions": [
+            "androidx.profileinstaller.action.BENCHMARK_OPERATION"
+          ],
+          "categories": [],
+          "data": []
+        }
+      ]
+    },
+    {
+      "name": "com.goldenageretro.launcher.capture.RecordTileService",
+      "kind": "service",
+      "guard": "android.permission.BIND_QUICK_SETTINGS_TILE",
+      "reason": "The Record Quick Settings tile (IMP-24.03, IMPLEMENTATION-BASELINE-603; Doug approved the Record and Go live tiles on 2026-09-25 as the mid-game routes; owner direction 2026-10-13). BIND_QUICK_SETTINGS_TILE is signature-level, so only the system's Quick Settings can bind it. A press either stops the running capture or opens the non-exported CaptureConsentActivity, where Android's own consent prompt must be accepted before anything is recorded or streamed; it reads no extra and gains no other authority.",
+      "filters": [
+        {
+          "actions": [
+            "android.service.quicksettings.action.QS_TILE"
+          ],
+          "categories": [],
+          "data": []
+        }
+      ]
+    },
+    {
+      "name": "com.goldenageretro.launcher.capture.GoLiveTileService",
+      "kind": "service",
+      "guard": "android.permission.BIND_QUICK_SETTINGS_TILE",
+      "reason": "The Go live Quick Settings tile (IMP-24.03, IMPLEMENTATION-BASELINE-603; Doug approved the Record and Go live tiles on 2026-09-25 as the mid-game routes; owner direction 2026-10-13). BIND_QUICK_SETTINGS_TILE is signature-level, so only the system's Quick Settings can bind it. A press either stops the running capture or opens the non-exported CaptureConsentActivity, where Android's own consent prompt must be accepted before anything is recorded or streamed; it reads no extra and gains no other authority.",
+      "filters": [
+        {
+          "actions": [
+            "android.service.quicksettings.action.QS_TILE"
+          ],
+          "categories": [],
+          "data": []
+        }
+      ]
+    },
+    {
+      "name": "com.goldenageretro.launcher.transfer.ShareReceiveActivity",
+      "kind": "activity",
+      "guard": "none",
+      "reason": "Android's system sharing into Goldenage (IMP-16.06, IMPLEMENTATION-BASELINE-605; CONNECTIVITY.md 'Android system sharing' as an optional shortcut; owner direction 2026-10-13, everything approved as recommended). Any app may send, so it is held to the narrowest read: on Android 15 and above, only content: streams with a verified launch-time read grant; on Android 11–14, only files the person explicitly picks in the system document picker. Both paths admit at most 200 files of 8 GiB each without opening incoming text, paths or nested intents, each copied as a new pending file into Download/Goldenage/Received with a cleaned name and published only when whole; the source is only read, nothing is opened, launched, installed or extracted, and a full device stops before it is filled.",
+      "filters": [
+        {
+          "actions": [
+            "android.intent.action.SEND"
+          ],
+          "categories": [
+            "android.intent.category.DEFAULT"
+          ],
+          "data": [
+            "mimeType=*/*"
+          ]
+        },
+        {
+          "actions": [
+            "android.intent.action.SEND_MULTIPLE"
+          ],
+          "categories": [
+            "android.intent.category.DEFAULT"
+          ],
+          "data": [
+            "mimeType=*/*"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "com.goldenageretro.launcher.share.ShareReportActivity",
+      "kind": "activity",
+      "guard": "none",
+      "reason": "Share Goldenage's report-back (IMP-32.17, baseline 1069, INV-674 to INV-676; decided as recommended October 31 under Doug's standing approval of October 13). BROWSABLE so the nearby page's last step can open the newly installed copy; the page's Chrome intent link names this app's package. The link is untrusted: only the data URI goldenage-share://report is matched, and its 'to' and 's' query values are accepted only as a private IPv4 literal (10/8, 172.16/12, 192.168/16) with a port of 1024 or more and a 22-character base64url session; anything else shows that the link is not from a sharing page and offers nothing. No extra is read. Nothing is sent until the person presses Tell it with the address shown; then one fixed GET carries this copy's installed-file SHA-256 (public, shown on the page) and only the status line is read. No name lookup, no WebView, no file access, no navigation into the app.",
+      "filters": [
+        {
+          "actions": [
+            "android.intent.action.VIEW"
+          ],
+          "categories": [
+            "android.intent.category.BROWSABLE",
+            "android.intent.category.DEFAULT"
+          ],
+          "data": [
+            "host=report|scheme=goldenage-share"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "com.goldenageretro.launcher.shortcuts.PinShortcutActivity",
+      "kind": "activity",
+      "guard": "none",
+      "reason": "Android's documented pin-shortcut confirmation for the Home app (IMP-30.03, IMPLEMENTATION-BASELINE-607; LAUNCHER-PARITY-DECISIONS.md: any app's game shortcut can be added to the library; owner direction 2026-10-13). Only a genuine request Android hands over through LauncherApps.getPinItemRequest is considered, and it is accepted only after the person approves it on Goldenage's own themed prompt naming the requesting app (U-001/GA-IND-001); declining, Back or process recreation refuses it, and a controller connecting or a rotation keeps the prompt (configChanges). Any other Intent finishes at once. Nothing else of the Intent is read; the shortcut is kept as its app's package, id, profile and label and started later only through LauncherApps.startShortcut, which Android allows only while Goldenage is the Home app.",
+      "filters": [
+        {
+          "actions": [
+            "android.content.pm.action.CONFIRM_PIN_SHORTCUT"
+          ],
+          "categories": [],
+          "data": []
+        }
+      ]
+    }
+  ],
+  "reviewed_permissions": [
+    {
+      "name": "com.goldenageretro.launcher.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+      "declared": true,
+      "requested": true,
+      "protection_level": "signature",
+      "reason": "Generated by the Android Gradle plugin to guard its own runtime-registered receivers. App-private and signature-protected, so only a build signed with the same key can hold it. It is not a capability request: the app asks the platform for nothing."
+    },
+    {
+      "name": "android.permission.RECORD_AUDIO",
+      "declared": false,
+      "requested": true,
+      "reason": "Push-to-talk voice search (IMP-28.01, IMPLEMENTATION-BASELINE-29). Approved by Doug on 2026-09-25: \"If we are push to talk the when user pushes the button that is intent and approval of mic.\" Requested at the first hold of the talk control; the microphone is open only while it is held (INV-161), and nothing heard is stored, logged or sent to any Goldenage service (INV-162). The same permission covers a Private BBS voice message or greeting while it is recorded (one press, at most 30 seconds, INV-212) and a game's sound in a screen recording, which Android's playback capture needs it for; the microphone is not recorded there."
+    },
+    {
+      "name": "android.permission.FOREGROUND_SERVICE",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Keeps a user-started scan running while another app, such as an emulator, is in front. Doug, 2026-09-26: \"Approve all three But give distintive name so ther not it belongs to Goldenage Retro\" (IMP-06.11, IMPLEMENTATION-BASELINE-38; INV-45 as amended 2026-09-25). The service is not exported, START_NOT_STICKY, and never starts or resumes a scan by itself."
+    },
+    {
+      "name": "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "The Android 14+ type for that service (ScanService, foregroundServiceType=dataSync): reading the user's own selected game folders into the local library. Doug, 2026-09-26: \"Approve all three But give distintive name so ther not it belongs to Goldenage Retro\" (IMP-06.11, IMPLEMENTATION-BASELINE-38; INV-45 as amended 2026-09-25)."
+    },
+    {
+      "name": "android.permission.POST_NOTIFICATIONS",
+      "declared": false,
+      "requested": true,
+      "protection_level": "dangerous",
+      "reason": "Shows the ongoing 'Goldenage Retro is scanning your games' notification with counts and Stop, never a path. Asked once when a scan first starts on Android 13+; refusing never blocks scanning. Doug, 2026-09-26: \"Approve all three But give distintive name so ther not it belongs to Goldenage Retro\" (IMP-06.11, IMPLEMENTATION-BASELINE-38; INV-45 as amended 2026-09-25)."
+    },
+    {
+      "name": "android.permission.INTERNET",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "The network, added with its first user, ScreenScraper (IMP-09.06), and needed next by the Private BBS. Doug, 2026-09-25: \"Network and internet is always available\" (OPEN-DECISIONS 1h: added when the first network consumer lands); 2026-09-28: \"internet access is inportant ... we specifically need it for BBS feature\". Every feature that worked offline still does (INV-47); provider secrets stay scoped to their origins (INV-49)."
+    },
+    {
+      "name": "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "The Private BBS's foreground service type on Android 14+, while the SYSOP has the BBS on, with one ongoing notification that can turn it off (BBS-SERVICE.md; INV-140, INV-276). Doug, 2026-09-28, on the BBS permission and library review that listed it: \"ok go ahead with the library review - All approved\" (DOC-26.05, BBS-DEPENDENCY-REVIEW.md)."
+    },
+    {
+      "name": "android.permission.ACCESS_NETWORK_STATE",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Lets the Private BBS notice a network change and find friends again instead of hanging, only while the BBS is on (BBS-SERVICE.md). Doug, 2026-09-28: \"ok go ahead with the library review - All approved\" (DOC-26.05, BBS-DEPENDENCY-REVIEW.md)."
+    },
+    {
+      "name": "android.permission.ACCESS_LOCAL_NETWORK",
+      "declared": false,
+      "requested": true,
+      "protection_level": "dangerous",
+      "reason": "BBS same-network direct links on Android 17+ (INV-328, IMP-25.10). Doug approved A10 on September 30 and resumed implementation. Requested only at explicit Turn on or Dial; denial leaves relay paths available and reports the limitation."
+    },
+    {
+      "name": "android.permission.NEARBY_WIFI_DEVICES",
+      "declared": false,
+      "requested": true,
+      "protection_level": "dangerous",
+      "reason": "Share Goldenage's hotspot when there is no Wi-Fi (IMP-32.17, baseline 1070; Doug's October 29 design, decided as recommended October 31 under his standing approval of October 13). Android 13+ requires it for a local-only hotspot. Declared with usesPermissionFlags=neverForLocation, so it gives no location; requested only when the person presses Make a hotspot, and a refusal is said and changes nothing else. Android 11 and 12 would need location access for the same hotspot, which Goldenage never requests; there the person turns on Android's own hotspot."
+    },
+    {
+      "name": "android.permission.CHANGE_WIFI_STATE",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Required by WifiManager.startLocalOnlyHotspot for Share Goldenage's hotspot (IMP-32.17, baseline 1070), used only after the person's Make a hotspot on Android 13+. No Wi-Fi network is added, removed, enabled or disabled by the app; the hotspot is Android's own, with Android's fresh name and password, and is closed with the page."
+    },
+    {
+      "name": "android.permission.MANAGE_EXTERNAL_STORAGE",
+      "declared": false,
+      "requested": true,
+      "reason": "Doug explicitly requests capability-aware direct shared-storage browsing October4,2026 after TV DocumentsStub and target37 app-UID denial (baseline275). Optional Android special access only at explicit internal-browser action; SAF remains preferred. Root reviewed purpose/surface: mounted shared volume reads for user-selected games, explicitly selected writable BBS receiving folders only, no other app private directories or automatic source writes. No ADB appop bypass, legacy SDK downgrade or fabricated SAF grants."
+    },
+    {
+      "name": "android.permission.REQUEST_INSTALL_PACKAGES",
+      "declared": false,
+      "requested": true,
+      "protection_level": "signature|appop",
+      "reason": "Check for updates (IMP-17.04, IMPLEMENTATION-BASELINE-495). Doug, 2026-09-24: no automatic updates; a Check for updates button in Settings pulls signed releases from GitHub (INV-138/139). Added at the lead's direction as what that decision requires; root review of this entry is part of baseline 495 acceptance. It lets the app open a PackageInstaller session for ITS OWN package only, and only after the user pressed Check for updates, Download update and Install; Android's installer then asks the user to confirm (USER_ACTION_REQUIRED from API 31) and verifies the APK signature against the installed app. The user also grants Android's per-source 'Install unknown apps' access. Never another app, never an emulator, never from a theme, catalog, peer or URL, and nothing is scheduled. Not the privileged INSTALL_PACKAGES. Requested in every build; the Settings tile and page exist only in a build made with a release source."
+    },
+    {
+      "name": "android.permission.REQUEST_DELETE_PACKAGES",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Apps page Uninstall (IMP-07.07, IMPLEMENTATION-BASELINE-590; owner direction 2026-10-13, everything approved as recommended). It lets the app ask Android to show its own uninstall confirmation (ACTION_DELETE) for the app the person chose on the Apps page, only after that press; Android asks the person to confirm and performs the removal. Never silent, never scheduled, never from a theme, catalog, peer or URL, and not the privileged DELETE_PACKAGES."
+    },
+    {
+      "name": "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Recording (IMP-24.01, IMPLEMENTATION-BASELINE-601; capture design approved 2026-09-24/25; owner direction 2026-10-13). Android requires a foreground service of the mediaProjection type while a screen recording runs; it starts only after the person presses Record and Android's own consent prompt for that session is accepted, shows a notification with Stop, and ends with the recording. Never started from saved state, a backup, a theme, a peer or a URL."
+    },
+    {
+      "name": "android.permission.REORDER_TASKS",
+      "declared": false,
+      "requested": true,
+      "protection_level": "normal",
+      "reason": "Play from game details on another screen (INV-851, baseline 1161; Doug approved the fix 2026-11-06). Before a game starts, the app brings its own Library task to the front with ActivityManager.moveTaskToFront; AppTask.moveToFront goes through Android 11's recents route, which put Home over the details on the built-in screen and removed them (recent-task-trimmed, measured on the Odin). Moves only this app's own Library task, only on the person's Play; a normal permission, granted at install with no prompt; never used to move another app's task."
+    }
+  ],
+  "permission_policy": "The shipping app requests only the Android platform permissions listed above, each approved by Doug for one stated purpose: the microphone while the talk control is held (voice search) or while voice mail is being recorded; a foreground service with its notification while a scan the user started continues behind a game, and while the SYSOP has the Private BBS on; the network for ScreenScraper and the Private BBS, and the network's state for the BBS. Optional owner-requested shared storage special access for the capability-first internal browser; handing this app's own user-confirmed update to Android's installer; on Android 13+, nearby Wi-Fi devices access (never for location) and Wi-Fi state change for a local-only hotspot the person asks for when sharing Goldenage with no Wi-Fi; no location, no contacts, no camera. Every uses-permission and every declared permission in the MERGED manifest must appear above with its protection level, because a dependency can inject one the source never declares. A reviewer adds an entry deliberately; no tool may add one."
+}

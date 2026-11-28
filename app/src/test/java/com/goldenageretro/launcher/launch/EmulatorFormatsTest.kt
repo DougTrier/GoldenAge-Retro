@@ -1,0 +1,93 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.launch
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * What each emulator route can open (IMPLEMENTATION-BASELINE-498, INV-395, INV-396). The answer is three-valued: an
+ * extension a route documents is supported, one documented or observed to fail is unsupported, and every other type is
+ * unknown, never promoted to either side.
+ */
+class EmulatorFormatsTest {
+    private fun route(id: String) = EmulatorRoutes.ALL.single { it.id == id }
+
+    @Test fun theExtensionIsTheLastOneOfTheDocumentsFileName() {
+        assertEquals("7z", RouteFormats.extension("1234-ABCD:Roms/gc/Game.7z"))
+        assertEquals("iso", RouteFormats.extension("primary:Roms/PSP/Star Racer.ISO"))
+        assertEquals("iso", RouteFormats.extension("primary:Roms/gc/Game.nkit.iso"))
+        assertEquals("7z", RouteFormats.extension("primary:Game.7Z"))
+        for (none in listOf("primary:Roms/README", "primary:Roms/.hidden", "primary:Roms/game.", "primary:Roms/a.b/c",
+                "primary:Game.toolongext", "primary:Game.i-o", "primary:")) {
+            assertNull(none, RouteFormats.extension(none))
+        }
+    }
+
+    @Test fun anAnswerIsSupportedUnsupportedOrUnknownAndNeverGuessed() {
+        val dolphin = route("dolphin.autostart").formats
+        assertEquals(FormatAnswer.Unsupported, dolphin.answer("7z"))
+        assertEquals(FormatAnswer.Supported, dolphin.answer("rvz"))
+        assertEquals(FormatAnswer.Unknown, dolphin.answer("nkit"))
+        assertEquals(FormatAnswer.Unknown, dolphin.answer(null))
+        assertEquals(FormatAnswer.Unknown, RouteFormats.UNKNOWN.answer("7z"))
+    }
+
+    @Test fun noFormatIsBothSupportedAndUnsupported() {
+        assertThrows(IllegalArgumentException::class.java) { RouteFormats(setOf("zip"), setOf("zip")) }
+        assertThrows(IllegalArgumentException::class.java) { RouteFormats(setOf(".iso")) }
+        assertThrows(IllegalArgumentException::class.java) { RouteFormats(setOf("ISO")) }
+    }
+
+    @Test fun everyStandaloneRouteRecordsItsFormatsAndRetroArchFollowsItsCore() {
+        for (route in EmulatorRoutes.ALL) {
+            val handoff = route.handoff
+            if (handoff is Handoff.RetroArchCore) {
+                // Baseline 502: a core decides, so every route through one core answers alike, in either RetroArch.
+                val first = EmulatorRoutes.ALL.first { (it.handoff as? Handoff.RetroArchCore)?.core == handoff.core }
+                assertEquals("${route.id}: as its core ${handoff.core}", first.formats, route.formats)
+            } else {
+                assertTrue("${route.id} records what it opens", route.formats.supported.isNotEmpty())
+            }
+        }
+    }
+
+    /**
+     * INV-406 (baseline 499): forks and successors share activity class names (Citra, Azahar, yuzu, Eden), so each
+     * route names exactly the package it was researched and proven with. A new package is a reviewed edit here.
+     */
+    @Test fun everyStandaloneRouteNamesAReviewedPackageOfItsOwn() {
+        val standalone = EmulatorRoutes.ALL.filter { it.handoff !is Handoff.RetroArchCore }
+        assertEquals(setOf("org.ppsspp.ppsspp", "com.dsemu.drastic", "org.mupen64plusae.v3.fzurita", "org.yuzu.yuzu_emu",
+            "com.github.stenzek.duckstation", "com.armsx2", "io.recompiled.redream", "com.flycast.emulator",
+            "org.dolphinemu.dolphinemu", "org.dolphinemu.handheld"), standalone.map { it.packageName }.toSet())
+        assertEquals("one standalone route per package", standalone.size, standalone.map { it.packageName }.distinct().size)
+        assertEquals("route IDs are unique", EmulatorRoutes.ALL.size, EmulatorRoutes.ALL.map { it.id }.distinct().size)
+    }
+
+    /** The Odin run of 2026-10-10 and the published sources, as recorded in baseline 498. */
+    @Test fun theRecordedFindingsHold() {
+        for (id in listOf("dolphin.autostart", "dolphin-handheld.autostart", "yuzu.view", "armsx2.view")) {
+            for (archive in RouteFormats.ARCHIVES) {
+                assertEquals("$id cannot open .$archive", FormatAnswer.Unsupported, route(id).formats.answer(archive))
+            }
+        }
+        assertEquals(FormatAnswer.Unsupported, route("duckstation.boot").formats.answer("7z"))
+        assertEquals("DuckStation's zip is undocumented", FormatAnswer.Unknown, route("duckstation.boot").formats.answer("zip"))
+        assertEquals(FormatAnswer.Supported, route("mupen64plusae.view").formats.answer("7z"))
+        assertEquals(FormatAnswer.Supported, route("mupen64plusae.view").formats.answer("zip"))
+        assertEquals("PPSSPP's zip depends on its version", FormatAnswer.Unknown, route("ppsspp.view").formats.answer("zip"))
+        assertEquals("sources disagree on DraStic's archives", FormatAnswer.Unknown, route("drastic.view").formats.answer("7z"))
+        assertEquals("DraStic opened a .zip on the Odin", FormatAnswer.Supported, route("drastic.view").formats.answer("zip"))
+    }
+}

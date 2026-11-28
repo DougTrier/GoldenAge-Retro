@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "categories": [
+    {
+      "id": "getting-started",
+      "title": "Getting Started",
+      "description": "Set up Android emulation and understand what you need.",
+      "order": 1
+    },
+    {
+      "id": "your-device",
+      "title": "Your Device",
+      "description": "Find exact-device guides and clearly labelled family guidance.",
+      "order": 2
+    },
+    {
+      "id": "emulator-guides",
+      "title": "Emulator Guides",
+      "description": "Use emulator developers’ documentation and setup resources.",
+      "order": 3
+    },
+    {
+      "id": "dual-screen-gaming",
+      "title": "Dual-Screen Gaming",
+      "description": "Learn about two-screen handhelds and emulator arrangements.",
+      "order": 4
+    },
+    {
+      "id": "storage-game-libraries",
+      "title": "Storage & Game Libraries",
+      "description": "Choose storage and organize the games you supply.",
+      "order": 5
+    },
+    {
+      "id": "troubleshooting",
+      "title": "Troubleshooting",
+      "description": "Find documented answers to common setup and emulator problems.",
+      "order": 6
+    },
+    {
+      "id": "community-learning",
+      "title": "Community & Learning",
+      "description": "Learn from independent creators and experienced communities.",
+      "order": 7
+    }
+  ],
+  "devices": [
+    {
+      "id": "odin-lite",
+      "title": "AYN Odin Lite",
+      "group": "testbed"
+    },
+    {
+      "id": "ayn-thor",
+      "title": "AYN Thor",
+      "group": "testbed"
+    },
+    {
+      "id": "retroid-pocket-5",
+      "title": "Retroid Pocket 5",
+      "group": "testbed"
+    },
+    {
+      "id": "retroid-pocket-flip-2",
+      "title": "Retroid Pocket Flip 2",
+      "group": "testbed"
+    },
+    {
+      "id": "retroid-pocket-duo",
+      "title": "Retroid Pocket Duo",
+      "group": "testbed"
+    },
+    {
+      "id": "anbernic-rg556",
+      "title": "Anbernic RG556",
+      "group": "testbed"
+    },
+    {
+      "id": "samsung-one-ui",
+      "title": "Samsung Galaxy phones",
+      "group": "phone-tv"
+    },
+    {
+      "id": "google-tv",
+      "title": "Google TV",
+      "group": "phone-tv"
+    },
+    {
+      "id": "built-in-google-tv",
+      "title": "Built-in Google TV",
+      "group": "phone-tv"
+    },
+    {
+      "id": "fire-tv",
+      "title": "Amazon Fire TV",
+      "group": "phone-tv"
+    },
+    {
+      "id": "retroid-pocket-6",
+      "title": "Retroid Pocket 6",
+      "group": "more"
+    },
+    {
+      "id": "ayn-odin-3",
+      "title": "AYN Odin 3",
+      "group": "more"
+    },
+    {
+      "id": "ayn-odin-2-portal",
+      "title": "AYN Odin 2 Portal",
+      "group": "more"
+    },
+    {
+      "id": "anbernic-rg557",
+      "title": "Anbernic RG557",
+      "group": "more"
+    },
+    {
+      "id": "anbernic-rg406h",
+      "title": "Anbernic RG406H",
+      "group": "more"
+    },
+    {
+      "id": "ayaneo-pocket-ds",
+      "title": "AYANEO Pocket DS",
+      "group": "more"
+    }
+  ]
+}

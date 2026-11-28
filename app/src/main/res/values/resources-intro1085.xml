@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.08: the launch animation and platform intro videos, each off until the person chooses them. -->
+    <string name="motion1085_launch_title">Launch animation</string>
+    <string name="motion1085_launch_line">A game opens with a short zoom. Android leaves it out while its animations are off.</string>
+    <string name="motion1085_launch_on">Launch animation: On</string>
+    <string name="motion1085_launch_off">Launch animation: Off</string>
+    <string name="intro1085_title">Platform intro videos</string>
+    <string name="intro1085_where">Choose a video of your own for a platform from that platform\'s menu in the Library. It plays when you open the platform, and any button skips it.</string>
+    <string name="intro1085_row">Intro video for this platform</string>
+    <string name="intro1085_line">A video of your own, played when you open this platform. Any button skips it.</string>
+    <string name="intro1085_choose">Choose a video</string>
+    <string name="intro1085_remove">Remove the intro video</string>
+    <string name="intro1085_not_saved">The intro video could not be kept. Try again.</string>
+</resources>

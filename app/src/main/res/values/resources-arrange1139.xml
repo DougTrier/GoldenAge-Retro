@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- The platform list's own order (INV-826, baseline 1139; Doug, 2026-11-05). -->
+    <string name="arrange_top">Move to the top</string>
+    <string name="arrange_up">Move up</string>
+    <string name="arrange_down">Move down</string>
+    <string name="arrange_hide">Hide from the list</string>
+    <string name="arrange_hide_line">Its games stay in your library, in All platforms and in search; the platform waits under Hidden from list.</string>
+    <string name="arrange_show">Show in the list</string>
+    <string name="arrange_show_line">Puts this platform back in the list, where it was.</string>
+    <string name="arrange_hidden_row">Hidden from list ▸</string>
+    <string name="arrange_hidden_row_open">Hidden from list ▾</string>
+    <string name="arrange_not_saved">The platform order could not be saved. Nothing changed; try again.</string>
+</resources>

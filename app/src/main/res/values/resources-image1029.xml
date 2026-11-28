@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1029_review">Review interrupted copies</string>
+    <string name="image1029_title">Interrupted private copies</string>
+    <string name="image1029_scope">These partial copies were kept during recovery. Discard only a copy you no longer need. Recovery records, source files and shared files are kept.</string>
+    <string name="image1029_discard">Discard interrupted copy</string>
+    <string name="image1029_removed">Interrupted private copy removed. Recovery files and shared files are kept.</string>
+    <string name="image1029_unfinished">Removal could not be confirmed. Refresh to check which private copies remain.</string>
+    <string name="image1029_failed">Copies could not be checked. Earlier observations are shown; refresh before choosing a copy.</string>
+    <string name="image1029_empty">No interrupted copies in this view.</string>
+    <string name="image1029_unavailable">This copy could not be verified for removal. It is kept.</string>
+    <plurals name="image1029_bytes">
+        <item quantity="one">%1$d byte</item>
+        <item quantity="other">%1$d bytes</item>
+    </plurals>
+    <string name="image1029_image">Interrupted image copy</string>
+    <string name="image1029_credits">Interrupted credits copy</string>
+    <string name="image1029_image_note">Interrupted image publication note</string>
+    <string name="image1029_credits_note">Interrupted credits publication note</string>
+    <string name="image1029_refresh">Refresh copies</string>
+    <string name="image1029_previous">Previous copies</string>
+    <string name="image1029_next">Next copies</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1019_page">Listed history page %1$d / %2$d</string>
+    <string name="image1019_refresh">Refresh status to include newly retained records.</string>
+    <string name="image1019_previous">Previous history page</string>
+    <string name="image1019_next">Next history page</string>
+</resources>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Share Goldenage, the report-back that proves "installed" (IMP-32.17, baseline 1069). -->
+<resources>
+    <string name="share1069_title">Tell the other device</string>
+    <string name="share1069_ask">Tell the Goldenage device at %1$s that this copy is installed? It sends only this copy\'s file fingerprint.</string>
+    <string name="share1069_tell">Tell it</string>
+    <string name="share1069_not_now">Not now</string>
+    <string name="share1069_close">Close</string>
+    <string name="share1069_sending">Telling the other device…</string>
+    <string name="share1069_confirmed">Done. The sharing device received this device’s report that the APK matched the file it sent.</string>
+    <string name="share1069_different">The other device sent a different file than the one installed here. Compare the fingerprints under Check the file on both devices.</string>
+    <string name="share1069_no_answer">The other device did not answer. Check that its Share Goldenage page is still open and that both devices are on the same Wi-Fi.</string>
+    <string name="share1069_refused">The other device did not accept it. Open the page from the other device again and try once more.</string>
+    <string name="share1069_network_refused">Goldenage needs access to devices on your local network to tell the other device. You can allow it in Android\'s settings for Goldenage.</string>
+    <string name="share1069_bad_link">This link did not come from a Goldenage sharing page on your network, so nothing was sent.</string>
+    <string name="share1069_not_yet">Waiting for the other device to report its APK from the last step of the sharing page.</string>
+    <plurals name="share1069_installed">
+        <item quantity="one">%1$d device reported a matching APK after installation.</item>
+        <item quantity="other">%1$d devices reported matching APKs after installation.</item>
+    </plurals>
+    <plurals name="share1069_different">
+        <item quantity="one">%1$d device reported a different file than the one sent.</item>
+        <item quantity="other">%1$d devices reported a different file than the one sent.</item>
+    </plurals>
+</resources>

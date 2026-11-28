@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 524: Android Home can be found by search and voice "go to"; its tile is only highlighted, never pressed (INV-435). -->
+    <string-array name="navigation_aliases_home_524">
+        <item>home app</item>
+        <item>default home</item>
+        <item>default launcher</item>
+    </string-array>
+</resources>

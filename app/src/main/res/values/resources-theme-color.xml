@@ -1,0 +1,32 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="theme_color_title">Computer theme editor</string>
+    <string name="theme_color_explain">Changes save automatically. Undo goes back one change. Keep GoldenAge Retro in front.</string>
+    <string name="theme_color_preview">Element preview</string>
+    <string name="theme_color_start">Start computer editor</string>
+    <string name="theme_color_stop">Stop computer editor</string>
+    <string name="theme_color_back">Back to Theming</string>
+    <string name="theme_workspace_repair">Repair computer editing</string>
+    <string name="theme_workspace_repair_info">Computer editing needs repair. Your theme and device Undo history will be kept.</string>
+    <string name="theme_workspace_repair_busy">Repairing computer editing…</string>
+    <string name="theme_workspace_repair_ok">Computer editing repaired. Start a new connection.</string>
+    <string name="theme_workspace_repair_failed">Could not repair computer editing. Your theme is unchanged. Try again.</string>
+    <string name="theme_view_companion">Second screen</string>
+    <string name="theme_workspace_default_look">Theme default</string>
+    <string name="theme_view_wall">Game wall</string>
+    <string name="theme_element_preview">Element preview: %1$s</string>
+    <string name="theme_details_preview_title">Game details preview</string>
+    <string name="theme_details_back">Back to editing controls</string>
+    <string name="theme_details_read_only">Read-only preview. Game actions and media playback are unavailable here.</string>
+    <string name="theme_details_checking">Checking this game’s availability…</string>
+    <string name="theme_details_unavailable">This game is unavailable. Open Library to choose another.</string>
+    <string name="theme_details_untitled">Untitled game</string>
+    <string name="theme_details_play_label">▶  %1$s</string>
+</resources>

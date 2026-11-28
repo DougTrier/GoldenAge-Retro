@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="cover_style_tile_title_283">Game cover style</string>
+    <string name="cover_style_tile_line_283">Choose flat covers, 3D boxes, or cartridge and disc art. Missing images use the flat cover.</string>
+    <string name="view_tab_box3d_283">3D box</string>
+</resources>

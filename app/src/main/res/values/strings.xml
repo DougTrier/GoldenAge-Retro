@@ -1,0 +1,835 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="selection266_loading">Reading saved selection…</string>
+    <string name="selection266_unavailable">Selection could not be read. Existing selections are kept.</string>
+    <string name="selection266_uncertain">Could not confirm this selection change. Retry checks the same operation.</string>
+    <string name="selection266_capture_failed">Could not capture the complete selection. Nothing was applied.</string>
+    <string name="selection266_retained">Completed selections are kept. Exit does not clear them.</string>
+    <string name="selection266_changed">Selection changed elsewhere. Refresh before making another edit.</string>
+    <string name="selection266_not_saved">Selection change was refused. Existing selections are kept.</string>
+    <string name="selection266_copying">Selecting · %1$s copied</string>
+    <string name="selection266_stop">Stop selecting</string>
+    <string name="selection266_clear">Clear selection</string>
+    <string name="selection266_details">Details</string>
+    <string name="selection266_scrape_unavailable">Stopped because the selected games could not be read. Saved media is kept.</string>
+    <string name="app_name">Goldenage Retro</string>
+    <!-- The header wordmark's lettering: the A capital so it is drawn in the G's stripes (Doug, 2026-09-28). -->
+    <string name="brand_wordmark" translatable="false">GoldenAge Retro</string>
+    <string name="folder_status_loading">Checking saved folder access…</string>
+    <string name="folder_status_failed">Saved library information could not be opened. Your saved data is retained. Settings and the Manual remain available.</string>
+    <string name="folder_status_unavailable">At least one saved game folder is unavailable. The Library stays usable; reconnecting never starts a scan automatically.</string>
+    <string name="folder_result_cancelled">No folder was added. Your Library is unchanged.</string>
+    <string name="folder_result_rejected">Android did not grant the required read access. No folder was added.</string>
+    <string name="folder_result_not_retained">The selected folder could not be saved. Your Library is unchanged.</string>
+    <string name="folder_result_already_added">%1$s is already in your folders, so nothing changed.</string>
+    <string name="folder_result_already_added_unknown">That folder is already in your folders, so nothing changed.</string>
+    <string name="folder_result_ready">Folder access is ready. Scanning has not started.</string>
+    <string name="folder_result_already_included">That folder is already included in %1$s, so nothing was added.</string>
+    <string name="folder_result_already_included_unknown">That folder is already inside a selected folder, so nothing was added.</string>
+    <string name="folders_title">Your game folders</string>
+    <string name="folder_name_unknown">Game folder</string>
+    <string name="folder_state_all">Scanning all of its folders</string>
+    <plurals name="folder_state_chosen"><item quantity="one">Scanning %d chosen folder</item><item quantity="other">Scanning %d chosen folders</item></plurals>
+    <string name="folder_state_included">Already included in %1$s, and scanned there</string>
+    <string name="folder_state_included_unknown">Already included in another selected folder, and scanned there</string>
+    <string name="folder_state_unavailable">Can\'t access this folder right now</string>
+    <string name="done_choosing">Done</string>
+    <string name="select_all_folders">Select all</string>
+    <string name="subfolders_unavailable">This folder\'s folders could not be listed right now.</string>
+    <string name="keep_one_folder">Keep at least one folder ticked, or remove this folder.</string>
+    <string name="remove_folder_confirm">Remove folder</string>
+    <string name="keep_folder">Keep</string>
+    <string name="remove_folder_note">No files are deleted. Its games leave your library now and come back if you add the folder again.</string>
+    <string name="folder_result_reconnected">The matching folder access is ready again. Scanning has not started.</string>
+    <string name="scan_games">Scan games</string>
+    <string name="stop_scan">Stop scan</string>
+    <string name="try_again">Try again</string>
+    <string name="scan_status_no_folders">No selected game folder is available to scan.</string>
+    <string name="scan_status_idle">No saved scan is waiting to resume.</string>
+    <string name="scan_status_busy">The previous scan action is still ending. Try again after it stops.</string>
+    <string name="scan_status_not_started">A selected folder scan could not start. Existing library content is unchanged.</string>
+    <string name="scan_status_failed">The scan could not continue. Existing library content is unchanged. Try again.</string>
+    <string name="scan_status_waiting">Waiting for provider. Try again when the folder is available.</string>
+    <string name="scan_status_entry_unavailable">Couldn’t scan “%1$s”. Your library is kept. Check this entry in the selected folder, then try again.</string>
+    <string name="scan_status_stopped">Scan stopped. Everything it checked is kept, and Continue picks up from there. Your library is unchanged until a scan finishes.</string>
+    <string name="continue_scan">Continue</string>
+    <string name="start_fresh_scan">Start fresh</string>
+    <string name="scan_status_access_unavailable">Saved folder access is unavailable. Existing library content is unchanged.</string>
+    <string name="scan_status_staged">Your folders were checked, but the library was not updated. Scan again to finish.</string>
+    <string name="scan_status_descriptors_checked">Your folders and disc sets were checked, but the library was not updated. Scan again to finish.</string>
+    <string name="scan_status_prepared">Your folder contents were checked, but the library was not updated. Scan again to finish.</string>
+    <string name="scan_status_staged_partial">Some folders need attention. Your existing library is unchanged.</string>
+    <string name="scan_status_published">Library updated. Games: %1$d · Unavailable: %2$d · Review: %3$d.</string>
+    <string name="scan_status_published_partial">Available folders updated. Games: %1$d · Unavailable: %2$d · Review: %3$d. Some folders still need attention.</string>
+    <string name="scan_status_view_pending">Library updated. Its view could not be confirmed yet; reopen the library to check it.</string>
+    <string name="scan_status_publication_uncertain">Scan ended before the library update could be confirmed. Reopen the library to check its current contents.</string>
+    <string name="scan_status_recovery">Your last scan didn\'t finish. Continue picks up where it left off.</string>
+    <!-- Proposed wording for Doug's review (IMPLEMENTATION-BASELINE-32) -->
+    <string name="scan_status_up_to_date">Your library is up to date. Nothing changed in your folders. Games: %1$d · Unavailable: %2$d · Review: %3$d.</string>
+    <string name="scan_status_store_changed">Saved scan state changed. No scan result was applied.</string>
+    <string name="scan_channel_name">Goldenage Retro scans</string>
+    <string name="scan_channel_description">Shows Goldenage Retro scanning your game folders, with a Stop button.</string>
+    <string name="scan_notification_title">Goldenage Retro is scanning your games</string>
+    <string name="scan_notification_starting">Getting your folders ready…</string>
+    <string name="scan_notification_counts">%1$s files checked in %2$s folders</string>
+    <string name="advanced">Advanced</string>
+    <string name="clear_title">Clear games database</string>
+    <string name="clear_removes">Removes your game list and scan progress. Your game files are never touched.</string>
+    <string name="clear_keeps">Kept: your folders, settings, Favorites, hidden games and system fixes. They come back when the same games are scanned again.</string>
+    <string name="clear_keeps_forget">Kept: your folders and settings. Favorites, hidden games and system fixes are forgotten too.</string>
+    <string name="clear_forget">Also forget Favorites, hidden games and system fixes</string>
+    <string name="clear_hold">Hold to clear</string>
+    <string name="clear_hold_state">Hold for 2 seconds</string>
+    <string name="clear_done">Games database cleared. Your folders and settings are kept.</string>
+    <string name="clear_scan_active">A scan is still finishing. Try again in a moment.</string>
+    <string name="clear_failed">The games database could not be cleared. Nothing was changed.</string>
+    <string name="clear_undo">Undo</string>
+    <string name="manual">Manual</string>
+    <string name="settings">Settings</string>
+    <string name="library">Library</string>
+    <string name="system_home">Android Home settings</string>
+    <string name="home_unavailable">Home settings are unavailable here. Use Android Settings to choose your home app.</string>
+    <string name="settings_message">The Goldenage theme sets the colors, spacing and type on every screen.</string>
+    <string name="manual_title">Make yourself at home</string>
+    <string name="manual_message">This help is stored on your device. No account or internet connection is needed.\n\nLibrary is where you add your game folders and scan them. Settings holds screen arrangement, voice search and the files that need your review.</string>
+    <string name="settings_pane">Settings pane</string>
+    <!-- Manual search (baseline 178). -->
+    <string name="manual_search_hint">Search help…</string>
+    <string name="manual_search_name">Search the Manual</string>
+    <plurals name="manual_results">
+        <item quantity="one">%1$s topic found</item>
+        <item quantity="other">%1$s topics found</item>
+    </plurals>
+    <string name="manual_no_results">No help matches “%1$s”.</string>
+    <string name="manual_no_results_hint">Try fewer or different words, or open a topic:</string>
+    <string name="manual_back_to_results">Back to results</string>
+    <string name="manual_back_to_topics">Back to topics</string>
+    <string name="manual_too_long">That’s longer than help search can look for. Try fewer words.</string>
+    <string name="manual_invalid">That search has characters help search can’t read.</string>
+    <string name="manual_open_topic">Open %1$s</string>
+    <string name="manual_search_unavailable">Help search isn’t available right now. Every topic is still below.</string>
+    <string name="manual_place_pending">Keeping your place…</string>
+    <string name="manual_place_kept">Your place is kept.</string>
+    <string name="manual_place_not_kept">Your place in the Manual couldn’t be kept. It’s still shown here.</string>
+    <string name="manual_place_unknown">Goldenage couldn’t tell whether your place was kept. It’s still shown here.</string>
+    <string name="manual_search_not_kept">This search is too long to keep for next time.</string>
+    <string name="manual_place_unread">Your last place in the Manual couldn’t be read, so this starts at the beginning.</string>
+    <string name="manual_place_newer">Your last place was kept by a newer version of Goldenage, so it’s left as it was.</string>
+    <string name="manual_topic_gone">A topic you had open isn’t in this version of the Manual.</string>
+    <string name="manual_place_mismatch">Your last place couldn’t be matched to this Manual, so this starts at the beginning.</string>
+    <!-- Needs review (WF-04 wording approved by Doug September 25, 2026; NR-01 to NR-07) -->
+    <string name="review_title">Needs review</string>
+    <plurals name="review_need_system"><item quantity="one">%d file needs a system</item><item quantity="other">%d files need a system</item></plurals>
+    <plurals name="review_disagreements"><item quantity="one">%d header disagreement</item><item quantity="other">%d header disagreements</item></plurals>
+    <plurals name="review_mismatches"><item quantity="one">%d folder mismatch</item><item quantity="other">%d folder mismatches</item></plurals>
+    <string name="review_checking">Checking your games</string>
+    <string name="review_ready_meanwhile">Games already recognised are ready to play.</string>
+    <string name="review_empty_title">Nothing needs review</string>
+    <string name="review_empty_body">Every game has a system.</string>
+    <plurals name="review_group_title"><item quantity="one">%1$d %2$s file in %3$s</item><item quantity="other">%1$d %2$s files in %3$s</item></plurals>
+    <string name="review879_apply">Use selected system</string>
+    <string name="review_choose">Choose system…</string>
+    <string name="review_other">Other…</string>
+    <plurals name="review_apply_all"><item quantity="one">Apply to %d</item><item quantity="other">Apply to all %d</item></plurals>
+    <string name="review_also_later">Also applies to %1$s files you add to %2$s later.</string>
+    <plurals name="review_set_done"><item quantity="one">Set %1$d game to %2$s</item><item quantity="other">Set %1$d games to %2$s</item></plurals>
+    <string name="review_undo">Undo</string>
+    <plurals name="review_mismatch_title"><item quantity="one">%1$d %2$s game is in your %3$s folder</item><item quantity="other">%1$d %2$s games are in your %3$s folder</item></plurals>
+    <string name="review_mismatch_body">They\'re playable under %s. Your files stay where they are.</string>
+    <string name="review_keep_under">Keep under %s</string>
+    <string name="review_move_to">Move to %s in the library</string>
+    <string name="review_nothing_applied">Nothing is applied until you choose. Your files are never moved or renamed.</string>
+    <string name="review_unknown_folder">this folder</string>
+    <string name="review_no_extension">unnamed</string>
+    <string name="review_scan_first">Scan your games first. Anything that needs a system will appear here.</string>
+    <string name="review_unavailable">Needs review couldn\'t be loaded. Your library is unchanged.</string>
+    <string name="review_try_again">Try again</string>
+    <string name="review_newer_choice">A newer choice was made for these files, so this one was left as it is.</string>
+    <plurals name="review_dispute_title"><item quantity="one">You chose %1$s for %2$d game whose header says %3$s</item><item quantity="other">You chose %1$s for %2$d games whose headers say %3$s</item></plurals>
+    <string name="review_dispute_still">Your choice is still in use.</string>
+    <string name="review_keep">Keep %s</string>
+    <string name="review_use">Use %s</string>
+    <string name="review_kept">Kept %s</string>
+    <plurals name="review_undid_partial"><item quantity="one">Undid %1$d of %2$d. One game was changed after this, so it was left as you set it.</item><item quantity="other">Undid %1$d of %2$d. %3$d games were changed after this, so they were left as you set them.</item></plurals>
+    <string name="ignored_open">Ignored files</string>
+    <string name="ignored_title">Ignored files · %d</string>
+    <string name="ignored_body">These aren\'t games, so they\'re not in your library.</string>
+    <string name="ignored_footer">Open a group to mark any file as a game. Nothing was moved or deleted.</string>
+    <plurals name="ignored_group_count"><item quantity="one">%1$d file · %2$s</item><item quantity="other">%1$d files · %2$s</item></plurals>
+    <string name="ignored_show">Show files</string>
+    <string name="ignored_is_game">This is a game</string>
+    <string name="ignored_Save">Saves and save states</string>
+    <string name="ignored_Image">Pictures</string>
+    <string name="ignored_Document">Documents</string>
+    <string name="ignored_Music">Music</string>
+    <string name="ignored_SystemFile">System and temporary files</string>
+    <string name="ignored_Shader">Shaders</string>
+    <string name="ignored_Configuration">Settings and data files</string>
+    <string name="ignored_DiscSubchannel">Disc extra data</string>
+    <string name="ignored_DiscCompanion">Disc files that belong to the game beside them</string>
+    <string name="ignored_Video">Videos</string>
+    <string name="ignored_Installer">App installers</string>
+    <string name="ignored_Playlist">Playlists</string>
+    <string name="ignored_Shortcut">Shortcuts</string>
+    <string name="ignored_Bios">BIOS and firmware</string>
+    <string name="ignored_GameData">Files inside PS3 and PSP game folders</string>
+    <string name="ignored_Other">Other files</string>
+    <!-- Arrange your screens (WF-02: C32 and AS-01 to AS-05, approved by Doug September 25, 2026) -->
+    <string name="arrange_title">Arrange your screens</string>
+    <string name="arrange_top_check">On this device screen %1$d is the top screen. Check the numbers on both screens: games open on the screen you choose.</string>
+    <string name="arrange_look">1 · Look at both screens</string>
+    <string name="arrange_numbers_shown">This is screen 1. The other screen shows a large 2.</string>
+    <string name="arrange_numbers_nothing">The numbers only identify your screens; they change nothing.</string>
+    <string name="arrange_which_top">Which number is on the top screen?</string>
+    <string name="arrange_one_top">1 is on top</string>
+    <string name="arrange_two_top">2 is on top</string>
+    <string name="arrange_side">Side by side</string>
+    <string name="arrange_one_screen">Use one screen</string>
+    <string name="arrange_again_hint">You can identify your screens again any time: Settings › Device and controls › Arrange your screens</string>
+    <string name="arrange_your_screens">Your screens</string>
+    <string name="arrange_games_where">Where should games open?</string>
+    <string name="arrange_library_where">Where should your library appear?</string>
+    <string name="arrange_top_screen">Top screen</string>
+    <string name="arrange_bottom_screen">Bottom screen</string>
+    <string name="arrange_left_screen">Left screen</string>
+    <string name="arrange_right_screen">Right screen</string>
+    <string name="arrange_separate">Where they sit and what they show are separate choices.</string>
+    <string name="arrange_identify">Identify</string>
+    <string name="arrange_swap">Swap</string>
+    <string name="arrange_keep">Keep this layout</string>
+    <string name="arrange_keep_question">Keep this layout?</string>
+    <string name="arrange_roles">Games on screen %1$d (%2$s) · Library on screen %3$d (%4$s)</string>
+    <string name="arrange_pos_top">top</string>
+    <string name="arrange_pos_bottom">bottom</string>
+    <string name="arrange_pos_left">left</string>
+    <string name="arrange_pos_right">right</string>
+    <string name="arrange_pos_only">this screen</string>
+    <plurals name="arrange_countdown"><item quantity="one">Your previous layout comes back in %d second unless you keep this one.</item><item quantity="other">Your previous layout comes back in %d seconds unless you keep this one.</item></plurals>
+    <string name="arrange_undo">Undo</string>
+    <string name="arrange_restored">Your previous layout is back</string>
+    <string name="arrange_try_again">Try again</string>
+    <string name="arrange_kept">Your choice is remembered.</string>
+    <string name="arrange_remembering">Remembering your choice…</string>
+    <string name="arrange_remembering_body">Your previous layout stays in use until this finishes.</string>
+    <string name="arrange_not_remembered">Your choice wasn’t remembered.</string>
+    <string name="arrange_not_remembered_body">Your previous layout is still in use.</string>
+    <string name="arrange_unconfirmed">We couldn’t confirm your choice.</string>
+    <string name="arrange_unconfirmed_body">Your previous layout stays in use while the result is unknown.</string>
+    <string name="arrange_check_again">Check again</string>
+    <string name="arrange_storage_not_ready">Storage isn’t ready yet. Please try Keep again.</string>
+    <string name="arrange_saved_unreadable">Your saved layout can’t be read right now, so this layout can’t be remembered.</string>
+    <string name="arrange_cannot_remember">This layout can’t be remembered. Your previous layout comes back unless you choose another.</string>
+    <string name="arrange_unavailable">Screen 2 isn\'t available right now</string>
+    <string name="arrange_one_screen_only">One screen is in use</string>
+    <string name="arrange_one_screen_only_body">Games and your library share this screen. A layout saved for two screens is kept, and it comes back when both screens are available.</string>
+    <string name="arrange_unavailable_body">Games stay on this screen. Your saved layout is kept and comes back when both screens are available.</string>
+    <string name="arrange_nothing_changed">Nothing about your games or settings changed.</string>
+    <string name="arrange_screen_setup">Screen setup</string>
+    <string name="arrange_this_is">This is screen %d</string>
+    <string name="arrange_answer_there">Answer on the screen showing the question.</string>
+    <!-- Voice search (VOICE-SEARCH.md; VS-01, VS-02 and VS-04 wording approved by Doug September 25, 2026) -->
+    <string name="voice_title">Voice search</string>
+    <string name="voice_hold">Hold to talk</string>
+    <string name="voice_listening">Listening…</string>
+    <string name="voice_hold_hint">Hold Y and speak. Let go when you\'re done. Nothing is recorded or saved.</string>
+    <string name="voice_unavailable">Voice isn\'t available</string>
+    <string name="voice_permission_off">Microphone permission is off.</string>
+    <string name="voice_only_listens">Voice only listens while you hold Y. Nothing is recorded or saved.</string>
+    <string name="voice_allow">Allow microphone</string>
+    <string name="voice_choose_while_using">When Android asks, choose “While using the app” so you are only asked once.</string>
+    <string name="voice_switch_on">Voice on</string>
+    <string name="voice_switch_off">Voice off</string>
+    <string name="voice_not_now">Not now</string>
+    <!-- Proposed wording for Doug's review (IMPLEMENTATION-BASELINE-29): not in the approved VS screens -->
+    <string name="voice_network_title">Your device\'s speech service may use the internet</string>
+    <string name="voice_network_body">To turn speech into words, it may send what you say to its provider. Goldenage keeps nothing.</string>
+    <string name="voice_network_use">Use it</string>
+    <string name="voice_network_in_use">Using your device\'s online speech service.</string>
+    <string name="voice_network_declined">Voice is off because the online speech service wasn\'t chosen.</string>
+    <string name="voice_no_recognizer">This device has no speech recognizer.</string>
+    <string name="voice_no_result">Nothing was heard. Hold Y and try again.</string>
+    <string name="voice_error">Speech recognition stopped. Hold Y and try again.</string>
+    <string name="voice_no_library">Add a game folder and scan your games first.</string>
+    <string name="voice_library_unavailable">Your library couldn\'t be read just now. Try again.</string>
+    <!-- Concept R001 voice search, approved by Doug 2026-09-26 (IMPLEMENTATION-BASELINE-50). -->
+    <string name="voice_y">Y</string>
+    <!-- Genres are invited only once this library has genre details of its own (baseline 118; INV-332). -->
+    <string name="voice_say">Say a game or a system, like “Nintendo 64 games”.</string>
+    <string name="voice_say_genres">Say a game, a system or a genre.</string>
+    <string name="voice_let_go">Let go to search · recognition stays on this device</string>
+    <string name="voice_you_said">You said: “%1$s”</string>
+    <string name="voice_again">Hold Y to search again</string>
+    <string name="voice_results">Results</string>
+    <string name="voice_results_later">Results appear here when you let go.</string>
+    <plurals name="voice_count">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <string name="voice_no_match">No games match</string>
+    <string name="voice_no_match_line">Nothing in your library matches “%1$s”. Try a shorter name, or a system name.</string>
+    <!-- A genre search over games without genre details: said as such, never as "no games match" (baseline 118). -->
+    <string name="voice_genre_none">No genre details yet</string>
+    <plurals name="voice_genre_all_missing">
+        <item quantity="one">The %1$s game here has no genre details yet, so a genre search can\'t check it.</item>
+        <item quantity="other">None of the %1$s games here has genre details yet, so a genre search can\'t check them.</item>
+    </plurals>
+    <plurals name="voice_genre_some_missing">
+        <item quantity="one">%1$s game has no genre details yet and wasn\'t checked.</item>
+        <item quantity="other">%1$s games have no genre details yet and weren\'t checked.</item>
+    </plurals>
+    <string name="voice_look_up_details">Look up details</string>
+    <!-- Back from a voice launch: the game is found again by its identity, never by what was said (baseline 116). -->
+    <string name="voice_returned">You came back from this game. Choose it to play again, or hold Y to search.</string>
+    <string name="voice_return_missing">The game you came back from isn\'t available in your library now. Hold Y to search.</string>
+    <!-- Live scan progress (WF-03A amendment approved by Doug September 25, 2026; IMPLEMENTATION-BASELINE-31) -->
+    <string name="scan_step_percent">%1$s · %2$d%%</string>
+    <plurals name="scan_progress_files"><item quantity="one">Checked %s file</item><item quantity="other">Checked %s files</item></plurals>
+    <plurals name="scan_progress_folders"><item quantity="one">in %s folder</item><item quantity="other">in %s folders</item></plurals>
+    <string name="scan_progress_checked">%1$s %2$s</string>
+    <plurals name="scan_progress_queued"><item quantity="one">%s folder still to check</item><item quantity="other">%s folders still to check</item></plurals>
+    <string name="scan_progress_now">Now: %1$s</string>
+    <string name="scan_step_walking">Walking your folders</string>
+    <string name="scan_step_disc_sets">Checking disc sets</string>
+    <string name="scan_step_headers">Reading game headers</string>
+    <string name="scan_step_preparing">Preparing your library</string>
+    <string name="scan_step_publishing">Publishing</string>
+    <string name="scan_step_view">Building the library view</string>
+    <string name="scan_step_of">%1$s · %2$s of %3$s</string>
+    <string name="scan_progress_elapsed">Elapsed %1$s</string>
+    <plurals name="scan_progress_left"><item quantity="one">About %d min left in this step</item><item quantity="other">About %d min left in this step</item></plurals>
+    <string name="scan_progress_pair">%1$s · %2$s</string>
+    <plurals name="scan_progress_total"><item quantity="one">About %d min left</item><item quantity="other">About %d min left</item></plurals>
+    <string name="scan_progress_total_short">Less than a minute left</string>
+    <string name="scan_progress_left_short">Less than a minute left in this step</string>
+
+    <!-- Concept R001, approved by Doug 2026-09-26 (IMPLEMENTATION-BASELINE-50). -->
+    <string name="add_folder">Add folder</string>
+    <string name="choose_dropdown">Choose ▾</string>
+    <string name="folder_more">⋯</string>
+    <string name="folder_more_description">More for %1$s</string>
+    <string name="remove_question">Remove the %1$s folder?</string>
+    <string name="library_pane">Your library</string>
+    <string name="library_head_up_to_date">Up to date</string>
+    <string name="library_head_updated">Library updated</string>
+    <string name="library_head_scanning">Scanning your folders</string>
+    <string name="library_head_stopped">Scan stopped</string>
+    <string name="library_line_stopped_nothing">It stopped before anything was saved. Scan games starts it again.</string>
+    <string name="library_line_stopped">Everything it checked is kept, and Continue picks up from there. Your library is unchanged until a scan finishes.</string>
+    <string name="library_head_ready">Ready to scan</string>
+    <plurals name="library_head_stored">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <string name="library_line_stored">From your last scan. Choose Scan games to look for new or changed games.</string>
+    <string name="library_line_ready">Choose Scan games to look for new or changed games.</string>
+    <string name="library_head_empty">No games yet</string>
+    <string name="library_line_empty">After you add a folder, choose Scan games.</string>
+    <plurals name="library_need_system"><item quantity="one">%d file needs a system ›</item><item quantity="other">%d files need a system ›</item></plurals>
+    <string name="first_run_head">Add your games folder</string>
+    <string name="first_run_line">Choose the folder that holds your games, such as the one on your SD card. Open that folder before choosing Use this folder. Nothing is copied, moved or changed.</string>
+    <string name="sheet_title">%1$s · system folders to scan</string>
+    <plurals name="sheet_chosen"><item quantity="one">%1$d of %2$d chosen</item><item quantity="other">%1$d of %2$d chosen</item></plurals>
+
+    <!-- Concept R001 Settings tiles, approved by Doug 2026-09-26 (IMPLEMENTATION-BASELINE-50). -->
+    <string name="tile_arrange_line">Which screen shows games and which shows your library</string>
+    <string name="tile_one_screen">One screen</string>
+    <string name="tile_two_screens">Two screens</string>
+    <string name="tile_voice_line">Hold Y and say a game or a system</string>
+    <string name="tile_microphone_allowed">Microphone allowed</string>
+    <string name="voice_mic_off">Microphone off</string>
+    <string name="tile_review_line">Files that need you to choose a system</string>
+    <string name="tile_ignored_line">Files that are not games, such as notes and images</string>
+    <plurals name="tile_files"><item quantity="one">%1$s file</item><item quantity="other">%1$s files</item></plurals>
+    <string name="tile_counting">Counting…</string>
+    <string name="tile_count_failed">Couldn\'t count right now</string>
+    <string name="tile_home">Android Home</string>
+    <string name="tile_home_line">Make Goldenage Retro your Home screen, or change back</string>
+    <string name="tile_home_state">Opens Android settings</string>
+    <string name="tile_advanced_line">Clear the games database</string>
+    <string name="scraper_title">ScreenScraper</string>
+    <string name="scraper_tile_line">Game art and details from your ScreenScraper account</string>
+    <string name="scraper_tile_off">Not signed in</string>
+    <string name="scraper_tile_on">Signed in</string>
+    <string name="scraper_message">Log into your ScreenScraper account</string>
+    <string name="scraper_not_in_build">ScreenScraper is not available in this build of Goldenage Retro.</string>
+    <string name="scraper_free_art_instead">Use Free box art. ScreenScraper is unavailable in this build.</string>
+    <string name="scraper_user">User name</string>
+    <string name="scraper_password">Password</string>
+    <string name="scraper_sign_in">Sign in</string>
+    <string name="scraper_check">Check account</string>
+    <string name="scraper_sign_out">Sign out</string>
+    <string name="scraper_reset">Reset sign-in</string>
+    <string name="scraper_credentials_unavailable">The ScreenScraper sign-in changed or could not be read, so this run stopped. Your library is safe. Start it again to use the current sign-in, or reset sign-in and enter the account again.</string>
+    <string name="scraper_checking">Checking with ScreenScraper…</string>
+    <string name="scraper_signed_in">Signed in as %1$s</string>
+    <string name="scraper_connected">Connected as %1$s</string>
+    <string name="view_scrape">⇩ ScreenScraper</string>
+    <string name="scrape_working">Fetching from ScreenScraper…</string>
+    <string name="scrape_asking">Asking ScreenScraper what it has…</string>
+    <string name="scrape_reading">Reading the game file to match it exactly… %1$d%%</string>
+    <string name="scrape_physical_any">Cartridge or disc</string>
+    <string name="scrape_details_short">Details</string>
+    <plurals name="batch_games">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <string name="batch_menu_counting">%1$s · counting games without art…</string>
+    <string name="batch_menu_counts">%1$s · %2$s without art</string>
+    <string name="batch_scrape_all">ScreenScraper for all titles</string>
+    <string name="batch_scrape_all_line">The %1$s without art, about %2$s requests of your %3$s today</string>
+    <string name="batch_scrape_all_line_open">The %1$s without art, about %2$s requests</string>
+    <string name="batch_scrape_all_none">Every game here already has art.</string>
+    <string name="batch_hide_platform">Hide platform</string>
+    <string name="batch_hide_platform_line">Its games leave the list; no file is touched. Show them again from Hidden.</string>
+    <string name="browser_letters">A–Z</string>
+    <string name="browser_letters_name">Letters</string>
+    <string name="browser_back_to_search">Back to search</string>
+    <string name="browser_all_hidden">Every game is hidden. Nothing was removed; show them again from Hidden.</string>
+    <string name="browser_open_hidden">Open Hidden</string>
+    <string name="batch_hiding">Hiding %1$s: %2$s of %3$s…</string>
+    <string name="batch_hide_not_saved">Some games could not be hidden. Try again.</string>
+    <string name="batch_menu_keys">A choose · B Cancel</string>
+    <string name="batch_select">☐ Select</string>
+    <plurals name="batch_selected">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <string name="batch_select_all">Select all %1$s</string>
+    <string name="batch_scrape_titles">⇩ ScreenScraper for selected games</string>
+    <string name="batch_done">Done</string>
+    <string name="batch_select_keys">A tick · B Done</string>
+    <string name="batch_end_provider_unavailable">ScreenScraper refused the request or is unavailable. Artwork already saved was kept.</string>
+    <string name="batch_title">ScreenScraper · %1$s</string>
+    <string name="batch_title_done">ScreenScraper results · %1$s</string>
+    <string name="batch_choices">The same choices as one game: %1$s</string>
+    <string name="batch_now">%1$s of %2$s · now %3$s</string>
+    <string name="batch_count">%1$s of %2$s</string>
+    <string name="batch_saved">Saved</string>
+    <string name="batch_not_found">Not known</string>
+    <string name="batch_skipped">Skipped</string>
+    <string name="batch_failed">Could not be read</string>
+    <string name="batch_requests">Requests of %1$s</string>
+    <string name="batch_requests_run">Requests this run</string>
+    <string name="batch_keep_browsing">Keep browsing</string>
+    <string name="batch_stop">Stop</string>
+    <string name="batch_show">Show</string>
+    <string name="batch_close">Close</string>
+    <string name="batch_note">It keeps going while you browse; Stop keeps what is saved. Games with art are skipped next time.</string>
+    <string name="batch_strip">⇩ ScreenScraper · %1$s</string>
+    <string name="batch_strip_requests">%1$s requests used today</string>
+    <string name="batch_end_finished">Finished.</string>
+    <string name="batch_end_stopped">Stopped. What was saved is kept; press it again to carry on.</string>
+    <string name="batch_end_limit">Stopped at your ScreenScraper daily limit. What was saved is kept; it can carry on tomorrow.</string>
+    <string name="batch_end_login">ScreenScraper did not accept your login. Check it in Settings › ScreenScraper.</string>
+    <string name="batch_end_unreachable">ScreenScraper could not be reached. What was saved is kept; try again later.</string>
+    <string name="batch_busy">A scrape is already running.</string>
+    <plurals name="batch_picked_games">
+        <item quantity="one">%1$s picked game</item>
+        <item quantity="other">%1$s picked games</item>
+    </plurals>
+    <string name="scrape_choose_title">Get from ScreenScraper</string>
+    <string name="scrape_choose_details">Details: name, year, publisher, description</string>
+    <string name="scrape_choose_none">Choose at least one.</string>
+    <string name="scrape_get">Get</string>
+    <string name="scrape_cancel">Cancel</string>
+    <string name="scrape_saved_nothing">Nothing was chosen, so nothing was saved.</string>
+    <string name="scrape_save_partial">Some content could not be saved. The content that was saved is still available.</string>
+    <string name="scrape_save_failed">Could not save the requested content on this device. Check free space and try again.</string>
+    <string name="scrape_job_unconfirmed">This run has unconfirmed work. Previously saved content has been kept; no requests have been restarted.</string>
+    <plurals name="scrape_saved_files">
+        <item quantity="one">Saved %1$d file from ScreenScraper.</item>
+        <item quantity="other">Saved %1$d files from ScreenScraper.</item>
+    </plurals>
+    <plurals name="scrape_saved">
+        <item quantity="one">Saved %1$d file and the details from ScreenScraper.</item>
+        <item quantity="other">Saved %1$d files and the details from ScreenScraper.</item>
+    </plurals>
+    <string name="scrape_saved_details">Saved the details from ScreenScraper; it has no pictures for this game.</string>
+    <string name="scrape_no_system">ScreenScraper has no system for this game\'s platform.</string>
+    <string name="scrape_no_file">This game\'s file cannot be reached right now.</string>
+    <string name="scrape_not_found">ScreenScraper does not know this game by its file name.</string>
+    <string name="scraper_details">Account details</string>
+    <string name="scraper_details_empty">Sign in to see your account\'s limits.</string>
+    <string name="scraper_of">%1$s of %2$s</string>
+    <string name="scraper_not_given">Not given</string>
+    <string name="scraper_kbps">%1$s KB/s</string>
+    <string name="scraper_detail_requests">Requests today</string>
+    <string name="scraper_detail_failed">Not found today</string>
+    <string name="scraper_detail_minute">Most per minute</string>
+    <string name="scraper_detail_threads">At a time</string>
+    <string name="scraper_detail_speed">Download speed</string>
+    <string name="scraper_detail_level">Member level</string>
+    <string name="scraper_detail_contributions">Contributions</string>
+    <string name="scraper_detail_region">Favourite region</string>
+    <string name="scraper_detail_last_visit">Last visit</string>
+    <string name="scraper_wrong_login">ScreenScraper did not accept that user name and password.</string>
+    <string name="scraper_refused">ScreenScraper said: %1$s</string>
+    <string name="scraper_unreachable">ScreenScraper could not be reached. Check the connection and try again.</string>
+
+    <!-- Launching games (IMPLEMENTATION-BASELINE-52, approved by Doug 2026-09-27). -->
+    <string name="recovery_title">Goldenage Retro is in safe mode</string>
+    <string name="recovery_body">Goldenage had trouble starting normally and opened this safe recovery screen. Safe mode does not delete your game files or saves.</string>
+    <string name="recovery_safe">Try again, or choose a different Home app if you want to use your device while this is fixed.</string>
+    <string name="recovery_try_again">Try Goldenage again</string>
+    <string name="recovery_change_home">Change Home app</string>
+    <string name="recovery_android_settings">Android settings</string>
+    <string name="recovery_app_info">App info</string>
+    <string name="controller_title">Which button is Y?</string>
+    <string name="controller_body">Press the button marked Y on your controller. Goldenage remembers it for this controller.</string>
+    <string name="folders_tile">Game folders</string>
+    <string name="folders_tile_line">Choose your game folders and scan for games</string>
+    <string name="browser_platforms">Platforms</string>
+    <string name="browser_all_platforms">All platforms</string>
+    <string name="browser_favorites_row">★ Favorites</string>
+    <string name="browser_hidden_row">Hidden</string>
+    <string name="browser_no_hidden">No hidden games.</string>
+    <string name="browser_hide">Hide game</string>
+    <string name="browser_hide_line">It leaves your lists and stays under Hidden at the end of Platforms. The game file is not touched.</string>
+    <string name="browser_show_again">Show game again</string>
+    <string name="browser_show_again_line">It goes back to its platform and your lists.</string>
+    <string name="browser_hide_not_saved">That change wasn\'t saved. Try again.</string>
+    <string name="browser_no_system">Needs a system</string>
+    <string name="browser_favorite">Favorite</string>
+    <string name="browser_no_picture">No picture</string>
+    <string name="browser_unavailable_game">Not on this device right now</string>
+    <string name="browser_shown">%1$s of %2$s shown</string>
+    <string name="browser_open_game">Open %1$s</string>
+    <string name="view_play">▶  Play</string>
+    <string name="view_close">Close</string>
+    <string name="view_keys">A Play · B Back to the list, where you were</string>
+    <string name="view_tabs_keys">L1 / R1</string>
+    <string name="view_tab_picture">Picture</string>
+    <string name="view_tab_box">Box</string>
+    <string name="view_tab_disc">Disc</string>
+    <string name="view_tab_cartridge">Cartridge</string>
+    <string name="view_tab_screenshot">Screenshot</string>
+    <string name="view_tab_manual">Manual</string>
+    <string name="view_tab_fanart">Fan art</string>
+    <string name="view_tab_logo">Logo</string>
+    <string name="view_tab_video">Video</string>
+    <string name="video_sound_on">🔊 Sound on</string>
+    <string name="video_sound_off">🔇 Sound off</string>
+    <string name="view_loading">Loading…</string>
+    <string name="view_manual_unreadable">This manual can\'t be shown.</string>
+    <string name="view_page_back">◀ Back a page</string>
+    <string name="view_page_next">Next page ▶</string>
+    <string name="view_read">Read full screen · page %1$d of %2$d</string>
+    <string name="view_back_to_game">◀ Back to game</string>
+    <string name="view_back_to_list">Back to games ✕</string>
+    <string name="view_manual_page">%1$s · Manual · page %2$d of %3$d</string>
+    <string name="view_reader_keys">Pinch or L2 / R2 to zoom · drag or D-pad to move · L1 / R1 pages</string>
+    <string name="view_zoom_in">Zoom in +</string>
+    <string name="view_zoom_out">− Zoom out</string>
+    <string name="browser_search">Search your games…</string>
+    <string name="browser_clear">Clear</string>
+    <string name="browser_hold_y">Hold Y to talk</string>
+    <string name="browser_listening">Listening… let go to search</string>
+    <string name="restoring_title">Restoring your library from the last good start</string>
+    <string name="restoring_body">Goldenage had trouble starting several times in a row, so it is going back to your library as it was the last time it started well. The newer copy is kept. This can take a minute on a large library.</string>
+    <string name="paused_title">Your library is paused for this start</string>
+    <string name="paused_body">Goldenage had trouble starting a few times in a row, so this time it started without loading your library. Nothing was removed.</string>
+    <string name="paused_next">Your library loads again the next time Goldenage starts. Apps, Manual and Settings work as usual.</string>
+    <string name="apps">Apps</string>
+    <string name="apps_title">Your apps</string>
+    <plurals name="apps_count">
+        <item quantity="one">%1$s app · A to Z · new apps appear here</item>
+        <item quantity="other">%1$s apps · A to Z · new apps appear here</item>
+    </plurals>
+    <string name="apps_open">Open %1$s</string>
+    <string name="apps_none">No apps to show.</string>
+    <string name="apps_open_failed">%1$s couldn\'t be opened. It may have just been removed.</string>
+    <string name="apps_not_heard">No app matches “%1$s”.</string>
+    <string name="apps_ambiguous">More than one app matches “%1$s”. Choose its tile.</string>
+    <string name="apps_refresh">Refresh</string>
+    <string name="apps_loading">Finding your apps…</string>
+    <string name="apps_unavailable">Android didn\'t share your apps just now. Choose Refresh to try again.</string>
+    <string name="apps_none_readable">No apps could be listed just now.</string>
+    <string name="apps_partial">Some apps may be missing: Android didn\'t share every profile just now.</string>
+    <string name="apps_refresh_failed">Couldn\'t refresh. Showing your apps as they were.</string>
+    <string name="apps_live_unavailable">New and removed apps won\'t appear by themselves. Choose Refresh to update.</string>
+    <string name="browser_loading">Loading your library…</string>
+    <string name="browser_searching">Searching…</string>
+    <string name="browser_verifying_results">Verifying results…</string>
+    <string name="browser_genre_no_matches">No verified genre matches.</string>
+    <string name="browser_genre_coverage_pending">Genre coverage hasn’t been verified yet.</string>
+    <plurals name="browser_genre_last_checked">
+        <item quantity="one">%1$s game lacked genre details at the last check.</item>
+        <item quantity="other">%1$s games lacked genre details at the last check.</item>
+    </plurals>
+    <string name="browser_change_platform">%1$s · change platform</string>
+    <plurals name="browser_platform_games">
+        <item quantity="one">%1$s game</item>
+        <item quantity="other">%1$s games</item>
+    </plurals>
+    <string name="browser_no_letter">No games start with %1$s here.</string>
+    <string name="browser_no_matches">Nothing matches “%1$s”.</string>
+    <plurals name="browser_found">
+        <item quantity="one">%1$s game found</item>
+        <item quantity="other">%1$s games found</item>
+    </plurals>
+    <string name="browser_empty">No games yet. Add the folder with your games, then choose Scan games. For emulator games, use a compatible emulator installed separately.</string>
+    <string name="browser_add_folders">Add game folders</string>
+    <string name="browser_none_here">No games here.</string>
+    <string name="browser_no_favorites">No favorites yet. Choose Favorite on any game to keep it here.</string>
+    <string name="browser_unavailable">Your library can\'t be read right now. Try again in a moment.</string>
+    <string name="browser_favorite_changed">That game changed elsewhere, so the list was refreshed. Try Favorite again.</string>
+    <string name="browser_favorite_not_saved">Favorite wasn\'t saved. Try again.</string>
+    <string name="card_no_picture">No picture for this game</string>
+    <string name="card_play">Play</string>
+    <string name="card_play_game">Play %1$s</string>
+    <string name="card_play_with">Play with…</string>
+    <string name="card_hold_to_search">Hold to search</string>
+    <string name="voice_choose_or_again">Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words</string>
+    <string name="launch_no_emulator">No usable supported emulator for %1$s was found on this device.</string>
+    <string name="launch398_switch_downloads">Eden official downloads</string>
+    <string name="launch398_switch_guidance">Eden publishes an Android Switch emulator. GoldenAge has not yet qualified direct launch with Eden; installing it alone does not guarantee Play support. Review its requirements and setup on the official website.</string>
+    <string name="launch398_browser_refused">Android could not open the official website. Nothing was downloaded or installed.</string>
+    <string name="launch_not_in_library">This game is no longer in your library. Scan your folders to update it.</string>
+    <string name="launch_folder_unavailable">This game\'s folder is not available right now. Reconnect it in Library.</string>
+    <string name="launch_refused">%1$s did not accept this game.</string>
+    <string name="launch_needs_device_storage">%1$s can only open games stored on this device.</string>
+    <string name="launch_chosen_missing">The emulator chosen for this game is no longer available. Choose another.</string>
+    <string name="play_with_title">Play %1$s with</string>
+    <string name="play_with_quick">It closed right after starting last time.</string>
+    <string name="play_with_current">Current</string>
+    <string name="play_with_none">No emulator for this game is installed on this device.</string>
+    <string name="launch_needs_system">This game doesn\'t have a system yet, so no emulator can be chosen for it.</string>
+    <string name="launch_unavailable">The game couldn\'t be sent just now. Try again.</string>
+    <string name="manual_leaving_title">Leaving a game</string>
+    <string name="manual_arrange_title">Arrange your screens</string>
+    <string name="manual_arrange">Open Settings › Arrange your screens. Identify shows a large number on each screen, so you can choose where each screen sits and what it shows. The numbers alone remember nothing.</string>
+    <string name="manual_keep_title">Keep or Undo</string>
+    <string name="manual_keep">A new layout is a preview for 15 seconds. Choose Keep this layout to keep it. Undo, or letting the time run out, brings your previous layout back.</string>
+    <string name="manual_remembering_title">Remembering your choice…</string>
+    <string name="manual_remembering">Your previous layout stays in use while the app remembers your choice. Only Your choice is remembered means it is saved.</string>
+    <string name="manual_not_remembered_title">Your choice wasn’t remembered.</string>
+    <string name="manual_not_remembered">Your previous layout is still in use. Try again reads your saved layout afresh; then identify your screens, choose, and press Keep for the new preview. The choice that failed is never sent again for you.</string>
+    <string name="manual_unconfirmed_title">We couldn’t confirm your choice.</string>
+    <string name="manual_unconfirmed">The result is unknown, and your previous layout stays in use. Check again only reads your saved layout; it never sends the choice again. If it still can’t be read, leave it and come back later.</string>
+    <string name="manual_unavailable_title">When storage or a screen isn’t available</string>
+    <string name="manual_unavailable">A saved layout that can’t be read is not an empty one, and nothing is reset because of it. Wait, or come back later; there is no need to clear your library. If screen 2 isn’t available, keep using one screen; your saved layout is kept for when both are back.</string>
+    <string name="manual_folders_title">Adding your game folders</string>
+    <string name="manual_folders">Open Settings › Game folders and choose Add folder, or choose Add game folders in an empty Library. In Android’s folder picker, choose the folder that holds your games, such as the one on your SD card. Nothing is copied, moved or changed. If you cancel, or Android doesn’t give read access, no folder is added and your library is unchanged. Remove folder deletes no files; its games leave your library until you add the folder again.</string>
+    <string name="manual_scanning_title">Scanning and picking up again</string>
+    <string name="manual_scanning">Adding a folder never starts a scan by itself: choose Scan games in Settings › Game folders. Stop scan keeps everything checked so far, and Continue picks up from there; Start fresh checks everything again. Your library only changes when a scan finishes, so a stopped or failed scan leaves it as it was. If the last scan didn’t finish, Continue picks up where it left off. Files that need you to choose a system wait in Settings › Needs review: pick a system under a game, test that it starts, then keep it; Other system… has the full list. If a game is under the wrong system, open it and choose Change system.</string>
+    <string name="manual_controller_title">Teaching Goldenage your controller</string>
+    <string name="manual_controller">Controllers don’t all name their X and Y buttons the same way. The first time a controller Goldenage hasn’t met presses X or Y, it asks Which button is Y? Press the button marked Y: Goldenage uses your answer at once, swapping X and Y when needed, and tries to remember it for that controller. If it couldn’t be remembered, the question comes back next time. Not now uses the buttons as Android names them for now, and asks again next time.</string>
+    <string name="manual_voice_title">Voice search and your privacy</string>
+    <string name="manual_voice">Hold Y and say a game or a system, then let go to search. Voice only listens while you hold Y, and Goldenage doesn’t record or keep what you say. If your device’s speech service needs the internet, Goldenage asks first: that service may send what you say to its provider. Not now keeps voice off. Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words. Voice needs your games scanned and the microphone allowed; Settings › Voice search turns it on or off.</string>
+    <string name="manual_scraper_title">Signing in to ScreenScraper</string>
+    <string name="manual_scraper">When ScreenScraper is available in your copy of Goldenage, open Settings › ScreenScraper, enter your ScreenScraper user name and password, and choose Sign in; when it isn’t, that page says so. Check account shows your account’s limits, and Sign out asks for the login to be removed from this device. If ScreenScraper doesn’t accept the login, check the user name and password and sign in again. If the protected login can’t be read or updated, your library is safe: try again, or sign out and enter the account again. After sign-in, look for ScreenScraper in a game’s Settings or the Library platform menu. Choose the media and details you want, then choose Get. Free box art from Libretro is available without an account.</string>
+    <string name="manual_appearance_title">How Goldenage looks</string>
+    <string name="manual_appearance">Goldenage’s main pages use its built-in Goldenage theme: its colors, spacing and type, over the arcade backdrop. Open Settings › Theming to change each element, such as buttons, cards, tabs and panels, one at a time or all together with Match all: slide its colour, roundness, height and width, or rename its words. Colors, sizes, fonts and background pictures are there too. Each change is kept as soon as you make it. Undo goes back one change; Reset shows the theme’s own value again. Text follows Android’s own font size setting, so you can make it larger there.</string>
+    <string name="manual_artwork_title">Artwork from the platform menu</string>
+    <string name="manual_artwork">In Library, hold a platform or press Select on it. The menu counts the games without art and estimates how many requests they need. Choose Scrape all titles to review the choices; scraping starts only when you choose Get. Hide platform only changes the list; your game files are left alone. Cancel closes the menu.</string>
+    <string name="manual_leaving">Each emulator has its own way to quit a game. Most open a menu when you press Back or the menu button, with a choice such as Exit or Quit. You can also press Home at any time. Then open Goldenage Retro and you are right where you left off. If Goldenage Retro is your Home screen, pressing Home brings you straight back. To play a game with a different emulator, open its details and choose Play with, or hold its card or press Select on it and choose Play with from Options.</string>
+    <!-- The BBS page (IMPLEMENTATION-BASELINE-77; the approved drawings, r2). -->
+    <string name="bbs_tab">BBS</string>
+
+    <!-- Baseline141: resource-backed canonical genre editor; other locales inherit these English values. -->
+    <string name="genre_title">Genres</string>
+    <string name="genre_auto_save">Changes save automatically.</string>
+    <string name="genre_none">No genre</string>
+    <string name="genre_metadata">Use metadata</string>
+    <string name="genre_metadata_hint">Only enabled, qualified metadata can supply genres. No genre is guessed.</string>
+    <string name="genre_inherited_value">From game metadata: %1$s</string>
+    <string name="genre_done">Done</string>
+    <string name="genre_undo">Undo</string>
+    <string name="genre_retry">Retry</string>
+    <string name="genre_check_saved">Check saved choice</string>
+    <string name="genre_discard_reload">Discard and reload</string>
+    <string name="genre_loading">Loading the saved choice…</string>
+    <string name="genre_saving">Saving…</string>
+    <string name="genre_saved">Saved</string>
+    <string name="genre_initial">Choose genres, or use metadata.</string>
+    <string name="genre_not_saved">Not saved. Your choice is still here.</string>
+    <string name="genre_recovered">Recovered choice — not saved. Retry when ready.</string>
+    <string name="genre_conflict">Not saved. This game changed elsewhere.</string>
+    <string name="genre_actual_saved">Saved choice: %1$s</string>
+    <string name="genre_game_changed">This game is no longer editable. Return to the library and open its current details.</string>
+    <string name="genre_storage_unavailable">The saved choice could not be read. Your library has not been changed.</string>
+    <string name="genre_recovery_required">The library needs recovery before genres can be edited.</string>
+    <string name="genre_capacity">Eight unfinished genre choices are already open. Finish or discard one before opening another.</string>
+    <string name="genre_damaged_recovery">The unfinished choices could not be restored. Saved choices are still in the library.</string>
+    <string name="genre_discard_recovery">Discard unreadable recovery</string>
+    <string name="genre_label_unavailable">Genre unavailable</string>
+    <string name="browser_retry">Retry</string>
+    <string name="browser_partly_unavailable">Part of your library couldn\'t be read just now. Retry reads it again.</string>
+    <string name="batch_select_all_failed">Couldn\'t read every game here, so nothing more was ticked.</string>
+    <string name="nav_scope_all">All</string>
+    <string name="nav_scope_games">Games</string>
+    <string name="nav_scope_pages">Pages</string>
+    <string name="nav_scope_settings">Settings</string>
+    <string name="nav_scope_help">Help</string>
+    <string name="nav_group_pages">Pages</string>
+    <string name="nav_group_settings">Settings</string>
+    <string name="nav_group_help">Help</string>
+    <string name="nav_group">%1$s · %2$s</string>
+    <string name="nav_go_to_typed">Choose %1$s below to go there.</string>
+    <string name="nav_ambiguous">More than one place has that name. Choose one below.</string>
+    <string name="nav_missing">No page or setting has that name.</string>
+    <string name="nav_too_long">That is too long to look up pages, settings and help.</string>
+    <string name="nav_too_many_words">That has too many words to look up pages, settings and help.</string>
+    <string name="nav_invalid">Those characters can\'t be looked up.</string>
+    <string name="nav_unavailable">Pages, settings and help can\'t be looked up right now.</string>
+    <string name="nav_help_unavailable">Help can\'t be searched right now. The Manual still opens from its tab.</string>
+    <string name="nav_stale">That place isn\'t available now. Settings and the Manual are always here.</string>
+    <string name="launch_return_not_recorded">Sent to %1$s. GoldenAge could not record the return location.</string>
+
+    <!-- The Library's active filter line and Show all (baseline 250). %1$s: what narrows the list, parts joined by " · ". -->
+    <string name="browser_filter_showing">Showing %1$s</string>
+    <!-- %1$s: the letter or # the list starts from. -->
+    <string name="browser_filter_letter">from %1$s</string>
+    <!-- %1$s: the searched words. -->
+    <string name="browser_filter_words">“%1$s”</string>
+    <!-- %1$s: the searched words; %2$s: the search scope's name (Games, Pages, Settings or Help). -->
+    <string name="browser_filter_words_in">“%1$s” in %2$s</string>
+    <string name="browser_show_all">Show all</string>
+    <string name="browser_show_all_name">Show all games</string>
+    <string name="browser_changes_unavailable">Library changes can\'t be checked right now. Your view stays as it is; Retry checks again.</string>
+    <!-- Shown with a filter in force when folders or a scan moved the library and it can't be told which (250 C1). -->
+    <string name="browser_changes_uncertain">Your folders or a scan may have changed the library. All platforms, Clear and the letter show every game.</string>
+
+
+    <string name="play_with_loading">Loading…</string>
+    <string name="play_with_saving">Saving %1$s…</string>
+    <string name="play_with_unavailable">Unavailable</string>
+    <string name="play_with_retry">Retry</string>
+
+    <string name="play_with_starting">Choice saved. Starting %1$s…</string>
+
+    <!-- The Library sort switch: shown while a game query's matches are ordered Title A–Z (baseline 255). -->
+    <string name="browser_sorted_az">Sorted Title A–Z</string>
+    <!-- Shown while the Title A–Z order is still being prepared; the best-match ranking stays on screen. -->
+    <string name="browser_sorting">Sorting Title A–Z…</string>
+    <!-- Shown when the Title A–Z order can\'t be prepared; the best-match ranking is kept, never an empty list. -->
+    <string name="browser_sort_unavailable">Can\'t sort right now</string>
+    <!-- The action that returns the matches to their best-match ranking. -->
+    <string name="browser_restore_ranking">Restore ranking</string>
+    <!-- The same action's accessible name. -->
+    <string name="browser_restore_ranking_name">Restore best-match ranking</string>
+    <!-- The Apps page's header action and its screen-reader name (baseline 257). -->
+    <string name="apps_sources">App sources</string>
+    <string name="apps1148_menu">Actions</string>
+    <string name="apps1148_menu_name">Apps page actions: app actions, app sources and Home screen</string>
+    <string name="apps_sources_name">App sources: send an app\'s source address to Obtainium for review</string>
+    <string name="obtainium_title">App sources</string>
+    <string name="obtainium_intro">Obtainium is a separate, free app that installs and updates Android apps from the source pages their developers publish. Goldenage can send it one source address so you can review it there and choose whether to add it. Goldenage installs, updates and downloads nothing itself, and nothing you type here is saved.</string>
+    <string name="obtainium_field_label">Source address</string>
+    <string name="obtainium_field_hint">https://github.com/owner/app</string>
+    <!-- %1$s: characters typed; %2$s: the limit. -->
+    <string name="obtainium_limit">%1$s of %2$s characters</string>
+    <string name="obtainium_too_long">That would be longer than the limit, so it wasn\'t entered. Your address is unchanged.</string>
+    <string name="obtainium_review_empty">Type or paste a source address. It appears here in full before anything is sent.</string>
+    <string name="obtainium_review_title">Obtainium will receive exactly this address:</string>
+    <string name="obtainium_review_invalid">This can\'t be sent yet. It must be one https:// address with a site name, and no spaces, user name, # part, backslash or Obtainium link inside it.</string>
+    <string name="obtainium_send">Send to Obtainium</string>
+    <string name="obtainium_website">Official Obtainium website</string>
+    <string name="obtainium_website_note">The official website, obtainium.imranr.dev, opens in your browser so you can get Obtainium. It is separate from Send and sends no address.</string>
+    <string name="obtainium_checking">Checking Obtainium on this device…</string>
+    <string name="obtainium_opened">Android accepted the request for Obtainium to review this address. Goldenage can\'t see what happens next: nothing is installed, updated or added unless you confirm it in Obtainium.</string>
+    <string name="obtainium_missing">Obtainium isn\'t installed for this profile, so nothing was sent. You can get it from the official website.</string>
+    <string name="obtainium_unavailable">Android couldn\'t check Obtainium just now, so nothing was sent. Choose Send to try again.</string>
+    <string name="obtainium_untrusted">The app called Obtainium on this device isn\'t signed by the official Obtainium developer, so nothing was sent.</string>
+    <string name="obtainium_unsupported">Obtainium is turned off, suspended or can\'t accept a source address here, so nothing was sent.</string>
+    <string name="obtainium_refused">Android refused to open Obtainium, so nothing was sent.</string>
+    <string name="obtainium_stopped">Goldenage left the screen before sending, so nothing was sent. Choose Send to try again.</string>
+    <string name="obtainium_website_opened">Android accepted opening the official website in your browser.</string>
+    <string name="obtainium_website_refused">No browser accepted the official website, so nothing was opened.</string>
+
+    <!-- The Apps page's hint with App actions (baseline 258). -->
+    <string name="apps_hint_actions">A open · X app actions · hold Y and say “open YouTube”</string>
+
+    <!-- App actions: choosing a tile, and the dialog. %1$s: the app's name as Android shows it. -->
+    <string name="apps_actions_choose">App actions</string>
+    <string name="apps_actions_choose_name">App actions: choose an app to open its information or actions</string>
+    <string name="apps_actions_choosing">Choose an app to see its actions.</string>
+    <string name="apps_actions_done">Done</string>
+    <string name="apps_actions_for">App actions for %1$s</string>
+    <string name="apps_actions_help">Open starts the app. App info opens Android\'s own screen for this app, where Android decides what you can change, stop or uninstall. Goldenage changes nothing itself.</string>
+    <string name="apps_actions_open">Open</string>
+    <string name="apps_actions_info">App info</string>
+    <string name="apps_actions_checking">Checking this app…</string>
+    <string name="apps_actions_open_failed">This app couldn\'t be opened. It may have just been removed.</string>
+    <string name="apps_actions_stopped">Goldenage left the screen before asking Android, so nothing was opened.</string>
+    <string name="apps_actions_list_changed">Your apps were read again before Android was asked, so nothing was opened.</string>
+    <string name="apps_actions_gone">This app is no longer in your list. Close to choose another.</string>
+
+    <!-- Android's answers: accepted only means Android opened its screen. -->
+    <string name="apps_info_opened">Android accepted the request to show App info for this app. Nothing changes unless you change it there.</string>
+    <string name="apps_home_opened">Android accepted opening that Home screen. Your default launcher hasn\'t changed.</string>
+    <string name="apps_home_settings_opened">Android accepted the request to show its Home app settings. Your default launcher changes only if you choose another there.</string>
+    <string name="apps_manage_unavailable">Android couldn\'t do that just now, so nothing was opened. Try again.</string>
+    <string name="apps_manage_unsupported">This device doesn\'t offer that screen here, so nothing was opened.</string>
+    <string name="apps_manage_refused">Android refused to open that screen, so nothing was opened.</string>
+
+    <!-- Android home: the header actions and the chooser. -->
+    <string name="apps_home_open">Open Android home screen</string>
+    <string name="apps_home_settings">Change default launcher</string>
+    <string name="apps_home_title">Android home screens</string>
+    <string name="apps_home_help">Choose another Home screen on this device to go to it now. This doesn\'t change your default launcher; to change that, use Change default launcher.</string>
+    <string name="apps_home_reading">Finding Home screens…</string>
+    <string name="apps_home_stopped">Goldenage left the screen before the Home screens were found. Choose Read again.</string>
+    <!-- %1$s: why, as one of the answers above. -->
+    <string name="apps_home_failed">The Home screens couldn\'t be read. %1$s</string>
+    <string name="apps_home_none">Android listed no other Home screen for Goldenage on this profile.</string>
+    <string name="apps_home_open_this">Open</string>
+    <string name="apps_home_open_named">Open %1$s</string>
+    <string name="apps_home_read_again">Read again</string>
+
+    <string name="folder_location_unknown">Saved location unavailable</string>
+    <string name="view401_full_screen">Full screen</string>
+    <string name="view401_video_unreadable">This video could not be played.</string>
+    <string name="view401_picture_unreadable">This picture could not be opened.</string>
+    <string name="scrape_jobs_title">Artwork jobs</string>
+    <string name="scrape_jobs_target_lists">Stored target lists</string>
+    <string name="scrape_jobs_target_lists_note">Job records and target lists are kept separately. Choose a group to inspect its saved selections. Only an explicit Forget in history removes an unused list; games and downloaded files stay.</string>
+    <string name="scrape_jobs_target_lists_empty">No stored artwork target lists.</string>
+    <string name="scrape_jobs_target_lists_back">Back to artwork jobs</string>
+    <string name="scrape_jobs_choose">Choose a job ▾</string>
+    <string name="scrape_jobs_refresh">Refresh</string>
+    <string name="scrape_jobs_reading">Reading saved jobs…</string>
+    <string name="scrape_jobs_empty">No retained artwork jobs.</string>
+    <string name="scrape_jobs_unavailable">This operation could not be confirmed. Refresh to inspect retained work.</string>
+    <string name="scrape_jobs_working">Working… In-flight work is settling; saved artwork is kept.</string>
+    <string name="scrape_jobs_pause">Pause job</string>
+    <string name="scrape_jobs_resume">Resume job</string>
+    <string name="scrape_jobs_retry">Retry unfinished…</string>
+    <plurals name="scrape_jobs_retry_note">
+        <item quantity="one">Retry %1$d unfinished original game with this job’s original choices and account. This ends the old run and keeps its history and completed files. Reported unconfirmed requests: %2$d. These may already have used provider allowance; retrying can use more. If the provider is busy, the new job stays paused for Resume.</item>
+        <item quantity="other">Retry %1$d unfinished original games with this job’s original choices and account. This ends the old run and keeps its history and completed files. Reported unconfirmed requests: %2$d. These may already have used provider allowance; retrying can use more. If the provider is busy, the new job stays paused for Resume.</item>
+    </plurals>
+    <string name="scrape_jobs_retry_confirm">Confirm: retry unfinished</string>
+    <string name="scrape_jobs_retry_back">Back without retrying</string>
+    <string name="scrape_jobs_cancel">Cancel job</string>
+    <string name="scrape_jobs_forget">Forget record…</string>
+    <string name="scrape_jobs_forget_note">Remove only this job record. Downloaded artwork stays. Unconfirmed requests cannot be undone or declared unsuccessful.</string>
+    <string name="scrape_jobs_forget_confirm">Confirm: forget record</string>
+    <string name="scrape_jobs_free">Free artwork · %1$s</string>
+    <string name="scrape_jobs_screen">ScreenScraper · %1$s</string>
+    <string name="scrape_jobs_running">Running</string>
+    <string name="scrape_jobs_paused">Paused — resumes only when you ask</string>
+    <string name="scrape_jobs_complete">Complete</string>
+    <string name="scrape_jobs_cancelled">Cancelled</string>
+    <string name="scrape_jobs_counts">Processed: %1$d / %2$d · Saved: %3$d · Not found: %4$d · Failed: %5$d · Skipped: %6$d · Recorded request attempts: %7$d</string>
+    <string name="batch_choices_loading">Reading this job’s choices…</string>
+    <string name="batch_choices_unavailable">Choices are unavailable for this run.</string>
+    <string name="look984_icon_dependency">Icon-pack dependency: %1$s. Pack artwork is not embedded.</string>
+    <string name="look984_icon_own">Use each app’s own icon.</string>
+    <string name="look984_icon_missing">Icon pack %1$s is unavailable. Its desired choice is kept; app icons will be used until the pack is available.</string>
+    <string name="look984_icon_unreadable">The existing icon-pack choice could not be read safely. Choose a pack or app icons before sharing this component.</string>
+    <string name="controller_buttons_pending1203">Saving controller buttons…</string>
+    <string name="controller_buttons_read_failed1203">Saved controller buttons could not be read.</string>
+    <string name="controller_buttons_write_failed1203">Controller buttons work for this session, but could not be saved.</string>
+    <string name="controller_buttons_unknown1203">Controller button saving is unconfirmed. Retry to keep this choice.</string>
+    <string name="controller_buttons_retention_failed1203">Some controller choices could not be kept for restart. Learn the buttons again in Settings.</string>
+    <string name="controller_buttons_retry1203">Retry</string>
+</resources>

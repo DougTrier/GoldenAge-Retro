@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1022_browse">Browse all private history</string>
+    <string name="image1022_start">Start at beginning</string>
+    <string name="image1022_earlier">Earlier history records</string>
+    <string name="image1022_later">Later history records</string>
+    <string name="image1022_batch">One batch is shown. Browse earlier or later records, or start at the beginning to revisit the full list. New groups may appear in earlier batches.</string>
+    <string name="image1022_failed">History could not be refreshed. The previous batch is kept. Try Refresh status or Start at beginning.</string>
+</resources>

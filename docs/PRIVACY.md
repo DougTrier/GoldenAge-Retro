@@ -1,0 +1,65 @@
+# Privacy
+
+Goldenage Retro has no account, no analytics, no advertising and no mandatory remote server. The core library,
+Settings and built-in Manual work offline; optional network features and external apps have their own requirements.
+Nothing leaves your device unless you use a feature that needs the network. Each network feature names the service
+it talks to. Services that need your credentials use the account or key you configure; account-free routes such as
+the default box-art lookup do not require you to create an account.
+
+## What stays on your device
+
+- **Your library**: the folders you chose, games, favourites, hidden games, collections and play history in the
+  app's own storage. Database-backed state and file-backed settings/edit owners retain their separate durability.
+- **Your keys and passwords** for optional services, in an encrypted vault protected by Android's keystore. They are
+  never written to backups, logs or exports.
+- **Art and details** in app-managed storage. Download caches can be managed separately from your durable edits
+  and retained local copies.
+- **Diagnostics**: kept on the device; nothing is uploaded.
+
+Goldenage reads selected game folders through Android's folder picker, explicitly enabled direct access or supported
+network routes. Scanning and art lookup preserve originals; art requests do not upload ROM bytes. Explicit File
+Transfer and BBS file-sharing actions transfer the content you choose through their own receiving/sharing controls.
+Goldenage never silently rewrites emulator settings.
+
+## What is sent, only when you use it
+
+| Feature | Talks to | What it sends |
+| --- | --- | --- |
+| Free box art and game names | `thumbnails.libretro.com`, `raw.githubusercontent.com` (the libretro database) | The system and game name being looked up |
+| ScreenScraper art and details | `api.screenscraper.fr` | Your ScreenScraper login, and the game file's name, system and checksums (CRC, MD5, SHA-1), never the file itself |
+| SteamGridDB, TheGamesDB, IGDB art | `www.steamgriddb.com`, `api.thegamesdb.net`, `api.igdb.com` / `id.twitch.tv` / `images.igdb.com` | Your own key for that service, and the game being looked up |
+| Steam library | `api.steampowered.com`, `shared.steamstatic.com` | Your Steam Web API key and Steam ID |
+| RetroAchievements | `retroachievements.org` | Your RetroAchievements username and key |
+| Discover | `www.wikidata.org` | The search you made |
+| Voice search | Android's selected speech-recognition service | Microphone input for recognition. On-device recognition depends on availability; a network recognizer follows that service's policy. |
+| Computer theme editor | The browser you explicitly pair on your local network | Permitted launcher previews, which may show your library, and theme values; selected pictures and edit commands travel back to the device. Protected contexts withdraw their preview. |
+| Paired computer tools | Your paired browser during an explicitly opened receiving session | Supported Library labels/settings and authorized commands, including credentials you choose to enter for storage on the handheld. Stored secrets are not returned as ordinary readable settings. |
+| PC host connection | Your configured Sunshine/GameStream host and installed streaming apps | Host discovery, pairing and advertised application requests; an external app you launch follows its own privacy policy. |
+| Share the app | The Android share target or local recipient you choose | The installed APK, not your library database, vault, games or saves. The chosen destination controls any onward sharing. |
+| Streaming | The service you choose (YouTube, Twitch, Facebook, Kick, or your own RTMPS address) | Your video and audio, with your own stream key |
+| Private BBS | Public Nostr relays (`relay.damus.io`, `nos.lol`, `relay.primal.net`) to find each other; Syncthing's public relays (`relays.syncthing.net`) for files when a direct connection fails; Google's and Cloudflare's public STUN servers (`stun.l.google.com`, `stun.cloudflare.com`) to learn this device's public address for a direct connection | Encrypted traffic between you and the friends you approved. Relays can see that your BBS's public key is reaching another, and when; not what is said or sent. A STUN server sees your public IP address and when a BBS connection is tried, nothing else |
+| File Transfer | Your own local network only | Nothing leaves it; a computer on your Wi-Fi sends files to the handheld after pairing with a code |
+| Check for updates (when the build has a configured feed) | The configured GitHub release feed | Only when you press the button; nothing is installed without your confirmation |
+| Emulator download links | The emulator's own website, opened in your browser | Only when you choose to open it |
+
+Each of these services has its own privacy policy, which applies to what you send it.
+
+## Permissions
+
+Permissions you are asked for are asked for only when you use the feature that needs them: the microphone while you
+hold the voice-search button, while you record a BBS voice message or greeting (one press, at most 30 seconds), and
+for a screen recording with sound (Android asks for the microphone permission to capture a game's sound; the microphone
+itself is not recorded), notifications for scans and the BBS, nearby Wi-Fi for sharing the app over a hotspot
+(never for location), and all-files access only if you turn on direct folder browsing. Screen recording asks Android's
+own consent each time you start one.
+
+Others are granted at install because Android needs them declared, and each is used for one thing: internet and
+network state (the features above), foreground services (scans, the BBS, recording), installing an update you
+confirmed, uninstalling an app you chose through Android's own confirmation, and bringing Goldenage's own Library
+back to the front when you press Play. The full reviewed list, with the reason for each, is in
+`config/manifest-surface.json`.
+
+## Questions
+
+Ask through this repository's issues (see [SUPPORT.md](../SUPPORT.md)). Security problems go to the private route in
+[SECURITY.md](../SECURITY.md).

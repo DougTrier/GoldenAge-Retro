@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Exact codeless metadata885 subjects; no broad visibility or release permission. -->
+    <queries>
+        <package android:name="com.goldenageretro.launcher.proof.metadata885.single" />
+        <package android:name="com.goldenageretro.launcher.proof.metadata885.multiple" />
+    </queries>
+    <application>
+        <!-- 807: exact proof UID/private one-use permit only; never present in release. -->
+        <activity android:name="com.goldenageretro.launcher.update.UpdateProbe807Activity"
+            android:permission="android.permission.DUMP"
+            android:exported="true" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.updateprobe807"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- 782: internal host for an explicit disposable test receiver; absent from release builds. -->
+        <activity android:name="com.goldenageretro.launcher.capture.ClipShare782Host"
+            android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.clipprobe782"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <provider android:name="com.goldenageretro.persistence.OwnedGameDocumentsProvider"
+            android:authorities="${applicationId}.ownedfolders" android:exported="false"
+            android:grantUriPermissions="true" tools:replace="android:authorities" />
+        <!-- Share Goldenage (baseline 1062): each build its own authority, so .debug and .proof install beside release. -->
+        <provider android:name="com.goldenageretro.launcher.share.AppPackageProvider"
+            android:authorities="${applicationId}.apppackage" android:exported="false"
+            android:grantUriPermissions="true" tools:replace="android:authorities" />
+        <!-- Network shares (baseline 1139): each build its own authority, so .debug and .proof install beside release. -->
+        <provider android:name="com.goldenageretro.launcher.smb.SmbShareRegistration"
+            android:authorities="${applicationId}.smbregistration" android:exported="false"
+            tools:replace="android:authorities" />
+    </application>
+</manifest>

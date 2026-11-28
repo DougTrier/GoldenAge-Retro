@@ -1,0 +1,1807 @@
+{
+  "copyright": "Copyright © 2026 Doug Trier",
+  "license": "Apache-2.0",
+  "format": 1,
+  "approved": [
+    {
+      "key": "genre_label_action",
+      "locale": "en",
+      "source_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "text_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "en",
+      "source_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "text_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "en",
+      "source_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "text_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "en",
+      "source_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "text_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "en",
+      "source_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "text_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "en",
+      "source_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "text_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "en",
+      "source_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "text_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "en",
+      "source_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "text_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "en",
+      "source_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "text_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "en",
+      "source_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "text_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "en",
+      "source_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "text_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "en",
+      "source_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "text_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "en",
+      "source_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "text_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "en",
+      "source_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "text_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "en",
+      "source_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "text_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "en",
+      "source_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "text_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "en",
+      "source_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "text_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "en",
+      "source_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "text_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "en",
+      "source_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "text_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "en",
+      "source_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "text_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "en",
+      "source_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "text_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "en",
+      "source_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "text_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "en",
+      "source_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "text_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "en",
+      "source_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "text_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "en",
+      "source_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "text_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "en",
+      "source_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "text_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "en",
+      "source_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "text_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "en",
+      "source_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "text_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "en",
+      "source_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "text_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "en",
+      "source_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "text_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "en",
+      "source_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "text_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "en",
+      "source_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "text_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "en",
+      "source_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "text_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "en",
+      "source_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "text_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "en",
+      "source_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "text_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "en",
+      "source_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "text_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "en",
+      "source_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "text_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "en",
+      "source_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "text_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "en",
+      "source_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "text_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "en",
+      "source_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "text_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "en",
+      "source_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "text_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "en",
+      "source_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "text_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "en",
+      "source_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "text_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "en",
+      "source_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "text_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "en",
+      "source_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "text_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "reviewer": "Root exact previously reviewed English copy",
+      "evidence": "accepted7df377f3/baseline141; unchanged45 labels"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "ja",
+      "source_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "text_sha": "d579b2e4b2f230cfdf4c7ed2abdba05e557e5ae7d317e94b6cd322a3423ac787",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "zh-Hans",
+      "source_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "text_sha": "be37d84119d6b71f344e66ee7a428c73883a0a35ab656d0dcccbf2630b66ef40",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "zh-Hant",
+      "source_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "text_sha": "ea3a27bc20be716a3f5fb8519abd153683cc7340be1b99804d906e9d87c0ffad",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action",
+      "locale": "es",
+      "source_sha": "64cff1319d2fd2cbb7a1e84ccecf22c1cc07b24435cdb522f8c0aa525d6002a6",
+      "text_sha": "212e06c386ff2f18fc00aebb6c17d3b301a82635e7f234d7e117904cd2f121cf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "ja",
+      "source_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "text_sha": "88784c813401e8af7480f191ec9a41eb3654b90589e72aed4c82ba52b7ee2a34",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "zh-Hans",
+      "source_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "text_sha": "5b58e9b9d0f84fe091d051fd4af0b75bff42c91b569c3c64b88b3ce5676cf80a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "zh-Hant",
+      "source_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "text_sha": "0e0fe7570b0e08f786b98c030296ff99c89f28c4efa83b75e6216ec29c95e7d6",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_beat_em_up",
+      "locale": "es",
+      "source_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "text_sha": "7e4e8943784118ff315df12f3fa4fe6ff09078b0633d9d5b17d8d0708af22282",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "ja",
+      "source_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "text_sha": "450be8bbf3e7463b7dace02474bf653afd5dc585728e3f33642026c05c4e6532",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "zh-Hans",
+      "source_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "text_sha": "dfd2ba658bfc4fe02d7277312bf33abde540bfb55b90f652d3fe6c35f34dbdc2",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "zh-Hant",
+      "source_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "text_sha": "d74735b63c842161e52a81bf6b880aba4ac5e1e4c0867725f76bc5852b095237",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hack_and_slash",
+      "locale": "es",
+      "source_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "text_sha": "c229dbdd3fdc4df28a261e34073d254d9c26a0a67664842f8313ef6f5139f038",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "ja",
+      "source_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "text_sha": "da347f9f184f85c53c411c32ff90960a1b699e99b5d310c19af294662919f4bf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "zh-Hans",
+      "source_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "text_sha": "c79e8435b942cd5f0458ba78f4ede83f64770b285e5c960d3754a659b2c30b9b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "zh-Hant",
+      "source_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "text_sha": "c08f58c63a51286d9cdb84787d2c435b5fd7f909e8ef2c9e11a1153200dceaa1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_adventure",
+      "locale": "es",
+      "source_sha": "9a3c16424750cbde029c47e059f219dc64d8943ac4073a1cc5bc9accd979fc17",
+      "text_sha": "edac19050590702c79bee4e6d1cb17ceba8f854714bf6179ca697921a9022337",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "ja",
+      "source_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "text_sha": "feeb9d12ba7580d51ebf2b51f5906c69581a84e075dac00c774b67b90cd0e974",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "zh-Hans",
+      "source_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "text_sha": "151814828188aa4ce714b186a76e1e6586bae5c34fdd1a5765f19ad1c3137c6b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "zh-Hant",
+      "source_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "text_sha": "a8d0a1c07cd285a417f9de7d4d136ac7d7df5760a884f49ef3cce82ad2a6adaf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_point_and_click",
+      "locale": "es",
+      "source_sha": "c03d4ddbe80ce4d2e3b96e7ed7e1d0997a9d29681263e94e4bf180d02733e1dd",
+      "text_sha": "a3f4d1c77c46168b69afcaee33eeaf822c0722487a9c034cecdb8d824994a139",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "ja",
+      "source_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "text_sha": "bd3228ce2b8ffa21a151c0408abd465344bc93adc2ccd1f6493769e0a0cb4b3f",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "zh-Hans",
+      "source_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "text_sha": "3f7827a9fa89913e15474c797650f1e4a0e31c395879876674ef0d9d8d61a484",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "zh-Hant",
+      "source_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "text_sha": "b2c17689ebd253955be76dee1f439c2998f95d068e46f901db23440dab6dc4f5",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_adventure",
+      "locale": "es",
+      "source_sha": "4c71c6955602c349bc8244eed617bfd40ad9c8dc0feb799259b014e590288650",
+      "text_sha": "134ba14eb6fcf142f60925a8bdd6a95a4078f597b09cfac16a9414f23cf849f8",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "ja",
+      "source_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "text_sha": "0870dbdd4ac8ab2c96fa7533725e44b2dd6110921707b83a6492039aaff3a1fe",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "zh-Hans",
+      "source_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "text_sha": "9a9681908e6f627300a42145c3d161c26fb54ce2a192016112f9bc2c0fc2d95e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "zh-Hant",
+      "source_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "text_sha": "c6fa6c0dbdc125502bbab17109a83a2b1b0b59b3ad547e442813c10c44f4f6a2",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_visual_novel",
+      "locale": "es",
+      "source_sha": "ba553126afe37c657372ca778771ffd308403993e19e239abfa76aace42193c2",
+      "text_sha": "0f615fcb44ccd8111914b016e07f295bde0870bf8cd420538e6f91fb373f5a57",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "ja",
+      "source_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "text_sha": "afd52e9e2a90cac1061d08876c0fbcb34727a2afa5ea51b7cdac8164572ce3ef",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "zh-Hans",
+      "source_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "text_sha": "6efa526f558bed42abaf79bbb50c2fb9dd03064307881b3807d620575cd7e2b5",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "zh-Hant",
+      "source_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "text_sha": "6add99fda1aae4771cd5a28765a66ee71d452d6f9b403cd983ca2456c301e1d8",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_fighting",
+      "locale": "es",
+      "source_sha": "21e2e5c54bebe849cf8372ae53c00054eed78965483ef96ddaff16de9d283cf4",
+      "text_sha": "54764ba1926867c1bed7efa504fe3dedde4666cdf348a346cf9bbfa6c50a8b31",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "ja",
+      "source_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "text_sha": "157a0b27f56ee06f7b05fb63a85badaa946289e712d21699f001115c5ab3a364",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "zh-Hans",
+      "source_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "text_sha": "d63a0c77af248535bd1371a14fbf175e6ba135546c67207bb027c5c756c882cf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "zh-Hant",
+      "source_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "text_sha": "ab58657f13d633d97ea07917e21259bcd898f6168998f7a73791698d2e3d3193",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_platform",
+      "locale": "es",
+      "source_sha": "78082317a3038b7d21f02ad48660bbc62ee82b90fa0985c21669d17e625c55fe",
+      "text_sha": "018d4daa3740331fb2f3b0634f3463c99565969cdbd5f4f202cb4ff11d9fd91e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "ja",
+      "source_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "text_sha": "f37999c0f4d808c8d27e78b35a120318af0494bb2d01a34566632806fe1234bf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "zh-Hans",
+      "source_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "text_sha": "fbe878295afd2717ff40aef82df3604514e006ef1a24fe66f4438239e22eaa43",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "zh-Hant",
+      "source_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "text_sha": "ed39e73a4060f086913068dadba0347317ccf849e276f1f3477ddc2356707161",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shooter",
+      "locale": "es",
+      "source_sha": "fc7cbc901be912e0c736ce9febb7e61ad9a3c0945a12714dc7c2417e25b25b0a",
+      "text_sha": "3aaa16eb605b7885d1fb2503a6205cc7c06509c450ce5ed627bda92d3a0baadb",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "ja",
+      "source_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "text_sha": "c0cc9278ff7ceb4496cee5de8f4539827809bb1f7228bd7febbb9914441268ea",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "zh-Hans",
+      "source_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "text_sha": "7a1dfee72cb3afbecb8c7958af15bca96226fa3cfa1c65f1dd44699fecac043d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "zh-Hant",
+      "source_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "text_sha": "9002e5d22bc497a260dd82f4a69b7aaa23d70ddf61b6d190595f67e8aadbb74a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_shoot_em_up",
+      "locale": "es",
+      "source_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "text_sha": "71bee14bc3de890051bef3bdbdeb8d9aba46b3dfc222618611ea77a4c647ab94",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "ja",
+      "source_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "text_sha": "f0fbda82eac7d4b33fa50d46e43ccf66be5282eab64e28b41e744c67b5b84733",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "zh-Hans",
+      "source_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "text_sha": "94c3bb38577ea4bd15eacdb10043a2e6b5bc02c25dd4a816d42de9c6c8d7a21e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "zh-Hant",
+      "source_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "text_sha": "94124a10fabf1a090b9977cc28216d963133089c7a6f5f056452d7ff9724dae3",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_first_person_shooter",
+      "locale": "es",
+      "source_sha": "96fe89c18fe9fc566ecede3a56e31e0f0385f94ad65c699548f1822d56cc185d",
+      "text_sha": "38b5850a3ecfbb807ea4c7c6ec4d4af10596610c61e27bbe795e719b22ca8fed",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "ja",
+      "source_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "text_sha": "80e830a2238209f09fad2cfdb2775727aae34c80292a122d09a412339bc32df1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "zh-Hans",
+      "source_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "text_sha": "29a55ff482efc69349061d99be73e12d5c075483ca3255e48901086b7ba6dfaa",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "zh-Hant",
+      "source_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "text_sha": "58369e0cf418bd921b8f51834911e0ec92a8903a314be9376f0268b2730d252b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_light_gun",
+      "locale": "es",
+      "source_sha": "1d9c1faa2a7c5247761ec79247db025b2e4da09cac6e1f3a2bea088500a568fc",
+      "text_sha": "c7d00372ecf330a7afba75a48d4616446ffe5854f75298c34a085377bbe109e1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "ja",
+      "source_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "text_sha": "d2cfa9a9079836b81e92569a87f47a9ff922f8806887ba9718fe9c3d0646b7ec",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "zh-Hans",
+      "source_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "text_sha": "53cd8c174d9551b2414f5b9671a2dbc297a75e6f8554f121b0f8666df9591d9c",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "zh-Hant",
+      "source_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "text_sha": "600c020c734b1e8d96b387d6f59138b202997cf5bbd8593f094db01a5911ef3d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_run_and_gun",
+      "locale": "es",
+      "source_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "text_sha": "27c72a51ebcbfad36dd5d5a6642a708835002bbe9005f2ffd5228f7061ff36a3",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "ja",
+      "source_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "text_sha": "f782da05abc91b56cbebefcc6b80355434bdb689f2b9c81a3a58280c2c22b519",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "zh-Hans",
+      "source_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "text_sha": "d2ff05cd7a92197946249a55275ed7b10724349e6e7ff15ade85de4ccb66f0c7",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "zh-Hant",
+      "source_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "text_sha": "621a42d5b50ac62a1ed01bff5df89373862c2c0cf9faf2825199c2702114f9c4",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_racing",
+      "locale": "es",
+      "source_sha": "c7f066cd0b3d44f48ed74dd8ff4cdd9df4e538bb9dc83b713fd43197e7f6fc3e",
+      "text_sha": "c47118b0d3838ac0b61b52e8a33d0d4f6559bf930b52b7fa4530a40f6eaf5625",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "ja",
+      "source_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "text_sha": "302df30449e698fcbc87be8c482bf9d7f91b02df376e455d3e8dedf6aa8e7480",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "zh-Hans",
+      "source_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "text_sha": "69a3e21d2340108c3725bb83630c8539e35ee7c1d7ad8785440fd70b03385b40",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "zh-Hant",
+      "source_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "text_sha": "ac79acb5955097f28d61d22e6b4bb5fb796a933e926041dc31b2e6672219899e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_kart_racing",
+      "locale": "es",
+      "source_sha": "788c213803e6edb280f26409e78c14908ced50b2342a05f95d0048c35aa3e8c3",
+      "text_sha": "9182612e797abba60d501e6c37d379a179408e988ff8937b7aab2021aa01405f",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "ja",
+      "source_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "text_sha": "2a57111faca2f6f9b81e3224bfe2487a0660e1475e79d6d0a03dbeebe56eb06a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "zh-Hans",
+      "source_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "text_sha": "ef7be5be3c137fb673334d2a844c86427ecbcdf134c311643ad379af13642dfe",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "zh-Hant",
+      "source_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "text_sha": "7d782cdc5f1189322bce0284240f363676e7b5b413b26eb9414f809ce3110601",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_sports",
+      "locale": "es",
+      "source_sha": "9b1f5daf0a3d610e5a819b6c7664ffde2ea2f299fb1cacedfc6d1b68bed5e351",
+      "text_sha": "a4b401d15ec6ec22a20af7ce75c088c05ac6e6f9f9039526ce4fb9719d42016b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "ja",
+      "source_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "text_sha": "f2608a0f987215db724d9e07f35b440754ddee138d3e1b4e46a733eda0de93b9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "zh-Hans",
+      "source_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "text_sha": "27a60fa44a5333bf7a1d37b68d3a67f3a2fe1e621ba872ce0fd775904dcbe8ae",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "zh-Hant",
+      "source_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "text_sha": "27a60fa44a5333bf7a1d37b68d3a67f3a2fe1e621ba872ce0fd775904dcbe8ae",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_football",
+      "locale": "es",
+      "source_sha": "8532122379883e6427cc5689b3e999e1cff81c11d90db563005d464dc9c2a9ff",
+      "text_sha": "5b6237869decd687422d3377cb81bf0ed639bc2c5d242ba630d485819152b3bf",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "ja",
+      "source_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "text_sha": "d4f0c7594ef9673d0d3d6e9f96f0918bdbb6e583b1fac701065afe22193e0c5e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "zh-Hans",
+      "source_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "text_sha": "dec84b5fdee5f6acde434816585315d49802a3c3d52ba0f5aea724baa6c28e35",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "zh-Hant",
+      "source_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "text_sha": "157997aef367582fc221215e3a98dda0415dac3e83bc9958f8d445904c652d59",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_american_football",
+      "locale": "es",
+      "source_sha": "2eb3ff0fb926668d759ee9a0da266ac39036d27dbed814c62e442b54dabb4e0d",
+      "text_sha": "552242123529c27de29c7e6a29268386622128c9bb499220a82027e64c445813",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "ja",
+      "source_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "text_sha": "a9d4af0f2d6e2dc89cd89953efa0728354694346c70591e583c636ee0dfa6fbd",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "zh-Hans",
+      "source_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "text_sha": "1e255d233d9652f5712d6ed8d7e0ac783be47247d0a8497c643794384477731e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "zh-Hant",
+      "source_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "text_sha": "0f29b0f26eb21e3cec889d4dd4abc8983207c45ba2bda6c537563a30f8e81381",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_basketball",
+      "locale": "es",
+      "source_sha": "3530d1806b6a3b4f1ea1084024cf3cb58b51a6a5b2fddf9b016fe24ff2cb507d",
+      "text_sha": "20b1369f8440429c29b72814b62143c25444adbd8f5bc2bb15610092006d2f85",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "ja",
+      "source_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "text_sha": "6ac2fee5fc9724a9b890d2cfeb22c319ecfca45a2ad261eff8a00f04e1630e26",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "zh-Hans",
+      "source_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "text_sha": "67037c8b8e571d97958677c9b571b14a6cf4654a952628f95df3595a93b3b4ab",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "zh-Hant",
+      "source_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "text_sha": "67037c8b8e571d97958677c9b571b14a6cf4654a952628f95df3595a93b3b4ab",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_baseball",
+      "locale": "es",
+      "source_sha": "c1b6c828073584783df115d121c04b760393dec69593ebf02b1e7c7cf4f03703",
+      "text_sha": "d8fd7622a37109ad98e73e160befbbf7d872b8d599b2683eb451190905b14127",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "ja",
+      "source_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "text_sha": "a382e9ec875b59e8701790a79f6f20bd504278b0286669cc469ebd17d7774746",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "zh-Hans",
+      "source_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "text_sha": "59abe8d9dd12d0e46985e9bc1ae2f28be356b52df04dc07751cd3b6ac40befb8",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "zh-Hant",
+      "source_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "text_sha": "500ced64c3dec4fceda1ddb06b442e47261a8a1b6e04ffc8f5c0bb23a55f7afc",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_golf",
+      "locale": "es",
+      "source_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "text_sha": "007aafd4afea7396b0217b3fb8bfe760f272ea886ebe1c8ff4ef188d688a8eee",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "ja",
+      "source_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "text_sha": "77a465374f9e85f1ca897d2a27d041e0070b065967cfddae579341abbf259b5d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "zh-Hans",
+      "source_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "text_sha": "324b8091c4f38dce31875d7e71524add553f915c5782445c4e65706789a2ae7c",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "zh-Hant",
+      "source_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "text_sha": "3f0c41ae78b74653aea4f4d6b896fdf339221a0a9fc6506bdbd2de19dd9b3a45",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tennis",
+      "locale": "es",
+      "source_sha": "a0a5719b1d11a424518fff12434b3a93d8490fb5a9e66f1f13ea30e1366e1c71",
+      "text_sha": "c31cceb7eed2b8525f9dc5ee5890ddab8cd3bc667f8464eb5ef6944e3327102b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "ja",
+      "source_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "text_sha": "22ef17731d74f21f682451ffe6f20f0b33e686d26e97a702ba4d36dd6499b474",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "zh-Hans",
+      "source_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "text_sha": "1333997d37a5f34c5187252229650312db728e3a9f6bfb98b405a60a187fb949",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "zh-Hant",
+      "source_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "text_sha": "1333997d37a5f34c5187252229650312db728e3a9f6bfb98b405a60a187fb949",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_hockey",
+      "locale": "es",
+      "source_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "text_sha": "9b32950cea51fb5b7dea0c5a5597ff08a3e327647466382e61bcba14f84744ee",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "ja",
+      "source_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "text_sha": "910f4798046a7d8f16c5dd7ed2565c1ce7ec7f99fc5126b56866cd9156a22254",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "zh-Hans",
+      "source_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "text_sha": "5fea68552eed2b8baab01951472cbb585aa4dac1a83a73d0400243691ef84f2b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "zh-Hant",
+      "source_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "text_sha": "5fea68552eed2b8baab01951472cbb585aa4dac1a83a73d0400243691ef84f2b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_wrestling",
+      "locale": "es",
+      "source_sha": "248b110990314195f4ee0b2f32145881706887649294bb48043193565f770002",
+      "text_sha": "ac1949bc1fdc7cf3be712211ff8cda56db0934a51a5174ecd7346bf983e4caa7",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "ja",
+      "source_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "text_sha": "2bd948b01b2f5e1165b15ebdc0b4cfecd09b7ca36a77685316b213254fe8a766",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "zh-Hans",
+      "source_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "text_sha": "b609872e77c53e0a477d7dbb42f85410ff318ba42d38abb2f264e2b332e9694e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "zh-Hant",
+      "source_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "text_sha": "2676c0e06b2f849c891730e3b185ae720b79bd5ced5a792d527142fce250d36f",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_boxing",
+      "locale": "es",
+      "source_sha": "db1ba0370f88167017e59e036b25cd0d46d847b6a454006934e0444e09f9ebb1",
+      "text_sha": "344cfa1a1b6deefd2d60a5702e6d38567b707797782693e69159ae6e37992761",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "ja",
+      "source_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "text_sha": "507f0969b69dee8e34a0bc7ea0bace61010b2a89d4ca3b4e77fff24205b041fb",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "zh-Hans",
+      "source_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "text_sha": "eed16c0ebea0d40ae5be1609bb93cff636a4ae90c5617805954d5e349240ad8b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "zh-Hant",
+      "source_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "text_sha": "c7c597b3d6240588dab0b34aaabff77a975e8fa096481ddf82f15c8a3655c90a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_skating",
+      "locale": "es",
+      "source_sha": "6e0c6115fa25d0927900cda65f6453601f9dcdbb9b92705c25d022244691ba40",
+      "text_sha": "5eebcccdfb6f0fd2133f233a81684fd549fc6e0a3d0ecc6111cd1b4cb463fb6e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "ja",
+      "source_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "text_sha": "df1be778fed3754e1f037920a5e1952aaf49e6f4eba68622a5ebf4c9e2d0f805",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "zh-Hans",
+      "source_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "text_sha": "a94c85829dc2f9903e567eb77356dd07cfda8d393b9f7e182303c4d586a5a98d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "zh-Hant",
+      "source_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "text_sha": "a94c85829dc2f9903e567eb77356dd07cfda8d393b9f7e182303c4d586a5a98d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_role_playing",
+      "locale": "es",
+      "source_sha": "8adc407ef85c0c65fe08ed90ce97352388e533b95c7577b2507d574c8a77a9a3",
+      "text_sha": "1595bb3134bd22f4257959e6115ab9d8380f646c12ce1b628b4a7f9371734ebb",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "ja",
+      "source_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "text_sha": "f89f2f37b2f82862cce4fca655b888b9050f039b1eb2d3b209764a709202fb44",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "zh-Hans",
+      "source_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "text_sha": "fc305748efdcecc938db349b7cbdeba9e768cc42175b42b7992bee2e5b703056",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "zh-Hant",
+      "source_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "text_sha": "72b17413a35b5c7ee761176024fa6b8627c3de919157bfd70f6de19e625b3b85",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_action_rpg",
+      "locale": "es",
+      "source_sha": "6cf9e1e8f4aa3450e46b8e6a679dc31033c429f2c453a206010ae4ff27417837",
+      "text_sha": "bf47c24ea876b3414f16412df94852d77cdd2bef6ab9a7d11f87f8b6377ff309",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "ja",
+      "source_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "text_sha": "be8e2e63a58e86a64a8d35915c5587fc11ddfb5bb2fa946ed1479cbf40adf362",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "zh-Hans",
+      "source_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "text_sha": "d84d5b6b0ac739ad4b8ed2066a2cf8d47c74955939f4642e63bcb9265cfe9897",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "zh-Hant",
+      "source_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "text_sha": "16b5aa2f2abec5ef2ed6200a814a2e57632d8185781aeb7f4b93ed0fef878d7e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_tactical_rpg",
+      "locale": "es",
+      "source_sha": "07e5adb9ab68e7452376922e98791edaac2c0eff111547a0e6ed0af1b5d2b46b",
+      "text_sha": "7c6430239cc65c40b36726219e06a8f5dd75e49453435ecaacc493f5762f259a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "ja",
+      "source_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "text_sha": "bffbe34fd3b78cb0756eeacc6a6ff6f7036f7b2c09d3e4d86a74bf4503ef25a7",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "zh-Hans",
+      "source_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "text_sha": "c4c9196c3aba2b43dd80daf963217499b56108fe8cd638178039a2a5fb9eacaa",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "zh-Hant",
+      "source_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "text_sha": "c4c9196c3aba2b43dd80daf963217499b56108fe8cd638178039a2a5fb9eacaa",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_dungeon_crawler",
+      "locale": "es",
+      "source_sha": "e5df99885d76bc80b1bcafffd87df9f3a42b58333a9c2248fec93329ffdf4c18",
+      "text_sha": "4066cdaba39d757ce7aac19a4632a173b2ca222b85fcd23b11a4d4a938135de4",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "ja",
+      "source_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "text_sha": "1789cca539f5fd9d700c2a7020dc05c12d96f10582e69680188365645a0975e3",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "zh-Hans",
+      "source_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "text_sha": "9c8eb75c7e58b49786a44f1d105cf346f63caa44382f9463e53c9a53b89b1cb5",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "zh-Hant",
+      "source_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "text_sha": "9c8eb75c7e58b49786a44f1d105cf346f63caa44382f9463e53c9a53b89b1cb5",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_strategy",
+      "locale": "es",
+      "source_sha": "6b27710dfaafdcec2b06b7d3c6abe56d98162848b08a9da01e88863e2add413f",
+      "text_sha": "e983313bbf1a537020ef8476ee077904062bf8bbb5f03548e69a7927a3b34386",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "ja",
+      "source_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "text_sha": "765f42cb54d15df372c201dd9553dbf3e6d42c70f3c6378711c219d4a5230f5a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "zh-Hans",
+      "source_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "text_sha": "674ffaee1feeeedfda9818c8c16603fd15204d67324ef8877a5ada1682b0cbdc",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "zh-Hant",
+      "source_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "text_sha": "f36a4b6d7b485379a420c670c1a00f7f4964c8cf8d9f756b42d44329d120a31a",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_real_time_strategy",
+      "locale": "es",
+      "source_sha": "cc68600ce9f035fb8914ea47acedb7cacab8ce96dc1757c07f8efa3168809e27",
+      "text_sha": "0ca881e2afa84a1333d47e5a29c9cb704e5771b7898cd8b571838594e7b3a48d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "ja",
+      "source_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "text_sha": "47b9dbfb196c2d810d459574e865cacb07c5a3f8c855227ffc8f032aef22c60c",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "zh-Hans",
+      "source_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "text_sha": "d61ee3fb9a3d31e8ab72a216d0b5da83f11b97d5362d832c1baec2a0f7a829d1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "zh-Hant",
+      "source_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "text_sha": "d61ee3fb9a3d31e8ab72a216d0b5da83f11b97d5362d832c1baec2a0f7a829d1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_turn_based_strategy",
+      "locale": "es",
+      "source_sha": "9175e7fd2ae458a23558d5ed2c9fd65859d53bb45c4e2bf2ed0bfe83ac4cf633",
+      "text_sha": "555dd779df3ca4d03a1bdf1d7dfb298bc227bb829373539c34a47ff72ba23227",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "ja",
+      "source_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "text_sha": "bdc1bcd0b8eb70ec80276534ec653812999a76a8ed71268a456ddb94607e836c",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "zh-Hans",
+      "source_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "text_sha": "646b073df633c17af37431240b6706da6d5b556c51ee2828606a368afc66eead",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "zh-Hant",
+      "source_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "text_sha": "646b073df633c17af37431240b6706da6d5b556c51ee2828606a368afc66eead",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_puzzle",
+      "locale": "es",
+      "source_sha": "2509a26877403b3ffa4f242a266f7843bc3327829ddf8f325fb6dca399b7c2ac",
+      "text_sha": "19095796b2f3015e9ea5e42d9a5d3e758f690d3cf5c36a7dcaf0207de27ccf4c",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "ja",
+      "source_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "text_sha": "9397980682062bddf1871f54daa1ba799124ad3da74bd6c071255af41e2708b2",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "zh-Hans",
+      "source_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "text_sha": "0b4949e73c846b16fc0d9fd698e2624626c25362f39a226e68b4de4002181327",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "zh-Hant",
+      "source_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "text_sha": "994fd89eb55021b7ea4e1a9f21d364e016e18732088cd948c3e2d77d5e171dfe",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_simulation",
+      "locale": "es",
+      "source_sha": "45314e97b0c26a862b5411d0a943d801583e13bb5d104382ed7a2f4773969e66",
+      "text_sha": "23b48c51e67e63d6be36912954a952a354266fb6c5fb6d389dcfef6d41c2b935",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "ja",
+      "source_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "text_sha": "89cbe78b7eba456f8388902660d2a00e6606453d93a3596f2fe3ebeeb8598fba",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "zh-Hans",
+      "source_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "text_sha": "b5af7ec48065024735a8fb7efa941534ee64cf706e36cfabae972c1ae4426a74",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "zh-Hant",
+      "source_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "text_sha": "9c4557ac4ba73221ff76a3430912ffd57d6da9239a1e3d1625b013af2e0f919d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_flight",
+      "locale": "es",
+      "source_sha": "2b4417a29a9cc73fef3fcbe19ea5e9b984029ebfb4d0c37c7335e651704e5329",
+      "text_sha": "dc62a8736bc72311a92ea50bd0128293bb097a99f1b71b5a8abdcfa9c662ae6e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "ja",
+      "source_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "text_sha": "c0713b981534ad4d6299a7f3eb146a714bdffa60c9472423bea5b569abc86337",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "zh-Hans",
+      "source_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "text_sha": "c0c0cf84e54037ada08da9066f0f0bc1cd52af5fe0c5831f3b9743107b17f155",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "zh-Hant",
+      "source_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "text_sha": "2516312855beea210d2045b6bf81b124228d461500e43925400a7fc584d51cd7",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_life_sim",
+      "locale": "es",
+      "source_sha": "0cc46363dd43d214710b3848efe4ce9d1bd11e5b5f2164cd81bd25d5593f88d4",
+      "text_sha": "7db69da3290822ce799d9c46753acf6cda8ac93a2332cecee7c2344a85043801",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "ja",
+      "source_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "text_sha": "16e3061e0d9c3bfa9a444e26022ecf15fe85c47b142871beb5fb96b99971f863",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "zh-Hans",
+      "source_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "text_sha": "e2c305b05855c406885f6699b59d119d55e40d2a2b5872cb853c908556e2fc61",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "zh-Hant",
+      "source_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "text_sha": "a224eed86cecd76bacefd450fc0b91224fa887c4b97d7365ebf0dac8e56d48f4",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_music",
+      "locale": "es",
+      "source_sha": "aa8a49e5d5b8d7b1e346c1e89bbd6a25f5352431a49b6112c594179a880426ae",
+      "text_sha": "0a83f514881e987d09efb2499ba54226cd8155463c50dc63ade3dcb59462c68b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "ja",
+      "source_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "text_sha": "1dba217f1adecf6f89f1c2312329e4bbf867cfc0f99e29dc75d14eb8dd847fc9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "zh-Hans",
+      "source_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "text_sha": "90530ce766ab836fd936b31fbd0ba0f6eb7757ed8193384502561bcacce4be37",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "zh-Hant",
+      "source_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "text_sha": "842b97ebcb19f73dbeade6abf03bc926fd5e6d244853c7fad50b7a4a602b510d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_pinball",
+      "locale": "es",
+      "source_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "text_sha": "50810998bfa25ba254c040d21d3582440532be5ea68c25c331c0c619d79b0d63",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "ja",
+      "source_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "text_sha": "e2316a248b3df6f59372e3b9e30d17c6aa52c78024f2cbc7197e6c5920b438ba",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "zh-Hans",
+      "source_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "text_sha": "ee94a0a322c760e66833f3fe4183da010e973e3799350a079bf64bad6818fd65",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "zh-Hant",
+      "source_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "text_sha": "ee94a0a322c760e66833f3fe4183da010e973e3799350a079bf64bad6818fd65",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_board_card",
+      "locale": "es",
+      "source_sha": "5d4774ffe13e6687cbc6f1ebe61a2a0cb331608edf61f251a2e9eefd73ac460e",
+      "text_sha": "ad692eb7fa879d2348aaeacd81c5a33c95f2fb947e27ab3f18a8354b5119cea6",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "ja",
+      "source_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "text_sha": "eed32bfda21feee14b1ae7afbb37deca365bfd1ae287a5398432d0fb6b79b0d1",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "zh-Hans",
+      "source_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "text_sha": "f7cd054bc6e1615b74af0d85616843cbf46a2dae18aeab8cf62b2ce39ab2bf6f",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "zh-Hant",
+      "source_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "text_sha": "1863d75d5b89bd9370cc4af0e4f3b3a18cfef8a3982d81110f9fbfba7895226d",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_casino",
+      "locale": "es",
+      "source_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "text_sha": "172bd6f711a0dbdd2890b9e702ff3bad6c24a624c240f91f1dca1ffeee0c4729",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "ja",
+      "source_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "text_sha": "0d4a6546f2d507f351f3f6f182d770e6a1139b90abb1270f4bf9311c607e261b",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "zh-Hans",
+      "source_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "text_sha": "1725d49dd6f053fedc19e268cbcb6f093d2ea3c4a404559188ba8836f158ab8e",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "zh-Hant",
+      "source_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "text_sha": "c9845eaffb90cee14073d00068df98ea172c05931aa7bc0f3ba482c872953bd9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_party",
+      "locale": "es",
+      "source_sha": "dfa82f21b3f3709c94f525d2d63cb6b2955e5a5d2430757cbedfa230f116b2ed",
+      "text_sha": "0b1136b88001febd660b76de4797a306530f774922a1a94b029f4e50cc7a57cc",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "ja",
+      "source_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "text_sha": "c883995ff5ab5961b4f6df2640a3165280e1dce1b8811323bc71c29ff3ee68a9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "zh-Hans",
+      "source_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "text_sha": "c883995ff5ab5961b4f6df2640a3165280e1dce1b8811323bc71c29ff3ee68a9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "zh-Hant",
+      "source_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "text_sha": "c883995ff5ab5961b4f6df2640a3165280e1dce1b8811323bc71c29ff3ee68a9",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_educational",
+      "locale": "es",
+      "source_sha": "f8c0843d47c87fa722d10fea95d4aadf80793ec673e8b11b53853e81d422a554",
+      "text_sha": "6fe8b9a9e11d518e91efc86157d79c032036cc0ee0298f7e2c1b9be8866d7d04",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "ja",
+      "source_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "text_sha": "ebb389015781694f8c96f2b755cd8ac035de568d4eeb1bfd016f5358c4921520",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "zh-Hans",
+      "source_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "text_sha": "535af4394994ff696b6e9c3169f6305991a2e50dfc1c27c6d49617f6d07e1346",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "zh-Hant",
+      "source_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "text_sha": "535af4394994ff696b6e9c3169f6305991a2e50dfc1c27c6d49617f6d07e1346",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    },
+    {
+      "key": "genre_label_compilation",
+      "locale": "es",
+      "source_sha": "394242af38bf197123f33c88e6559ebfdd28c17ff97197c1e77d4903841a5bf2",
+      "text_sha": "b49dd5754f92c676c99c431bcf87534ec6b7ead1df9ab3bc43ab9631f8ae8aac",
+      "reviewer": "Claude translation audit (Doug decision 19, 2026-10-09)",
+      "evidence": "docs/evidence/GENRE-TRANSLATIONS-496.md"
+    }
+  ]
+}

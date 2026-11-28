@@ -1,0 +1,217 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.catalog
+
+import com.goldenageretro.launcher.themedSurface
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.goldenageretro.launcher.Action
+import com.goldenageretro.launcher.AppProviderPauses
+import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.ink
+import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.ShelfWrite
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What Discover shows of a platform's catalog. */
+private enum class CatalogFilter { All, NotInLibrary, InLibrary, Uncertain, Rated }
+
+/**
+ * Discover (IMP-18.01 to IMP-18.04; DISCOVERY-CATALOG.md): every release Wikidata lists for a platform, whether or not
+ * it is in the Library, each with a text status (In Library, Not in Library, Storage offline, Match uncertain,
+ * Checking library), its year and any review score with its reviewer, or "No rating" when none is sourced. Platforms
+ * are in a labelled Starter order, never claimed as most played. A platform's catalog is read only when the person asks,
+ * kept on the device with its date, and browsed offline afterwards with filters, a decade choice and a letter jump.
+ * Discovery-only releases have no Play; a catalog favorite links to the Library's Favorite once the game is there.
+ * Nothing is ever downloaded or acquired.
+ */
+@Composable
+internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val cache = remember { CatalogCache(context) }
+    val favorites = remember { CatalogFavorites(context) }
+    var platform by remember { mutableStateOf<String?>(null) }
+    var list by remember { mutableStateOf<CatalogList?>(null) }
+    var matcher by remember { mutableStateOf<LibraryMatcher?>(null) }
+    var reading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var filter by remember { mutableStateOf(CatalogFilter.All) }
+    var decade by remember { mutableStateOf<Int?>(null) }
+    var faved by remember { mutableStateOf(favorites.read()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        matcher = withContext(Dispatchers.IO) {
+            try { LibraryMatcher.load(context) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+        }
+    }
+    LaunchedEffect(platform, refresh) { list = platform?.let { p -> withContext(Dispatchers.IO) { cache.read(p) } } }
+    fun read(p: String) {
+        if (reading != null) return
+        reading = 0 to 0; status = null
+        scope.launch {
+            val fetched = withContext(Dispatchers.IO) {
+                try { WikidataCatalog.fetch(AppProviderPauses.client(context), p) { done, total -> reading = done to total } }
+                catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+            }
+            reading = null
+            if (fetched == null) status = resources.getString(R.string.discover_unreachable)
+            else { withContext(Dispatchers.IO) { cache.save(fetched) }; list = fetched }
+        }
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.widthIn(max = 760.dp).padding(16.dp)
+            .themedSurface(theme)
+            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
+            .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val chosen = platform
+            Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
+            if (chosen == null) {
+                Copy(stringResource(R.string.discover_starter_order), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    itemsIndexed(WikidataCatalog.PLATFORMS.keys.toList()) { _, p ->
+                        Action(com.goldenageretro.persistence.SearchLibrary.systemName(p), theme, Modifier.fillMaxWidth()) {
+                            platform = p; filter = CatalogFilter.All; decade = null
+                        }
+                    }
+                }
+            } else {
+                val shown = list
+                if (shown == null) {
+                    Copy(stringResource(R.string.discover_not_read), theme, MetricRole.CAPTION)
+                    Action(stringResource(R.string.discover_read), theme, Modifier.fillMaxWidth(), primary = true) { read(chosen) }
+                } else {
+                    Copy(stringResource(R.string.discover_source, shown.releases.size, shown.total,
+                        DateUtils.getRelativeTimeSpanString(shown.fetchedAt)), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CatalogFilter.entries.forEach { f ->
+                            Action(stringResource(filterName(f)), theme, compact = true, primary = f == filter) { filter = f }
+                        }
+                        Action(decade?.let { stringResource(R.string.discover_decade, it) } ?: stringResource(R.string.discover_any_decade),
+                            theme, compact = true) {
+                            val decades = shown.releases.mapNotNull { it.year?.div(10)?.times(10) }.distinct().sorted()
+                            decade = if (decades.isEmpty()) null else decades.getOrNull(decades.indexOf(decade ?: -1) + 1)
+                        }
+                    }
+                    val m = matcher
+                    val rows = shown.releases.filter { r -> decade == null || r.year?.div(10)?.times(10) == decade }
+                        .map { r -> r to (m?.match(shown.platform, r) ?: (MatchState.Checking to null)) }
+                        .filter { (r, s) ->
+                            when (filter) {
+                                CatalogFilter.All -> true
+                                CatalogFilter.NotInLibrary -> s.first == MatchState.NotInLibrary
+                                CatalogFilter.InLibrary -> s.first == MatchState.InLibrary || s.first == MatchState.StorageOffline
+                                CatalogFilter.Uncertain -> s.first == MatchState.Uncertain
+                                CatalogFilter.Rated -> r.scores.isNotEmpty()
+                            }
+                        }
+                    // The letter jump seeks within the shown, alphabetical list.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ('A'..'Z').forEach { letter ->
+                            Action(letter.toString(), theme, compact = true) {
+                                val at = rows.indexOfFirst { it.first.title.uppercase().startsWith(letter) }
+                                if (at >= 0) scope.launch { listState.scrollToItem(at) }
+                            }
+                        }
+                    }
+                    Copy(stringResource(R.string.discover_count, rows.size), theme, MetricRole.CAPTION)
+                    LazyColumn(Modifier.heightIn(max = 420.dp), state = listState) {
+                        itemsIndexed(rows, key = { _, row -> row.first.qid }) { _, (release, match) ->
+                            val (state, local) = match
+                            val score = release.scores.firstOrNull()?.let { (value, by) -> stringResource(R.string.discover_score, value, by) }
+                                ?: stringResource(R.string.discover_no_rating)
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Copy(release.title + (release.year?.let { " ($it)" } ?: ""), theme, maxLines = 2)
+                                Copy("${stringResource(stateName(state))} · $score", theme, MetricRole.CAPTION,
+                                    if (state == MatchState.InLibrary) ColorRole.ACCENT else ColorRole.MUTED)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val isFav = release.qid in faved
+                                    Action(stringResource(if (isFav) R.string.discover_unfavorite else R.string.discover_favorite), theme, compact = true) {
+                                        if (favorites.set(release.qid, !isFav)) faved = favorites.read()
+                                    }
+                                    // A catalog favorite becomes a Library Favorite once the game is there (IMP-18.04).
+                                    if (isFav && local != null && state == MatchState.InLibrary && local.favorite != true) {
+                                        Action(stringResource(R.string.discover_link_favorite), theme, compact = true) {
+                                            scope.launch {
+                                                val write = withContext(Dispatchers.IO) {
+                                                    runCatching { LibraryShelf.open(context).favorite(local, true) }.getOrNull()
+                                                }
+                                                status = resources.getString(if (write == ShelfWrite.Saved) R.string.discover_linked
+                                                    else R.string.discover_not_linked)
+                                                matcher = withContext(Dispatchers.IO) { runCatching { LibraryMatcher.load(context) }.getOrNull() }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Action(stringResource(R.string.discover_refresh), theme, compact = true) { read(chosen) }
+                }
+                reading?.let { (done, total) -> Copy(stringResource(R.string.discover_reading, done, total), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+                Action(stringResource(R.string.discover_platforms), theme, compact = true) { platform = null; list = null; refresh++ }
+            }
+            status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
+        }
+    }
+}
+
+private fun filterName(filter: CatalogFilter): Int = when (filter) {
+    CatalogFilter.All -> R.string.discover_all
+    CatalogFilter.NotInLibrary -> R.string.discover_not_in_library
+    CatalogFilter.InLibrary -> R.string.discover_in_library
+    CatalogFilter.Uncertain -> R.string.discover_uncertain
+    CatalogFilter.Rated -> R.string.discover_rated
+}
+
+private fun stateName(state: MatchState): Int = when (state) {
+    MatchState.InLibrary -> R.string.discover_in_library
+    MatchState.NotInLibrary -> R.string.discover_not_in_library
+    MatchState.StorageOffline -> R.string.discover_offline
+    MatchState.Uncertain -> R.string.discover_uncertain
+    MatchState.Checking -> R.string.discover_checking
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.14: a look just exported, offered to friends in a BBS file area. -->
+    <string name="look1079_offer_title">Offer it to friends on your BBS</string>
+    <string name="look1079_offer_line">Friends who can see a file area can download this look; the BBS carries it encrypted. They open it with Import on their Appearance page, see it first, and keep it only if they like it.</string>
+    <string name="look1079_offered">Offered. Friends who can see that area can download this look.</string>
+    <string name="look1079_already">This look is already offered there.</string>
+</resources>

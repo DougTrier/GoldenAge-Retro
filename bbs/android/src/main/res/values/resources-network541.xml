@@ -1,0 +1,20 @@
+<!--
+Goldenage Private BBS
+A Trier OS Technology
+
+Copyright © 2026 Doug Trier
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+-->
+
+<resources>
+    <!-- Baseline 541 (QA-09.16): the BBS is on and this device has no network; shown under the switch instead of friends. -->
+    <string name="bbs_network_lost">No network on this device. Friends can\'t reach your BBS until it comes back; the BBS then reconnects by itself.</string>
+    <!-- A call is going on and this device has no network. -->
+    <string name="bbs_call_network_lost">No network on this device. The call continues if the network comes back soon; otherwise it ends and says so.</string>
+    <!-- A call that ended because this device's network dropped or changed. -->
+    <string name="bbs_call_ended_network">The call ended because this device\'s network dropped or changed.</string>
+</resources>

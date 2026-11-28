@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1024_restore">Restore saved export status</string>
+    <string name="image1024_scope">Shared files and originals stay as they are. Continue is a separate action that checks the export files.</string>
+    <string name="image1024_restored">Saved export status restored. Choose Continue separately to finish publication.</string>
+</resources>

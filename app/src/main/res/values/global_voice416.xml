@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string-array name="global416_settings_commands">
+        <item>settings</item>
+        <item>android settings</item>
+        <item>go settings</item>
+        <item>go to android settings</item>
+        <item>go to settings</item>
+        <item>open settings</item>
+        <item>open android settings</item>
+        <item>open system settings</item>
+    </string-array>
+    <string name="global416_settings_failed">Android Settings could not be opened. Try again from the Apps page.</string>
+    <string name="global416_hint">Hold Y and say “open Android settings”.</string>
+</resources>

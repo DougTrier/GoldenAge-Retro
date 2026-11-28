@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-04.01 to IMP-04.04: the Graphics page (WF-16; decision 17, October 13). Goldenage reads and guides; it never changes an emulator's driver or renderer. -->
+    <string name="graphics550_tile">Graphics</string>
+    <string name="graphics550_tile_line">Your GPU, emulator driver settings and your results</string>
+    <string name="graphics550_title">Graphics</string>
+    <string name="graphics550_subtitle">Goldenage reads your device\'s GPU and shows where each emulator keeps its own graphics setting. It never changes an emulator\'s driver or renderer.</string>
+    <string name="graphics550_gpu_heading">This device</string>
+    <string name="graphics550_gpu_line">GPU: %1$s</string>
+    <string name="graphics550_gl_line">System OpenGL ES driver: %1$s</string>
+    <string name="graphics550_vulkan_line">Vulkan %1$s</string>
+    <string name="graphics550_vulkan_none">Vulkan: not declared by this device</string>
+    <string name="graphics550_unknown">not known</string>
+    <string name="graphics550_reading">Reading your GPU…</string>
+    <string name="graphics550_own_view">This is the system driver as Goldenage sees it. An emulator may load its own driver, which only the emulator can show.</string>
+    <string name="graphics550_emulators_heading">Your emulators</string>
+    <string name="graphics550_no_emulators">No emulator Goldenage can start is installed.</string>
+    <string name="graphics550_build_line">%1$s, version %2$s</string>
+    <string name="graphics550_support_custom">Can use a custom graphics driver.</string>
+    <string name="graphics550_support_renderer">Lets you choose its renderer, not a driver.</string>
+    <string name="graphics550_support_none">Has no driver or renderer choice.</string>
+    <string name="graphics550_support_unknown">Whether it has a driver choice is not known.</string>
+    <string name="graphics550_not_checked">These steps were not checked for this version.</string>
+    <string name="graphics550_open">Open %1$s</string>
+    <string name="graphics550_open_failed">%1$s could not be opened.</string>
+    <string name="graphics550_scope_all_games">The setting applies to every game in this emulator.</string>
+    <string name="graphics550_scope_per_game">The setting can be different for each game.</string>
+    <string name="graphics550_scope_unknown">Whether the setting applies to one game or all is not known.</string>
+    <string name="graphics550_steps_ppsspp">In PPSSPP: Settings, Tools, Developer tools, AdrenoTools driver manager. Only shown on supported Adreno GPUs, and only with the Vulkan renderer.</string>
+    <string name="graphics550_steps_dolphin">In Dolphin: Settings, Graphics, GPU driver. It cannot be changed while a game runs.</string>
+    <string name="graphics550_steps_flycast">In Flycast: Settings, About, then the custom GPU driver. Vulkan only; it works only on Adreno GPUs.</string>
+    <string name="graphics550_steps_armsx2">In ARMSX2: open the game\'s settings, then its graphics driver.</string>
+    <string name="graphics550_steps_yuzu">In the emulator\'s graphics settings, choose the GPU driver.</string>
+    <string name="graphics550_steps_retroarch">In RetroArch: Settings, Drivers, Video, then restart RetroArch. A core that needs a particular driver may use it anyway.</string>
+    <string name="graphics550_steps_mupen">In Mupen64Plus FZ: the game\'s profile, then its video plugin.</string>
+    <string name="graphics550_steps_unknown">Look in the emulator\'s own settings.</string>
+    <string name="graphics550_steps_none">This emulator has no driver choice to make.</string>
+    <string name="graphics550_results_heading">My results</string>
+    <string name="graphics550_results_line">How did games run in %1$s on this GPU? Your answer is kept on this device as your own report.</string>
+    <string name="graphics550_result_works">Works</string>
+    <string name="graphics550_result_visual">Visual problems</string>
+    <string name="graphics550_result_slower">Slower</string>
+    <string name="graphics550_result_crashed">Crashed</string>
+    <string name="graphics550_result_black">Black screen</string>
+    <string name="graphics550_result_saved">Saved: %1$s</string>
+    <string name="graphics550_result_not_saved">Your result could not be saved. Try again.</string>
+    <string name="graphics550_last_result">Your last report for this version: %1$s</string>
+    <string name="graphics550_package_heading">Check a driver package</string>
+    <string name="graphics550_package_line">Choose a driver package (.zip) to see what it says about itself. Goldenage only reads it; you install it inside the emulator.</string>
+    <string name="graphics550_package_choose">Choose a package</string>
+    <string name="graphics550_package_reading">Reading the package…</string>
+    <string name="graphics550_package_valid">%1$s, version %2$s, driver %3$s (by %4$s). Needs Android API %5$d or later.</string>
+    <string name="graphics550_package_self_declared">These details come from the package itself and are not verified.</string>
+    <string name="graphics550_package_hash">Fingerprint: %1$s</string>
+    <string name="graphics550_package_refused">This package was not accepted: %1$s</string>
+    <string name="graphics550_refused_size">it is too large.</string>
+    <string name="graphics550_refused_zip">it is not a driver package (.zip) Goldenage can read.</string>
+    <string name="graphics550_refused_contents">its contents are not laid out the way a driver package should be.</string>
+    <string name="graphics550_refused_metadata">its description file (meta.json) is missing or not valid.</string>
+    <string name="graphics550_refused_library">its driver library is missing or is not a 64-bit Arm library.</string>
+    <string name="graphics550_refused_changed">the file changed while it was read.</string>
+    <string name="graphics550_refused_unreadable">the file could not be read.</string>
+    <string name="graphics550_catalog_unknown">Known graphics problems could not be read; games still start as usual.</string>
+    <!-- IMP-04.02: a bundled observation that pauses Play for this exact GPU, emulator version and route (decision 17c). -->
+    <string-array name="navigation_aliases_graphics_550">
+        <item>gpu</item>
+        <item>graphics driver</item>
+        <item>driver</item>
+        <item>renderer</item>
+    </string-array>
+    <string name="graphics550_play_paused">A known graphics problem matches this GPU and %1$s version. See Settings, Graphics, before playing.</string>
+</resources>

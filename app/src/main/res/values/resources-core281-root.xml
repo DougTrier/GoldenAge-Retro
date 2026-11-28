@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="core281_folder_title">Verify RetroArch cores</string>
+    <string name="core281_no_folder">Android has no authorized RetroArch core folder to show. To play directly, cancel and open RetroArch from Apps.</string>
+    <string name="core281_access_note">Choose the cores folder exposed by %1$s. Only read access is requested. If Android cannot open it and no previously authorized core folder is listed, cancel and use Apps. No game will start.</string>
+    <string name="core281_access_granted">Core-folder read access confirmed. Open Play with again to verify the current cores and choose an emulator.</string>
+    <string name="core281_access_rejected">That folder did not provide legitimate read access to this emulator’s exact cores folder. No emulator choice or game was changed.</string>
+    <string name="core281_access_changed">The emulator or its storage provider changed. Open Play with again for a fresh read.</string>
+    <string name="core281_access_unknown">Core-folder access could not be confirmed. No game started. Open Play with again to check current access.</string>
+    <string name="core281_access_cancelled">Core-folder selection cancelled. No emulator choice or game was changed.</string>
+</resources>

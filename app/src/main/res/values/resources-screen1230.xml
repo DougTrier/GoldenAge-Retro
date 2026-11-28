@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="screen1230_opening">Opening screen setup on screen 1…</string>
+    <string name="screen1230_unavailable">The screen-setup window is unavailable. Try again, or go back.</string>
+    <string name="screen1230_back">Back to Settings</string>
+</resources>

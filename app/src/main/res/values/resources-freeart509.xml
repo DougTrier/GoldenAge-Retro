@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-09.01: free box art from libretro's public thumbnail library, fetched only when asked. -->
+    <string name="freeart_get">Free box art (Libretro)</string>
+    <string name="freeart_selected">Free box art for selected games</string>
+    <string name="freeart_selected_label">Selected games</string>
+    <string name="freeart_source_libretro">Libretro</string>
+    <string name="freeart_source_steam">Steam Store</string>
+    <string name="freeart_sources">Libretro / Steam Store</string>
+    <string name="freeart_batch_results">%1$s · %2$s added · %3$s without a match · %4$s not saved · %5$s skipped</string>
+    <string name="freeart_batch_stopped">%1$s %2$s · %3$s not processed</string>
+    <string name="freeart_endpoint_unavailable">The artwork service did not return a usable response. Try again later.</string>
+    <string name="freeart_rate_limited">The artwork service asked to pause. Try again later.</string>
+    <string name="freeart_asking">Looking for artwork in Libretro…</string>
+    <string name="freeart_saved">Artwork from Libretro added.</string>
+    <string name="freeart_already">This game already has its pictures.</string>
+    <string name="freeart_no_system">Libretro has no pictures for this system.</string>
+    <string name="freeart_not_found">Libretro has no matching artwork.</string>
+    <string name="freeart_save_failed">Artwork could not be saved. Check your storage and try again.</string>
+    <string name="freeart_unavailable">The artwork provider could not be reached. Try again later.</string>
+    <string name="freeart_lookup_incomplete">Libretro could not confirm whether this game has matching artwork. Try again later.</string>
+    <string name="freeart_identity_conflict">The file name and contents match different games. Check the game file before looking for artwork.</string>
+    <string name="freeart_batch">Free box art for all titles</string>
+    <string name="freeart_batch_line">Uses Libretro for console games and Steam Store for games with a Steam ID. Games with covers are skipped. No account is required.</string>
+    <string name="freeart_batch_all_covered">Every game here already has a cover.</string>
+    <string name="freeart_batch_missing">%1$s without covers · %2$s</string>
+    <string name="freeart_batch_running">%1$s · %2$s looked up · %3$s skipped · %4$s added</string>
+    <string name="freeart_batch_elsewhere">Free box art is downloading for another platform. This is available again when it finishes.</string>
+</resources>

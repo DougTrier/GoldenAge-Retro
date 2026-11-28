@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="graphics889_last_hash">Last checked fingerprint: %1$s</string>
+    <string name="graphics889_historical">Only the fingerprint was saved. Reselect the file to check its contents and access again; compatibility and the loaded driver remain unverified.</string>
+    <string name="graphics889_history_unreadable">The last checked fingerprint could not be read. No saved package identity is confirmed.</string>
+    <string name="graphics889_hash_not_saved">This fingerprint was not confirmed saved. Reselect the file to try again; earlier saved history has not been confirmed replaced.</string>
+</resources>

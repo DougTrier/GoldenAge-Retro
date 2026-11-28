@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-07.03: collection controls. -->
+    <string name="collections_title">Collections</string>
+    <string name="collections_reading">Reading collections…</string>
+    <string name="collections_unavailable">Collections could not be read just now. Try again.</string>
+    <string name="collections_none">No collections yet. Name one below to start.</string>
+    <string name="collections_row">%1$s (%2$d)</string>
+    <string name="collections_new_name">Name for a new collection</string>
+    <string name="collections_new">New collection</string>
+    <string name="collections_deleted">Deleted collections, kept with their games:</string>
+    <string name="collections_recover">Recover %1$s</string>
+    <string name="collections_empty">No games yet. Open a game and choose Collections to add it.</string>
+    <string name="collections_missing_game">A game no longer in your folders</string>
+    <string name="collections_remove_game">Remove</string>
+    <string name="collections_name">Name</string>
+    <string name="collections_rename">Rename</string>
+    <string name="collections_up">Move up</string>
+    <string name="collections_down">Move down</string>
+    <string name="collections_delete">Delete</string>
+    <string name="collections_back">All collections</string>
+    <string name="collections_saving">Saving collection…</string>
+    <string name="collections_not_saved">That change was not confirmed. Check the saved collection before trying again.</string>
+    <string name="collections_for_game">Collections for %1$s</string>
+    <string name="collections_none_for_game">No collections yet. Make one from Collections in the Library.</string>
+    <string name="collections_in">In %1$s (press to remove)</string>
+    <string name="collections_add_to">Add to %1$s</string>
+</resources>

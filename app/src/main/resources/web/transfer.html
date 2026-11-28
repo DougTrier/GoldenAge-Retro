@@ -1,0 +1,47 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Goldenage Retro · File Transfer</title><link rel="stylesheet" href="/app.css"></head><body><header><div class="brand" aria-label="Goldenage Retro"><span class="initial">G</span><span class="solid">olden</span><span class="initial">A</span><span class="solid">ge </span><span class="initial">R</span><span class="solid">etro</span></div><div class="preview">Your handheld’s tools, on your computer</div></header>
+<div id="workspace" class="shell unpaired"><nav id="toolsNav" role="tablist" aria-label="Tools and transfer" hidden><div class="eyebrow">Tools &amp; transfer</div><button type="button" role="tab" id="tab-send" aria-controls="send" aria-selected="true" data-view="send"><span class="icon" aria-hidden="true">↥</span>File Transfer</button><button type="button" role="tab" id="tab-library" aria-controls="library" aria-selected="false" data-view="library"><span class="icon" aria-hidden="true">▤</span>Library</button><button type="button" role="tab" id="tab-accounts" aria-controls="accounts" aria-selected="false" data-view="accounts"><span class="icon" aria-hidden="true">◎</span>Accounts</button><button type="button" role="tab" id="tab-keys" aria-controls="keys" aria-selected="false" data-view="keys"><span class="icon" aria-hidden="true">◉</span>Stream keys</button><small>Your handheld stays in control. Receiving opens and closes on the device.</small></nav><main><div class="title"><div><h1 id="pageTitle">File Transfer</h1><p id="pageHelp">Send files from your computer to your handheld.</p></div></div><section id="pair" class="panel pairing"><h2>Connect your handheld</h2><p>Type the code shown on your handheld.</p>
+<input id="code" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Code">
+<label><input type="checkbox" id="remember"> Remember this computer</label>
+<input id="name" maxlength="40" placeholder="This computer's name (optional)" aria-label="Computer name">
+<button id="pairButton" class="primary">Connect</button><p id="pairStatus" role="status"></p></section>
+<section id="send" role="tabpanel" aria-labelledby="tab-send" hidden><div class="layout"><div class="panel"><div class="drop"><div class="upload" aria-hidden="true">↥</div><h2>Bring your files over</h2><p>Choose files, or a whole folder. Folders are kept as they are.</p>
+<div class="actions"><button id="chooseFiles" class="primary" type="button">Choose files</button><button id="chooseFolder" type="button">Choose a folder</button></div><input type="file" id="files" multiple hidden><input type="file" id="folder" webkitdirectory multiple hidden></div><div class="destination"><span aria-hidden="true">↳</span><div><strong id="destination" role="status">Arrives in Download / Goldenage / Received</strong><span class="muted">Existing files stay protected. Nothing is replaced.</span></div></div></div><aside class="panel device-panel"><div class="eyebrow">Your handheld</div><h2>Paired browser</h2><p>Receiving opens and closes on the handheld.</p><div class="note"><b>Keep this page open</b>If a transfer is interrupted, retry the unfinished files. After reopening the page, choose the same files again.</div></aside></div><div class="panel history"><h2>Transfer progress</h2>
+<p id="summary" role="status">Nothing sent yet.</p><progress id="bar" max="1" value="0"></progress>
+<button id="retry" hidden disabled>Retry unfinished</button>
+<input type="file" id="missingFiles" multiple hidden>
+<p id="failures" role="status"></p>
+<p>Keep this page open to retry unfinished files. After reopening it, choose those files again.</p>
+<ul id="list"></ul></div></section>
+<section id="library" class="panel form" role="tabpanel" aria-labelledby="tab-library" hidden><h2>Your library</h2>
+<p>Change a game's title, mark favorites or hide games, as on the handheld. Files are never shown or sent from here.</p>
+<button id="loadLibrary">Show my games</button>
+<input id="filter" maxlength="60" placeholder="Find a game" aria-label="Find a game" hidden>
+<p id="libraryStatus" role="status"></p><ul id="games"></ul></section>
+<section id="keys" class="panel form" role="tabpanel" aria-labelledby="tab-keys" hidden><h2>Send a stream key</h2>
+<p>Paste a stream key from the service's live dashboard. It goes straight into the handheld's protected storage, and the service is ready to choose in Recordings. A key sent for a service you already have replaces its old key.</p>
+<label>Service <select id="service"><option value="YouTube">YouTube</option><option value="Twitch">Twitch</option><option value="Kick">Kick</option><option value="Facebook">Facebook</option><option value="Custom">Custom RTMPS</option></select></label>
+<input id="server" maxlength="512" placeholder="Server address (rtmps://...)" aria-label="Server address" autocomplete="off" hidden>
+<input id="streamKey" type="password" maxlength="512" placeholder="Stream key" aria-label="Stream key" autocomplete="off" spellcheck="false">
+<button id="showKey" type="button">Show</button> <button id="sendKey">Send key</button>
+<p id="keyStatus" role="status"></p></section>
+<section id="accounts" class="panel form" role="tabpanel" aria-labelledby="tab-accounts" hidden><h2>Send an account</h2>
+<p>Paste your sign-in for a service Goldenage uses. The handheld checks it with the service, then keeps it in its protected storage, as if you had typed it there. Nothing you send is shown again.</p>
+<label>Account <select id="account"><option value="retroachievements">RetroAchievements</option><option value="screenscraper">ScreenScraper</option><option value="steamgriddb">SteamGridDB</option><option value="thegamesdb">TheGamesDB</option><option value="igdb">IGDB (Twitch)</option><option value="nas">Network share (NAS)</option></select></label>
+<input id="accountHost" maxlength="253" placeholder="Server name or address, such as NAS or 192.168.1.20" aria-label="Server name or address" autocomplete="off" spellcheck="false" hidden>
+<div id="nasBrowser" hidden><p id="nasWhere"></p><button id="nasUp" type="button">Up</button> <button id="nasUse" type="button">Use this folder</button><ul id="nasFolders"></ul></div>
+<input id="accountDomain" maxlength="256" placeholder="Domain or workgroup (usually left empty)" aria-label="Domain or workgroup" autocomplete="off" spellcheck="false" hidden>
+<input id="accountUser" maxlength="512" placeholder="Username" aria-label="Username" autocomplete="off" spellcheck="false">
+<input id="accountSecret" type="password" maxlength="512" placeholder="Web API key" aria-label="Web API key" autocomplete="off" spellcheck="false">
+<button id="showSecret" type="button">Show</button> <button id="findShares" type="button" hidden>Browse</button> <button id="sendAccount">Send account</button>
+<p id="accountHelp"></p>
+<p id="accountStatus" role="status"></p></section>
+<p id="fontStatus" class="foot" role="status" hidden></p><p class="foot">Your theme colors and text style, with bundled artwork. Custom pictures stay on your handheld.</p></main></div><script src="/app.js"></script></body></html>

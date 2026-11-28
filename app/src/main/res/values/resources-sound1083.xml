@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.08: Appearance's Motion and sound section; background music, off by default. -->
+    <string name="sound1083_section">Motion and sound</string>
+    <string name="sound1083_music_title">Background music</string>
+    <string name="sound1083_music_line">Plays a song you choose, over and over, while Goldenage is on screen. It stops when a game starts, and never plays over music you are already listening to.</string>
+    <string name="sound1083_music_on">Background music: On</string>
+    <string name="sound1083_music_off">Background music: Off</string>
+    <string name="sound1083_choose">Choose a song</string>
+    <string name="sound1083_file">Song: %1$s</string>
+    <string name="sound1083_no_file">No song chosen yet.</string>
+</resources>

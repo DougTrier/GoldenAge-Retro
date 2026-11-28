@@ -1,0 +1,81 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Test APK only: a DocumentsUI root the app is granted through the real system picker (IMPLEMENTATION-BASELINE-41). -->
+    <application>
+        <!-- 824: inert framework-only icon pack in the owned test APK; resource lookup never launches it. -->
+        <activity android:name="android.app.Activity" android:exported="true" android:label="Owned icon pack824">
+            <intent-filter>
+                <action android:name="org.adw.launcher.THEMES" />
+                <action android:name="com.gau.go.launcherex.theme" />
+                <action android:name="com.novalauncher.THEME" />
+                <action android:name="com.teslacoilsw.launcher.THEME" />
+                <action android:name="com.anddoes.launcher.THEME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <!-- 1001: inert Unicode alias identity, resolved but never started. -->
+        <activity-alias android:name="com.goldenageretro.launcher.appearance.Émulator1001"
+            android:targetActivity="android.app.Activity" android:exported="false" />
+
+        <!-- 782: test-APK UID only; authenticated Activity-result caller, no provider/network endpoint. -->
+        <activity android:name="com.goldenageretro.launcher.capture.ClipShare782Receiver"
+            android:exported="true" android:process=":clipprobe782"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Baseline405: selected only on the owned disposable emulator; never a production service. -->
+        <service
+            android:name="com.goldenageretro.launcher.AppsRecognitionFixture"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <!--418: bare-word regression, independently selected only on the owned emulator. -->
+        <service
+            android:name="com.goldenageretro.launcher.BareSettingsRecognitionFixture"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <!-- Baseline540 (QA-09.15): canary recognizer, selected only on the owned API 30 emulator by its host script. -->
+        <service
+            android:name="com.goldenageretro.launcher.ProcessEndRecognitionFixture"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+        <provider
+            android:name="com.goldenageretro.launcher.ScanFixtureProvider"
+            android:authorities="${applicationId}.scan-fixture"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+        <!-- 707: one generated document, selected through DocumentsUI only on a fresh disposable proof pair. -->
+        <provider
+            android:name="com.goldenageretro.launcher.PickedUpload707Provider"
+            android:authorities="${applicationId}.picked-upload707"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

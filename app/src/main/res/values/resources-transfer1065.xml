@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- File Transfer asks for local network access at Start (INV-667, baseline 1065). -->
+<resources>
+    <string name="transfer1065_network_refused">Goldenage needs local network access to receive files. Allow it when Android asks, or in Android\'s settings for Goldenage.</string>
+</resources>

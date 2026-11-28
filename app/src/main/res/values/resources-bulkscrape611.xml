@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!-- IMP-09.10 follow-up (baseline 611): artwork for many games at once, from the ScreenScraper page. -->
+<resources>
+    <string name="bulk_scrape_title">Scrape artwork in bulk</string>
+    <string name="bulk_scrape_line">Choose every platform or one platform. Games that already have art are skipped, unless Genres from ScreenScraper is on and they have no genre yet; then only the genre is fetched.</string>
+    <string name="bulk_scrape_reading">Reading your library…</string>
+    <string name="bulk_scrape_unavailable">Your library can’t be read right now. Try again in a moment.</string>
+    <string name="bulk_scrape_empty">No games yet. Add a game folder and scan it first.</string>
+    <string name="bulk_scrape_retry">Try again</string>
+    <string name="bulk_scrape_room">About %1$s of storage, at the %2$s a scraped game takes here; %3$s free on this device. A run stops by itself before the device gets too full.</string>
+    <string name="bulk_scrape_room_unknown">%1$s free on this device. The space a run needs shows once a few games have art. A run stops by itself before the device gets too full.</string>
+    <string name="bulk_scrape_low_space">Stopped because this device is nearly full. What was saved is kept; free some space in Settings, Storage, to carry on.</string>
+</resources>

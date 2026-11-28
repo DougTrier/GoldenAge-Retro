@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Baseline 1133: the game view's two dropdowns (Doug, 2026-11-04). -->
+    <string name="view1133_pictures">Pictures</string>
+    <string name="view1133_more">Settings</string>
+    <string name="view1133_more_title">Settings for %1$s</string>
+</resources>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-09.04: a custom art source, data-only, with Test one game. -->
+    <string name="custom_title">Custom art source</string>
+    <string name="custom_tile_line">Your own art provider, tested on one game first</string>
+    <string name="custom_message">Advanced. Paste a source definition: an \"endpoint\" (version 1, HTTPS origin, lookup path and query, limits and image roles) and a \"response\" naming where the title and images are. A key, if the source needs one, is kept encrypted and sent only to that origin as the header you name. Testing saves nothing.</string>
+    <string name="custom_name">Source name</string>
+    <string name="custom_header">Key header name (leave empty for none)</string>
+    <string name="custom_key">Key</string>
+    <string name="custom_definition">Source definition (JSON)</string>
+    <string name="custom_check">Check</string>
+    <string name="custom_test">Test one game</string>
+    <string name="custom_save">Save</string>
+    <string name="custom_remove">Remove</string>
+    <string name="custom_ready">Ready. Image roles: %1$s.</string>
+    <string name="custom_not_json">That is not readable JSON.</string>
+    <string name="custom_bad_name">Give the source a name of up to 64 characters.</string>
+    <string name="custom_bad_header">A header name uses only letters, digits and dashes.</string>
+    <string name="custom_bad_response">The \"response\" part is missing, names an unknown field, a malformed path or an image role the endpoint does not declare.</string>
+    <string name="custom_refused">Refused: %1$s (%2$s).</string>
+    <string name="custom_testing">Testing…</string>
+    <string name="custom_test_game">Tested with: %1$s</string>
+    <string name="custom_test_found">Found: %1$s. Images: %2$s.</string>
+    <string name="custom_test_refused_media">Images not used (from an origin the definition does not allow): %1$d</string>
+    <string name="custom_test_no_game">Add a games folder first; the test uses one of your games.</string>
+    <string name="custom_test_missing">The lookup needs a value this game does not have.</string>
+    <string name="custom_test_key">Enter the key, or save one first.</string>
+    <string name="custom_test_status">The source answered with status %1$d.</string>
+    <string name="custom_test_too_large">The answer was larger than the definition allows.</string>
+    <string name="custom_test_unreadable">The answer was not readable JSON.</string>
+    <string name="custom_test_unreachable">The source could not be reached.</string>
+    <string name="custom_test_paused">The source asked for fewer requests; try again later.</string>
+    <string name="custom_saved">Saved. Nothing in your Library was changed.</string>
+    <string name="custom_not_saved">The source could not be saved. Try again.</string>
+    <string name="custom_unconfirmed">Goldenage could not confirm the source was saved, so its key was not kept. Open it again to check, then Save again.</string>
+    <string name="custom_saved_key_unconfirmed">The source was saved, but its key could not be confirmed as kept. Type the key and Save again.</string>
+    <string name="custom_removed">Removed. Art already kept stays.</string>
+    <string name="custom_not_removed">The source or its key could not be removed. Try again.</string>
+    <string-array name="navigation_aliases_custom_0904">
+        <item>Custom art source</item>
+        <item>Custom scraper</item>
+        <item>Custom provider</item>
+    </string-array>
+</resources>

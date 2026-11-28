@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-14.01: Settings, Storage. -->
+    <string name="storage_title">Storage</string>
+    <string name="storage_tile_line">What Goldenage keeps, and room to free</string>
+    <string name="storage_subtitle">Your games, saves and your own art are never cleared here.</string>
+    <string name="storage_measuring">Measuring…</string>
+    <string name="storage_free">Free: %1$s of %2$s</string>
+    <string name="storage_art">Downloaded art and details: %1$s (kept)</string>
+    <string name="storage_databases">Library, Favorites and history: %1$s (kept)</string>
+    <string name="storage_extras">Downloaded videos and manuals: %1$s</string>
+    <string name="storage_clear_extras">Remove downloaded videos and manuals</string>
+    <string name="storage_extras_cleared">Removed. They can be downloaded again with the art.</string>
+    <string name="storage_fingerprints">Game file fingerprints: %1$s</string>
+    <string name="storage_clear_fingerprints">Clear fingerprints</string>
+    <string name="storage_fingerprints_cleared">Cleared. A game file is read again the next time it is matched.</string>
+    <string name="storage_temporary">Temporary files: %1$s</string>
+    <string name="storage_clear_temporary">Clear temporary files</string>
+    <string name="storage_temporary_cleared">Temporary files cleared.</string>
+    <string name="storage_not_cleared">Some files could not be removed. Try again.</string>
+    <string-array name="navigation_aliases_storage_1401">
+        <item>Storage</item>
+        <item>Clear cache</item>
+        <item>Free space</item>
+        <item>Space</item>
+    </string-array>
+</resources>

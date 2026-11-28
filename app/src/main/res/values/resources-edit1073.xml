@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- IMP-32.04: a game's title, description and cover edited by hand, kept on the device. -->
+    <string name="edit1073_open">Edit details</string>
+    <string name="edit1073_heading">Edit details</string>
+    <string name="edit1073_intro">Your changes show everywhere this game appears. A scrape or free art never replaces them.</string>
+    <string name="edit1073_title">Title</string>
+    <string name="edit1073_description">Description</string>
+    <string name="edit1073_description_empty">Add a description</string>
+    <string name="edit1073_cover">Cover</string>
+    <string name="edit1073_no_cover">No cover</string>
+    <string name="edit1073_choose">Choose a picture</string>
+    <string name="edit1073_found_title">Use the found title</string>
+    <string name="edit1073_found_description">Use the found description</string>
+    <string name="edit1073_found_cover">Use the found cover</string>
+    <string name="edit1073_found">Found: %1$s</string>
+    <string name="edit1073_reading">Reading this game\'s details…</string>
+    <string name="edit1073_saving">Saving…</string>
+    <string name="edit1073_saved">Kept on this device.</string>
+    <string name="edit1073_not_saved">Not saved. Your text is still here, and your next change tries again.</string>
+    <string name="edit1073_cover_working">Preparing the cover…</string>
+    <string name="edit1073_cover_kept">Cover kept on this device.</string>
+    <string name="edit1073_cover_removed">The found cover shows again.</string>
+    <string name="edit1073_cover_too_large">That picture is larger than 32 MB.</string>
+    <string name="edit1073_cover_too_many_pixels">That picture is too big to use: more than 8,192 pixels on a side or 40 megapixels.</string>
+    <string name="edit1073_cover_unreadable">That picture could not be read.</string>
+    <string name="edit1073_cover_not_picture">That file is not a picture Android can show.</string>
+    <string name="edit1073_cover_no_room">There is not enough room on this device for the cover.</string>
+    <string name="edit1073_cover_not_saved">The cover could not be saved.</string>
+    <string name="edit1073_close">Close</string>
+</resources>

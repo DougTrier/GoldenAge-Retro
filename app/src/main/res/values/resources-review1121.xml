@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- INV-793: Needs review one game at a time, one tap each (Doug, 2026-11-04). -->
+    <string name="review1121_intro">Pick a system for a game, test that it starts, then keep it. Undo puts a kept choice back.</string>
+    <string name="review1121_where">%1$s file in %2$s</string>
+    <string name="review1121_other">Other system…</string>
+    <plurals name="review1121_all_same">
+        <item quantity="one">Set this %2$s file in %3$s…</item>
+        <item quantity="other">Set all %1$d %2$s files in %3$s the same…</item>
+    </plurals>
+    <!-- INV-794: a game's system, changed from its own page. -->
+    <string name="system1121_line">System: %1$s</string>
+    <string name="system1121_none">not chosen yet</string>
+    <string name="system1121_change">Change system</string>
+    <string name="system1121_detail">Pick the system this game is for. Your library moves it there in a moment.</string>
+    <string name="system1121_use">Use this system</string>
+    <string name="system1121_done">Set to %1$s. Your library is updating; the game moves there when it finishes.</string>
+    <!-- IMP-32.22, INV-796: test a system before keeping it. -->
+    <string name="trial1122_select">Pick this system</string>
+    <string name="trial1122_selected">%1$s picked. Test that the game starts, or keep it now.</string>
+    <string name="trial1122_test">Test in %1$s</string>
+    <string name="trial1122_test_with">Test with %1$s</string>
+    <string name="trial1122_which">More than one emulator plays %1$s. Choose the one to test with.</string>
+    <string name="trial1122_keep">Keep %1$s without testing</string>
+    <string name="trial1122_ask">Did %1$s start properly as a %2$s game?</string>
+    <string name="trial1122_yes">Yes, keep %1$s</string>
+    <string name="trial1122_no">No, try another system</string>
+    <string name="trial1122_stopped">It did not start: %1$s Try another system.</string>
+    <string name="trial1122_no_emulator">No emulator for %1$s is installed. Try another system.</string>
+    <!-- An installed RetroArch is never said to be missing: its cores are checked first (walkthrough, November 28). -->
+    <string name="trial1122_cores_unchecked">%1$s can play it once its cores are checked. Play any %2$s game from the Library and choose Verify cores, then test again.</string>
+    <string name="trial1122_cores_uncheckable">Cores cannot be checked for %1$s on this device, so it cannot be tested here. Try another system.</string>
+    <string name="trial1122_cores_missing">Not installed in RetroArch: %1$s. Install that core in RetroArch, or try another system.</string>
+    <!-- INV-797: a kept choice is confirmed where it was made, then the game leaves the list. -->
+    <string name="saved1122_as">Saved as a %1$s game.</string>
+    <string name="saved1122_line">✓ %1$s: %2$s Your library is updating in the background.</string>
+    <!-- INV-798: which installed emulators play a system, for people who do not know. -->
+    <string name="names1123_none">No emulator for it is installed yet</string>
+    <plurals name="names1123_selected">
+        <item quantity="one">%1$s picked. On this device %2$s plays it. Test that the game starts, or keep it now.</item>
+        <item quantity="other">%1$s picked. On this device %2$s play it. Test that the game starts, or keep it now.</item>
+    </plurals>
+    <string name="names1123_selected_none">%1$s picked, but no emulator for it is installed yet. Install one first, or try another system.</string>
+    <!-- INV-803: a kept account's sign-in could not be read. -->
+    <string name="keys1126_tile_unreadable">Sign-in could not be read. Open to check it.</string>
+    <!-- INV-801: the few emulators that play only their own library say what to set up. -->
+    <string name="note1125_yaba">Yaba Sanshiro plays only games in folders on its own list. In Yaba Sanshiro, choose Add, then Add Folder, and pick this game’s folder.</string>
+    <string name="note1125_melonds">melonDS plays only games in folders it knows. In melonDS, add this game’s folder to its ROM folders first.</string>
+    <string name="note1125_vita3k">Vita3K plays only games installed in it. Install the game in Vita3K first.</string>
+    <plurals name="review1121_more">
+        <item quantity="one">Show %1$d more</item>
+        <item quantity="other">Show %1$d more</item>
+    </plurals>
+</resources>

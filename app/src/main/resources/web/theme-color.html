@@ -1,0 +1,15 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GoldenAge Retro Theming</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<body class="color-page"><header><div class="brand" aria-label="GoldenAge Retro"><span class="initial">G</span><span class="solid">olden</span><span class="initial">A</span><span class="solid">ge </span><span class="initial">R</span><span class="solid">etro</span></div><span class="preview">Theming on your handheld</span></header>
+<main><div class="workspace"><h1>Main button color</h1><p class="muted">Choose a color and watch the main buttons on your handheld change. Completed changes save automatically.</p>
+<section id="pair" class="panel"><h2>Connect to your handheld</h2><label for="code">Code shown on the handheld</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="off"><button id="pairButton" class="primary" type="button">Connect</button></section>
+<section id="editor" class="panel" hidden><label for="color">Main button color</label><input id="color" disabled type="color" aria-describedby="value"><output id="value" for="color"></output><div class="actions"><button id="undo" type="button" disabled>Undo last color change</button><button id="refresh" type="button">Refresh from device</button><button id="draft" type="button" hidden>Try the color draft kept on this PC</button><button id="retry" type="button" hidden>Retry unconfirmed change</button></div></section>
+<p id="fontStatus" hidden role="status"></p><p id="status" role="status" aria-live="polite">Open computer editor on your handheld to begin.</p><p class="muted">Close editing on the handheld when finished.</p></div></main></body></html>

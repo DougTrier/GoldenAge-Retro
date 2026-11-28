@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Share Goldenage (IMP-32.17, baseline 1062). -->
+<resources>
+    <string name="share1062_title">Share Goldenage</string>
+    <string name="share1062_category">Share with another device</string>
+    <string name="share1062_tile_line">Put Goldenage on another Android device, no internet needed</string>
+    <string name="share1062_line">Give Goldenage to another Android phone or handheld straight from this one, with no internet. Only Goldenage itself is sent: never your games, saves, settings or anything else. The other device installs it itself, and Android asks first.</string>
+    <string name="share1062_reading">Reading this copy of Goldenage…</string>
+    <string name="share1062_unreadable">Android did not let Goldenage read its own app file, so it cannot be passed on from here.</string>
+    <string name="share1062_split">This copy was installed in parts, as some app stores do, so it cannot be passed on as one file. Install Goldenage from its single app file first.</string>
+    <string name="share1062_this_copy">Goldenage %1$s · %2$s</string>
+    <string name="share1062_send">Send with Android\'s share menu</string>
+    <string name="share1062_save">Save a copy</string>
+    <string name="share1062_saved">Saved in Download/Goldenage. Move the file to the other device by USB cable or SD card, then open it there.</string>
+    <string name="share1062_not_saved">The copy could not be saved. Nothing else was changed.</string>
+    <string name="share1062_no_share">This device has no app that can send the file. Use Save a copy instead.</string>
+    <string name="share1062_other_title">On the other device</string>
+    <string name="share1062_other_line">Open the file it receives. If Android asks, allow the app that received it (Files, Quick Share or a browser) to install apps, then press Install.</string>
+    <string name="share1062_bluetooth">Many devices refuse to send or receive app files over Bluetooth. Quick Share, a USB cable or an SD card work instead.</string>
+    <string name="share1062_check_title">Check the file</string>
+    <string name="share1062_check_line">These fingerprints are the same on every copy of this exact file. Compare them on the other device\'s Share Goldenage page after installing.</string>
+    <string name="share1062_signer">Signed by: %1$s</string>
+    <string name="share1062_file_hash">File: %1$s</string>
+    <string name="share1062_show_hash">Show the file\'s fingerprint</string>
+    <string name="share1062_hashing">Reading the file…</string>
+    <string name="share1062_manual_title">Sharing Goldenage with another device</string>
+    <string name="share1062_manual_body">Settings, Share with another device, Share Goldenage gives Goldenage to another Android phone or handheld straight from this one, with no internet.\n\nSend with Android\'s share menu hands Goldenage\'s own app file to the app you pick, such as Quick Share or Files. Save a copy puts the file in Download/Goldenage, to move by USB cable or SD card. Many devices refuse app files over Bluetooth.\n\nNearby, on the same Wi-Fi, Start sharing nearby shows a QR code, an address and a six-digit code. The other device scans the code with its camera, or opens the address in its browser and types the code, then downloads Goldenage. The page closes when you press Stop, after ten quiet minutes, or when Wi-Fi changes. It is plain web on your Wi-Fi, so compare the fingerprints afterwards. Nearby needs a private IPv4 address. If your Wi-Fi only has IPv6 or only assigns a carrier address, use Android\'s share menu or Save a copy.\n\nNo Wi-Fi? On Android 13 and later, Make a hotspot turns this device into a small Wi-Fi with no internet and a new password each time; the other device joins it by scanning the first code, then opens the page. On earlier Android, turn on Android\'s own hotspot in its settings, then press Start sharing nearby.\n\nAfter installing, the page\'s last step, Tell the other device it\'s installed, opens the new Goldenage. It asks first, then sends this device the fingerprint of the copy it installed, and nothing else. If the fingerprint matches, the sharing device shows that it received a matching report. Check the signer fingerprint against one you got from a trusted source before installing.\n\nA friend who already has Goldenage can get a newer version from your BBS: To a friend\'s Goldenage, over your BBS, offers this copy in one of your file areas. Your friend downloads it there, then uses Update from a friend on their Share Goldenage page and chooses the file. It installs only if it is Goldenage, newer than theirs and signed exactly like it, and Android asks them to confirm. Update from a friend works for a file received any other way too.\n\nOnly Goldenage itself is sent: never your games, saves, settings or anything else. On the other device, open the file; if Android asks, allow the app that received it to install apps, then press Install. Nothing is installed without that device\'s own Install.\n\nCheck the file shows two fingerprints: who signed this copy, and the file itself. They are the same on every copy of this exact file, so the two devices can be compared. A copy installed in parts by an app store cannot be passed on as one file.</string>
+    <string-array name="navigation_aliases_share_1062">
+        <item>Share Goldenage</item>
+        <item>Share app</item>
+        <item>Install on another device</item>
+        <item>Pass it on</item>
+    </string-array>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!--
+Other names for the Game cover style Settings tile, searched with its label (baseline 284). English source names only;
+whole phrases, never a style value, account or game title.
+-->
+<resources>
+    <string-array name="navigation_aliases_cover_style_284">
+        <item>cover style</item>
+        <item>cover styles</item>
+        <item>game covers</item>
+    </string-array>
+</resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<!--
+  Source genre controls (baseline 440). English fallback only; translation remains open. Plain, short wording: the
+  current setting, the user's not yet confirmed choice and the last outcome are always separate statements.
+-->
+<resources>
+    <string name="source_genres_title">Genres from ScreenScraper</string>
+    <string name="source_genres_explanation">Lets ScreenScraper add genres to games you have not sorted yourself. Your own genre choices always come first. It stays off until you turn it on.</string>
+
+    <string name="source_genres_current_loading">Checking the current setting…</string>
+    <string name="source_genres_current_unknown">The current setting is not known. Nothing is assumed.</string>
+    <string name="source_genres_current_on">Now: on</string>
+    <string name="source_genres_current_off">Now: off</string>
+    <string name="source_genres_current_off_unavailable">Now: off. Sign in to ScreenScraper to be able to turn this on.</string>
+    <string name="source_genres_current_unavailable">Now: on, but unavailable until you sign in to ScreenScraper again</string>
+
+    <string name="source_genres_desired_on">You asked to turn it on.</string>
+    <string name="source_genres_desired_off">You asked to turn it off.</string>
+
+    <string name="source_genres_status_pending">Saving your choice…</string>
+    <string name="source_genres_status_saved">Saved.</string>
+    <string name="source_genres_status_saved_unread">Saved, but the current setting could not be read. Check again.</string>
+    <string name="source_genres_status_uncertain">It is not certain your change was saved. Try the same change again, or check the current setting.</string>
+    <string name="source_genres_status_unreadable">The setting could not be read.</string>
+
+    <string name="source_genres_refused_sign_in">Not changed. Sign in to ScreenScraper to turn this on.</string>
+    <string name="source_genres_refused_changed">Not changed, because the setting changed meanwhile. Check it, then choose again.</string>
+    <string name="source_genres_refused_limit">Not changed. The limit for stored changes has been reached.</string>
+    <string name="source_genres_refused_other">Not changed. The setting could not be updated.</string>
+
+    <string name="source_genres_turn_on">Turn on</string>
+    <string name="source_genres_turn_off">Turn off</string>
+    <string name="source_genres_retry">Try the same change again</string>
+    <string name="source_genres_refresh">Check again</string>
+</resources>

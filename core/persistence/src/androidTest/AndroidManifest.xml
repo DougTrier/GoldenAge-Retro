@@ -1,0 +1,27 @@
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Test APK only: Android rejects DocumentsProvider components without this exact contract. -->
+    <application>
+        <activity
+            android:name="com.goldenageretro.persistence.FixtureTreeGrantActivity"
+            android:exported="false" />
+        <provider
+            android:name="com.goldenageretro.persistence.RealSafFixtureProvider"
+            android:authorities="com.goldenageretro.persistence.test.saf-fixture"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

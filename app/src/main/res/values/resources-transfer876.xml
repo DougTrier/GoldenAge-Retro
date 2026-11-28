@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="transfer876_receiving">Receiving</string>
+    <!-- Forgetting a remembered computer could not be saved; it is still remembered. %1$s is its name. -->
+    <string name="transfer876_forget_failed">%1$s could not be forgotten right now, so it is still remembered. Try again.</string>
+    <string name="transfer876_unfinished">Unfinished files</string>
+    <string name="transfer876_no_unfinished">No unfinished files are recorded.</string>
+    <string name="transfer876_no_computers">No computers are remembered.</string>
+</resources>

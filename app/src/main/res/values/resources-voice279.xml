@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="voice_no_microphone">No microphone found. Connect a microphone or search with your controller or keyboard.</string>
+    <string name="voice_microphone_muted">Microphone is muted or blocked. Unmute your microphone or search with your controller or keyboard.</string>
+    <string name="voice_microphone_unknown">Microphone status is unavailable. Check your microphone or search with your controller or keyboard.</string>
+    <string name="voice_microphone_disconnected">Microphone was disconnected. Check your microphone or search with your controller or keyboard.</string>
+    <string name="voice_audio_error">Microphone recording failed. Check your microphone or search with your controller or keyboard.</string>
+</resources>

@@ -1,0 +1,19 @@
+Dial-up call sounds (the dial tone, keypad and dial-up connection heard when calling a BBS)
+
+Source: "Dial up modem noises.ogg", recorded by William Termini: a typical dial-up modem connecting to a local ISP
+over a US telephone line.
+  https://commons.wikimedia.org/wiki/File:Dial_up_modem_noises.ogg
+  (the same recording on Freesound: https://freesound.org/s/546450/)
+Licence: public domain. The copyright holder released the work into the public domain worldwide (Wikimedia Commons);
+it is also published under Creative Commons 0 (Freesound).
+Original file: 426,843 bytes, SHA-256 52cb128a6e07cba77c7a571238bb16356a9a84e4d50c9e37a714c1f54da7cc21
+(Ogg Vorbis, stereo, 44.1 kHz, 28.57 s), downloaded 2026-09-29.
+
+Changes made for Goldenage Retro: mixed to mono; two parts cut out (1.00-4.15 s, the dial tone and keypad;
+6.40-26.62 s, the answer and dial-up connection); each loudness-matched to the generated ringing with a soft limiter
+(RMS 0.10 and 0.09, peaks under 0.23 of full scale) and faded over 10 ms at both ends; saved as Ogg Vorbis at the highest
+quality (2026-09-29, after Doug found the connection barely audible).
+  bbs_dial.ogg       83,013 bytes, SHA-256 534aa8cefb94a7cb59eba81ccbcae34a93027dbad3cc9e5ca438426900caa0d3
+  bbs_handshake.ogg 527,831 bytes, SHA-256 a7ad3598e2cd5c4818ef4a2fdd94aad23cd4bee715215c6e8597e5c7319b85e7
+
+The far phone ringing and the busy signal are not recordings: Goldenage makes them from the standard telephone tones.

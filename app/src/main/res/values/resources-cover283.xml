@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Title of the cover style settings panel. -->
+    <string name="cover283_title">Cover style</string>
+    <!-- Subtitle explaining the global artwork style choice. -->
+    <string name="cover283_subtitle">Choose how game artwork appears across your library.</string>
+    <!-- Label for Flat 2D cover style option. -->
+    <string name="cover283_style_flat">Flat cover</string>
+    <!-- Description for Flat 2D cover style option. -->
+    <string name="cover283_style_flat_desc">Standard 2D front cover (bundled default)</string>
+    <!-- Label for 3D box artwork style option. -->
+    <string name="cover283_style_box3d">3D box</string>
+    <!-- Description for 3D box artwork style option. -->
+    <string name="cover283_style_box3d_desc">Angled 3D box presentation when available</string>
+    <!-- Label for physical cartridge/disc artwork style option. -->
+    <string name="cover283_style_physical">Cartridge / disc</string>
+    <!-- Description for physical cartridge/disc artwork style option. -->
+    <string name="cover283_style_physical_desc">Physical game cartridge or disc media when available</string>
+    <!-- Label showing current durable artwork style in Kept state. -->
+    <string name="cover283_current_style">Current style: %1$s</string>
+    <!-- Note explaining per-game flat fallback when requested 3D/physical media is absent. -->
+    <string name="cover283_fallback_note">If a 3D box or cartridge image is unavailable for a game, its flat cover will be shown instead.</string>
+    <!-- Label shown while a style change is being persisted. -->
+    <string name="cover283_saving">Saving %1$s… (Current: %2$s)</string>
+    <!-- Clarification note during pending save that the preference is not yet durably stored. -->
+    <string name="cover283_saving_note">Your artwork preference is being saved.</string>
+    <!-- Label shown when persisting a style choice failed. -->
+    <string name="cover283_failed">Could not save %1$s. (Current: %2$s)</string>
+    <!-- Truthful failure explanation for storage unavailability. -->
+    <string name="cover283_failure_unavailable">Storage is currently unavailable. Changes cannot be saved.</string>
+    <!-- Truthful failure explanation for concurrent edit conflict. -->
+    <string name="cover283_failure_conflict">Settings were changed in another session. Please retry or keep current.</string>
+    <!-- Truthful failure explanation for busy storage. -->
+    <string name="cover283_failure_busy">Storage is busy with another operation. Please try again.</string>
+    <!-- Truthful failure explanation when editor closed before write completed. -->
+    <string name="cover283_failure_closed">The settings editor was closed before the write finished.</string>
+    <!-- Truthful failure explanation for an invalid cover style value. -->
+    <string name="cover283_failure_invalid">The requested cover style is not valid.</string>
+    <!-- Truthful failure explanation for unexpected storage failure. -->
+    <string name="cover283_failure_unknown">An unexpected storage error occurred.</string>
+    <!-- Action button to retry a failed or unavailable operation. -->
+    <string name="cover283_retry">Retry</string>
+    <!-- Action button to resolve failed draft by keeping the last durable style. -->
+    <string name="cover283_use_current">Keep %1$s</string>
+    <!-- Notice displayed when cover style view cannot be opened or is null. -->
+    <string name="cover283_unavailable">Cover style settings are unavailable.</string>
+    <!-- Detail text for unavailable cover style settings. -->
+    <string name="cover283_unavailable_detail">Unable to read cover style preference from storage.</string>
+</resources>

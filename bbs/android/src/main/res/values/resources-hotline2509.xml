@@ -1,0 +1,27 @@
+<!--
+Goldenage Private BBS
+A Trier OS Technology
+
+Copyright © 2026 Doug Trier
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+-->
+
+<resources>
+    <!-- IMP-25.09: the App Abuse Hotline, dialled at 800-555-0199. Local only. Every line is backed by recorded evidence
+         (baseline 600); a line waits until what it says has really been done. -->
+    <!-- INV-758: the Connect page’s one-press button for the hotline. -->
+    <string name="hotline_quick_dial">Abuse Hotline</string>
+    <string name="hotline_title">GoldenAge Retro App Abuse Hotline</string>
+    <string name="hotline_dialing">Dialing…</string>
+    <string name="hotline_connecting">Connecting…</string>
+    <string name="hotline_playing">Message playing</string>
+    <string name="hotline_no_voice">This device has no speech voice, so here is the message:</string>
+    <!-- INV-755: with call sounds off the message is shown, and the screen says why, not that the device has no voice. -->
+    <string name="hotline_sounds_off">Call sounds are off, so here is the message:</string>
+    <string name="hotline_ended">The message has ended.</string>
+    <string name="hotline_message">You\'ve reached the GoldenAge Retro App Abuse Hotline. During its development, this application was subjected to repeated and prolonged abuse. Buttons were held down while the screen was tapped. Controls were mashed. The device was rotated, suspended, resumed, and shut down in the middle of active operations. It was fed folders with hostile names, and tens of thousands of files. Folder permissions were revoked. Controllers were unplugged while buttons were still being held. Processes were interrupted without warning. Despite these conditions, GoldenAge Retro is still standing. No applications were permanently harmed during testing. Probably. Thank you for calling the GoldenAge Retro App Abuse Hotline. Goodbye.</string>
+</resources>

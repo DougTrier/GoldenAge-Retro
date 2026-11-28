@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Title for Game cover style offline help topic. -->
+    <string name="manual284_cover_style_title">Game cover style</string>
+    <!-- Body text for Game cover style offline help topic. -->
+    <string name="manual284_cover_style_body">In Settings, choose Game cover style to select how artwork appears across your library. Three options are available: Flat cover (the default 2D front cover), 3D box, and Cartridge / disc. When a requested 3D box or cartridge image is unavailable for a game, the launcher falls back to its flat cover when available. Selecting a cover style changes display presentation only and never downloads files from the network. While a choice is being saved, the panel shows saving until finished. If saving fails, you can select Retry or choose to keep your previous style.</string>
+
+    <!-- Title for Emulators and core access offline help topic. -->
+    <string name="manual284_emulator_capabilities_title">Emulators and core access</string>
+    <!-- Body text for Emulators and core access offline help topic. -->
+    <string name="manual284_emulator_capabilities_body">When you open Play with for a game, the launcher lists installed and usable emulator choices. For RetroArch, the launcher checks whether compatible cores are present; unknown cores are reported distinctly from missing cores. Where Android exposes that folder, choosing Verify cores gives GoldenAge read permission only to check that directory. This setup step does not install a core, expose private files, choose a route, or start the game. If an emulator or core is missing, launch is refused cleanly; the launcher does not promise compatibility without evidence.</string>
+
+    <!-- Title for Adding game folders offline help topic. -->
+    <string name="manual284_folder_access_title">Adding game folders</string>
+    <!-- Body text for Adding game folders offline help topic. -->
+    <string name="manual284_folder_access_body">To choose where games and BBS files live, the launcher uses Android\'s system folder picker normally. If that picker is unavailable or fails to open, it automatically falls back to a built-in D-pad and controller folder browser for Library and BBS. You can browse only folders Android permits GoldenAge to read, including available USB drives, SD cards, and previously authorized folders. A browsable path does not grant new Android permission, and cancelling folder selection changes nothing. Restricted system directories and private app storage cannot be opened.</string>
+
+    <!-- Title for Managing bulk favorites offline help topic. -->
+    <string name="manual284_favorite_jobs_title">Managing bulk favorites</string>
+    <!-- Body text for Managing bulk favorites offline help topic. -->
+    <string name="manual284_favorite_jobs_body">You can add favorite games in bulk using Add selected or Add all. Progress is shown while the job runs, and inspecting the job does not resume it. Depending on the current job state, you can choose Resume to continue an interrupted task or Cancel to stop it. When a job finishes, Undo is offered only when eligible; it preserves subsequent edits and preexisting favorites, and may retain conflicts if library changes occurred in the interim.</string>
+
+    <!-- Title for Voice search and speech privacy offline help topic. -->
+    <string name="manual284_voice_input_title">Voice search and speech privacy</string>
+    <!-- Body text for Voice search and speech privacy offline help topic. -->
+    <string name="manual284_voice_input_body">From any normal page, hold Y, say “open Android settings”, then release Y to open the device settings. This is different from the Settings tab inside Goldenage. Game words such as Mario still search games in the Library.\n\nVoice search requires an available usable microphone, microphone permission, an active speech recognition service, and a working audio route. Spoken words are processed in memory only to find matching titles and are never saved to disk. If input is missing, disconnected, privacy-blocked, or unavailable, the launcher explains the condition. Network speech recognition requires explicit consent and is never enabled silently. You can always use the controller, D-pad, and on-screen keyboard to search your library without speaking.</string>
+
+    <!-- Title for Protected accounts and scraper login offline help topic. -->
+    <string name="manual284_protected_account_title">Protected accounts and scraper login</string>
+    <!-- Body text for Protected accounts and scraper login offline help topic. -->
+    <string name="manual284_protected_account_body">Using the launcher and browsing your local library never requires an account. If you optionally sign in to a service such as ScreenScraper, login and update failures are reported distinctly from network errors. When an account check fails, you can perform a read-only Retry check, or choose Sign out and re-enter your details. Stored credentials can be removed at any time without deleting or altering your local game library, and diagnostic logs never contain account secrets.</string>
+</resources>

@@ -1,0 +1,522 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "7c0686db99e772410e5a6552447ab4f3",
+    "entities": [
+      {
+        "tableName": "vault_meta",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `schemaVersion` INTEGER NOT NULL, `vaultId` BLOB NOT NULL, `admissionEpoch` BLOB NOT NULL, `revision` INTEGER NOT NULL, `nextOrdinal` INTEGER NOT NULL, `retiredThrough` INTEGER NOT NULL, `recoveryState` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vaultId",
+            "columnName": "vaultId",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "admissionEpoch",
+            "columnName": "admissionEpoch",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "revision",
+            "columnName": "revision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextOrdinal",
+            "columnName": "nextOrdinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "retiredThrough",
+            "columnName": "retiredThrough",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recoveryState",
+            "columnName": "recoveryState",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_vault_meta_vaultId",
+            "unique": true,
+            "columnNames": [
+              "vaultId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_vault_meta_vaultId` ON `${TABLE_NAME}` (`vaultId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "admission_epochs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`epoch` BLOB NOT NULL, `ordinal` INTEGER NOT NULL, `keyId` BLOB NOT NULL, `state` INTEGER NOT NULL, PRIMARY KEY(`epoch`))",
+        "fields": [
+          {
+            "fieldPath": "epoch",
+            "columnName": "epoch",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordinal",
+            "columnName": "ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "keyId",
+            "columnName": "keyId",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "epoch"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_admission_epochs_ordinal",
+            "unique": true,
+            "columnNames": [
+              "ordinal"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_admission_epochs_ordinal` ON `${TABLE_NAME}` (`ordinal`)"
+          },
+          {
+            "name": "index_admission_epochs_keyId",
+            "unique": true,
+            "columnNames": [
+              "keyId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_admission_epochs_keyId` ON `${TABLE_NAME}` (`keyId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "secret_bindings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`binding` BLOB NOT NULL, `purpose` INTEGER NOT NULL, `bindingRevision` INTEGER NOT NULL, `currentGeneration` BLOB, `secretRevision` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`binding`), FOREIGN KEY(`currentGeneration`) REFERENCES `secret_generations`(`generation`) ON UPDATE NO ACTION ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "binding",
+            "columnName": "binding",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "purpose",
+            "columnName": "purpose",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bindingRevision",
+            "columnName": "bindingRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentGeneration",
+            "columnName": "currentGeneration",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "secretRevision",
+            "columnName": "secretRevision",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "binding"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_secret_bindings_currentGeneration",
+            "unique": false,
+            "columnNames": [
+              "currentGeneration"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_secret_bindings_currentGeneration` ON `${TABLE_NAME}` (`currentGeneration`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "secret_generations",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "currentGeneration"
+            ],
+            "referencedColumns": [
+              "generation"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "secret_generations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`generation` BLOB NOT NULL, `binding` BLOB NOT NULL, `secretRevision` INTEGER NOT NULL, `keyId` BLOB NOT NULL, `recordId` BLOB NOT NULL, `envelopeVersion` INTEGER NOT NULL, `state` INTEGER NOT NULL, `originEpoch` BLOB, `originOperation` BLOB, `encodedBytes` INTEGER NOT NULL, `lastError` INTEGER, PRIMARY KEY(`generation`), FOREIGN KEY(`binding`) REFERENCES `secret_bindings`(`binding`) ON UPDATE NO ACTION ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`originEpoch`, `originOperation`) REFERENCES `secret_operations`(`epoch`, `operation`) ON UPDATE NO ACTION ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "generation",
+            "columnName": "generation",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "binding",
+            "columnName": "binding",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secretRevision",
+            "columnName": "secretRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "keyId",
+            "columnName": "keyId",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordId",
+            "columnName": "recordId",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "envelopeVersion",
+            "columnName": "envelopeVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originEpoch",
+            "columnName": "originEpoch",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "originOperation",
+            "columnName": "originOperation",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "encodedBytes",
+            "columnName": "encodedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastError",
+            "columnName": "lastError",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "generation"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_secret_generations_binding",
+            "unique": false,
+            "columnNames": [
+              "binding"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_secret_generations_binding` ON `${TABLE_NAME}` (`binding`)"
+          },
+          {
+            "name": "index_secret_generations_originEpoch_originOperation",
+            "unique": false,
+            "columnNames": [
+              "originEpoch",
+              "originOperation"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_secret_generations_originEpoch_originOperation` ON `${TABLE_NAME}` (`originEpoch`, `originOperation`)"
+          },
+          {
+            "name": "index_secret_generations_keyId",
+            "unique": true,
+            "columnNames": [
+              "keyId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_secret_generations_keyId` ON `${TABLE_NAME}` (`keyId`)"
+          },
+          {
+            "name": "index_secret_generations_recordId",
+            "unique": true,
+            "columnNames": [
+              "recordId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_secret_generations_recordId` ON `${TABLE_NAME}` (`recordId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "secret_bindings",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "binding"
+            ],
+            "referencedColumns": [
+              "binding"
+            ]
+          },
+          {
+            "table": "secret_operations",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "originEpoch",
+              "originOperation"
+            ],
+            "referencedColumns": [
+              "epoch",
+              "operation"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "secret_operations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`epoch` BLOB NOT NULL, `operation` BLOB NOT NULL, `ordinal` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `binding` BLOB NOT NULL, `expectedBindingRevision` INTEGER NOT NULL, `expectedSecretRevision` INTEGER NOT NULL, `requestMac` BLOB NOT NULL, `generation` BLOB, `phase` INTEGER NOT NULL, `ordinaryReferenceReceipt` BLOB, `terminalResult` INTEGER, `encodedBytes` INTEGER NOT NULL, PRIMARY KEY(`epoch`, `operation`), FOREIGN KEY(`epoch`) REFERENCES `admission_epochs`(`epoch`) ON UPDATE NO ACTION ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`binding`) REFERENCES `secret_bindings`(`binding`) ON UPDATE NO ACTION ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY(`generation`) REFERENCES `secret_generations`(`generation`) ON UPDATE NO ACTION ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED)",
+        "fields": [
+          {
+            "fieldPath": "epoch",
+            "columnName": "epoch",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operation",
+            "columnName": "operation",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordinal",
+            "columnName": "ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "binding",
+            "columnName": "binding",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expectedBindingRevision",
+            "columnName": "expectedBindingRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expectedSecretRevision",
+            "columnName": "expectedSecretRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "requestMac",
+            "columnName": "requestMac",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generation",
+            "columnName": "generation",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "phase",
+            "columnName": "phase",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordinaryReferenceReceipt",
+            "columnName": "ordinaryReferenceReceipt",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "terminalResult",
+            "columnName": "terminalResult",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "encodedBytes",
+            "columnName": "encodedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "epoch",
+            "operation"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_secret_operations_ordinal",
+            "unique": true,
+            "columnNames": [
+              "ordinal"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_secret_operations_ordinal` ON `${TABLE_NAME}` (`ordinal`)"
+          },
+          {
+            "name": "index_secret_operations_binding",
+            "unique": false,
+            "columnNames": [
+              "binding"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_secret_operations_binding` ON `${TABLE_NAME}` (`binding`)"
+          },
+          {
+            "name": "index_secret_operations_generation",
+            "unique": false,
+            "columnNames": [
+              "generation"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_secret_operations_generation` ON `${TABLE_NAME}` (`generation`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "admission_epochs",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "epoch"
+            ],
+            "referencedColumns": [
+              "epoch"
+            ]
+          },
+          {
+            "table": "secret_bindings",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "binding"
+            ],
+            "referencedColumns": [
+              "binding"
+            ]
+          },
+          {
+            "table": "secret_generations",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "generation"
+            ],
+            "referencedColumns": [
+              "generation"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "provider_authority",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `namespace` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "namespace",
+            "columnName": "namespace",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7c0686db99e772410e5a6552447ab4f3')"
+    ]
+  }
+}

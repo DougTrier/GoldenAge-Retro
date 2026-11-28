@@ -1,0 +1,48 @@
+# Goldenage Retro
+# Copyright © 2026 Doug Trier
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for license information.
+# SPDX-License-Identifier: Apache-2.0
+
+* text=auto
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.md text eol=lf
+*.cjs text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.csv text eol=lf
+*.svg text eol=lf
+*.png binary
+*.jpg binary
+*.webp binary
+gradlew text eol=lf
+*.bat text eol=crlf
+*.kt text eol=lf
+*.kts text eol=lf
+*.properties text eol=lf
+*.toml text eol=lf
+*.ps1 text eol=lf
+# This raw-hashed provenance input needs identical checkout bytes on every host.
+scripts/sqlite_native_build.py text eol=lf
+core/persistence/src/main/assets/verified-genres-v1.tsv text eol=lf
+*.xml text eol=lf
+*.lockfile text eol=lf
+*.jar binary
+# Private evidence is never part of a Git source distribution, even after a mistaken force-add.
+local-only export-ignore
+local-only/** export-ignore
+# Upstream test vectors are preserved bytes checked by SHA-256 (config/source-policy.json): never convert line endings.
+core/peer/src/test/resources/vectors/** -text
+# These exact SHA-256-pinned third-party inputs retain the publisher's whitespace; never format them.
+core/sqlite/upstream/androidx/LICENSE.txt -whitespace
+core/sqlite/upstream/sqlite/sqlite3.c -whitespace
+core/sqlite/upstream/sqlite/sqlite3ext.h -whitespace
+
+# Canonical packaged legal texts retain their reviewed LF bytes and publisher whitespace.
+app/src/main/assets/licenses/Apache-2.0.txt text eol=lf
+app/src/main/assets/licenses/MPL-2.0.txt text eol=lf
+app/src/main/assets/licenses/NOTICE.txt text eol=lf
+app/src/main/assets/licenses/THIRD-PARTY-NOTICES.txt text eol=lf
+app/src/main/assets/licenses/Apache-2.0-AndroidX.txt text eol=lf -whitespace

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Pictures from more than one source, kept side by side (baseline 1058). -->
+<resources>
+    <string name="art_source_from">From %1$s</string>
+    <string name="art_source_use">Use %1$s\'s</string>
+    <string name="art_source_failed">That picture could not be switched. Both are still kept.</string>
+    <string name="art_source_screenscraper">ScreenScraper</string>
+    <string name="art_source_libretro">libretro</string>
+    <string name="steamart1145_source">Steam</string>
+    <!-- INV-835: free art for a Windows game comes from Steam and is said in Steam's words. -->
+    <string name="steamart_store_get">Find artwork (Steam Store)</string>
+    <string name="steamart1146_asking">Looking for Steam’s pictures…</string>
+    <string name="steamart1146_saved">Pictures from Steam added.</string>
+    <string name="steamart1146_no_id">Steam’s pictures are found by a game’s Steam ID file (.steam). This game has none.</string>
+    <string name="steamart1146_not_found">Steam has no pictures for this game.</string>
+    <string name="steamart1146_unavailable">Steam could not be reached. Try again later.</string>
+    <string name="art_source_earlier">the earlier download</string>
+</resources>

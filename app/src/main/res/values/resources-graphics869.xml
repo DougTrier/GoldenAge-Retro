@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="graphics869_dropdown">%1$s ▾</string>
+    <string name="graphics869_open">Open</string>
+    <string name="graphics869_choose_emulator">Choose an emulator</string>
+    <string name="graphics869_emulator_unavailable">That emulator is no longer available. Choose another.</string>
+    <string name="graphics869_sections">Graphics sections</string>
+</resources>

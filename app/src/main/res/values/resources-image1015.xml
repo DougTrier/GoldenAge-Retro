@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="image1015_completed_record">Completed export record</string>
+    <string name="image1015_historical_detail">These files were verified when this export finished. This record does not check whether they have since been moved or changed.</string>
+    <string name="image1015_image_file">Image: %1$s</string>
+    <string name="image1015_credits_file">Credits: %1$s</string>
+</resources>
