@@ -105,9 +105,10 @@ That is the rule. These places knowingly depart from it, each for a stated reaso
   the main thread. The service's own lifecycle never takes that lock to turn off or to refuse a turn-on (INV-885).
 - **Turning the BBS on** opens its small saved state on the main thread, under that lock, in `BbsService`; no screen
   can be waiting on a worker then.
-- **Kept copies** (`GameCopies`) hold their record's lock while making room removes the copies planned, so a pin made
-  meanwhile waits and is kept (INV-882). That runs on the copy's own worker; the record itself refuses the main
-  thread, and every change a person asks for goes through `GameCopies.edit` (INV-884).
+
+**Legacy network game copies.** Build 12 sets `keptCopiesOffered` to false. The Storage screen calls
+`GameCopies.earlier` on an I/O worker and shows the recorded paths read-only. Play uses the network source
+when it is available and the selected emulator can open it.
 
 ## Where to start reading
 

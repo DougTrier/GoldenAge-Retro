@@ -333,16 +333,11 @@ computer's device navigation is dedicated to inspecting and editing GoldenAge's 
 - **Encrypted SMB connection.** Use the built-in SMB 3.1.1 route with protected account storage.
 - **Android storage providers.** Add network locations exposed through Android's ordinary folder picker.
 - **Multiple sources.** Keep games across several folders or shares and retain their source identities.
-- **Not in 1.33.0.0 (Doug, November 26, 2026: "Turn it off"):** the local game copies below are kept for a later
-  update. In 1.33.0.0 a network game plays from its share while it answers, and Settings, Storage lists the file
-  names an earlier version recorded, with their volume and path; Goldenage does not check or delete them.
-- **Copy and play.** Prepare a verified local copy for a game that needs local access.
-- **Complete content sets.** Keep supported multi-file games and their companion files together in the managed copy.
-- **Offline copies.** Play a retained local copy when its original share is unavailable.
-- **Copy management.** Set the managed-cache budget, keep selected copies and remove copies you no longer need.
-- **Space-aware preparation.** Account for the complete set and working space before preparing a copy.
-- **Resume and recovery.** Recover eligible interrupted copies using the matching source version and retained journal.
-- **Protected active copies.** Keep active or pinned content out of ordinary automatic cache eviction.
+- **Play from a share.** The share must be reachable and the emulator must accept the file from that location.
+  For an emulator that requires a local file, provide the game in a folder on the device.
+- **Find an earlier copy.** Open **Settings › App maintenance › Storage › Copies of network games** to see the
+  volumes and paths recorded by an earlier build. Build 12 shows this list read-only. A recorded path can still
+  appear after a file has moved.
 
 ## File Transfer and computer tools
 
