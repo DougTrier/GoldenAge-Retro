@@ -82,9 +82,16 @@ class DisplayedTitleCaptureTest {
         }
     }
 
-    @Test fun titleAwareSelectionStillRequiresCurrentUnifiedPublication() = kotlinx.coroutines.runBlocking {
-        withBulkLibrary(1) { b ->
-            val game = b.games().first()
+    @Test fun titleAwareSelectionWaitsForPublicationOfANewLocalGame() = kotlinx.coroutines.runBlocking {
+        withLibraryScanFixture { fixture ->
+            val initial = publishBulkLibrary(fixture, 1)
+            val previous = initial.games().map { it.gameId }.toSet()
+            assertTrue(UnifiedLibraryPublicationProgress.forStore(initial.store, "en-US").publish()
+                is UnifiedLibraryPublication.Published)
+            // A later scan publishes local browse before the unified index catches up. The old unified head
+            // cannot borrow the newly published local game's membership, even though its identity is valid.
+            val b = publishBulkLibrary(fixture, 2)
+            val game = b.games().first { it.gameId !in previous }
             val query = LibraryGameQuery.freeze(LibraryBrowseScope.LIBRARY_VISIBLE, null, "en-US",
                 LibraryGameQuery.Order.Title).forUnified().withDisplayedTitles(emptyMap())
             val context = query.context(UUID.nameUUIDFromBytes(query.specification.toByteArray(Charsets.UTF_8)))

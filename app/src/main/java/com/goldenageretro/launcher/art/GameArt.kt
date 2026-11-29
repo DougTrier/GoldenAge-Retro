@@ -187,7 +187,12 @@ internal class GameArt(private val context: Context) {
         @Volatile private var one: GameArt? = null
 
         /** The app's one art loader, so every page's cards share its memory and hear when a game's art changes. */
-        fun shared(context: Context): GameArt = one ?: synchronized(this) { one ?: GameArt(context.applicationContext).also { one = it } }
+        fun shared(context: Context): GameArt {
+            val application = context.applicationContext
+            return one?.takeIf { it.context === application } ?: synchronized(this) {
+                one?.takeIf { it.context === application } ?: GameArt(application).also { one = it }
+            }
+        }
 
         /**
          * The user's media with ScreenScraper's filling its gaps: every kind and detail the user has is theirs; a kind or detail
