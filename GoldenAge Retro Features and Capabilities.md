@@ -8,11 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Status on November 25, 2026.** GoldenAge Retro 1.33.0.0 (Android version code 8) is being prepared for its first
-public release on GitHub. Its application code as of November 25 was tested on seven devices: AYN Thor, Odin Lite M2,
-Retroid Pocket Flip 2, Retroid Pocket 5, Retroid Pocket Duo, Anbernic RG556 and a Galaxy S25 (phones carry no support
-promise); the release-audit repairs since then are tested on the AYN Thor before each audit hand-off. Search, storage
-and emulator results below are scoped to the builds and routes exercised.
+**Public release · 1.33.0.0, build 12.** The signed APK was installed on nine devices. Its checksum and the build
+number in **Settings › About** were verified on each. The [release notes](docs/releases/v1.33.0.0.md) cover
+installation, emulator selection and switching games.
 
 ## Explore the features
 
@@ -170,7 +168,9 @@ Playable choices use the installed emulator and its supported launch route.
 ## Emulators, launching and returning
 
 - **Installed-emulator detection.** Offer recognized installed apps and the launch routes that apply to a game.
-- **Per-game and per-system choices.** Remember a preferred route at the scope you select.
+- **Per-game and per-system choices.** Press **Play** to use the one compatible emulator installed for a system.
+  When GoldenAge finds several and you have no saved choice, it asks for a platform default. Use **Play with…**
+  to choose a different emulator for one game.
 - **Ask every time.** Keep the chooser available when you prefer to decide for each session.
 - **Missing-app recovery.** Choose another route when a preferred emulator has been removed.
 - **RetroArch core selection.** Use an installed core when GoldenAge can verify the route. If Android limits
@@ -181,8 +181,9 @@ Playable choices use the installed emulator and its supported launch route.
 - **Clear failure messages.** Report what the launch checks could establish and give a next action where one is
   available. The launch report distinguishes Android accepting a request from observed gameplay and return.
 - **Return continuity.** Keep your library place and personal choices when you return from another app.
-- **Return notice.** Identify the game and emulator that may still be running and offer the available close action,
-  with a reminder to save first.
+- **Switch games.** If the previous game may still be running, open Android Recent apps, return to the emulator,
+  save and exit through its menu. Then press **Play** on the next game in GoldenAge. Choose **Leave it running**
+  if you plan to resume the current game later.
 - **Independent emulator setup.** Use the emulator's own configuration and save data alongside GoldenAge's launch
   preferences.
 
@@ -479,14 +480,22 @@ information.
 - **Authenticated local sessions.** Pair a computer or peer before granting its supported session capabilities.
 - **Explicit network controls.** Keep File Transfer, computer editing and BBS operation under visible start/stop control.
 - **Signed update verification.** Check for configured releases on request and verify the expected signing identity.
-- **Storage breakdown.** See GoldenAge's own storage use and the categories available to reclaim.
-- **Managed cleanup.** Remove eligible downloaded media, local game copies (not in 1.33.0.0: copies kept by an earlier version are listed only) and temporary working data through the
-  relevant storage controls.
+- **Storage breakdown.** Open **Settings › App maintenance › Storage** to see downloaded art and game details
+  together, plus separate totals for library data, downloaded videos and manuals, game fingerprints and temporary
+  files. Box covers share the art total with screenshots, logos and other downloaded images.
+- **Managed cleanup.** Storage offers controls for downloaded videos and manuals, fingerprints and temporary
+  files. The network game copies view lists copies recorded by earlier builds.
 - **Recovery-aware retention.** Protect assets still referenced by the current look, named copies or recovery state.
 - **Personal-content preservation.** Keep source games, BIOS files, saves and emulator configuration separate from
   disposable launcher data.
 
 ## Device and release verification
+
+- **Build 12.** The signed APK and About screen were verified on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2,
+  Retroid Pocket 5, Retroid Pocket Duo, ANBERNIC RG556, Samsung Galaxy S25, Sansui Google TV and Google TV
+  Streamer. The return prompt was exercised with touch and controller on Thor and Odin.
+
+Earlier device checks covered the following features.
 
 - **In-place installation and artwork.** The signed R018 check covered the Odin Lite, AYN Thor Max, Retroid Pocket
   Flip 2, Retroid Pocket Duo, Retroid Pocket 5, Anbernic RG556, Galaxy S25 and an Android 14 Google TV. The scope was
@@ -494,7 +503,7 @@ information.
   existing selected cover.
 - **TV storage and Play.** On the tested TV, the full USB rescan retained 158 games. F-Zero ran from USB through
   Snes9x EX+ and returned to its GoldenAge game card. RetroArch core verification on that TV remains limited.
-- **Offline search.** The latest signed search build exercised Football and Golf on the Flip 2 and Thor without
+- **Offline search.** An earlier signed build exercised Football and Golf on the Flip 2 and Thor without
   network access. Both devices kept their installed library, saved folders and cover style. Results retained
   the previous counts and sampled order. Both devices showed the missing-genre count as a separate last-checked
   figure. Warm Football and Golf searches took about half as long on Flip 2 and stayed in the previous range on

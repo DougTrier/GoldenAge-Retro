@@ -14,8 +14,9 @@ table does not recognise goes to Needs review, where you can pick its system or 
 - Regional names are one system with both names (Genesis and Mega Drive, for example).
 - An extension decides the system on its own only when exactly one system uses it and it is not a common computer file
   type (`.bin`, `.exe`, `.dat`, `.md`, `.png` and the like never decide alone).
-- Disc images and archives (`.iso`, `.chd`, `.zip`, `.7z`, ...) never decide alone: the system folder they sit in
-  decides. Arcade boards are recognised by their folder.
+- Shared extensions such as `.iso`, `.chd`, `.zip` and `.7z` need more evidence. A recognised system folder
+  supplies a hint. For supported disc formats, the scanner can also read identifying data from the game.
+  Arcade boards are recognised by their folder.
 - A system folder is recognised by its short name or its full name; a leading maker's name ("Sega Genesis") counts only
   when that maker made the system.
 - Non-game files (images, text, shortcuts, saves) are ignored rather than sent to review.

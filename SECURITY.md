@@ -10,15 +10,15 @@ to report a security problem to me privately.
 | The latest release | Yes |
 | Any earlier release | No: update to the latest release |
 
-Releases are numbered major.minor.patch.revision with the Android version code after a plus sign (1.33.0.0+8). The app runs on Android 11 (API 30) and later; support for each
-new Android release is reviewed when that release comes out.
+Release tags use four version numbers followed by the Android build number, for example `v1.33.0.0+12`.
+The app runs on Android 11 (API 30) and later. Support for each new Android release is reviewed when it comes out.
 
 ## Reporting a vulnerability
 
-Please report security problems **privately** through GitHub's private vulnerability reporting: on this repository's
-**Security** tab, choose **Report a vulnerability**. Do not open a public issue for a security problem.
+Use GitHub’s [private vulnerability report form](https://github.com/DougTrier/GoldenAge-Retro/security/advisories/new).
+You can also email the maintainer at **goldenageretro99 at gmail dot com**.
 
-Helpful details: the app version (Android's App info for Goldenage Retro shows it), the device and its Android version, what an attacker can do, and
+Helpful details include the version and build from **Settings › About** in GoldenAge Retro, the device and its Android version, what an attacker can do, and
 the steps that show it. Please do not send your ROMs, saves, keys, passwords or your library database; a description
 or a small synthetic example is enough.
 

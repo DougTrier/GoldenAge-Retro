@@ -16,7 +16,7 @@ Your settings, favorites, collections and edits can be saved with **Settings ›
 ## Asking a question or reporting a problem
 
 Open an issue on [GitHub](https://github.com/DougTrier/GoldenAge-Retro/issues) and pick **Bug report** or **Feature request**. Please include the app version
-(Android's App info for Goldenage Retro shows it), your device and Android version, and what you expected to happen. Security problems go to the
+(including the build number in **Settings › About**), your device and Android version, and what you expected to happen. Security problems go to the
 private route in [SECURITY.md](SECURITY.md) instead.
 
 Prefer email for a question? Write to **goldenageretro99 at gmail dot com** (written out to keep spam robots away). The

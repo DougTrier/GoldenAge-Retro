@@ -18,7 +18,7 @@ labels: bug
 3.
 
 **Your setup**
-- Goldenage version (Android's App info for Goldenage Retro):
+- GoldenAge Retro version and build number (Settings › About):
 - Device:
 - Android version:
 - Emulator and version, if a game launch is involved:

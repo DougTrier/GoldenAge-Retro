@@ -52,9 +52,9 @@ Submitting a change and accepting it are separate steps. Contributors provide fo
 relevant tests, affected documentation and honest results. The maintainer maps the change to its invariant IDs,
 reviews the risk and supplies any missing environment-dependent evidence. Ask for help when a failure is unclear.
 
-The repository still requires the full public checks below; CI runs them on pull requests and pushes to main
-once the repository is published. Contributors may run them locally, but need not manually reproduce the entire
-qualification process before submitting a change.
+GitHub Actions runs the source checks, JVM tests, Android lint and debug build on pull requests and pushes to
+`main`. Pull requests also receive a style check on changed Kotlin lines. Contributors can run these checks
+locally before submitting a change.
 
 Run the checks:
 

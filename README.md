@@ -10,9 +10,9 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Version 1.33.0.0 · build 12** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
 
-1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The APK and its [SHA-256 checksum][checksum] become available when the [tagged release][release] is published.
+1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
-3. Open GoldenAge Retro, choose your game folders, and select the installed emulators you want to use. Select a game in the Library and press **Play**.
+3. Open GoldenAge Retro and choose your game folders. Select a game in the Library and press **Play**. GoldenAge uses the one compatible emulator installed for that system, or asks you to pick a default when it finds several.
 
 You supply the games, BIOS files and emulators. To make GoldenAge Retro your handheld’s home screen, open **Settings › Android Home**. You can switch back there at any time.
 
@@ -74,7 +74,7 @@ The signed build 12 APK was installed on nine devices. The installed file matche
 
 On Thor, testing used the primary screen with its companion display active. Build 12 was also verified on the Retroid Pocket Flip 2, Pocket 5, Pocket Duo, ANBERNIC RG556, Samsung Galaxy S25, Sansui Google TV and Google TV Streamer. An earlier Sansui test used a USB game library.
 
-GoldenAge Retro detects the displays and capabilities available on Android 11+ handhelds. Phone support is best effort. Gameplay compatibility and performance depend on your chosen emulator and hardware. The companion website includes a gallery of these devices. [Website on GitHub Pages (at launch)](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Website source](https://github.com/DougTrier/GoldenAge-Retro-Website)
+GoldenAge Retro detects the displays and capabilities available on Android 11+ handhelds. Phone support is best effort. Gameplay compatibility and performance depend on your chosen emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Website source](https://github.com/DougTrier/GoldenAge-Retro-Website)
 
 ## Privacy
 
