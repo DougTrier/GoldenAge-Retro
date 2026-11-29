@@ -673,6 +673,10 @@ private fun OptionNotes(theme: Theme, choices: RouteChoices) {
         else -> null
     }
     reason?.let { Copy(stringResource(it), theme, color = ColorRole.ACCENT) }
+    choices.automaticDefault?.let { option ->
+        Copy(stringResource(R.string.launch_automatic_default, option.label,
+            SearchLibrary.systemName(choices.preferences.platformId)), theme, color = ColorRole.ACCENT)
+    }
     if (choices.reason == RouteChoiceReason.ChosenCannotOpen && refusal != null) {
         Copy(if (refusal.encrypted) stringResource(R.string.launch1103_chosen_encrypted, refusal.emulators.joinToString(", "))
             else stringResource(R.string.launch498_chosen_cannot_open, refusal.extension), theme, color = ColorRole.ACCENT)

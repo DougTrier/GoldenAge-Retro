@@ -31,7 +31,12 @@ internal fun platformLaunchProblem(hasUsableRoute: Boolean, unresolved: Boolean,
  * Why a complete route read asks for a choice; no inferred missing-emulator message from an unchosen list (264).
  * [ChosenCannotOpen]: the recorded route is installed but its emulator cannot open this game's file type (baseline 498).
  */
-internal enum class RouteChoiceReason { Unchosen, Current, SingleRoute, AskEveryTime, ChosenMissing, InstallationChanged, ChosenCannotOpen }
+internal enum class RouteChoiceReason { Unchosen, Current, SingleEmulator, AskEveryTime, ChosenMissing, InstallationChanged, ChosenCannotOpen }
+
+/** Routes are already in catalog order and filtered for the game, installed activity and available core. */
+internal fun automaticEmulatorDefault(options: List<RouteOption>): RouteOption? = options.firstOrNull()?.takeIf { first ->
+    options.all { it.packageName == first.packageName && it.fingerprint != null }
+}
 
 /**
  * Installed [emulators] left out because they cannot open this game's [extension] (INV-395), or, when [encrypted],
@@ -55,6 +60,15 @@ internal class RouteChoices internal constructor(val preferences: LaunchChoiceSn
     val missingCoresIn: List<String> = emptyList(),
     val platformProblem: PlatformLaunchProblem? = null) {
     val options: List<RouteOption> = Collections.unmodifiableList(ArrayList(offered))
+    val automaticDefault: RouteOption? get() = if (reason == RouteChoiceReason.SingleEmulator) options.firstOrNull() else null
+
+    /** A first choice or a replacement for a missing system default applies to the platform. */
+    val initialScope: LaunchChoiceScope get() = when {
+        preferences.game.routeId != null || preferences.askEveryTime -> LaunchChoiceScope.Game
+        preferences.system.routeId == null || reason == RouteChoiceReason.ChosenMissing ||
+            reason == RouteChoiceReason.InstallationChanged -> LaunchChoiceScope.System
+        else -> LaunchChoiceScope.Game
+    }
     /** Exact prepared access requests, not available routes or permission grants (281). */
     val coreAccessRequests: List<RetroArchCoreAccessRequest> = Collections.unmodifiableList(ArrayList(coreAccessRequests))
 
