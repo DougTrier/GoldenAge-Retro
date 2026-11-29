@@ -87,7 +87,7 @@ android {
         applicationId = "com.goldenageretro.launcher"
         minSdk = 30
         targetSdk = 37
-        versionCode = 10
+        versionCode = 11
         versionName = "1.33.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ScreenScraper's developer credentials (IMP-09.06, INV-199): read from the git-ignored local.properties, never

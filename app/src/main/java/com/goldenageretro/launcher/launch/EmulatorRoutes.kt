@@ -336,6 +336,10 @@ internal object EmulatorRoutes {
                     "pcgame" to "CUSTOM_GAME")), GAMENATIVE),
         EmulatorRoute("azahar.view", "org.azahar_emu.azahar", "org.citra.citra_emu.activities.EmulationActivity",
             setOf("nintendo-3ds"), Handoff.ViewData(clearTask = true), AZAHAR),
+        // Citra MMJ's EmulationActivity reads GamePath from its starting intent.
+        EmulatorRoute("citra-mmj.gamepath", "org.citra.emu", "org.citra.emu.ui.EmulationActivity",
+            setOf("nintendo-3ds"), Handoff.ExtraLink(Intent.ACTION_VIEW, "GamePath", path = true, clearTask = true),
+            RouteFormats(setOf("3ds"))),
         // melonDS finds a game only in folders it has scanned itself (its README); its own LAUNCH_ROM with a `uri`, in a
         // fresh task (INV-753, Doug 2026-11-03: "Fresh task"): its task outlives the app and reopened the previous game.
         EmulatorRoute("melonds.launch", "me.magnum.melonds", "me.magnum.melonds.ui.emulator.EmulatorActivity",

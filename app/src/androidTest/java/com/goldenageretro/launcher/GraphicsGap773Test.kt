@@ -34,7 +34,9 @@ class GraphicsGap773Test {
         "yuzu.view" to emptySet(), "duckstation.boot" to setOf("bootPath", "resumeState"),
         "armsx2.view" to emptySet(), "redream.view" to emptySet(), "flycast.view" to emptySet(),
         "dolphin.autostart" to setOf("AutoStartFile"), "dolphin-handheld.autostart" to setOf("AutoStartFile"),
-        "azahar.view" to emptySet(), "melonds.launch" to setOf("uri"), "vita3k.title" to setOf("title_id"),
+        "azahar.view" to emptySet(), "citra-mmj.gamepath" to setOf("GamePath"), "melonds.launch" to setOf("uri"),
+        "vita3k.title" to setOf("title_id", "AppStartParameters"), "x1box.view" to emptySet(),
+        "gamenative.store" to setOf("app_id", "game_source"),
         "yabasanshiro-pro.uri" to setOf("org.uoyabause.android.FileNameUri"), "eden.view" to emptySet(),
     )
     @Before fun admit773BeforeOutput() {
@@ -53,10 +55,11 @@ class GraphicsGap773Test {
         val handoff773 = route773.handoff
         val core773 = if (handoff773 is Handoff.RetroArchCore)
             "/data/data/" + route773.packageName + "/cores/" + handoff773.fileName else null
+        val sample = if (handoff773 is Handoff.StoreId) "Sample773.steam" else "Sample773 [PCSE00120].bin"
         val intent773 = checkNotNull(EmulatorRoutes.intent(route773,
             "content://com.android.externalstorage.documents/tree/primary%3AGoldenage773",
-            "primary:Goldenage773/Sample773 [PCSE00120].bin",
-            Uri.parse("content://" + real773.packageName + ".inert773/document/Sample773"), core773))
+            "primary:Goldenage773/$sample",
+            Uri.parse("content://" + real773.packageName + ".inert773/document/Sample773"), core773, storeId = "123"))
         val parcel773 = Parcel.obtain()
         return try {
             intent773.writeToParcel(parcel773, 0); parcel773.setDataPosition(0)

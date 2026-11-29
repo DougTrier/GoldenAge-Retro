@@ -109,6 +109,7 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="com.microsoft.xboxone.smartglass" />
         <!-- Candidate launch routes (IMP-03.15 to IMP-03.19, baseline 598): only these emulators, never all packages. -->
         <package android:name="org.azahar_emu.azahar" />
+        <package android:name="org.citra.emu" />
         <package android:name="me.magnum.melonds" />
         <package android:name="org.vita3k.emulator" />
         <package android:name="org.devmiyax.yabasanshioro2.pro" />

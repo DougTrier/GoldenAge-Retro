@@ -72,7 +72,7 @@ class EmulatorFormatsTest {
             "com.github.stenzek.duckstation", "com.armsx2", "io.recompiled.redream", "com.flycast.emulator",
             "org.dolphinemu.dolphinemu", "org.dolphinemu.handheld", "app.gamenative", "org.azahar_emu.azahar",
             "me.magnum.melonds", "org.vita3k.emulator", "org.devmiyax.yabasanshioro2.pro", "dev.eden.eden_emulator",
-            "com.izzy2lost.x1box"), standalone.map { it.packageName }.toSet())
+            "com.izzy2lost.x1box", "org.citra.emu"), standalone.map { it.packageName }.toSet())
         assertEquals("one standalone route per package", standalone.size, standalone.map { it.packageName }.distinct().size)
         assertEquals("route IDs are unique", EmulatorRoutes.ALL.size, EmulatorRoutes.ALL.map { it.id }.distinct().size)
     }
