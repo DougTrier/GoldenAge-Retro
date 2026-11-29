@@ -66,15 +66,22 @@ object LibraryEffectiveGenreSearchInput {
     class UnifiedReady internal constructor(val summary: UnifiedLibrarySummary,
         val games: List<LibraryGamePreview>, val genres: Map<UUID, Set<String>>,
         val authority: LibraryEffectiveGenreAuthority, val resolutions: Map<UUID, GenreProvenance.Resolution>,
-        private val offlineEvaluated: Boolean, private val evaluatedQuery: SearchQuery? = null) {
+        private val offlineEvaluated: Boolean, private val evaluatedQuery: SearchQuery? = null,
+        internal val displayedTitles: Map<String, String> = emptyMap()) {
 
         private val pool by lazy {
             SearchPool(games.map {
                 SearchGame(it.gameId.toString(), it.title.orEmpty(), it.platformId.orEmpty(),
-                    genreIds = genres.getValue(it.gameId))
+                    genreIds = genres.getValue(it.gameId),
+                    alternateTitles = listOfNotNull(displayedTitles[it.gameId.toString()]))
             })
         }
         private val previews by lazy { games.associateBy { it.gameId.toString() } }
+
+        /** Display labels add search aliases without changing membership, source filenames or genre evidence. */
+        fun withDisplayedTitles(titles: Map<String, String>): UnifiedReady =
+            UnifiedReady(summary, games, genres, authority, resolutions, offlineEvaluated, evaluatedQuery,
+                Collections.unmodifiableMap(HashMap(titles)))
 
         fun interpret(words: String): SearchQuery = SearchInterpreter.parse(words, pool)
 
@@ -87,7 +94,8 @@ object LibraryEffectiveGenreSearchInput {
             val coverage = if (evaluatedQuery == null) verifiedCoverage(frozen) else GenreSearchCoverage.Coverage.NotAsked
             check(coverage != GenreSearchCoverage.Coverage.Unavailable)
             val matched = SearchMatcher.all(frozen, pool).map { previews.getValue(it.game.gameId) }
-            return UnifiedMatches(summary, authority, frozen, Collections.unmodifiableList(matched), coverage)
+            return UnifiedMatches(summary, authority, frozen, Collections.unmodifiableList(matched), coverage,
+                displayedTitles)
         }
 
         fun verifiedCoverage(query: SearchQuery): GenreSearchCoverage.Coverage {
@@ -100,17 +108,19 @@ object LibraryEffectiveGenreSearchInput {
 
         internal fun withoutOfflinePack(query: SearchQuery): UnifiedReady? =
             if (offlineEvaluated) null else UnifiedReady(summary, games, genres, authority, resolutions,
-                offlineEvaluated = true, evaluatedQuery = query)
+                offlineEvaluated = true, evaluatedQuery = query, displayedTitles = displayedTitles)
 
         internal fun offlineEvaluated(): UnifiedReady = if (offlineEvaluated) this else
-            UnifiedReady(summary, games, genres, authority, resolutions, offlineEvaluated = true)
+            UnifiedReady(summary, games, genres, authority, resolutions, offlineEvaluated = true,
+                displayedTitles = displayedTitles)
     }
 
     class UnifiedMatches internal constructor(val summary: UnifiedLibrarySummary,
         val authority: LibraryEffectiveGenreAuthority, val parsed: SearchQuery, val games: List<LibraryGamePreview>,
-        val coverage: GenreSearchCoverage.Coverage)
+        val coverage: GenreSearchCoverage.Coverage,
+        val displayedTitles: Map<String, String> = emptyMap())
 
-    /** The Library's existing search policy over local source labels and provider game names, never edited art titles. */
+    /** Source labels and provider names, with optional displayed card titles attached by the app. */
     suspend fun readUnified(context: Context, scope: LibraryBrowseScope, filter: LibraryPlatformFilter? = null,
         collection: LibraryCollectionSelector? = null, includeOffline: Boolean = true): UnifiedReady? {
         val strict: suspend () -> UnifiedReady? = { readValidatedUnified(context, scope, filter, collection, includeOffline) }
@@ -234,7 +244,7 @@ object LibraryEffectiveGenreSearchInput {
             if (catalog.effectiveGenreStamp() != stamp) return null
             return UnifiedReady(input.summary, input.games, Collections.unmodifiableMap(genres),
                 input.authority, Collections.unmodifiableMap(resolutions), offlineEvaluated = true,
-                evaluatedQuery = requested)
+                  evaluatedQuery = requested, displayedTitles = input.displayedTitles)
         } finally { catalog.close() }
     }
 

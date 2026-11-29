@@ -125,6 +125,9 @@ internal fun StorageCleanup873(theme: Theme, use: StorageUse?, selected: Storage
         if (use != null) {
             Copy(stringResource(R.string.storage_free, bytes(use.free), bytes(use.total)), theme)
             Copy(stringResource(R.string.storage_art, bytes(use.art)), theme, MetricRole.CAPTION)
+            Copy(stringResource(R.string.storage_box_art, bytes(use.downloaded.box)), theme, MetricRole.CAPTION)
+            Copy(stringResource(R.string.storage_other_images, bytes(use.downloaded.images)), theme, MetricRole.CAPTION)
+            Copy(stringResource(R.string.storage_art_details, bytes(use.downloaded.details)), theme, MetricRole.CAPTION)
             Copy(stringResource(R.string.storage_databases, bytes(use.databases)), theme, MetricRole.CAPTION)
         }
         // The person's limit on downloaded art (IMP-32.01, baseline 1055, INV-643); No limit is the default.

@@ -207,7 +207,7 @@ class GameLaunches private constructor(private val store: DurableStore) {
      * Read database sources for one bounded set of proposed genre candidates. This is just a current Library lookup.
      * The caller still needs live storage access and an exact content read, then a fresh source lookup and authority check.
      */
-    internal suspend fun sources(gameIds: List<UUID>): Map<UUID, LaunchSource> {
+    suspend fun sources(gameIds: List<UUID>): Map<UUID, LaunchSource> {
         require(gameIds.size <= LibraryBrowseReader.PAGE_SIZE)
         if (gameIds.isEmpty()) return emptyMap()
         val ids = gameIds.toList()

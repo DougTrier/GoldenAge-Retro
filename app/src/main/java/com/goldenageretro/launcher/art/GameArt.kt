@@ -14,6 +14,9 @@ import android.graphics.Bitmap
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import com.goldenageretro.persistence.CoverStyle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -37,6 +40,8 @@ internal data class GameCardArt(val media: GameMedia?, val picture: ImageBitmap?
  * moving back and forth through results does not read the card again. Anything that fails leaves the default card.
  */
 internal class GameArt(private val context: Context) {
+    var revision by mutableLongStateOf(0L)
+        private set
     private val media = FrontEndMedia(context.contentResolver)
     private val launches by lazy { GameLaunches.open(context.applicationContext) }
     private val cards = CoverCardCache(::loadMedia) { uri, width -> decode(uri, width) }
@@ -94,7 +99,43 @@ internal class GameArt(private val context: Context) {
     suspend fun edits(gameId: String): GameMedia? = withContext(Dispatchers.IO) { edits.media(gameId) }
 
     /** Forgets [gameId]'s card and tells every card showing it to read it again (after a scrape). */
-    fun changed(gameId: String) { cards.changed(gameId) }
+    @Synchronized
+    fun changed(gameId: String) {
+        cards.changed(gameId)
+        revision++
+    }
+
+    /** Same title precedence as the card, without decoding pictures. Group sources so each folder is read once. */
+    suspend fun searchTitles(ids: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val before = revision
+        val titles = HashMap<String, String>()
+        val sources = LinkedHashMap<String, LaunchSource.Ready>()
+        for (page in ids.chunked(48)) {
+            currentCoroutineContext().ensureActive()
+            val found = launches.sources(page.map(java.util.UUID::fromString))
+            for ((id, source) in found) {
+                if (source is LaunchSource.Ready) sources[id.toString()] = source
+            }
+        }
+        val folders = sources.entries.groupBy { (_, source) ->
+            source.treeUri to source.documentId.substringBeforeLast('/', "")
+        }
+        for (folder in folders.values) {
+            for ((id, source) in folder) {
+                currentCoroutineContext().ensureActive()
+                val found = merged(media.find(source.treeUri.toUri(), source.documentId), scraped.read(id))
+                GameEdits.overlay(edits.media(id), found)?.title?.let { titles[id] = it }
+            }
+        }
+        for (id in ids) {
+            if (id !in sources) {
+                currentCoroutineContext().ensureActive()
+                GameEdits.overlay(edits.media(id), scraped.read(id))?.title?.let { titles[id] = it }
+            }
+        }
+        check(before == revision) { "Card titles changed while preparing search" }
+        titles
+    }
 
     /** One of the game's pictures for the game view, no wider than [widthPx]; null when it cannot be read. */
     suspend fun picture(uri: Uri, widthPx: Int): ImageBitmap? = withContext(Dispatchers.IO) { decode(uri, widthPx) }

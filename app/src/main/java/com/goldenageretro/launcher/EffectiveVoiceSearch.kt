@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.content.Context
+import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.persistence.EffectiveGenreCoverage
 import com.goldenageretro.persistence.GenreProvenance
 import com.goldenageretro.persistence.GenreSearchCoverage
@@ -47,13 +48,25 @@ internal class EffectiveVoiceData(val games: SearchLibraryRead, val platforms: L
  */
 internal object EffectiveVoiceSearch {
     /** The effective input and its platform inventory; the caller charges and dispatches this read. */
-    suspend fun read(context: Context): EffectiveVoiceData =
+    suspend fun read(context: Context): EffectiveVoiceData = try {
         when (val read = LibraryEffectiveVoiceInput.read(context)) {
-            is LibraryEffectiveVoiceRead.Ready -> EffectiveVoiceData(SearchLibraryRead.Ready(read.games), read.platforms, read)
+            is LibraryEffectiveVoiceRead.Ready -> {
+                val titles = GameArt.shared(context).searchTitles(read.games.map { it.gameId })
+                val shown = read.copy(games = read.games.map { game ->
+                    game.copy(alternateTitles = listOfNotNull(titles[game.gameId]))
+                })
+                EffectiveVoiceData(SearchLibraryRead.Ready(shown.games), shown.platforms, shown)
+            }
             is LibraryEffectiveVoiceRead.Refused -> EffectiveVoiceData(
                 if (read.reason == LibraryPlatformRefusal.NO_VIEW) SearchLibraryRead.NoLibrary else SearchLibraryRead.Unavailable,
                 LibraryPlatformRead.Refused(read.reason), null)
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        EffectiveVoiceData(SearchLibraryRead.Unavailable,
+            LibraryPlatformRead.Refused(LibraryPlatformRefusal.UNAVAILABLE), null)
+    }
 
     /**
      * Pure: [heard] over exactly [input], with what that same read says about any genre asked for. No input, an

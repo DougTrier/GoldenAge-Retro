@@ -527,9 +527,13 @@ internal fun LibraryBrowser(theme: Theme,
     var genreRefreshPending by remember { mutableStateOf(false) }
     var preparedGenreAuthority by remember { mutableStateOf<LibraryEffectiveGenreAuthority?>(null) }
     val genreRetryGuard = remember { GenreRetryGuard() }
-    val pools = remember { OwnedPreparation<Triple<PlatformLibraryView, Pair<Int, Int>, Int>, ShelfSearch>(scope) }
-    fun poolKey(at: PlatformLibraryView, load: Int = reload, genres: Int = genreReload) = Triple(at, load to selectionRead, genres)
-    DisposableEffect(pools, choiceView, reload, genreReload, selectionRead) {
+    val artRevision = art.revision
+    val pools = remember {
+        OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>(scope)
+    }
+    fun poolKey(at: PlatformLibraryView, load: Int = reload, genres: Int = genreReload) =
+        Triple(at, Triple(load, selectionRead, artRevision), genres)
+    DisposableEffect(pools, choiceView, reload, genreReload, selectionRead, artRevision) {
         val owned = poolKey(choiceView)
         onDispose {
             SearchStabilityTrace.record { "pool_retired reason=pool-key-disposed reload=${owned.second.first} genres=${owned.third} previous=${pools.stateFor(owned)}" }
@@ -565,7 +569,9 @@ internal fun LibraryBrowser(theme: Theme,
     // Games are searched only in a scope that includes them; otherwise there is no game search at all (baseline 248).
     val queryContext = LibraryQueryContext(if (searchScope.games) words.trim() else "", choiceView.filter?.platformId, reload, genreReload)
     // A new occurrence for every replaced search (baseline 245 C1), so an older answer never returns with its words.
-    val queryOccurrence = remember(queryContext, exclusions, choiceView, selectionRead) { QueryOccurrence(queryContext) }
+    val queryOccurrence = remember(queryContext, exclusions, choiceView, selectionRead, artRevision) {
+        QueryOccurrence(queryContext)
+    }
     val searched by produceState<LibraryQuery?>(null, queryOccurrence) {
         val asked = queryOccurrence
         val sought = asked.context
@@ -652,7 +658,7 @@ internal fun LibraryBrowser(theme: Theme,
     }
     val matched = (query as? LibraryQuery.Ready)?.games
     val genreSearch = (query as? LibraryQuery.Ready)?.takeIf { it.parsed?.genreIds?.isNotEmpty() == true }
-    var lastGenreCoverage by remember(choiceView, reload, genreReload, selectionRead) {
+    var lastGenreCoverage by remember(choiceView, reload, genreReload, selectionRead, artRevision) {
         mutableStateOf<LibraryEffectiveGenreSearchInput.UnifiedReady?>(null)
     }
     LaunchedEffect(genreSearch?.occurrence, started, lastGenreCoverage) {
@@ -869,10 +875,11 @@ internal fun LibraryBrowser(theme: Theme,
     var hiddenPlatformsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val parsedSelection=(query as? LibraryQuery.Ready)?.parsed
+    val selectionTitles = (query as? LibraryQuery.Ready)?.matches?.displayedTitles.orEmpty()
     val selectionGenres = (query as? LibraryQuery.Ready)?.genreAuthority
         ?.takeIf { parsedSelection?.genreIds?.isNotEmpty() == true }
     val selectionQuery = remember(choiceView, primaryLocaleTag, parsedSelection, selectionGenres,
-        query != null, matchSorted, localOnly) {
+        query != null, matchSorted, localOnly, selectionTitles) {
         if(localOnly || query != null && parsedSelection == null) null else
             (if (selectionGenres != null && parsedSelection != null)
                 LibraryGameQuery.freezeEffective(choiceView.scope, choiceView.filter, primaryLocaleTag,
@@ -880,9 +887,11 @@ internal fun LibraryBrowser(theme: Theme,
                     parsedSelection, choiceView.collection, selectionGenres)
             else LibraryGameQuery.freeze(choiceView.scope,choiceView.filter,primaryLocaleTag,
                 matchSort.order(query != null),
-                parsedSelection, choiceView.collection)).forUnified()
+                parsedSelection, choiceView.collection)).forUnified().withDisplayedTitles(selectionTitles)
     }
-    val selection = remember(selectionQuery?.specification) { selectionQuery?.let { LibrarySelectionOwner(it,shelf,scope) } }
+    val selection = remember(selectionQuery?.specification, selectionTitles) {
+        selectionQuery?.let { LibrarySelectionOwner(it, shelf, scope) }
+    }
     val currentSelection by rememberUpdatedState(selection)
     val composedSelections = remember(selection) { androidx.compose.runtime.mutableStateMapOf<java.util.UUID,Int>() }
     DisposableEffect(selection) {
@@ -3150,7 +3159,12 @@ private class MenuView(val id: String, val reload: Int, val exclusions: Set<Stri
 /** The same scoped input for game matching and platform metadata; current exclusions are read inside its fence. */
 private suspend fun readSearchView(context: Context, choice: PlatformLibraryView): LibraryEffectiveGenreSearchInput.UnifiedReady =
     withContext(Dispatchers.IO) {
-        LibraryEffectiveGenreSearchInput.readUnified(context, choice.scope, choice.filter, choice.collection, includeOffline = false)
+        LibraryEffectiveGenreSearchInput.readUnified(context, choice.scope, choice.filter, choice.collection,
+            includeOffline = false)
+            ?.let { input ->
+                val titles = GameArt.shared(context).searchTitles(input.games.map { it.gameId.toString() })
+                input.withDisplayedTitles(titles)
+            }
             ?: error("Scoped Library search unavailable")
     }
 

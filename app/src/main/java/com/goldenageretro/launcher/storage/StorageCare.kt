@@ -54,7 +54,12 @@ internal data class ArtRemoved(val files: Int, val bytes: Long, val complete: Bo
 
 /** What Goldenage keeps on this device, by what clearing it would cost the person. */
 internal data class StorageUse(val art: Long, val extras: Long, val fingerprints: Long, val temporary: Long,
-    val databases: Long, val free: Long, val total: Long)
+    val databases: Long, val free: Long, val total: Long, val downloaded: DownloadedArtUse = DownloadedArtUse())
+
+internal data class DownloadedArtUse(val box: Long = 0, val images: Long = 0, val details: Long = 0,
+    val extras: Long = 0) {
+    val art: Long get() = box + images + details
+}
 
 /**
  * Storage care (IMP-14.01, IMP-14.02): what the app's own data uses and the safe ways to reclaim it. Only Goldenage's
@@ -78,20 +83,42 @@ internal object StorageCare {
     fun measure(context: Context): StorageUse {
         val files = context.filesDir
         val scraped = File(files, "scraped")
-        var extras = 0L
-        directories(scraped).forEach { folder ->
-            MediaExtras.KINDS.forEach { kind ->
-                File(folder, kind.name.lowercase()).takeIf(::plainFile)?.let { extras += it.length() }
-            }
-        }
+        val downloaded = downloadedArt(scraped)
         val stat = try { StatFs(files.path) } catch (_: IllegalArgumentException) { null }
         // The library store keeps its generations and assets in no_backup (database-*, assets-*), beside Room's own folder;
         // measuring Room's folder alone said 0 B on the Odin with a 950 MB library (October 14).
         val store = context.noBackupFilesDir.listFiles()
             ?.filter { it.isDirectory && (it.name.startsWith("database-") || it.name.startsWith("assets-")) }
             ?.sumOf { size(it) } ?: 0L
-        return StorageUse(size(scraped) - extras, extras, size(File(files, "fingerprints")), size(context.cacheDir),
-            store + size(context.getDatabasePath("x").parentFile), stat?.availableBytes ?: 0L, stat?.totalBytes ?: 0L)
+        return StorageUse(downloaded.art, downloaded.extras, size(File(files, "fingerprints")), size(context.cacheDir),
+            store + size(context.getDatabasePath("x").parentFile), stat?.availableBytes ?: 0L, stat?.totalBytes ?: 0L,
+            downloaded)
+    }
+
+    /** All regular files once, including retained provider copies. Links never contribute target bytes. */
+    fun downloadedArt(scraped: File): DownloadedArtUse {
+        val roles = MediaKind.entries.associateBy { it.name.lowercase(java.util.Locale.ROOT) }
+        val sources = ArtSource.entries.map { it.key }.toSet()
+        var box = 0L
+        var images = 0L
+        var details = 0L
+        var extras = 0L
+        for (file in regularFiles(scraped)) {
+            val name = file.name
+            val stem = name.substringBefore('.')
+            val provider = name.substringAfter('.', "")
+            val role = roles[stem].takeIf {
+                file.parentFile?.parentFile == scraped && (provider.isEmpty() || provider in sources)
+            }
+            val bytes = file.length()
+            when (role) {
+                MediaKind.BOX, MediaKind.BOX3D -> box += bytes
+                MediaKind.VIDEO, MediaKind.MANUAL -> extras += bytes
+                null -> details += bytes
+                else -> images += bytes
+            }
+        }
+        return DownloadedArtUse(box, images, details, extras)
     }
 
     /** Whether [bytes] more can be downloaded without bringing the device below [LOW_SPACE]. */

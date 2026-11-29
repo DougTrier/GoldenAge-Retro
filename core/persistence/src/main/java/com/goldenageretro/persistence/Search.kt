@@ -14,7 +14,12 @@ import java.util.Locale
 
 /** One searchable game. [genreIds] are only the game's own genres (GENRE-CONTRACT.md); none is ever inferred. */
 data class SearchGame(val gameId: String, val title: String, val platformId: String, val genreIds: Set<String> = emptySet(),
-    val hidden: Boolean = false)
+    val hidden: Boolean = false, val alternateTitles: List<String> = emptyList())
+
+/** Keep exact filenames, including region tags, alongside the cleaned names used for normal title matching. */
+private fun SearchGame.searchAliases(): List<String> =
+    (listOf(title) + alternateTitles).flatMap { listOf(SearchMatcher.titleKey(it), SearchInterpreter.normalise(it)) }
+        .filter { it.isNotEmpty() }.distinct()
 
 /** Whether the words ask to play a game or only to find it. */
 enum class SearchIntent { Play, Find }
@@ -199,10 +204,12 @@ object SearchInterpreter {
 class SearchPool(games: Collection<SearchGame>) {
     val games: List<SearchGame> = games.toList()
     internal val keys: List<String> = this.games.map { SearchMatcher.titleKey(it.title) }
-    internal val keySet: Set<String> = keys.toSet()
+    internal val alternateKeys: List<List<String>> = this.games.map { it.searchAliases() }
+    internal val keySet: Set<String> = (keys + alternateKeys.flatten()).toSet()
 
     internal fun hasTitleOnPlatform(key: String, platform: String): Boolean =
-        games.indices.any { !games[it].hidden && games[it].platformId == platform && keys[it] == key }
+        games.indices.any { !games[it].hidden && games[it].platformId == platform &&
+            (keys[it] == key || key in alternateKeys[it]) }
 }
 
 /** Deterministic ranking (INV-166): score, then title, then system, then stable game ID. */
@@ -243,7 +250,7 @@ object SearchMatcher {
 
     private fun scored(query: SearchQuery, pool: SearchPool, includeHidden: Boolean): List<Pair<SearchGame, Int>> =
         pool.games.indices.asSequence()
-            .map { it to matchScore(query, pool.games[it], includeHidden, pool.keys[it]) }
+            .map { it to matchScore(query, pool.games[it], includeHidden, pool.keys[it], pool.alternateKeys[it]) }
             .filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { pool.keys[it.first] }
                 .thenBy { pool.games[it.first].platformId }.thenBy { pool.games[it.first].gameId })
@@ -251,12 +258,14 @@ object SearchMatcher {
             .toList()
 
     /** The same membership policy for ranked search and bounded frozen-query capture; zero excludes a game. */
-    internal fun matchScore(query: SearchQuery, game: SearchGame, includeHidden: Boolean, key: String): Int = when {
+    internal fun matchScore(query: SearchQuery, game: SearchGame, includeHidden: Boolean, key: String,
+        alternateKeys: List<String> = game.searchAliases()): Int = when {
         !includeHidden && game.hidden -> 0
         query.platformIds.isNotEmpty() && game.platformId !in query.platformIds -> 0
         !query.genreIds.all { GenreWords.matches(it, game.genreIds) } -> 0
         query.title.isEmpty() -> 1
-        else -> score(query.title, key)
+        else -> maxOf(score(query.title, key),
+            alternateKeys.maxOfOrNull { score(query.title, it) } ?: 0)
     }
 
 

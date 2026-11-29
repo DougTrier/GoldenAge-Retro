@@ -428,7 +428,8 @@ internal class LibraryPreviewMembership private constructor(private val links: M
         fun freeze(query: LibraryGameQuery,
             displayed: LibraryEffectiveGenreSearchInput.UnifiedMatches): LibraryPreviewMembership {
             require(query.matchesInterpretation(displayed.parsed) &&
-                (query.effectiveGenres == null || query.effectiveGenres == displayed.authority))
+                (query.effectiveGenres == null || query.effectiveGenres == displayed.authority) &&
+                query.displayedTitles == displayed.displayedTitles)
             val games = displayed.games
             require(games.size.toLong() <= LibraryCaptureRows.MAX_TARGETS)
             val links = sortedMapOf<UUID, Long>()
@@ -443,6 +444,14 @@ internal class LibraryPreviewMembership private constructor(private val links: M
                 field.putLong(id.leastSignificantBits)
                 field.putLong(link)
                 hash.update(field.array())
+            }
+            // Bind card-title observations as well as exact membership for this capture.
+            for ((id, title) in displayed.displayedTitles.toSortedMap()) {
+                for (value in listOf(id, title)) {
+                    val bytes = value.toByteArray(Charsets.UTF_8)
+                    hash.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+                    hash.update(bytes)
+                }
             }
             return LibraryPreviewMembership(Collections.unmodifiableMap(links),
                 hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }, query.specification)

@@ -22,7 +22,8 @@ import java.util.UUID
 class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val filter: LibraryPlatformFilter?,
     val localeTag: String, val collationVersion: String, val order: Order, private val parsed: SearchQuery?,
     val collection: LibraryCollectionSelector?, val specification: String, val genres: LibraryGenreAuthority?,
-    val effectiveGenres: LibraryEffectiveGenreAuthority? = null, val unified: Boolean = false) {
+    val effectiveGenres: LibraryEffectiveGenreAuthority? = null, val unified: Boolean = false,
+    internal val displayedTitles: Map<String, String> = emptyMap()) {
     /** Ordering identifies the displayed query even though capture enumerates membership by UUID. */
     enum class Order { Title, Ranking }
 
@@ -36,7 +37,8 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
     /** Genre membership was resolved by the Library preview. Recheck all other predicates on the pinned reader. */
     internal fun matchesPreview(id: UUID, title: String?, platform: String?, hidden: Boolean): Boolean =
         withoutGenres != null && SearchMatcher.matchScore(withoutGenres,
-            SearchGame(id.toString(), title.orEmpty(), platform.orEmpty(), hidden = hidden),
+            SearchGame(id.toString(), title.orEmpty(), platform.orEmpty(), hidden = hidden,
+                alternateTitles = listOfNotNull(displayedTitles[id.toString()])),
             includeHidden = true, key = SearchMatcher.titleKey(title.orEmpty())) > 0
 
     internal fun matches(id: UUID, title: String?, platform: String?, hidden: Boolean,
@@ -44,7 +46,13 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
         SearchMatcher.matchScore(parsed, SearchGame(id.toString(), title.orEmpty(), platform.orEmpty(),
             genreIds = if (genres == null && effectiveGenres == null) emptySet() else genreIds,
             // Membership is already filtered by the exact Library scope. Its typed search includes Hidden-view rows.
-            hidden = hidden), includeHidden = true, key = SearchMatcher.titleKey(title.orEmpty())) > 0
+            hidden = hidden, alternateTitles = listOfNotNull(displayedTitles[id.toString()])),
+            includeHidden = true, key = SearchMatcher.titleKey(title.orEmpty())) > 0
+
+    /** File-backed labels are read by the app. Keep their immutable snapshot with this live selection owner. */
+    fun withDisplayedTitles(titles: Map<String, String>): LibraryGameQuery =
+        LibraryGameQuery(scope, filter, localeTag, collationVersion, order, parsed, collection,
+            specification, genres, effectiveGenres, unified, Collections.unmodifiableMap(HashMap(titles)))
 
     /** New membership domain; historical query1–4 bytes and their retained drafts remain untouched. */
     fun forUnified(): LibraryGameQuery {
@@ -56,7 +64,7 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
         val wrapped = "library-game-query5:" + Base64.getEncoder().encodeToString(bytes)
         LibrarySelectionContext(UUID(0, 0), wrapped).encoded()
         return LibraryGameQuery(scope, filter, localeTag, collationVersion, order, parsed, collection,
-            wrapped, genres, effectiveGenres, unified = true)
+            wrapped, genres, effectiveGenres, unified = true, displayedTitles = displayedTitles)
     }
 
     companion object {
