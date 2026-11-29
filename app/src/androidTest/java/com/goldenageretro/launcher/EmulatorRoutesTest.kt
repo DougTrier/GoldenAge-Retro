@@ -14,6 +14,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.launch.Handoff
 import org.junit.Assert.assertEquals
@@ -26,6 +27,10 @@ import org.junit.runner.RunWith
 /** The exact request each form of hand-off builds (IMPLEMENTATION-BASELINE-52 slice B; baseline 280 cores and routes). */
 @RunWith(AndroidJUnit4::class)
 class EmulatorRoutesTest {
+    // Independent oracle: the app's actual external files directory belongs to the process's Android user.
+    private val primaryRoot = requireNotNull(
+        InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
+    ).toPath().parent.parent.parent.parent.toString()
     private val tree = "content://com.android.externalstorage.documents/tree/1234-ABCD%3ARoms"
     private val documentId = "1234-ABCD:Roms/Sony PS1/Game.chd"
     private val document: Uri = DocumentsContract.buildDocumentUriUsingTree(tree.toUri(), documentId)
@@ -81,7 +86,8 @@ class EmulatorRoutesTest {
         assertEquals("com.retroarch.browser.retroactivity.RetroActivityFuture", intent.component?.className)
         assertEquals("/storage/1234-ABCD/Roms/SNES/Game.sfc", intent.getStringExtra("ROM"))
         assertEquals("/data/data/com.retroarch.aarch64/cores/snes9x_libretro_android.so", intent.getStringExtra("LIBRETRO"))
-        assertEquals("/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg", intent.getStringExtra("CONFIGFILE"))
+        assertEquals("$primaryRoot/Android/data/com.retroarch.aarch64/files/retroarch.cfg",
+            intent.getStringExtra("CONFIGFILE"))
     }
 
     @Test fun theDatedPlayBuildGetsOnlyTheVerifiedCoreAndOneAuthorizedFile() {
@@ -152,10 +158,10 @@ class EmulatorRoutesTest {
 
     @Test fun aGrantedFolderHasAPathForItsRoomButIsNeverAGame() {
         val copies = android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AGames%20Copies")
-        assertEquals("the copies folder's own path, so its free space can be read", "/storage/emulated/0/Games Copies",
+        assertEquals("the copies folder's own path, so its free space can be read", "$primaryRoot/Games Copies",
             EmulatorRoutes.folderPath(copies))
         assertNull("the folder itself is still never sent as a game", EmulatorRoutes.devicePath(copies, "primary:Games Copies"))
-        assertEquals("/storage/emulated/0/Games Copies/a.smc", EmulatorRoutes.devicePath(copies, "primary:Games Copies/a.smc"))
+        assertEquals("$primaryRoot/Games Copies/a.smc", EmulatorRoutes.devicePath(copies, "primary:Games Copies/a.smc"))
         assertNull("another provider has no folder path", EmulatorRoutes.folderPath(
             android.net.Uri.parse("content://com.example.provider/tree/primary%3AGames")))
     }
@@ -163,7 +169,7 @@ class EmulatorRoutesTest {
     @Test fun devicePathsComeOnlyFromDeviceStorage() {
         val storage = tree.toUri()
         val primary = "content://com.android.externalstorage.documents/tree/primary%3ARoms".toUri()
-        assertEquals("/storage/emulated/0/Roms/NES/a.nes", EmulatorRoutes.devicePath(primary, "primary:Roms/NES/a.nes"))
+        assertEquals("$primaryRoot/Roms/NES/a.nes", EmulatorRoutes.devicePath(primary, "primary:Roms/NES/a.nes"))
         assertNull("a removable-volume grant cannot authorize primary storage",
             EmulatorRoutes.devicePath(storage, "primary:Roms/NES/a.nes"))
         assertNull("another provider has no device path", EmulatorRoutes.devicePath(
@@ -177,7 +183,7 @@ class EmulatorRoutesTest {
     @Test fun directSharedSourcesHaveScopedDevicePathsWithoutFabricatingSafPaths() {
         val own = "${BuildConfig.APPLICATION_ID}.ownedfolders"
         val direct = "content://$own/tree/shared-primary%3ADownload".toUri()
-        assertEquals("/storage/emulated/0/Download/NES/a.nes",
+        assertEquals("$primaryRoot/Download/NES/a.nes",
             EmulatorRoutes.devicePath(direct, "shared-primary:Download/NES/a.nes"))
         assertNull(EmulatorRoutes.devicePath(direct, "shared-primary:Roms/a.nes"))
         assertNull(EmulatorRoutes.devicePath(direct, "shared-primary:Download/../a.nes"))
@@ -191,6 +197,25 @@ class EmulatorRoutesTest {
             "com.goldenageretro.launcher.proof"
         assertNull(EmulatorRoutes.devicePath("content://$other.ownedfolders/tree/shared-primary%3ADownload".toUri(),
             "shared-primary:Download/NES/a.nes"))
+    }
+
+    /** Regression: a secondary user's game must never be rewritten into the owner's otherwise valid game path. */
+    @Test fun everyPathHandoffUsesTheRunningUsersPrimaryStorage() {
+        val primary = "content://com.android.externalstorage.documents/tree/primary%3ARoms"
+        fun request(id: String, file: String, core: String? = null): Intent {
+            val doc = "primary:Roms/$file"
+            return requireNotNull(EmulatorRoutes.intent(route(id), primary, doc,
+                DocumentsContract.buildDocumentUriUsingTree(primary.toUri(), doc), core))
+        }
+        assertEquals("$primaryRoot/Roms/N64/Test.n64", request("mupen64plusae.view", "N64/Test.n64").data?.path)
+        assertEquals("$primaryRoot/Roms/Dreamcast/Test.chd", request("flycast.view", "Dreamcast/Test.chd").dataString)
+        assertEquals("$primaryRoot/Roms/Gamecube/Test.iso",
+            request("dolphin.autostart", "Gamecube/Test.iso").getStringExtra("AutoStartFile"))
+        val retro = request("retroarch.aarch64.super-nintendo", "SNES/Test.sfc", snesCore)
+        assertEquals("$primaryRoot/Roms/SNES/Test.sfc", retro.getStringExtra("ROM"))
+        assertEquals("$primaryRoot/Android/data/com.retroarch.aarch64/files/retroarch.cfg",
+            retro.getStringExtra("CONFIGFILE"))
+        assertEquals("the verified core is preserved", snesCore, retro.getStringExtra("LIBRETRO"))
     }
 
     /**

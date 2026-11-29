@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.storage
 
 import android.content.Context
+import android.os.Environment
 import androidx.core.net.toUri
 import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.persistence.GameAliases
@@ -40,7 +41,7 @@ internal object DuplicateCleanup {
         val path = EmulatorRoutes.devicePath(source.treeUri.toUri(), source.documentId) ?: return null
         val file = File(path)
         val drive = when {
-            path.startsWith("/storage/emulated/0/") -> "primary"
+            path.startsWith("${Environment.getExternalStorageDirectory().path}/") -> "primary"
             path.startsWith("/storage/") -> path.removePrefix("/storage/").substringBefore('/')
             else -> return null
         }

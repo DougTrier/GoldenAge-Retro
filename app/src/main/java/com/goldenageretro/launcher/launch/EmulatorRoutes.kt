@@ -13,6 +13,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import androidx.core.net.toUri
 import java.security.MessageDigest
 
@@ -384,8 +385,8 @@ internal object EmulatorRoutes {
 
     /**
      * The file path of a document in the device's own storage, from its storage document ID ("1234-ABCD:Roms/x" is
-     * /storage/1234-ABCD/Roms/x; "primary:x" is /storage/emulated/0/x). Null for any other provider: RetroArch then
-     * cannot be given the game, and the launcher says so.
+     * /storage/1234-ABCD/Roms/x; "primary:x" is under this Android user's primary storage). Other providers have no
+     * device path: RetroArch then cannot be given the game, and the launcher says so.
      *
      * Only a document inside the folder the user actually granted becomes a path (baseline 249; Android intent-redirection
      * guidance): the tree must be exactly content://com.android.externalstorage.documents/tree/<volume>:<folder>, the
@@ -427,7 +428,8 @@ internal object EmulatorRoutes {
         if (if (folderItself) document.folders.size != tree.folders.size else document.folders.size <= tree.folders.size) return null
         if (document.folders.subList(0, tree.folders.size) != tree.folders) return null
         val relative = document.folders.joinToString("/")
-        return if (document.volume == "primary") "/storage/emulated/0/$relative" else "/storage/${document.volume}/$relative"
+        return if (document.volume == "primary") "${Environment.getExternalStorageDirectory().path}/$relative"
+            else "/storage/${document.volume}/$relative"
     }
 
     /**
@@ -553,7 +555,8 @@ internal object EmulatorRoutes {
                 base.setAction(Intent.ACTION_MAIN)
                     .putExtra("ROM", rom)
                     .putExtra("LIBRETRO", core)
-                    .putExtra("CONFIGFILE", "/storage/emulated/0/Android/data/${route.packageName}/files/retroarch.cfg")
+                    .putExtra("CONFIGFILE", "${Environment.getExternalStorageDirectory().path}/Android/data/" +
+                        "${route.packageName}/files/retroarch.cfg")
             }
         }
     }

@@ -81,12 +81,14 @@ class GraphicsGap773Test {
             .put("ids", JSONArray(routes773.map { it.id })).put("nonRetro", contract773.size).toString())
     }
     @Test fun everyRetroArchVariantUsesItsOwnExistingConfiguration() {
+        val primary773 = requireNotNull(real773.getExternalFilesDir(null))
+            .toPath().parent.parent.parent.parent.toString()
         val routes773 = routes773().filter { it.handoff is Handoff.RetroArchCore }
         assertEquals(setOf("com.retroarch.aarch64", "com.retroarch.ra32"), routes773.map { it.packageName }.toSet())
         for (route773 in routes773) {
             val intent773 = wire773(route773)
             assertEquals("emulator own configuration must be retained773 " + route773.id,
-                "/storage/emulated/0/Android/data/" + route773.packageName + "/files/retroarch.cfg",
+                primary773 + "/Android/data/" + route773.packageName + "/files/retroarch.cfg",
                 intent773.getStringExtra("CONFIGFILE"))
         }
         File(real773.filesDir, "graphics773-own-config.json").writeText(JSONObject()
