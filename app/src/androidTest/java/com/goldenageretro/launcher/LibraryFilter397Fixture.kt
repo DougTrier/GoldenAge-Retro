@@ -20,7 +20,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.persistence.LibraryFolderSelection
+import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryScanStatus
+import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.ShelfWrite
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,7 +34,8 @@ import org.junit.Assert.assertTrue
  * `owned_fixture` authority on the owned disposable API 37 emulator, it is the existing generated ScanFixtureProvider
  * library (closure 426/427's route): refused while any other folder is listed, granted through the real system picker,
  * every generated child ticked, scanned to a real successful publication; [release] restores the exact generated child
- * choices and removes only that root. No personal folder, game, favourite or hidden choice is touched.
+ * choices and removes only that root. Hidden recovery can temporarily hide and restore one generated game.
+ * No personal folder, game, favourite or hidden choice is touched.
  */
 internal class LibraryFilter397Fixture(
     private val ui: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>,
@@ -44,9 +48,10 @@ internal class LibraryFilter397Fixture(
     private val picker = FixturePicker(instrumentation)
     private var owned = false
     private var priorChoices: Pair<String, Map<String, Boolean>>? = null
+    private var recoveryHidden: String? = null
 
     /** Prepares the generated library when Root gave its authority (true), else leaves the device's own (false). */
-    fun prepare(): Boolean {
+    fun prepare(hiddenForRecovery: Boolean = false): Boolean {
         val given = InstrumentationRegistry.getArguments().getString("owned_fixture") ?: return false
         assertEquals("prerequisite: Root's disposable fixture authority for baseline 545", authority, given)
         assertEquals("prerequisite: an owned disposable emulator", "ranchu", Build.HARDWARE)
@@ -80,6 +85,14 @@ internal class LibraryFilter397Fixture(
         ui.onNode(hasText(context.getString(R.string.library)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
         ui.waitForIdle()
+        if (hiddenForRecovery) {
+            val game = runBlocking {
+                LibraryShelf.every(context, LibraryBrowseScope.LIBRARY_VISIBLE, null).first()
+            }
+            recoveryHidden = game.gameId.toString()
+            assertEquals("hide one generated game so Hidden recovery has a real prerequisite", ShelfWrite.Saved,
+                runBlocking { LibraryShelf.open(context).hide(game, true) })
+        }
         return true
     }
 
@@ -88,6 +101,15 @@ internal class LibraryFilter397Fixture(
         if (!owned) return
         ui.waitUntil(SCAN_MS) { !ScanSession.running.value }
         try {
+            recoveryHidden?.let { id ->
+                runBlocking {
+                    val game = LibraryShelf.every(context, LibraryBrowseScope.LOCAL_HIDDEN, null)
+                        .singleOrNull { it.gameId.toString() == id }
+                    if (game != null) assertEquals("restore only the generated game's visibility", ShelfWrite.Saved,
+                        LibraryShelf.open(context).hide(game, false))
+                }
+                recoveryHidden = null
+            }
             priorChoices?.let { (root, choices) -> runBlocking {
                 val folders = LibraryFolderSelection.open(context)
                 checkNotNull(folders.subfolders(root)).forEach {

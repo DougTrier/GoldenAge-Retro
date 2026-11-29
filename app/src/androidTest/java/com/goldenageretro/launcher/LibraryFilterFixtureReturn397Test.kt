@@ -58,7 +58,8 @@ import org.junit.runner.RunWith
  * The library is the device's own, read only, exactly as the originals used it (Root-prepared generated documents for
  * the Details and focus cases); or, with Root's `owned_fixture` authority on the owned API 37 emulator, the generated
  * ScanFixtureProvider library prepared and released by [LibraryFilter397Fixture]. The display case also needs Root's
- * `goldenageDisplayOverride` authority. Nothing here plays, favorites, hides or saves a game; the original class stays.
+ * `goldenageDisplayOverride` authority. The owned Hidden case temporarily hides and restores one generated game;
+ * personal data stays read-only. Nothing here plays, favorites or saves a game; the original class stays.
  */
 @RunWith(AndroidJUnit4::class)
 class LibraryFilterFixtureReturn397Test {
@@ -73,12 +74,12 @@ class LibraryFilterFixtureReturn397Test {
     }
 
     /** The library this case reads: Root's generated fixture when Root passed its authority, else the device's own. */
-    private fun library() {
+    private fun library(hiddenForRecovery: Boolean = false) {
         page.keepAwake()
         page.ready()
         val fixture = LibraryFilter397Fixture(ui, chrome, FIXTURE_AUTHORITY)
         releaseLibrary = fixture::release
-        fixture.prepare()
+        fixture.prepare(hiddenForRecovery)
         page.ready()
     }
 
@@ -88,7 +89,7 @@ class LibraryFilterFixtureReturn397Test {
      * All platforms then leaves the platform.
      */
     @Test fun platformAndHiddenRecoverySurviveAnExternalSettingsActivityAndAllPlatformsLeavesIt() {
-        library()
+        library(hiddenForRecovery = true)
         val platform = choosePlatformWithGames()
         val before = page.identity()
         page.leaveForSettingsAndComeBack()
