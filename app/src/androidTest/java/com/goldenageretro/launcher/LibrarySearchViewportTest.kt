@@ -75,6 +75,7 @@ class LibrarySearchViewportTest {
     private fun search() {
         val owned = GenreEditorFixture()
         fixture = owned
+        owned.publishUnified()
         ui.runOnUiThread { ui.activity.setContent {
             CompositionLocalProvider(LocalContext provides owned.context, LocalActivityResultRegistryOwner provides ui.activity) {
                 val density = LocalDensity.current

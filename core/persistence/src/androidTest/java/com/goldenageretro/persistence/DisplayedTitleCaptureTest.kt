@@ -82,6 +82,23 @@ class DisplayedTitleCaptureTest {
         }
     }
 
+    @Test fun titleAwareSelectionStillRequiresCurrentUnifiedPublication() = kotlinx.coroutines.runBlocking {
+        withBulkLibrary(1) { b ->
+            val game = b.games().first()
+            val query = LibraryGameQuery.freeze(LibraryBrowseScope.LIBRARY_VISIBLE, null, "en-US",
+                LibraryGameQuery.Order.Title).forUnified().withDisplayedTitles(emptyMap())
+            val context = query.context(UUID.nameUUIDFromBytes(query.specification.toByteArray(Charsets.UTF_8)))
+            val draft = b.selections.read(context)
+            assertEquals(LibrarySelectionResult.IdentityChanged, b.selections.edit(
+                LibrarySelectionCommand(UUID.randomUUID(), draft, LibrarySelectionAction.Select,
+                    game.gameId, game.identityLinkRevision)))
+            assertEquals(draft, b.selections.read(context))
+            assertTrue(UnifiedLibraryPublicationProgress.forStore(b.store, "en-US").publish()
+                is UnifiedLibraryPublication.Published)
+            assertEquals(1L, b.select(listOf(game), context).selectedCount)
+        }
+    }
+
     @Test fun titleIdentityIsImmutableStableAndSeparateFromHistoricalSpecifications() {
         val base = LibraryGameQuery.freeze(LibraryBrowseScope.LIBRARY_VISIBLE, null, "en-US",
             LibraryGameQuery.Order.Ranking,
