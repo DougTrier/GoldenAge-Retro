@@ -12,7 +12,7 @@
     "gradlew.bat": "59328c7a17f673b1a63040bfb380a0c749e5d6df3406f7f18641060314cd9aa1",
     "gradle/wrapper/gradle-wrapper.jar": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
     "gradle/wrapper/gradle-wrapper.properties": "c629b14195c2b627ef184fba4416f5dfce6f69c8b088230965bf3f77b8a1a7b4",
-    "gradle/verification-metadata.xml": "d38876561c6919c5156800ffad2537d6b641a025737356ab1f5bf9a16952b2cb",
+    "gradle/verification-metadata.xml": "7a82b9a82569ba560a3f4afbebbdf3fe38f7cb01e5296c4916eb2a563b45f5a7",
     "core/peer/src/test/resources/vectors/bip340/LICENSE": "e4974cd8532036eda7e540a9930fee0c020cb297d455033232606298a89adbd4",
     "core/peer/src/test/resources/vectors/bip340/test-vectors.csv": "01c8cabba63b4c9b2f44c975902990086a4fe56eee9d265b187d1e2c1d98ccfb",
     "core/peer/src/test/resources/vectors/cacophony/LICENSE": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
