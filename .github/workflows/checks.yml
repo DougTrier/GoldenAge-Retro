@@ -29,10 +29,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          git fetch -q --no-tags --depth=1 origin "${GITHUB_SHA}"
+          # Include the parents so the pull request's base is available to the style check.
+          git -c 'credential.helper=!gh auth git-credential' fetch -q --no-tags --depth=2 origin "${GITHUB_SHA}"
           git checkout -q --detach FETCH_HEAD
 
       - name: Use the runner's JDK 17 and Python
@@ -44,9 +47,9 @@ jobs:
 
       - name: Style of the lines a pull request changes
         if: github.event_name == 'pull_request'
-        run: |
-          git fetch -q --no-tags --depth=1 origin "${GITHUB_BASE_REF}"
-          python3 -B -X utf8 scripts/check_style.py --base FETCH_HEAD
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -B -X utf8 scripts/check_style.py --base "${BASE_SHA}"
 
       - name: Source checks
         run: |
