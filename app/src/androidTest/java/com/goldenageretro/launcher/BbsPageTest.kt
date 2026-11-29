@@ -1814,7 +1814,7 @@ class BbsPageTest {
         val choices = (offered as com.goldenageretro.launcher.launch.OptionsOutcome.Ready).choices
         val automatic = when (choices.reason) {
             com.goldenageretro.launcher.launch.RouteChoiceReason.Current -> choices.options.single { it.current }
-            com.goldenageretro.launcher.launch.RouteChoiceReason.SingleRoute -> choices.options.single()
+            com.goldenageretro.launcher.launch.RouteChoiceReason.SingleEmulator -> checkNotNull(choices.automaticDefault)
             else -> error("prerequisite: this test cannot change a durable emulator choice or bypass a chooser")
         }
         assertEquals("prerequisite: normal Play selects the authorized route", authority.routeId, automatic.routeId)

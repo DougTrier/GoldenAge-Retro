@@ -18,6 +18,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="launch264_changed">The choices changed. Nothing was sent. Refresh before choosing again.</string>
     <string name="launch264_installation_changed">The chosen emulator or its launch route changed. Choose again.</string>
     <string name="launch264_ask_note">Ask every time is on. Choose an emulator for this launch.</string>
-    <string name="launch264_first_choice">Choose which emulator to use. GoldenAge will remember your choice.</string>
+    <string name="launch264_first_choice">Choose the default emulator for this platform. To use it only for this game, select Just this game before confirming.</string>
+    <string name="launch_automatic_default">%1$s is the automatic default for %2$s.</string>
     <string name="launch264_identity_unavailable">Some installations could not be verified and cannot be selected. Refresh to check again.</string>
 </resources>

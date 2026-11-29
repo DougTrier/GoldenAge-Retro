@@ -28,7 +28,7 @@ class EmulatorNotes1125Test {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun onlyTheLibraryOnlyEmulatorsCarryASetupNote1125() {
-        val routes = EmulatorRoutes.ALL + EmulatorRoutes.CANDIDATES
+        val routes = EmulatorRoutes.ALL
         val noted = routes.filter { EmulatorNotes.forRoute(it.id) != null }.map { it.id }.toSet()
         assertEquals(setOf("yabasanshiro-pro.uri", "melonds.launch", "vita3k.title"), noted)
         for ((id, name) in listOf("yabasanshiro-pro.uri" to "Yaba Sanshiro", "melonds.launch" to "melonDS", "vita3k.title" to "Vita3K")) {

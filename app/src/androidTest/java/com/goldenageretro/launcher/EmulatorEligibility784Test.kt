@@ -50,7 +50,7 @@ class EmulatorEligibility784Test {
     }
 
     @Test fun debugKeepsOriginalBarePathContractWithoutTaskReset() {
-        assertTrue(EmulatorRoutes.candidatesOffered)
+        assertTrue(EmulatorRoutes.offered().any { it.id == "flycast.view" })
         val route = EmulatorRoutes.offered().single { it.id == "flycast.view" }
         val intent = checkNotNull(EmulatorRoutes.intent(route,
             "content://com.android.externalstorage.documents/tree/primary%3ADownload",

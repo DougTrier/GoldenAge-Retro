@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
     <!-- The game view's Play with action, for screen readers. %1$s: the game's name. -->
     <string name="library260_play_with_name">Play %1$s with another emulator</string>
     <!-- Beside the options (INV-148): changing a game's route is explicit and may not carry saves or controls over. -->
-    <string name="library260_play_with_change_note">Choosing a different emulator changes it for this game. Saves and controls you set up in the previous emulator may not carry over.</string>
+    <string name="library260_play_with_change_note">Saves and controls you set up in the previous emulator may not carry over.</string>
     <!-- 260 C3: the choice was saved, but Goldenage was no longer in front, so nothing was sent. %1$s: the emulator's name. -->
     <string name="library260_play_with_saved_not_sent">%1$s is now this game’s emulator. The game wasn’t sent, because Goldenage wasn’t in front when your choice was saved. Choose an emulator to play.</string>
     <!-- 260 C3, game view: a lookup found the game while another window was open; no chooser was shown over it. -->

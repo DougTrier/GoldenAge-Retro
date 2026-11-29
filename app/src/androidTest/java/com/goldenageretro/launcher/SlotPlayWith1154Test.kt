@@ -57,7 +57,7 @@ class SlotPlayWith1154Test {
         val sheet = SlotPlayWith(game, choices(mupen, retro))
         val first = sheet.token
         val review = checkNotNull(sheet.pick(first, mupen))
-        assertEquals("this game is the first scope offered", LaunchChoiceScope.Game, review.scope)
+        assertEquals("the first choice applies to the platform", LaunchChoiceScope.System, review.scope)
         sheet.show(review)
         assertNull("the earlier state's press is ignored", sheet.pick(first, retro))
         assertNull("an option that was never offered is ignored", sheet.pick(sheet.token,

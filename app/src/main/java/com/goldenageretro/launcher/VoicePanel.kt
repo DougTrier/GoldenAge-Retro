@@ -1130,7 +1130,7 @@ internal fun VoiceScreen(
             val choices = (sheet.state as? LibraryPlayWithState.Ready)?.choices ?: return@PlayWithSheet
             if (choices.options.none { it === option } || option.fingerprint == null) return@PlayWithSheet
             playWith = sheet.copy(state = LibraryPlayWithState.Review(choices, option,
-                LaunchChoiceScope.Game, choices.preferences.askEveryTime))
+                choices.initialScope, choices.preferences.askEveryTime))
         }, onConfirm = { confirmRoutes(sheet) }, onScope = { scope ->
             if (liveRoutes(sheet, input = true)) {
                 (sheet.state as? LibraryPlayWithState.Review)?.let { playWith = sheet.copy(state = it.copy(scope = scope)) }

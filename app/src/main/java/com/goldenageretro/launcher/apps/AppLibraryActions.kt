@@ -46,7 +46,7 @@ internal object GameApps {
     fun isEmulator(packageName: String): Boolean = packageName in emulators
 
     private val emulators: Set<String> by lazy {
-        (com.goldenageretro.launcher.launch.EmulatorRoutes.ALL + com.goldenageretro.launcher.launch.EmulatorRoutes.CANDIDATES)
+        com.goldenageretro.launcher.launch.EmulatorRoutes.ALL
             .map { it.packageName }.toSet()
     }
 }

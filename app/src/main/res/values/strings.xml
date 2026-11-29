@@ -590,7 +590,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="voice_choose_or_again">Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words</string>
     <string name="launch_no_emulator">No usable supported emulator for %1$s was found on this device.</string>
     <string name="launch398_switch_downloads">Eden official downloads</string>
-    <string name="launch398_switch_guidance">Eden publishes an Android Switch emulator. GoldenAge has not yet qualified direct launch with Eden; installing it alone does not guarantee Play support. Review its requirements and setup on the official website.</string>
+    <string name="launch398_switch_guidance">GoldenAge can open compatible Switch games in Eden. Install and set up Eden, then return to the Library and choose Play. See the official website for its requirements.</string>
     <string name="launch398_browser_refused">Android could not open the official website. Nothing was downloaded or installed.</string>
     <string name="launch_not_in_library">This game is no longer in your library. Scan your folders to update it.</string>
     <string name="launch_folder_unavailable">This game\'s folder is not available right now. Reconnect it in Library.</string>

@@ -1261,7 +1261,7 @@ internal fun LibraryBrowser(theme: Theme,
             else -> return
         }
         sheet.job?.cancel()
-        sheet.begin(LibraryPlayWithState.Review(choices, option, LaunchChoiceScope.Game, choices.preferences.askEveryTime))
+        sheet.begin(LibraryPlayWithState.Review(choices, option, choices.initialScope, choices.preferences.askEveryTime))
     }
     fun editPlayWith(sheet: LibraryPlayWithSheet, rendered: Any, scope: LaunchChoiceScope? = null) {
         if (!livePlayWith(sheet) || !sheet.inFront()) return

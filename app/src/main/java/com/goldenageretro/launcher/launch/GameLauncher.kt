@@ -76,7 +76,7 @@ internal sealed interface OptionsOutcome {
 
 /** One emulator a game can be played with: its route, its name as installed, and whether it is the game's current one. */
 internal data class RouteOption(val routeId: String, val label: String, val current: Boolean, val fingerprint: String? = null,
-    val recommended: Boolean = false)
+    val recommended: Boolean = false, val packageName: String = routeId)
 
 /** A game to launch: its stable identity and system, captured when it was chosen. */
 internal data class LaunchTarget(val gameId: String, val platformId: String)
@@ -530,7 +530,7 @@ internal class GameLauncher(
                 ?: return stop(LaunchOutcome.NeedsChoice(choices))
         } else when (choices.reason) {
             RouteChoiceReason.Current -> choices.options.singleOrNull { it.current }
-            RouteChoiceReason.SingleRoute -> choices.options.single()
+            RouteChoiceReason.SingleEmulator -> choices.automaticDefault
             else -> return stop(LaunchOutcome.NeedsChoice(choices))
         } ?: return stop(LaunchOutcome.NeedsChoice(choices))
         if (option.fingerprint == null) return stop(LaunchOutcome.NeedsChoice(choices))
@@ -757,7 +757,8 @@ internal class GameLauncher(
             }
             val core = (route.handoff as? Handoff.RetroArchCore)?.core
             RouteOption(route.id, label(route.packageName) + (core?.let { " · $it" } ?: ""),
-                desired.routeId == route.id && desired.routeFingerprint == proof.fingerprint, proof.fingerprint)
+                desired.routeId == route.id && desired.routeFingerprint == proof.fingerprint, proof.fingerprint,
+                packageName = route.packageName)
         }
         val reason = when {
             desired.routeId != null && (cannotOpen + refusesThisFile).any { it.id == desired.routeId } ->
@@ -766,7 +767,7 @@ internal class GameLauncher(
             desired.routeId != null && options.none { it.current } -> RouteChoiceReason.InstallationChanged
             snapshot.askEveryTime -> RouteChoiceReason.AskEveryTime
             desired.routeId != null -> RouteChoiceReason.Current
-            options.size == 1 -> RouteChoiceReason.SingleRoute
+            automaticEmulatorDefault(options) != null -> RouteChoiceReason.SingleEmulator
             else -> RouteChoiceReason.Unchosen
         }
         val refusal = extension?.let { type ->

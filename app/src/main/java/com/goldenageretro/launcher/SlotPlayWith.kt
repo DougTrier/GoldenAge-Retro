@@ -70,7 +70,7 @@ internal class SlotPlayWith(val game: ReelGame, choices: RouteChoices) {
             else -> return null
         }
         if (choices.options.none { it === option } || option.fingerprint == null) return null
-        return LibraryPlayWithState.Review(choices, option, LaunchChoiceScope.Game, choices.preferences.askEveryTime)
+        return LibraryPlayWithState.Review(choices, option, choices.initialScope, choices.preferences.askEveryTime)
     }
 }
 

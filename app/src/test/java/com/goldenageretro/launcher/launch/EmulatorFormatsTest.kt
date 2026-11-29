@@ -70,7 +70,9 @@ class EmulatorFormatsTest {
         val standalone = EmulatorRoutes.ALL.filter { it.handoff !is Handoff.RetroArchCore }
         assertEquals(setOf("org.ppsspp.ppsspp", "com.dsemu.drastic", "org.mupen64plusae.v3.fzurita", "org.yuzu.yuzu_emu",
             "com.github.stenzek.duckstation", "com.armsx2", "io.recompiled.redream", "com.flycast.emulator",
-            "org.dolphinemu.dolphinemu", "org.dolphinemu.handheld"), standalone.map { it.packageName }.toSet())
+            "org.dolphinemu.dolphinemu", "org.dolphinemu.handheld", "app.gamenative", "org.azahar_emu.azahar",
+            "me.magnum.melonds", "org.vita3k.emulator", "org.devmiyax.yabasanshioro2.pro", "dev.eden.eden_emulator",
+            "com.izzy2lost.x1box", "org.citra.emu"), standalone.map { it.packageName }.toSet())
         assertEquals("one standalone route per package", standalone.size, standalone.map { it.packageName }.distinct().size)
         assertEquals("route IDs are unique", EmulatorRoutes.ALL.size, EmulatorRoutes.ALL.map { it.id }.distinct().size)
     }

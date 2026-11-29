@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,7 +89,7 @@ internal object StillOpenNotice {
         else context.getString(R.string.still_open_in, shown.emulator)
 }
 
-/** The notice itself: Close it opens Android's Force stop for the emulator; Leave it running closes the notice. */
+/** The player can resume through Recent apps, stay in the library, or open Android's app info. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StillOpenDialog(theme: Theme, shown: StillOpenNotice.Shown, onDone: () -> Unit) {
@@ -95,16 +97,17 @@ internal fun StillOpenDialog(theme: Theme, shown: StillOpenNotice.Shown, onDone:
     val first = remember(shown) { FocusRequester() }
     CompanionDialog(onDismissRequest = onDone) {
         Column(Modifier.widthIn(max = (theme.metric(MetricRole.ACTION) * NOTICE_WIDTH_ACTIONS).dp).fillMaxWidth()
-            .padding(theme.metric(MetricRole.GAP).dp).themedSurface(theme).padding(theme.metric(MetricRole.GAP).dp),
+            .padding(theme.metric(MetricRole.GAP).dp).themedSurface(theme)
+            .verticalScroll(rememberScrollState()).padding(theme.metric(MetricRole.GAP).dp),
             verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
             Copy(StillOpenNotice.line(context, shown), theme, MetricRole.HEAD, ColorRole.ACCENT)
             Copy(stringResource(com.goldenageretro.launcher.R.string.still_open_save_first), theme, MetricRole.CAPTION, ColorRole.MUTED)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
-                Action(stringResource(R.string.still_open_close), theme, Modifier.focusRequester(first), primary = true) {
+                Action(stringResource(R.string.still_open_leave), theme, Modifier.focusRequester(first), primary = true) { onDone() }
+                Action(stringResource(R.string.still_open_close), theme) {
                     StillOpenNotice.openForceStop(context, shown.emulatorPackage)
                     onDone()
                 }
-                Action(stringResource(R.string.still_open_leave), theme) { onDone() }
             }
         }
     }
