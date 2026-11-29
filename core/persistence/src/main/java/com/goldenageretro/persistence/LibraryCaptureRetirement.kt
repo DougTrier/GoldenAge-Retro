@@ -60,16 +60,21 @@ internal object LibraryCaptureRetirement {
             LibrarySelectionContext(contextId, specification).encoded()
             var effectiveQuery = false
             if (version >= 5) {
-                check(specification.startsWith("library-game-query5:"))
-                val encoded = specification.removePrefix("library-game-query5:")
+                val queryVersion = when {
+                    specification.startsWith("library-game-query5:") -> 5
+                    specification.startsWith("library-game-query6:") -> 6
+                    else -> error("Unknown unified query specification")
+                }
+                val encoded = specification.removePrefix("library-game-query$queryVersion:")
                 val wrapped = Base64.getDecoder().decode(encoded)
                 check(Base64.getEncoder().encodeToString(wrapped) == encoded)
                 DataInputStream(ByteArrayInputStream(wrapped)).use { descriptor ->
-                    check(descriptor.readInt() == 5)
+                    check(descriptor.readInt() == queryVersion)
                     val legacy = descriptor.readUTF()
                     check((1..4).any { legacy.startsWith("library-game-query$it:") })
                     effectiveQuery = legacy.startsWith("library-game-query4:")
                     LibrarySelectionContext(contextId, legacy).encoded()
+                    if (queryVersion == 6) check(digestPattern.matches(descriptor.readUTF()))
                     check(descriptor.available() == 0)
                 }
             }

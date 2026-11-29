@@ -23,7 +23,8 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
     val localeTag: String, val collationVersion: String, val order: Order, private val parsed: SearchQuery?,
     val collection: LibraryCollectionSelector?, val specification: String, val genres: LibraryGenreAuthority?,
     val effectiveGenres: LibraryEffectiveGenreAuthority? = null, val unified: Boolean = false,
-    internal val displayedTitles: Map<String, String> = emptyMap()) {
+    internal val displayedTitles: Map<String, String> = emptyMap(),
+    private val sourceSpecification: String = specification) {
     /** Ordering identifies the displayed query even though capture enumerates membership by UUID. */
     enum class Order { Title, Ranking }
 
@@ -49,25 +50,42 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
             hidden = hidden, alternateTitles = listOfNotNull(displayedTitles[id.toString()])),
             includeHidden = true, key = SearchMatcher.titleKey(title.orEmpty())) > 0
 
-    /** File-backed labels are read by the app. Keep their immutable snapshot with this live selection owner. */
-    fun withDisplayedTitles(titles: Map<String, String>): LibraryGameQuery =
-        LibraryGameQuery(scope, filter, localeTag, collationVersion, order, parsed, collection,
-            specification, genres, effectiveGenres, unified, Collections.unmodifiableMap(HashMap(titles)))
+    /** A title edit changes search membership, so it must also change the durable selection's identity. */
+    fun withDisplayedTitles(titles: Map<String, String>): LibraryGameQuery {
+        require(unified)
+        val frozen = LibraryDisplayedTitles.freeze(titles)
+        val wrapped = unifiedSpecification(sourceSpecification, frozen)
+        return LibraryGameQuery(scope, filter, localeTag, collationVersion, order, parsed, collection,
+            wrapped, genres, effectiveGenres, unified = true, displayedTitles = frozen,
+            sourceSpecification = sourceSpecification)
+    }
 
     /** New membership domain; historical query1–4 bytes and their retained drafts remain untouched. */
     fun forUnified(): LibraryGameQuery {
         if (unified) return this
-        val bytes = ByteArrayOutputStream().also { buffer -> DataOutputStream(buffer).use { output ->
-            output.writeInt(5)
-            output.writeUTF(specification)
-        } }.toByteArray()
-        val wrapped = "library-game-query5:" + Base64.getEncoder().encodeToString(bytes)
-        LibrarySelectionContext(UUID(0, 0), wrapped).encoded()
+        val wrapped = unifiedSpecification(specification)
         return LibraryGameQuery(scope, filter, localeTag, collationVersion, order, parsed, collection,
-            wrapped, genres, effectiveGenres, unified = true, displayedTitles = displayedTitles)
+            wrapped, genres, effectiveGenres, unified = true, displayedTitles = displayedTitles,
+            sourceSpecification = specification)
     }
 
     companion object {
+        internal fun isUnifiedSpecification(value: String): Boolean =
+            value.startsWith("library-game-query5:") || value.startsWith("library-game-query6:")
+
+        /** Historical callers retain query5. Every title-aware snapshot, including empty, has its own query6. */
+        private fun unifiedSpecification(source: String, titles: Map<String, String>? = null): String {
+            val version = if (titles == null) 5 else 6
+            val bytes = ByteArrayOutputStream().also { buffer -> DataOutputStream(buffer).use { output ->
+                output.writeInt(version)
+                output.writeUTF(source)
+                if (titles != null) output.writeUTF(LibraryDisplayedTitles.fingerprint(titles))
+            } }.toByteArray()
+            return ("library-game-query$version:" + Base64.getEncoder().encodeToString(bytes)).also {
+                LibrarySelectionContext(UUID(0, 0), it).encoded()
+            }
+        }
+
         /**
          * Freeze the query already interpreted against the complete displayed Library input. Re-parsing words per
          * page would change the strong-title policy. Supplying [genres] binds the new genre-aware route to that

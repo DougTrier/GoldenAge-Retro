@@ -9,6 +9,7 @@
 
 package com.goldenageretro.persistence
 
+import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,7 +45,63 @@ class DisplayedTitleCaptureTest {
                 LibraryCaptureMode.AllMatches, shown)
             val snapshot = b.sealed(command)
             assertEquals(listOf(games[0].gameId), b.targets(snapshot).map { it.gameId })
+            assertEquals(games[0].gameId, b.captures.previews(snapshot).games.single().preview?.gameId)
+            b.store.assetTransaction {
+                assertTrue(LibraryCaptureRows.permitsForwardTargets(this, snapshot.operationId))
+            }
+            val history = b.captures.history(snapshot.context) as LibraryCaptureHistoryRead.Ready
+            val retire = LibraryCaptureRetireCommand(UUID.randomUUID(), snapshot, history.authority)
+            assertEquals(LibraryCaptureRetireResult.Retired(snapshot.operationId), b.captures.retire(retire))
+            assertEquals(LibraryCaptureResult.Retired(command.operationId), b.captures.capture(command))
         }
+    }
+
+    @Test fun aTitleChangeDoesNotInheritSelectionsFromThePreviousSearch() = kotlinx.coroutines.runBlocking {
+        withBulkLibrary(1) { b ->
+            val games = b.games()
+            assertTrue(UnifiedLibraryPublicationProgress.forStore(b.store, "en-US").publish()
+                is UnifiedLibraryPublication.Published)
+            val base = LibraryGameQuery.freeze(LibraryBrowseScope.LIBRARY_VISIBLE, null, "en-US",
+                LibraryGameQuery.Order.Ranking,
+                SearchQuery(SearchIntent.Find, "astral courier", emptySet(), emptySet(), "")).forUnified()
+            val before = base.withDisplayedTitles(mapOf(games[0].gameId.toString() to "Astral Courier"))
+            val after = base.withDisplayedTitles(mapOf(games[1].gameId.toString() to "Astral Courier"))
+            fun context(query: LibraryGameQuery) = query.context(
+                UUID.nameUUIDFromBytes(query.specification.toByteArray(Charsets.UTF_8)))
+            val selected = b.select(listOf(games[0]), context(before))
+            assertEquals(1L, selected.selectedCount)
+            assertNotEquals(before.specification, after.specification)
+            assertEquals(0L, b.selections.read(context(after)).selectedCount)
+            assertEquals(1L, b.selections.read(context(before)).selectedCount)
+            val historical = b.select(listOf(games[0]), context(base))
+            assertEquals(1L, historical.selectedCount)
+            assertEquals(0L,
+                b.selections.read(context(base.withDisplayedTitles(emptyMap()))).selectedCount)
+            assertFalse(after.matchesPreview(games[0].gameId, "abc123.zip", "nes", false))
+            assertTrue(after.matchesPreview(games[1].gameId, "abc123.zip", "nes", false))
+        }
+    }
+
+    @Test fun titleIdentityIsImmutableStableAndSeparateFromHistoricalSpecifications() {
+        val base = LibraryGameQuery.freeze(LibraryBrowseScope.LIBRARY_VISIBLE, null, "en-US",
+            LibraryGameQuery.Order.Ranking,
+            SearchQuery(SearchIntent.Find, "astral courier", emptySet(), emptySet(), "")).forUnified()
+        val titles = linkedMapOf("first" to "Astral Courier", "second" to "Other Title")
+        val frozen = base.withDisplayedTitles(titles)
+        assertEquals(frozen.specification,
+            base.withDisplayedTitles(titles.entries.reversed().associate { it.toPair() }).specification)
+        titles["first"] = "Edited Title"
+        assertEquals("Astral Courier", frozen.displayedTitles["first"])
+        assertNotEquals(frozen.specification, frozen.withDisplayedTitles(titles).specification)
+        val empty = frozen.withDisplayedTitles(emptyMap())
+        assertNotEquals(base.specification, empty.specification)
+        assertNotEquals(frozen.specification, empty.specification)
+        assertEquals(base.withDisplayedTitles(emptyMap()).specification, empty.specification)
+        assertTrue(base.specification.startsWith("library-game-query5:"))
+        assertEquals(base.specification, base.forUnified().specification)
+        assertEquals(frozen.specification, frozen.withDisplayedTitles(frozen.displayedTitles).specification)
+        val many = (1..10_000).associate { UUID(0, it.toLong()).toString() to "Astral Courier $it" }
+        assertTrue(base.withDisplayedTitles(many).specification.length < 4096)
     }
 
 }

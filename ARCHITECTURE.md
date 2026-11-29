@@ -56,11 +56,15 @@ file's system from the platform table (`docs/critical/PLATFORM-TABLE.md`, mirror
 publishes the result to the database in one step, so the Library never shows half a scan. Background hashing then
 records each file's content fingerprint.
 
-**Browsing.** The Library reads indexed, versioned pages of canonical local and imported-provider games. ROM
-filename matching remains intact; typed Android-game search uses the same admitted Library pool. Selection and
+**Browsing.** The Library reads indexed, versioned pages of canonical local and imported-provider games. Search
+matches card titles and original filenames; typed Android-game search uses the same admitted Library pool. Search
+preparation and matching live in `LibrarySearchSession`, while `LibraryGridRestore` handles restoring a saved card
+through paged results. The browser retains authority over input, focus, source changes and publishing results. Selection and
 bulk Favorites bind the actual displayed scope, counts and source pin. A stale view is refused until a real reread
 completes; the writer does not replace that displayed authority with a fetched-latest pin. The versioned internal
 capture format preserves old jobs and receipts while carrying the complete unified-view proof for new captures.
+An immutable snapshot of displayed titles also identifies searched selection drafts, so a title edit cannot reuse
+the previous search's draft under changed membership.
 
 **Launching.** Play checks that the chosen emulator is installed and can take the game, then hands Android an intent
 for exactly that emulator. Goldenage records that it sent the game, never that the game is running; returning to the

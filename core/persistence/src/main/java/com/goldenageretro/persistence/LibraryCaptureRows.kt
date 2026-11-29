@@ -258,7 +258,7 @@ internal object LibraryCaptureRows {
     suspend fun permitsForwardTargets(db: PooledConnection, id: UUID): Boolean {
         val row = read(db, id) ?: return false
         return row.snapshot.state == LibraryCaptureState.Ready &&
-            (!row.snapshot.context.specification.startsWith("library-game-query5:") ||
+            (!LibraryGameQuery.isUnifiedSpecification(row.snapshot.context.specification) ||
                 LibraryCaptureRetirement.permitsForwardTargets(row.identity))
     }
 

@@ -183,7 +183,7 @@ internal object LibrarySelectionRows {
         val provider = db.usePrepared("SELECT kind FROM game_identity WHERE gameId=?") {
             it.bindText(1, id.toString()); check(it.step()); it.getText(0) == "provider_library"
         }
-        return !provider && !command.expected.context.specification.startsWith("library-game-query5:") ||
+        return !provider && !LibraryGameQuery.isUnifiedSpecification(command.expected.context.specification) ||
             UnifiedLibraryGameAdmission.published(db, meta, id)
     }
 

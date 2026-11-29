@@ -26,7 +26,7 @@ internal object LibraryCapturedPreviews {
     suspend fun page(db: PooledConnection, meta: StoreMeta, snapshot: LibraryCapturedSnapshot,
         after: LibraryCaptureCursor?): LibraryCapturedPreviewPage {
         val captured = LibraryCaptureRows.page(db, meta, snapshot, after)
-        if (snapshot.context.specification.startsWith("library-game-query5:")) {
+        if (LibraryGameQuery.isUnifiedSpecification(snapshot.context.specification)) {
             val pin = unifiedPin(db, meta)
             return LibraryCapturedPreviewPage(snapshot, captured.targets.map { target ->
                 LibraryCapturedPreview(target, if (target.eligibleAtCapture) LibraryUnifiedCapture.preview(db, meta,

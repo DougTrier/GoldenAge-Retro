@@ -446,13 +446,7 @@ internal class LibraryPreviewMembership private constructor(private val links: M
                 hash.update(field.array())
             }
             // Bind card-title observations as well as exact membership for this capture.
-            for ((id, title) in displayed.displayedTitles.toSortedMap()) {
-                for (value in listOf(id, title)) {
-                    val bytes = value.toByteArray(Charsets.UTF_8)
-                    hash.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
-                    hash.update(bytes)
-                }
-            }
+            LibraryDisplayedTitles.update(hash, displayed.displayedTitles)
             return LibraryPreviewMembership(Collections.unmodifiableMap(links),
                 hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }, query.specification)
         }

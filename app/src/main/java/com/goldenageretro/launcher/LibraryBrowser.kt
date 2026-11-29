@@ -607,19 +607,11 @@ internal fun LibraryBrowser(theme: Theme,
         }
         // The interpretation and matching are a separate charged operation, begun only after the pool is in hand. A full
         // background budget ends as Unavailable below, never as "Nothing matches".
-        val matches = pool?.let { search -> resultOrNull { LibraryBackgroundWork.run { withContext(Dispatchers.Default) {
-            val parsed = search.interpret(sought.words)
-            val effective = if (parsed.genreIds.isEmpty()) search.input else withContext(Dispatchers.IO) {
-                checkNotNull(LibraryEffectiveGenreSearchInput.refreshOffline(context, search.input, parsed))
-            }
-            effective.match(parsed)
-        } } } }
-        val usesGenreWords = matches != null && matches.parsed.genreIds.isNotEmpty()
-        val needsGenreMatch = GenreRefreshPolicy.requiresGenreAuthorityMatch(usesGenreWords)
-        val currentGenres = if (pool == null || !needsGenreMatch) null else resultOrNull { LibraryBackgroundWork.run {
-            withContext(Dispatchers.IO) { checkNotNull(LibraryEffectiveGenreSearchInput.authority(context)) }
-        } }
-        val verifiedGenres = pool != null && (!needsGenreMatch || currentGenres == pool.authority)
+        val evaluation = pool?.evaluate(context, sought.words)
+        val matches = evaluation?.matches
+        val needsGenreMatch = evaluation?.needsGenreMatch == true
+        val currentGenres = evaluation?.currentGenres
+        val verifiedGenres = evaluation?.verifiedGenres == true
         // Ownership is checked again after the wait and the computation, before anything is published.
         ensureActive()
         if (filterTurn != turn) return@produceState
@@ -1763,35 +1755,12 @@ internal fun LibraryBrowser(theme: Theme,
             // card is first laid out: by this restore's scroll, or already in view when the grid's own saved position
             // came back with the data (recreation), never only by a recomposition racing the focus request.
             anchorFocusKey = focus
-            var target = -1
-            while (true) {
-                // This source's real data, laid out with its current keys, while the page is started with its window.
-                val laid = snapshotFlow {
-                    if (!owns()) false
-                    else if (anchorReady && inFront() && currentCards.isNotEmpty() &&
-                        grid.layoutInfo.totalItemsCount >= cardsLead + currentCards.size) true
-                    else null
-                }.first { it != null }
-                if (laid != true) return@LaunchedEffect
-                val position = currentCards.indexOfFirst { it.gameId.toString() == key }
-                target = LibraryGridAnchor.restoreIndex(key, position, cardsLead)
-                if (target >= 0) break
-                // A browse anchor past the pages read so far: the existing paging reads on, bounded by the saved index. A
-                // game gone, hidden or out of this source falls back to what is shown, never a guessed place.
-                val shown = currentCards.size
-                if (!LibraryGridAnchor.readsOn(anchorBrowse, pages.next != null, pages.failed, shown, bound)) {
-                    return@LaunchedEffect
-                }
-                grid.scrollToItem(cardsLead + shown - 1)
-                val more = snapshotFlow {
-                    if (!owns()) false
-                    else if (pages.failed || (!pages.loading && (currentCards.size > shown || pages.next == null))) true
-                    else null
-                }.first { it != null }
-                if (more != true) return@LaunchedEffect
-            }
-            if (!owns() || !inFront()) return@LaunchedEffect
-            grid.scrollToItem(target, offset)
+            val restored = restoreLibraryGrid(key, bound, offset, grid,
+                read = {
+                    LibraryGridRestoreView(currentCards, cardsLead, anchorReady, anchorBrowse,
+                        pages.next != null, pages.loading, pages.failed)
+                }, owns = ::owns, inFront = ::inFront)
+            if (!restored) return@LaunchedEffect
             // The exact focused card, through the shared [returnFocus] and its window, placement, frame and screen-reader
             // rechecks (260 C3), under the authority live now. This restore owns the page's initial focus, so the turn is
             // the page's explicit key and pointer input only: an earlier initial focus (the shell's first-entry steer
@@ -3156,18 +3125,6 @@ private class MenuView(val id: String, val reload: Int, val exclusions: Set<Stri
     val choice: PlatformLibraryView, val proof: LibraryCollectionScopeProof?)
 
 
-/** The same scoped input for game matching and platform metadata; current exclusions are read inside its fence. */
-private suspend fun readSearchView(context: Context, choice: PlatformLibraryView): LibraryEffectiveGenreSearchInput.UnifiedReady =
-    withContext(Dispatchers.IO) {
-        LibraryEffectiveGenreSearchInput.readUnified(context, choice.scope, choice.filter, choice.collection,
-            includeOffline = false)
-            ?.let { input ->
-                val titles = GameArt.shared(context).searchTitles(input.games.map { it.gameId.toString() })
-                input.withDisplayedTitles(titles)
-            }
-            ?: error("Scoped Library search unavailable")
-    }
-
 /** All visible games, the one view null stands for (254 R1). */
 private val ALL_VIEW = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, null, null)
 private val FAVORITES_VIEW = PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, null)
@@ -3201,21 +3158,6 @@ private suspend fun readView(context: Context, menu: MenuView, excluded: Set<Str
 
 internal object PlayBlock {
     fun reason(platformId: String?): Int? = if (platformId.isNullOrBlank()) R.string.launch_needs_system else null
-}
-
-/** One view's games prepared for search, matched with the same search as voice and typing everywhere (INV-166). */
-private class ShelfSearch(val input: LibraryEffectiveGenreSearchInput.UnifiedReady, val traceId: Long) {
-    private val games = input.games
-    val authority: LibraryEffectiveGenreAuthority get() = input.authority
-    /** True when the scope searched holds no games at all. */
-    val empty: Boolean get() = games.isEmpty()
-    /** The JUMP keys that start at least one game's name: A to Z by the Library's one rule (INV-421), # for the rest. */
-    val initials: Set<String> = jumpKeys(games.map { it.title })
-
-    /** True when [words] name a game here strongly, by the search's own strong-title policy (baseline 248 C1). */
-    fun strongTitle(words: String): Boolean = input.strongTitle(words)
-
-    fun interpret(words: String): com.goldenageretro.persistence.SearchQuery = input.interpret(words)
 }
 
 /** The line a talk outcome shows over the cards, or null while idle, listening or when words were heard. */
