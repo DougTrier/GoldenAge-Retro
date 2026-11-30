@@ -69,7 +69,8 @@ class MaximumTextMainQaTest {
 
     @Before fun bindPrivateLook() {
         assertEquals("com.goldenageretro.launcher.themeproof", context.packageName)
-        assertEquals("GoldenAge Retro Theme Test", context.applicationInfo.loadLabel(context.packageManager).toString())
+        assertEquals("THEME TEST - GoldenAge Retro",
+            context.applicationInfo.loadLabel(context.packageManager).toString())
         assertEquals("operator", InstrumentationRegistry.getArguments().getString("maximumTextQa-mode"))
         val nonce = InstrumentationRegistry.getArguments().getString("maximumTextQa-capture").orEmpty()
         require(nonce.matches(Regex("[0-9a-f]{32}")))

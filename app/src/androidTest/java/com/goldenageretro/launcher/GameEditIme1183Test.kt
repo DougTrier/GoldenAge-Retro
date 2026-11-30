@@ -51,7 +51,7 @@ class GameEditIme1183Test {
     @Before fun admitOwnedComponent() {
         assertEquals("operator", arguments.getString("editImeQa-mode"))
         assertEquals("com.goldenageretro.launcher.themeproof", app.packageName)
-        assertEquals("GoldenAge Retro Theme Test", app.applicationInfo.loadLabel(app.packageManager).toString())
+        assertEquals("THEME TEST - GoldenAge Retro", app.applicationInfo.loadLabel(app.packageManager).toString())
         assertEquals(30, Build.VERSION.SDK_INT)
         assertEquals("ranchu", Build.HARDWARE)
         assertEquals(1.0f.toRawBits(), app.resources.configuration.fontScale.toRawBits())

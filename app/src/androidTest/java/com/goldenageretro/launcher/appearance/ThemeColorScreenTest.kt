@@ -84,7 +84,7 @@ class ThemeColorScreenTest {
     @Before fun ownLook() {
         priorPictureRoot = AppearancePictures.testRoot
         assertEquals("com.goldenageretro.launcher.themeproof", ui.activity.packageName)
-        assertEquals("GoldenAge Retro Theme Test",
+        assertEquals("THEME TEST - GoldenAge Retro",
             ui.activity.packageManager.getApplicationLabel(ui.activity.applicationInfo).toString())
         root = File(ui.activity.cacheDir, "color-screen-" + UUID.randomUUID()).apply { check(mkdir()) }
         File(root, "appearance.json").apply {

@@ -77,8 +77,11 @@ A reproducible-build comparison must bind the actual inputs, variant and tools. 
 - **The commit.**
 - **The variant.** `assembleDebug` and `assembleRelease` build different apps.
 - **The debug suffix**, for a debug build: `.debug` unless `-Pgoldenage.debugSuffix=.proof` is given (`.proof` is the
-  separate copy the device tests install). The `.debug` build is labelled "Goldenage Retro DEV" through a generated
-  resource value (`resValue`) in `app/build.gradle.kts`, so it is never mistaken for the release app.
+  separate copy the device tests install). Generated resource values (`resValue`) in `app/build.gradle.kts`
+  distinguish every development copy: `DEV - GoldenAge Retro`, `AUDIT - GoldenAge Retro`,
+  `THEME TEST - GoldenAge Retro`, and `PROFILE TEST - GoldenAge Retro`. The purpose comes first so it remains
+  visible when a launcher shortens the name. Instrumentation APKs identify the runner before the brand,
+  for example `AUDIT RUNNER - GoldenAge Retro`.
 - **The update feed.** `goldenage.updateFeed` is compiled into the app: the project's own releases from
   `gradle.properties` unless a command-line `-P` value replaces it; an empty value leaves the update feature out.
 - **The optional keys** under [Local settings](#local-settings): present or absent alike, with the same values.
@@ -104,7 +107,11 @@ python scripts/check_personal_info.py --tree --drive-paths   # no personal infor
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the rest.
 
-The additional bounded debug suffix .themeproof isolates the live theme editor qualification app from both the daily .debug app and an existing .proof app. Select it with -Pgoldenage.debugSuffix=.themeproof. Its launcher label is GoldenAge Retro Theme Test. This changes only the isolated debug package and launcher label; release identity, normal branding and signing are unchanged. Its static debug-only resource overlay keeps the release manifest free of custom placeholders. `.odinprofile` is also accepted: it installs a separate debug package (`com.goldenageretro.launcher.odinprofile`) with the normal app label and resources, and nothing else in the repository selects it. Other arbitrary suffixes remain refused.
+The bounded debug suffix `.themeproof` isolates the live theme editor qualification app from both the daily `.debug`
+app and an existing `.proof` app. Select it with `-Pgoldenage.debugSuffix=.themeproof`.
+`.odinprofile` is also accepted for the separate profile-test package (`com.goldenageretro.launcher.odinprofile`).
+These choices affect only development identities and labels. The release identity, label and signing stay unchanged;
+the test-runner label placeholder is used only by the instrumentation manifest. Other arbitrary suffixes remain refused.
 
 For maintainer acceptance in a new owned checkout, use the admitted build environment and
 `:app:verifyReleaseSurface` (which assembles the release and checks its manifest/package/SBOM) before the complete host gate. The packaged-native comparison requires both the release APK and `app/build/sbom/release-native-libraries.tsv`; a skipped prerequisite blocks acceptance. Keep all generated packages and provenance outside Git.

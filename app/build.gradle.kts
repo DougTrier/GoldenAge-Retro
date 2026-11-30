@@ -113,18 +113,25 @@ android {
         }
         buildConfigField("String", "UPDATE_FEED", "\"$updateFeed\"")
     }
-    // Explicit test identities preserve the daily app; only the editor copy gets its own resource label.
+    // Put the purpose first: launchers may truncate the end of an app's name.
+    // Every development identity stays distinguishable from the daily release app.
+    val debugLabels = mapOf(
+        ".debug" to "DEV - GoldenAge Retro",
+        ".proof" to "AUDIT - GoldenAge Retro",
+        ".themeproof" to "THEME TEST - GoldenAge Retro",
+        ".odinprofile" to "PROFILE TEST - GoldenAge Retro",
+    )
     val debugSuffix = providers.gradleProperty("goldenage.debugSuffix").orNull ?: ".debug"
-    require(debugSuffix in setOf(".debug", ".proof", ".themeproof", ".odinprofile")) {
-        "goldenage.debugSuffix must be .debug, .proof or .themeproof"
+    require(debugSuffix in debugLabels) {
+        "goldenage.debugSuffix must be .debug, .proof, .themeproof or .odinprofile"
     }
+    val debugPurpose = debugLabels.getValue(debugSuffix).substringBefore(" - ")
     buildTypes {
         debug {
             applicationIdSuffix = debugSuffix
             isPseudoLocalesEnabled = true
-            // The everyday developer build is labelled "Goldenage Retro DEV" so it is never mistaken for the release
-            // app (Doug, 2026-11-25). A generated value, so no production source set is redirected.
-            if (debugSuffix == ".debug") resValue("string", "app_name", "Goldenage Retro DEV")
+            resValue("string", "app_name", debugLabels.getValue(debugSuffix))
+            manifestPlaceholders["goldenageTestLabel"] = "$debugPurpose RUNNER - GoldenAge Retro"
         }
         release {
             isMinifyEnabled = true
@@ -132,7 +139,6 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    if (debugSuffix == ".themeproof") sourceSets.getByName("debug").res.srcDir("src/themeproof/res")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

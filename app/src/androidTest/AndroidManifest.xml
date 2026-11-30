@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Test APK only: a DocumentsUI root the app is granted through the real system picker (IMPLEMENTATION-BASELINE-41). -->
-    <application>
+    <application android:label="${goldenageTestLabel}">
         <!-- 824: inert framework-only icon pack in the owned test APK; resource lookup never launches it. -->
         <activity android:name="android.app.Activity" android:exported="true" android:label="Owned icon pack824">
             <intent-filter>

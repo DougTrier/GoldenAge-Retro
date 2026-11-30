@@ -51,7 +51,7 @@ class LibraryVisualQaTest {
 
     @Before fun requireOwnedVisualSlot() {
         assertEquals("prerequisite: exact slot", "com.goldenageretro.launcher.themeproof", context.packageName)
-        assertEquals("prerequisite: exact label", "GoldenAge Retro Theme Test",
+        assertEquals("prerequisite: exact label", "THEME TEST - GoldenAge Retro",
             context.applicationInfo.loadLabel(context.packageManager).toString())
         assertEquals("prerequisite: explicit operator", "operator", arguments.getString("libraryVisualQa-mode"))
         assertEquals("prerequisite: disposable VM", "ranchu", Build.HARDWARE)
