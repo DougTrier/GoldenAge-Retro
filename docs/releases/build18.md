@@ -12,6 +12,8 @@ Local connection-recovery candidate. The [published release page](v1.33.0.0.md) 
 
 The connection changes passed 959 unique host tests, including nine explicitly enabled TLS-provider cases. Two regression tests failed on the original transport code and passed with the repairs. The original incident's precise transient trigger could not be established from the retained release logs.
 
-A local signed build 18 candidate is being prepared for in-place installation and idle/reconnection checks on AYN Thor, Retroid Pocket Flip 2 and Odin Lite. These build-specific hardware checks remain pending. Earlier device observations retain their original build attribution and do not qualify this candidate.
+A production-signed local build 18 candidate was installed in place on AYN Thor, Retroid Pocket Flip 2 and Odin Lite. The installed APK matched the signed artifact on every device; About identified build 18, original installation timestamps were retained, and the saved Library totals were preserved. Debug/release lint, the release-surface checks and 2,604 Android/core host cases passed; 23 environment-dependent cases were skipped and are not counted as passes.
+
+Hardware qualification failed on December 1, 2026. Initial three-way chat passed, but Odin's idle call ended within the first two minutes of the planned 45-minute interval, with about 55 minutes of permission remaining and its app still running in the foreground. Flip 2 subsequently ended its idle call as well. Both callers could redial the saved Thor entry without restarting an app, and fresh three-way messages were verified. The precise transport failure remains unresolved; these observations do not establish that either repaired defect caused the original incident. This candidate is not qualified for release, and the full idle interval and post-idle delivery check have not passed.
 
 No publication, website update or release promotion is implied by these source notes.
