@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   The backoff is reset only by a connection that stayed up [Settings.stableMs] — a relay that accepts and drops at once
  *   (flapping) keeps backing off.
  * - **Subscriptions are sent again on every new connection**, so a reconnect never silently ends one; [unsubscribe]
- *   sends CLOSE and forgets it.
+ *   sends CLOSE and forgets it. A temporary server-ended subscription also enters the reconnect/backoff path,
+ *   even when the WebSocket itself still answers pings.
  * - **Relays are untrusted:** an event is delivered only when its id is right, its BIP-340 signature is valid and it
  *   matches the subscription's own filter. Only then is its id remembered, so a relay sending a forged copy of a genuine
  *   id first cannot suppress the real event (nostr-tools #560). Remembered ids are bounded ([Settings.seenCapacity]).
@@ -917,7 +918,16 @@ class RelayPool(
             val message = try { Json.parse(text) } catch (_: JsonException) { return } as? List<*> ?: return
             when (message.firstOrNull()) {
                 "EVENT" -> if (message.size == 3) (message[1] as? String)?.let { deliver(this, ws, generation, it, message[2]) }
-                "CLOSED" -> lastProblem = "subscription closed: ${(message.getOrNull(2) as? String)?.take(120)}"
+                "CLOSED" -> {
+                    val reason = (message.getOrNull(2) as? String)?.take(120).orEmpty()
+                    lastProblem = "subscription closed: $reason"
+                    val registration = (message.getOrNull(1) as? String)?.let { subscriptions[it] }
+                    // A healthy WebSocket can outlive its subscription. Recover a temporary server error
+                    // through the existing bounded reconnect/backoff path, which replays active REQs.
+                    if (reason.startsWith("error:") && registration != null &&
+                        (registration.relay == null || matches(registration.relay)) && current(ws, generation))
+                        throw IOException("relay ended an active subscription")
+                }
                 "NOTICE" -> lastProblem = "notice: ${(message.getOrNull(1) as? String)?.take(120)}"
                 "OK" -> if (message.getOrNull(2) == false) lastProblem = "refused: ${(message.getOrNull(3) as? String)?.take(120)}"
             }

@@ -72,6 +72,14 @@ class TestRelay(
     /** Ends every open connection, as a relay restart would. */
     fun dropAll() = live.forEach { runCatching { it.socket.close() } }
 
+    /** Ends one subscription while leaving its WebSocket healthy and answering pings (NIP-01 CLOSED). */
+    fun endSubscription(subscription: String, reason: String = "error: temporary subscription failure") = live.forEach {
+        runCatching {
+            it.subs.remove(subscription)
+            it.send(listOf("CLOSED", subscription, reason))
+        }
+    }
+
     /** Deliberately ignores subscription/filter admission, to test an untrusted relay's unsolicited EVENT. */
     fun unsolicited(subscription: String, event: Map<*, *>) = live.forEach {
         runCatching { it.send(listOf("EVENT", subscription, event)) }

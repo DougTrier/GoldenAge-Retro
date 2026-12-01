@@ -97,6 +97,59 @@ class BbsNetworkTest {
 
     private fun leftovers(folder: File) = folder.listFiles()!!.filter { FileInbox.isPartial(it.name) }
 
+    @Test fun aTemporarilyClosedLookupStillFindsTheRunningBbs() {
+        TestRelay().use { relay ->
+            engine(relay).use { bbs ->
+                val mike = SoftwareIdentity()
+                BbsDialer(mike, listOf(relay.uri), "Mike", book(), System::currentTimeMillis, here,
+                    allowLoopback = true, poolSettings = fast).use { call ->
+                    call.dial(bbs.number)
+                    waitUntil(5_000, "lookup subscribed") {
+                        relay.requests.size == 1 && relay.clientPingFrames.get() > 0
+                    }
+                    relay.endSubscription(relay.requests.single())
+                    bbs.start()
+                    bbs.approve(fp(mike), TrustStore.Length.HOUR)
+                    waitUntil(20_000, "lookup recovers instead of not found") {
+                        call.view.status == BbsDialer.Status.CONNECTED
+                    }
+                    call.chat("lookup restored")
+                    waitUntil(5_000, "chat through the recovered call") {
+                        call.view.chat.any { it.text == "lookup restored" }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Idle probes must recover from loss just as file packets do, without a new call or new approval. */
+    @Test fun anIdleCallSurvivesABriefInterruptionAndStillChats() {
+        TestRelay().use { relay ->
+            engine(relay).also { it.start() }.use { bbs ->
+                val mike = SoftwareIdentity()
+                bbs.approve(fp(mike), TrustStore.Length.HOUR)
+                val socket = CuttableSocket()
+                BbsDialer(mike, listOf(relay.uri), "Mike", book(), System::currentTimeMillis, here,
+                    openSocket = { socket }, allowLoopback = true, poolSettings = fast).use { call ->
+                    call.dial(bbs.number)
+                    waitUntil(20_000, "connected") { call.view.status == BbsDialer.Status.CONNECTED }
+                    call.chat("before idle")
+                    waitUntil(5_000, "initial round trip") { call.view.chat.any { it.text == "before idle" } }
+                    Thread.sleep(23_000)
+                    socket.cut = true
+                    Thread.sleep(4_500)
+                    socket.cut = false
+                    // Past the original 30-second deadline: surviving the cut alone is not enough.
+                    Thread.sleep(10_000)
+                    assertEquals(BbsDialer.Status.CONNECTED, call.view.status)
+                    call.chat("after idle")
+                    waitUntil(5_000, "chat after recovery") { call.view.chat.any { it.text == "after idle" } }
+                    assertEquals(1, bbs.inspect { _, host -> host.connected().size })
+                }
+            }
+        }
+    }
+
     /** INV-223: a call dialled with no network ends within its bound and says the network is why, not "not found". */
     @Test fun aCallDialledWithNoNetworkEndsSayingSo() {
         TestRelay().use { relay ->

@@ -30,8 +30,8 @@ import java.util.TreeMap
  * - Everything is bounded: messages ≤ [MAX_MESSAGE], each channel's send buffer, each channel's reassembly buffer, and the
  *   receive window. Data the receiver cannot hold is not acknowledged, so the sender resends it later. Acknowledgement-only
  *   packets are never tracked (CVE-2026-63075).
- * - Liveness: a keep-alive after 25 s without sending; nothing authentic received for 30 s ends the link and it sends no
- *   more (consent, RFC 7675's lesson).
+ * - Liveness: a keep-alive after 25 s without sending, retried on loss; nothing authentic received for 30 s ends the
+ *   link and it sends no more (consent, RFC 7675's lesson).
  *
  * Single-threaded: the owner calls every method from one thread and [tick] at least every [TICK_MS].
  */
@@ -66,6 +66,7 @@ class ReliableLink(
     private var ssthresh = Double.MAX_VALUE
     private var recoveryUntil = -1L
     private var lastSendEliciting = 0L
+    private var retryKeepAlive = false
 
     // ---- receiving ----------------------------------------------------------------------------------------------------
     // Acknowledgements name the largest packet received and which of the 64 before it arrived (QUIC's way). Resends carry
@@ -153,7 +154,11 @@ class ReliableLink(
         if (now - lastReceived > CONSENT_MS) { die(); return }
         detectLoss(now)
         if (now >= ackDueAt) sendAckOnly()
-        if (keepAlive && inFlight.isEmpty() && queues.all { it.isEmpty() } && now - lastSendEliciting >= KEEPALIVE_MS) sendPacket(PING, null)
+        if (keepAlive && inFlight.isEmpty() && queues.all { it.isEmpty() } &&
+            (retryKeepAlive || now - lastSendEliciting >= KEEPALIVE_MS)) {
+            retryKeepAlive = false
+            sendPacket(PING, null)
+        }
         pump()
     }
 
@@ -284,6 +289,9 @@ class ReliableLink(
         for (n in lost) {
             val sent = inFlight.remove(n) ?: continue
             sent.chunk?.let { resend[it.channel].add(it) }
+            // A lost idle probe still needs an answer before consent expires. Retry on the existing RTO,
+            // with a fresh packet number; waiting another 25 seconds would end a briefly interrupted link.
+            if (sent.chunk == null && keepAlive) retryKeepAlive = true
         }
         // One window reduction per loss event; repeated timeouts also back the timer off.
         if (lost.first() > recoveryUntil) {

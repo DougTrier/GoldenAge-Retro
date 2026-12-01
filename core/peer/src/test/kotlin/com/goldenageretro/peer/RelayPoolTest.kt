@@ -39,6 +39,67 @@ class RelayPoolTest {
     private fun pool(vararg relays: TestRelay, settings: RelayPool.Settings = fast, got: MutableList<NostrEvent> = CopyOnWriteArrayList()) =
         RelayPool(relays.map { it.uri }, { _, e -> got += e }, settings)
 
+    @Test fun aRelayEndingAnActiveSubscriptionReconnectsAndRestoresDelivery() {
+        TestRelay().use { relay ->
+            val got = CopyOnWriteArrayList<NostrEvent>()
+            pool(relay, got = got).use { subscriber ->
+                subscriber.subscribe("s", filter)
+                waitUntil(5_000, "initial subscription") {
+                    relay.requests.count { it == "s" } == 1 && relay.clientPingFrames.get() > 0
+                }
+                relay.endSubscription("s")
+                waitUntil(5_000, "subscription restored on a new connection") {
+                    relay.connections.get() >= 2 && relay.requests.count { it == "s" } >= 2 && connected(subscriber)
+                }
+                pool(relay).use { publisher ->
+                    waitUntil(5_000, "publisher") { connected(publisher) }
+                    val message = event("after subscription recovery")
+                    publisher.publish(message)
+                    waitUntil(5_000, "delivery after recovery") { got.any { it.id == message.id } }
+                }
+            }
+        }
+    }
+
+    @Test fun malformedAndUnrelatedSubscriptionClosuresDoNotRestartTheConnection() {
+        TestRelay(spamBeforeAnswer = { listOf(
+            """["CLOSED",null,"error: malformed"]""",
+            """["CLOSED",4,"error: malformed"]""",
+            """["CLOSED","other","error: unrelated"]""",
+        ) }).use { relay ->
+            val message = event("still subscribed")
+            relay.stored += message.toMap()
+            val got = CopyOnWriteArrayList<NostrEvent>()
+            pool(relay, got = got).use { subscriber ->
+                subscriber.subscribe("s", filter)
+                waitUntil(5_000, "event through the original subscription") { got.any { it.id == message.id } }
+                waitUntil(5_000, "healthy original socket") { relay.clientPingFrames.get() >= 2 }
+                assertEquals(1, relay.connections.get())
+                assertTrue(connected(subscriber))
+            }
+        }
+    }
+
+    @Test fun aPermanentSubscriptionRefusalDoesNotSpinReconnects() {
+        TestRelay().use { relay ->
+            pool(relay).use { subscriber ->
+                subscriber.subscribe("s", filter)
+                waitUntil(5_000, "initial subscription") {
+                    relay.requests.contains("s") && relay.clientPingFrames.get() > 0
+                }
+                relay.endSubscription("s", "blocked: subscription is not permitted")
+                waitUntil(5_000, "refusal recorded") {
+                    subscriber.status().single().lastProblem?.contains("blocked:") == true
+                }
+                val pings = relay.clientPingFrames.get()
+                waitUntil(5_000, "socket stays healthy without reconnect churn") {
+                    relay.clientPingFrames.get() >= pings + 2
+                }
+                assertEquals(1, relay.connections.get())
+            }
+        }
+    }
+
     @Test fun eachVerifiedEventArrivesOnceThroughSeveralRelays() {
         TestRelay().use { a -> TestRelay().use { b ->
             val got = CopyOnWriteArrayList<NostrEvent>()

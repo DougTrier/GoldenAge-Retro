@@ -36,10 +36,11 @@ class ReliableLinkTest {
         val deliveredAt = arrayOf(mutableListOf<Long>(), mutableListOf<Long>())
         var sentAfterDeath = 0
 
-        fun build() {
+        fun build(bKeepAlive: Boolean = true) {
             // delivered[0]: what a received; delivered[1]: what b received.
             a = ReliableLink({ now }, { p -> carry(p) { b.receive(p) } }, { ch, m -> delivered[0] += ch to m; deliveredAt[0] += now })
-            b = ReliableLink({ now }, { p -> carry(p) { a.receive(p) } }, { ch, m -> delivered[1] += ch to m; deliveredAt[1] += now })
+            b = ReliableLink({ now }, { p -> carry(p) { a.receive(p) } },
+                { ch, m -> delivered[1] += ch to m; deliveredAt[1] += now }, keepAlive = bKeepAlive)
         }
 
         private fun carry(packet: ByteArray, into: () -> Unit) {
@@ -149,6 +150,33 @@ class ReliableLinkTest {
         // One keep-alive per 25 s each way, plus their acknowledgements.
         assertTrue("a sent ${net.a.packetsSent}", net.a.packetsSent in 144..400)
         assertTrue("b sent ${net.b.packetsSent}", net.b.packetsSent in 144..400)
+    }
+
+    @Test fun aBriefLossOfIdleProbesDoesNotEndAWorkingLink() {
+        val net = Net(80).apply { build() }
+        net.run(24_900)
+        // Both first keep-alives are lost during a short Wi-Fi interruption.
+        net.cut = true
+        net.run(1_100)
+        net.cut = false
+        net.run(35_000)
+        assertTrue("a one-second interruption must recover before consent expires", !net.a.dead && !net.b.dead)
+        val message = "still here".toByteArray()
+        assertTrue(net.a.send(ReliableLink.CHAT, message))
+        net.run(2_000)
+        assertDelivered(listOf(message), net.delivered[1], ReliableLink.CHAT)
+        assertTrue("recovery must not flood probes", net.a.packetsSent < 20 && net.b.packetsSent < 20)
+    }
+
+    @Test fun aLostIdleProbeIsRetriedWithoutDependingOnThePeersOwnProbes() {
+        val net = Net(81).apply { build(bKeepAlive = false) }
+        net.run(24_900)
+        net.cut = true
+        net.run(1_100)
+        net.cut = false
+        net.run(35_000)
+        assertTrue("the peer only answers probes; it must not need to originate one", !net.a.dead && !net.b.dead)
+        assertTrue("acknowledgements and probe retries stay bounded", net.a.packetsSent < 10 && net.b.packetsSent < 10)
     }
 
     @Test fun aSilentPeerEndsTheLinkWithin30Seconds() {
