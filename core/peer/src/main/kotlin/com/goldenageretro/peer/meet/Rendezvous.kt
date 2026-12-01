@@ -39,8 +39,34 @@ class Rendezvous(
     private val allowLoopback: Boolean = false,
     private val selectedFiles: SelectedFiles? = null,
     private val publicFiles: PublicFiles? = null,
+    private val onHealth: ((Health) -> Unit)? = null,
 ) {
     enum class State { EXCHANGING, PUNCHING, DIRECT, SLOW_LANE, ENDED }
+
+    /** Process-local ordinal and numeric transport facts only; never a durable identity or user content. */
+    data class Health(val ordinal: Long, val state: State, val direct: DirectConnection.State,
+        val link: ReliableLink.Health, val sessionClosed: Boolean, val rejected: Long,
+        val dropped: Long, val socketClosed: Boolean, val pumpGapMs: Long, val maxPumpGapMs: Long)
+
+    private val healthOrdinal = if (onHealth == null) 0L else healthOrdinals.incrementAndGet()
+    private var lastPumpAt = clock()
+    private var pumpGap = 0L
+    private var maxPumpGap = 0L
+    private var lastHealthAt = Long.MIN_VALUE / 2
+    private var lastHealthState: Pair<State, DirectConnection.State>? = null
+
+    private fun sampleHealth(force: Boolean = false) {
+        val sink = onHealth ?: return
+        val time = clock()
+        val stages = state to direct.state
+        if (!force && stages == lastHealthState && time - lastHealthAt < HEALTH_MS) return
+        lastHealthAt = time
+        lastHealthState = stages
+        val health = Health(healthOrdinal, state, direct.state, (lane ?: direct.link).health(), session.closed,
+            session.rejected, direct.dropped, socket.isClosed, pumpGap, maxPumpGap)
+        // Observation must never end a working call or interfere with key/socket cleanup.
+        try { sink(health) } catch (_: Exception) { }
+    }
 
     /** Local policy for one approved, immutable selected connection. Callbacks belong to the single owner thread. */
     class SelectedFiles(
@@ -171,6 +197,10 @@ class Rendezvous(
     /** Runs the timers and the direct socket; moves to the slow lane when punching gives up. True when a datagram arrived. */
     fun pump(waitMs: Int): Boolean {
         if (state == State.ENDED) return false
+        val at = clock()
+        pumpGap = (at - lastPumpAt).coerceAtLeast(0)
+        maxPumpGap = maxOf(maxPumpGap, pumpGap)
+        lastPumpAt = at
         val arrived = direct.pump(waitMs)
         when (direct.state) {
             DirectConnection.State.CONNECTED -> if (state != State.SLOW_LANE) state = State.DIRECT
@@ -184,6 +214,7 @@ class Rendezvous(
         }
         lane?.tick()
         pumpPublicFiles()
+        sampleHealth()
         return arrived
     }
 
@@ -204,6 +235,7 @@ class Rendezvous(
     /** Ends the connection and wipes the session's keys (INV-221). */
     fun end() {
         state = State.ENDED
+        sampleHealth(force = true)
         try { endFiles(FileEnd.CALL_ENDED) } finally { session.close() }
     }
 
@@ -389,6 +421,8 @@ class Rendezvous(
     }
 
     companion object {
+        private val healthOrdinals = java.util.concurrent.atomic.AtomicLong()
+        private const val HEALTH_MS = 10_000L
         private const val CANDIDATES: Byte = 1
         private const val LANE: Byte = 2
         private const val FILE_LANE: Byte = 4

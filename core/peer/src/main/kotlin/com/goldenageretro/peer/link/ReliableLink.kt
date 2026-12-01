@@ -89,6 +89,25 @@ class ReliableLink(
     private val nextDeliver = LongArray(2)
     private val assemblyBytes = LongArray(2)
 
+    private var receivedPackets = 0L
+    private var sentProbes = 0L
+    private var receivedProbes = 0L
+    private var lostProbes = 0L
+    private var endReason: EndReason? = null
+
+    enum class EndReason { CONSENT, ABORTED }
+    /** Counts and ages only: no packet bytes, message text, addresses, keys or peer identities. */
+    data class Health(val dead: Boolean, val endReason: EndReason?, val receiveAgeMs: Long,
+        val elicitingSendAgeMs: Long?, val sent: Long, val received: Long, val probesSent: Long,
+        val probesReceived: Long, val probesLost: Long, val inFlight: Int, val rtoMs: Long)
+
+    fun health(): Health {
+        val now = clock()
+        return Health(dead, endReason, (now - lastReceived).coerceAtLeast(0),
+            if (nextPacket == 0L) null else (now - lastSendEliciting).coerceAtLeast(0),
+            packetsSent, receivedPackets, sentProbes, receivedProbes, lostProbes, inFlight.size, rto())
+    }
+
     // ---- observable ---------------------------------------------------------------------------------------------------
     var dead = false
         private set
@@ -136,6 +155,8 @@ class ReliableLink(
         val receivedAt = clock()
         if (controlledExpired(receivedAt)) return
         lastReceived = receivedAt
+        receivedPackets++
+        if (parsed.type == PING) receivedProbes++
         hasAuthenticatedReceive = true
         onAck(parsed.cumulative, parsed.sack)
         if (parsed.type != ACK_ONLY) {
@@ -151,7 +172,7 @@ class ReliableLink(
     fun tick() {
         if (dead) return
         val now = clock()
-        if (now - lastReceived > CONSENT_MS) { die(); return }
+        if (now - lastReceived > CONSENT_MS) { die(EndReason.CONSENT); return }
         detectLoss(now)
         if (now >= ackDueAt) sendAckOnly()
         if (keepAlive && inFlight.isEmpty() && queues.all { it.isEmpty() } &&
@@ -199,6 +220,7 @@ class ReliableLink(
         if (chunk != null) body.put(chunk.channel.toByte()).putLong(chunk.msgId).putInt(chunk.offset).putInt(chunk.total).put(chunk.bytes)
         inFlight[number] = Sent(chunk, now)
         lastSendEliciting = now
+        if (type == PING) sentProbes++
         ackSent()
         emit(body.array(), chunk?.channel == BULK)
     }
@@ -229,7 +251,7 @@ class ReliableLink(
     }
 
     private fun controlledExpired(now: Long? = null): Boolean {
-        if (controlledOutput != null && !dead && (now ?: clock()) - lastReceived > CONSENT_MS) abort()
+        if (controlledOutput != null && !dead && (now ?: clock()) - lastReceived > CONSENT_MS) die(EndReason.CONSENT)
         return dead
     }
 
@@ -291,7 +313,7 @@ class ReliableLink(
             sent.chunk?.let { resend[it.channel].add(it) }
             // A lost idle probe still needs an answer before consent expires. Retry on the existing RTO,
             // with a fresh packet number; waiting another 25 seconds would end a briefly interrupted link.
-            if (sent.chunk == null && keepAlive) retryKeepAlive = true
+            if (sent.chunk == null && keepAlive) { retryKeepAlive = true; lostProbes++ }
         }
         // One window reduction per loss event; repeated timeouts also back the timer off.
         if (lost.first() > recoveryUntil) {
@@ -348,10 +370,11 @@ class ReliableLink(
     }
 
     /** Reports this link broken once and releases its owned buffers. It does not close the owning Session. */
-    fun abort() { die() }
+    fun abort() { die(EndReason.ABORTED) }
 
-    private fun die() {
+    private fun die(reason: EndReason) {
         if (dead) return
+        endReason = reason
         dead = true
         inFlight.clear()
         queues.forEach { it.clear() }

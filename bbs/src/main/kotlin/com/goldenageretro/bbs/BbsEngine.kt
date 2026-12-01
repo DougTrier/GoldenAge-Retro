@@ -71,6 +71,7 @@ class BbsEngine(
     stamps: () -> Long = clock,
     private val selectedEndpoint: RelayFileCapability.Endpoint? = null,
     private val publicFileRoute: (() -> PublicFileRoute)? = null,
+    private val onTransportHealth: ((Rendezvous.Health) -> Unit)? = null,
 ) : AutoCloseable {
     val number: String = BbsNumber.of(PeerIdentity.fingerprintOf(identity.publicKey))
     val topic: String = Announcement.topicOf(number)
@@ -497,7 +498,8 @@ class BbsEngine(
                     }
                 },
                 signal = { packet -> publish(listOf(desk.sendAfter(admission, packet))) },
-                allowLoopback = allowLoopback, selectedFiles = policy, publicFiles = publicPolicy)
+                allowLoopback = allowLoopback, selectedFiles = policy,
+                publicFiles = publicPolicy, onHealth = onTransportHealth)
             meeting = Meeting(admission, socket, rendezvous, filePolicy, binding)
             if (publicPolicy != null) publicMeetings += rendezvous
             meetings += meeting

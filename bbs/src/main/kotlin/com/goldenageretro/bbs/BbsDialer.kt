@@ -63,6 +63,7 @@ class BbsDialer(
     /** Legacy DIRECT receiving is independent of the fixed selected-only receiving capability. */
     directDownloads: FileInbox? = downloads,
     private val publicFileRoute: (() -> PublicFileRoute)? = null,
+    private val onTransportHealth: ((Rendezvous.Health) -> Unit)? = null,
 ) : AutoCloseable {
     enum class Status { LOOKING, NOT_FOUND, WAITING, CONNECTING, CONNECTED, FULL, DECLINED, UNAVAILABLE, NOT_THE_SAME_BBS, ENDED }
 
@@ -599,7 +600,9 @@ class BbsDialer(
                 deliver = { channel, message ->
                     synchronizeFileMode() // SLOW must latch before the first synchronous WELCOME is parsed.
                     if (channel == ReliableLink.BULK) guest.receiveBulk(message) else guest.receive(message)
-                }, signal = { packet -> publish(c.sendAfter(packet)) }, allowLoopback = allowLoopback, selectedFiles = policy, publicFiles = publicPolicy)
+                }, signal = { packet -> publish(c.sendAfter(packet)) },
+                allowLoopback = allowLoopback, selectedFiles = policy,
+                publicFiles = publicPolicy, onHealth = onTransportHealth)
             view = view.copy(status = Status.CONNECTING)
             // Gathered off this thread: a slow STUN server never holds up the call.
             Thread({ own = try { candidates(s) } catch (_: Exception) { emptyList() } }, "goldenage-bbs-call-addresses")
