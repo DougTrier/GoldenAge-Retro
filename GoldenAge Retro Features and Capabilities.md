@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Public release · 1.33.0.0, build 12.** The signed APK was installed on nine devices. Its checksum and the build
-number in **Settings › About** were verified on each. The [release notes](docs/releases/v1.33.0.0.md) cover
-installation, emulator selection and switching games.
+**Published download: Version 1.33.0.0 · build 14**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
+
+**Current source: Version 1.33.0.0 · build 17.** See the [source notes](docs/releases/build17.md) for the transfer-screen changes and fixes since the published download. New source does not by itself publish a new APK.
 
 ## Explore the features
 
@@ -400,7 +400,8 @@ information.
 - **Connection limits.** Choose the allowed friend count and disconnect a selected friend when needed.
 - **Pause, revoke and block.** Manage trust without changing unrelated friends or board content.
 - **Chat and message boards.** Exchange bounded text messages and keep board conversations.
-- **File areas.** Publish selected files and choose where approved friends may upload.
+- **File areas.** Publish selected files and choose where approved friends may upload. See the [BBS file guide](docs/BBS.md).
+- **Source build 17 transfer feedback.** Sending and downloading use progress bars, short confirmed-success notices and concise failures. Detailed connection and resume guidance is in the Manual.
 - **Encrypted connections and files.** Protect friend traffic, including encrypted file delivery through the available
   direct or relay route.
 - **Voice mail and greeting.** Leave and play voice messages with a personal greeting.
@@ -408,7 +409,7 @@ information.
 - **In-game notices.** Receive restrained friend-arrival or missed-call notifications.
 - **Share looks.** Exchange supported theme packages with friends.
 - **Share the app.** Send GoldenAge's installed package through the supported BBS sharing flow.
-- **Explicit on/off lifecycle.** Show the active service with a notification and return to Off after restart.
+- **Explicit on/off lifecycle.** Show the active service with a notification. A new app start leaves the BBS off unless Keep my BBS on was selected.
 - **App Abuse Hotline.** Discover the built-in retro answering-machine experience through the BBS dialing flow.
 
 ## Automatic saving, Undo and recovery
@@ -485,6 +486,8 @@ information.
   disposable launcher data.
 
 ## Device and release verification
+
+- **Published build 14.** Signed in-place installation, APK checksum and About checks covered Thor and Duo. DS and 3DS tests covered touch and controller launches, both physical panels, normal emulator exit and return to the original Library query and card. These are the build 14 checks, not a nine-device qualification of build 14.
 
 - **Build 12.** The signed APK and About screen were verified on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2,
   Retroid Pocket 5, Retroid Pocket Duo, ANBERNIC RG556, Samsung Galaxy S25, Sansui Google TV and Google TV

@@ -8,6 +8,8 @@ A Trier OS Technology · Copyright © 2026 Doug Trier
 The Private BBS lets you run a small bulletin board on your handheld for friends you approve: chat, message boards,
 file areas and voice mail, encrypted end to end, with no server of its own.
 
+For the handheld workflow, see [sending and receiving BBS files](../docs/BBS.md). Transport and resume details belong in that guide and the offline Manual; the transfer screen shows progress and a concise result.
+
 ## The two modules
 
 - **`:bbs`** (plain Kotlin): the BBS number and its signed announcements, the call protocol, the SYSOP's approval

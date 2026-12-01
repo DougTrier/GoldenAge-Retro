@@ -28,7 +28,9 @@ def check(root: Path) -> list[str]:
         return errors + ["missing source version in app/build.gradle.kts"]
     version, build = version[1], build[1]
     readme, building = read("README.md"), read("docs/BUILDING.md")
-    for text, claim, path in [(readme, "Current source", "README.md"), (building, "Source version", "docs/BUILDING.md")]:
+    features = read("GoldenAge Retro Features and Capabilities.md")
+    for text, claim, path in [(readme, "Current source", "README.md"), (building, "Source version", "docs/BUILDING.md"),
+                              (features, "Current source", "GoldenAge Retro Features and Capabilities.md")]:
         if f"**{claim}: Version {version} · build {build}.**" not in text:
             errors.append(f"{path}: source version does not match Gradle")
     notes = read(f"docs/releases/build{build}.md")
@@ -42,6 +44,8 @@ def check(root: Path) -> list[str]:
     if not published:
         return errors + ["README.md: missing explicit published download version"]
     pv, pb = published[1], published[2]
+    if f"**Published download: Version {pv} · build {pb}**" not in features:
+        errors.append("feature guide and README published versions disagree")
     if not release.startswith(f"# GoldenAge Retro {pv} · build {pb}"):
         errors.append("published release notes and README disagree")
     name = f"GoldenAge-Retro-{pv}-build{pb}.apk"
