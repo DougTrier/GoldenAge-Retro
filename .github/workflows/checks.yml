@@ -66,3 +66,16 @@ jobs:
 
       - name: Build, unit tests and lint
         run: ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug
+
+      - name: Explain failed host tests
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for report in sorted(Path('.').rglob('TEST-*.xml')):
+              for case in ET.parse(report).getroot().findall('testcase'):
+                  for result in list(case):
+                      if result.tag in ('failure', 'error'):
+                          print(f"{case.get('classname')}.{case.get('name')}: {result.get('message', result.tag)}")
+          PY
