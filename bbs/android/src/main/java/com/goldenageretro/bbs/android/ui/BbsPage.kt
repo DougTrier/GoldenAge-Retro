@@ -534,7 +534,8 @@ private fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Boole
             if (hotlineHere) TermButton(stringResource(R.string.hotline_quick_dial), theme, onClick = onHotline)
         }
     }
-    if (view.on) HostFileRoutes(theme, view)
+    if (view.on && view.hostReceivingUnavailable)
+        Term(stringResource(R.string.bbs_relay_host_receiving_unavailable), theme)
     // Who is on and who called, only when there is someone to list: the count sits in the line above, so an empty box
     // never pushes past the bottom of a 1080-line screen (Doug, on the Flip 2: "it is clipped and does not fit"; INV-309).
     if (connected.isNotEmpty() || view.missed.isNotEmpty()) Boxed(theme, Modifier.fillMaxWidth()) {
