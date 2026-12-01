@@ -23,6 +23,7 @@ import com.goldenageretro.bbs.BbsState
 import com.goldenageretro.bbs.BbsStateStore
 import com.goldenageretro.bbs.PickedUpload
 import com.goldenageretro.bbs.SteadyClock
+import com.goldenageretro.peer.relay.PublicBbsRelays
 import com.goldenageretro.peer.IdentityKey
 import com.goldenageretro.peer.net.DirectConnection
 import com.goldenageretro.peer.noise.P256Dh
@@ -53,8 +54,8 @@ object AndroidBbs {
     const val EXTRA_OPEN = "com.goldenageretro.bbs.OPEN"
     const val OPEN_BBS = "bbs"
 
-    /** The public relays the first call travels through (the three proven in the live relay tests, baseline 64). */
-    val RELAYS: List<URI> = listOf(URI("wss://relay.damus.io/"), URI("wss://nos.lol/"), URI("wss://relay.primal.net/"))
+    /** Shared with the actual live checks; routing never treats a connected socket as proof of delivery. */
+    val RELAYS: List<URI> = PublicBbsRelays.uris
 
     /**
      * The clock every BBS timer, wait and rate limit runs on (IMPLEMENTATION-BASELINE-530; INV-222, INV-322): Android's

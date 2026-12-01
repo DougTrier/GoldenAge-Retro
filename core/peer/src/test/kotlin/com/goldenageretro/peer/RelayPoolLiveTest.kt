@@ -9,11 +9,11 @@
 
 package com.goldenageretro.peer
 
+import com.goldenageretro.peer.relay.PublicBbsRelays
 import com.goldenageretro.peer.relay.Bip340
 import com.goldenageretro.peer.relay.NostrEvent
 import com.goldenageretro.peer.relay.RelayPool
 import java.net.InetAddress
-import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,10 +32,10 @@ class RelayPoolLiveTest {
         val got = CopyOnWriteArrayList<Pair<NostrEvent, Long>>()
         RelayPool(RELAYS, { _, e -> got += e to System.currentTimeMillis() }).use { sub ->
             sub.subscribe("live", mapOf("kinds" to listOf(KIND), "#t" to listOf(topic)))
-            waitUntil(20_000, "the subscriber on two relays") { sub.connected() >= 2 }
+            waitUntil(20_000, "the subscriber on two relays") { sub.initialAttemptsSettled() }
             Thread.sleep(1_000) // let the subscriptions register before posting
             RelayPool(RELAYS, { _, _ -> }).use { pub ->
-                waitUntil(20_000, "the publisher on two relays") { pub.connected() >= 2 }
+                waitUntil(20_000, "the publisher on two relays") { pub.initialAttemptsSettled() }
                 val event = NostrEvent.signed(Bip340.newSecretKey(), System.currentTimeMillis() / 1000, KIND, listOf(listOf("t", topic)), "test")
                 val sentAt = System.currentTimeMillis()
                 val relaysWritten = pub.publish(event)
@@ -52,7 +52,11 @@ class RelayPoolLiveTest {
         }
     }
 
-    private fun RelayPool.connected() = status().count { it.state == RelayPool.State.CONNECTED }
+    private fun RelayPool.initialAttemptsSettled(): Boolean {
+        val states = status()
+        return states.count { it.state == RelayPool.State.CONNECTED } >= 2 &&
+            states.all { it.state == RelayPool.State.CONNECTED || it.failuresInARow > 0 }
+    }
 
     private fun waitUntil(ms: Long, what: String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
@@ -61,6 +65,6 @@ class RelayPoolLiveTest {
 
     companion object {
         const val KIND = 21_059
-        val RELAYS = listOf(URI("wss://nos.lol/"), URI("wss://relay.primal.net/"), URI("wss://relay.damus.io/"))
+        val RELAYS = PublicBbsRelays.uris
     }
 }

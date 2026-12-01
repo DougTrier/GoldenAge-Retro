@@ -40,12 +40,16 @@ class TestRelay(
     port: Int = 0,
     /** Test-only bounded observation after this REQ has materialized its stored replay. */
     private val afterStoredSnapshot: ((String) -> Unit)? = null,
+    /** Test-only barrier after the request arrived but before a successful upgrade. */
+    private val beforeUpgrade: (() -> Unit)? = null,
 ) : Closeable {
     enum class Mode { NORMAL, BUSY, DROP, SILENT, MUTE }
 
     private val server = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
     val uri: URI get() = URI("ws://127.0.0.1:${server.localPort}/")
     val connections = AtomicInteger()
+    val eventAttempts = AtomicInteger()
+    @Volatile var eventRefusal: String? = null
     val clientClosedSockets = AtomicInteger()
     val closeRequests = CopyOnWriteArrayList<String>()
     /** REQ ids observed on real sockets, including reconnect replay. */
@@ -162,6 +166,7 @@ class TestRelay(
             }
             else -> {}
         }
+        beforeUpgrade?.invoke()
         val key = head.lines().first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }.substringAfter(":").trim()
         s.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Accept: ${WebSocket.accept(key)}\r\n\r\n").toByteArray())
@@ -203,6 +208,8 @@ class TestRelay(
             "CLOSE" -> { closeRequests += m[1] as String; conn.subs.remove(m[1]) }
             "EVENT" -> {
                 val e = m[1] as Map<*, *>
+                eventAttempts.incrementAndGet()
+                eventRefusal?.let { reason -> conn.send(listOf("OK", e["id"], false, reason)); return }
                 stored += e
                 val recipients = buildList<Pair<Conn, String>> {
                     live.forEach { c -> c.subs.forEach { (id, f) ->

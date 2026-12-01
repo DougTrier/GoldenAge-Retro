@@ -80,7 +80,7 @@ class RelayPool(
     data class Status(val relay: URI, val state: State, val attempts: Long, val failuresInARow: Int, val lastProblem: String?)
     /** Untrusted server reports counted for diagnosis only, without URIs, event ids or free-form server text. */
     data class Health(val state: State, val attempts: Long, val refusalReports: Long,
-        val rateLimitReports: Long, val subscriptionClosures: Long)
+        val rateLimitReports: Long, val subscriptionClosures: Long, val publicationBackoffMs: Long)
 
     /** Actual configured relay and this pool's non-reused successful connection generation. */
     data class Origin(val relay: URI, val generation: Long)
@@ -173,7 +173,7 @@ class RelayPool(
     fun status(): List<Status> = relays.map { Status(it.uri, it.state, it.attempts.get(), it.retry.failuresInARow, it.lastProblem) }
     fun health(): List<Health> = relays.map {
         Health(it.state, it.attempts.get(), it.refusalReports.get(),
-            it.rateLimitReports.get(), it.subscriptionClosures.get())
+            it.rateLimitReports.get(), it.subscriptionClosures.get(), it.publicationBackoffMs())
     }
 
     fun subscribe(id: String, filter: Map<String, Any?>) {
@@ -436,6 +436,26 @@ class RelayPool(
         val refusalReports = AtomicLong()
         val rateLimitReports = AtomicLong()
         val subscriptionClosures = AtomicLong()
+        @Volatile private var publishAfter = Long.MIN_VALUE / 2
+        private var publicationLimitFailures = 0
+
+        fun publicationBackoffMs(): Long {
+            val now = elapsed()
+            return if (now >= publishAfter) 0 else (publishAfter - now).coerceAtMost(PUBLICATION_BACKOFF_MAX_MS)
+        }
+
+        private fun publicationRateLimited() {
+            if (selected) return // The explicitly selected file writer retains its separate admission contract.
+            publicationLimitFailures = (publicationLimitFailures + 1).coerceAtMost(31)
+            val wait = backoffMs(publicationLimitFailures, PUBLICATION_BACKOFF_BASE_MS,
+                PUBLICATION_BACKOFF_MAX_MS, random.nextDouble())
+            publishAfter = maxOf(publishAfter, elapsed() + wait)
+        }
+
+        private fun validPublicationReport(message: List<*>): Boolean {
+            val id = message.getOrNull(1) as? String ?: return false
+            return message.size == 4 && id.length == 64 && id.all { it in '0'..'9' || it in 'a'..'f' }
+        }
         @Volatile private var socket: WebSocket? = null
         @Volatile private var generation = 0L
 
@@ -456,6 +476,9 @@ class RelayPool(
         val thread = Thread({ run() }, "relay ${uri.host}").apply { isDaemon = true }
 
         fun send(message: List<Any?>): Boolean {
+            // No queue or replay: ordinary BBS reliability retries through the other available relays.
+            // A refused relay's subscriptions and WebSocket pings continue during its publication cooldown.
+            if (!selected && message.firstOrNull() == "EVENT" && elapsed() < publishAfter) return false
             val ws = if (selected) synchronized(admission) { selectedCurrent?.socket } ?: return false
                 else socket ?: return false
             return try { ws.sendText(Json.write(message)); true } catch (_: Exception) { false }
@@ -943,8 +966,15 @@ class RelayPool(
                 "OK" -> if (message.getOrNull(2) == false) {
                     refusalReports.incrementAndGet()
                     val reason = (message.getOrNull(3) as? String)?.take(120).orEmpty()
-                    if (reason.startsWith("rate-limited:")) rateLimitReports.incrementAndGet()
+                    if (reason.startsWith("rate-limited:")) {
+                        if (validPublicationReport(message) && current(ws, generation)) publicationRateLimited()
+                        rateLimitReports.incrementAndGet()
+                    }
                     lastProblem = "refused: $reason"
+                } else if (message.getOrNull(2) == true && validPublicationReport(message) &&
+                    current(ws, generation) && elapsed() >= publishAfter) {
+                    // A late OK cannot end a cooldown early; successful publication afterwards resets its escalation.
+                    publicationLimitFailures = 0
                 }
             }
         }
@@ -952,6 +982,8 @@ class RelayPool(
 
     companion object {
         const val MAX_SUBSCRIPTIONS = 16
+        private const val PUBLICATION_BACKOFF_BASE_MS = 60_000L
+        private const val PUBLICATION_BACKOFF_MAX_MS = 300_000L
         /** The longest a retry wait sleeps before reading its clock again. */
         private const val WAIT_SLICE_MS = 1_000L
 

@@ -9,6 +9,7 @@
 
 package com.goldenageretro.peer
 
+import com.goldenageretro.peer.relay.PublicBbsRelays
 import com.goldenageretro.peer.relay.WebSocket
 import java.net.InetAddress
 import java.net.URI
@@ -73,6 +74,6 @@ class WebSocketLiveTest {
     }
 
     companion object {
-        val RELAYS = listOf("wss://nos.lol/", "wss://relay.primal.net/", "wss://relay.damus.io/")
+        val RELAYS = PublicBbsRelays.uris.map { it.toASCIIString() }
     }
 }

@@ -40,8 +40,8 @@ import java.util.concurrent.atomic.AtomicLong
  * The BBS while it is on (BBS-SERVICE.md §2; INV-140, INV-227, INV-275): one worker thread owns the desk, the host and
  * every meeting, so none of them needs locks. Relay messages and the SYSOP's actions reach it through queues.
  *
- * - Announces on start and every [announceMs]; every sealed call message goes to the desk and what it sends back is
- *   published; the desk's and host's timers run once a second, and the state is written when something changed.
+ * - Announces on start, after another relay connects, and every [announceMs]. Sealed call messages reach the desk;
+ *   its answers are published. The desk's and host's timers run once a second; changed state is written.
  * - Each approved call is met: its addresses are exchanged inside the session, then the direct connection or the relay
  *   slow lane; once connected the friend joins the host; if the connection ends they keep their place for the grace.
  * - [close] turns everything off at once: sessions closed and wiped, meetings ended, relays left, state written.
@@ -134,6 +134,7 @@ class BbsEngine(
     private var lastTick = Long.MIN_VALUE / 2
     private var lastAnnounce = Long.MIN_VALUE / 2
     private var lastAnnounceTry = Long.MIN_VALUE / 2
+    private var announcedConnections = emptySet<Pair<URI, Long>>()
     /** The relays are joined only while the BBS is on. */
     private var pool: RelayPool? = null
     private val worker = Thread({ loop() }, "goldenage-bbs")
@@ -408,10 +409,15 @@ class BbsEngine(
                 }
                 val now = clock()
                 if (now - lastTick >= TICK_MS) { lastTick = now; publish(desk.tick()); host.tick(); persistQuietly() }
-                // Until a relay has taken it (none may be connected yet), the announcement is tried again each second.
-                if (now - lastAnnounce >= announceMs && now - lastAnnounceTry >= TICK_MS) {
+                // A route joining after the first write must get the current announcement without a five-minute gap.
+                // Check once per tick; retain only the current bounded relay set, not a history of connection attempts.
+                if (now - lastAnnounceTry >= TICK_MS) {
                     lastAnnounceTry = now
-                    if (announce() > 0) lastAnnounce = now
+                    val connected = pool?.status()?.filter { it.state == RelayPool.State.CONNECTED }
+                        ?.map { it.relay to it.attempts }?.toSet().orEmpty()
+                    if (now - lastAnnounce >= announceMs || connected.any { it !in announcedConnections }) {
+                        if (announce() > 0) { lastAnnounce = now; announcedConnections = connected }
+                    }
                 }
                 if (!busy) Thread.sleep(IDLE_MS)
             }

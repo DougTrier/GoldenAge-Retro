@@ -97,6 +97,30 @@ class BbsNetworkTest {
 
     private fun leftovers(folder: File) = folder.listFiles()!!.filter { FileInbox.isPartial(it.name) }
 
+    @Test fun aRunningBbsAnnouncesToARelayThatConnectsAfterTheFirstAnnouncement() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        TestRelay().use { first ->
+            TestRelay(beforeUpgrade = { check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) }).use { late ->
+                val saved = BbsState.open(BbsStateStore(temp.newFolder(), syncFolder = {}), System::currentTimeMillis)
+                BbsEngine(SoftwareIdentity(), P256Dh.generateKeyPair(), saved, listOf(first.uri, late.uri),
+                    "Test BBS", "Welcome", System::currentTimeMillis, candidates = here, allowLoopback = true,
+                    announceMs = 300_000, poolSettings = fast.copy(connectTimeoutMs = 5_000)).use { bbs ->
+                    try {
+                        bbs.start()
+                        waitUntil(5_000, "first relay has the announcement") {
+                            first.stored.any { (it["kind"] as? Number)?.toInt() == Announcement.KIND }
+                        }
+                        assertTrue("second upgrade is still held", late.stored.isEmpty())
+                        release.countDown()
+                        waitUntil(5_000, "newly connected relay gets the running BBS announcement") {
+                            late.stored.any { (it["kind"] as? Number)?.toInt() == Announcement.KIND }
+                        }
+                    } finally { release.countDown() }
+                }
+            }
+        }
+    }
+
     @Test fun aTemporarilyClosedLookupStillFindsTheRunningBbs() {
         TestRelay().use { relay ->
             engine(relay).use { bbs ->
