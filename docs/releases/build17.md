@@ -1,6 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 17
 
-These notes describe the current source. The published download is still [build 14](v1.33.0.0.md); a source push does not replace its signed APK or checksum.
+The [release page](v1.33.0.0.md) identifies the signed build 17 APK and checksum. [Build 14 notes](build14.md) remain available for the preceding release.
 
 ## Changes since build 14
 
@@ -14,8 +14,12 @@ About reads the version name and build number from generated build fields. It is
 
 ## Validation scope
 
-The preceding signed build 16 completed two fresh 52,428,958-byte BBS uploads from Retroid Pocket Flip 2 to AYN Thor without reconnecting. A chat message was sent during the repeat and observed on the other handheld. Those observations belong to build 16; they are not a signed-build-17 qualification.
+The production-signed build 17 APK was installed over build 16 on AYN Thor and Retroid Pocket Flip 2. Installed APK hashes matched the signed artifact, the original installation timestamps remained unchanged, About showed build 17, and both existing Library counts were preserved.
 
-Build 17 adds the transfer presentation and documentation changes. Its signing and physical-device qualification must be completed before release. Host regression results and a source build do not replace that requirement. Earlier build 14 and build 12 device checks remain attributed to their actual builds in the published release notes.
+A 52,428,958-byte upload from Flip 2 to Thor completed without reconnecting. A separately offered file of the same size downloaded from Thor to Flip 2. Both showed progress and verified-save confirmations. A controlled test revoked only the test area's upload permission while the file picker was open; the caller showed one concise refusal and stayed connected. The upload permission was restored afterward. The incoming-call prompt was observed over Thor's Library. These observations do not certify a three-ring pickup time or independently read the private receiving inbox.
+
+Host validation collected 3,579 test methods: 3,547 passed, 32 platform or fixture assumptions were skipped, and none failed or errored. Debug and release lint, assembly, release-surface checks, source headers, secrets, privacy and build-documentation checks passed. Packaged Android instrumentation was built; it was not installed or run on the production handhelds. Hardware checks above used the signed production app directly.
+
+Earlier build 14 DS/3DS touch and controller checks and build 12 nine-device installation checks remain attributed to those builds. Emulator gameplay performance belongs to the emulator.
 
 The documentation check validates the declared source version, About wiring, published download references and checksum agreement. It does not certify every statement in the manual or prove that a release was deployed.

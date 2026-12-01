@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 14**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
+**Published download: Version 1.33.0.0 · build 17**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 17.** See the [source notes](docs/releases/build17.md) for the transfer-screen changes and fixes since the published download. New source does not by itself publish a new APK.
+**Current source: Version 1.33.0.0 · build 17.** See the [source notes](docs/releases/build17.md) for the transfer-screen changes and fixes since build 14.
 
 ## Explore the features
 
@@ -487,7 +487,9 @@ information.
 
 ## Device and release verification
 
-- **Published build 14.** Signed in-place installation, APK checksum and About checks covered Thor and Duo. DS and 3DS tests covered touch and controller launches, both physical panels, normal emulator exit and return to the original Library query and card. These are the build 14 checks, not a nine-device qualification of build 14.
+- **Published build 17.** Signed in-place installation, installed APK checksum, About and preserved Library counts were verified on Thor and Flip 2. BBS checks covered a 52 MB upload, a separate 52 MB download, progress bars, saved-file confirmations and a concise refused-upload message.
+
+- **Earlier build 14.** Signed in-place installation, APK checksum and About checks covered Thor and Duo. DS and 3DS tests covered touch and controller launches, both physical panels, normal emulator exit and return to the original Library query and card. These are the build 14 checks, not a nine-device qualification of build 14.
 
 - **Build 12.** The signed APK and About screen were verified on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2,
   Retroid Pocket 5, Retroid Pocket Duo, ANBERNIC RG556, Samsung Galaxy S25, Sansui Google TV and Google TV
