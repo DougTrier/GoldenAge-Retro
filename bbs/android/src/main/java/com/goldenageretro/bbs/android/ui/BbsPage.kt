@@ -1080,7 +1080,6 @@ private fun FileCompleted(theme: Theme, message: String) {
 private fun fileRefusalText(reason: String): String = stringResource(when (reason) {
     "unreadable" -> R.string.bbs_send_unreadable
     "source-changed" -> R.string.bbs_picked_upload_source_changed
-    "relay-unavailable" -> R.string.bbs_picked_upload_relay_unavailable
     "call-changed" -> R.string.bbs_picked_upload_call_changed
     "preparation-busy" -> R.string.bbs_picked_upload_preparation_busy
     "relay-unavailable" -> R.string.bbs_picked_upload_relay_unavailable
