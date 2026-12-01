@@ -78,6 +78,9 @@ class RelayPool(
     enum class State { CONNECTING, CONNECTED, WAITING, CLOSED }
 
     data class Status(val relay: URI, val state: State, val attempts: Long, val failuresInARow: Int, val lastProblem: String?)
+    /** Untrusted server reports counted for diagnosis only, without URIs, event ids or free-form server text. */
+    data class Health(val state: State, val attempts: Long, val refusalReports: Long,
+        val rateLimitReports: Long, val subscriptionClosures: Long)
 
     /** Actual configured relay and this pool's non-reused successful connection generation. */
     data class Origin(val relay: URI, val generation: Long)
@@ -168,6 +171,10 @@ class RelayPool(
     fun hasSeen(id: String): Boolean = synchronized(seen) { seen.containsKey(SeenKey(null, id)) }
 
     fun status(): List<Status> = relays.map { Status(it.uri, it.state, it.attempts.get(), it.retry.failuresInARow, it.lastProblem) }
+    fun health(): List<Health> = relays.map {
+        Health(it.state, it.attempts.get(), it.refusalReports.get(),
+            it.rateLimitReports.get(), it.subscriptionClosures.get())
+    }
 
     fun subscribe(id: String, filter: Map<String, Any?>) {
         checkRegistrationCaller()
@@ -426,6 +433,9 @@ class RelayPool(
         @Volatile var state = State.WAITING
         @Volatile var lastProblem: String? = null
         val attempts = AtomicLong()
+        val refusalReports = AtomicLong()
+        val rateLimitReports = AtomicLong()
+        val subscriptionClosures = AtomicLong()
         @Volatile private var socket: WebSocket? = null
         @Volatile private var generation = 0L
 
@@ -919,6 +929,7 @@ class RelayPool(
             when (message.firstOrNull()) {
                 "EVENT" -> if (message.size == 3) (message[1] as? String)?.let { deliver(this, ws, generation, it, message[2]) }
                 "CLOSED" -> {
+                    subscriptionClosures.incrementAndGet()
                     val reason = (message.getOrNull(2) as? String)?.take(120).orEmpty()
                     lastProblem = "subscription closed: $reason"
                     val registration = (message.getOrNull(1) as? String)?.let { subscriptions[it] }
@@ -929,7 +940,12 @@ class RelayPool(
                         throw IOException("relay ended an active subscription")
                 }
                 "NOTICE" -> lastProblem = "notice: ${(message.getOrNull(1) as? String)?.take(120)}"
-                "OK" -> if (message.getOrNull(2) == false) lastProblem = "refused: ${(message.getOrNull(3) as? String)?.take(120)}"
+                "OK" -> if (message.getOrNull(2) == false) {
+                    refusalReports.incrementAndGet()
+                    val reason = (message.getOrNull(3) as? String)?.take(120).orEmpty()
+                    if (reason.startsWith("rate-limited:")) rateLimitReports.incrementAndGet()
+                    lastProblem = "refused: $reason"
+                }
             }
         }
     }

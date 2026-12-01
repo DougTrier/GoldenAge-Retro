@@ -63,7 +63,7 @@ class BbsDialer(
     /** Legacy DIRECT receiving is independent of the fixed selected-only receiving capability. */
     directDownloads: FileInbox? = downloads,
     private val publicFileRoute: (() -> PublicFileRoute)? = null,
-    private val onTransportHealth: ((Rendezvous.Health, List<Pair<RelayPool.State, Long>>) -> Unit)? = null,
+    private val onTransportHealth: ((Rendezvous.Health, List<RelayPool.Health>) -> Unit)? = null,
 ) : AutoCloseable {
     enum class Status { LOOKING, NOT_FOUND, WAITING, CONNECTING, CONNECTED, FULL, DECLINED, UNAVAILABLE, NOT_THE_SAME_BBS, ENDED }
 
@@ -459,7 +459,7 @@ class BbsDialer(
 
     /** The observer gets relay enums and attempt counters, never URIs or server-supplied problem strings. */
     private fun transportHealthSink(): ((Rendezvous.Health) -> Unit)? = onTransportHealth?.let { observer ->
-        { health -> observer(health, pool?.status()?.map { it.state to it.attempts }.orEmpty()) }
+        { health -> observer(health, pool?.health().orEmpty()) }
     }
 
     private fun loop() {
