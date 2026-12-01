@@ -81,6 +81,7 @@ class BbsDialer(
         val refusals: List<String> = emptyList(),
         /** The upload under way, the names the BBS kept, and how many it did not (baseline 91). */
         val sending: BbsGuest.Sending? = null, val sent: List<String> = emptyList(), val notSent: Int = 0,
+        val sentRevision: Long = 0, val savedRevision: Long = 0,
         /** False while this device has no network; once the call is over, as it was when it ended (QA-09.16). */
         val network: Boolean = true,
         val relayFileRoute: RelayFileRoute = RelayFileRoute.LEGACY, val relayFileLimit: Long? = null,
@@ -625,8 +626,11 @@ class BbsDialer(
                 if (view.status != Status.CONNECTED) pin(guest.bbsName)
                 view = view.copy(status = Status.CONNECTED, bbsName = guest.bbsName, welcome = guest.welcome, chat = guest.chat.toList(),
                     boards = guest.boards, posts = guest.posts.toMap(), areas = guest.areas, files = guest.files.toMap(),
-                    downloading = guest.downloading, saved = guest.downloaded.map { it.name }, notSaved = guest.downloadsFailed.size,
-                    refusals = guest.refusals.toList(), sending = guest.sending, sent = guest.uploaded.toList(), notSent = guest.uploadFailed)
+                    downloading = guest.downloading, saved = guest.downloaded.map { it.name },
+                    notSaved = guest.saveFailureRevision,
+                    refusals = guest.refusals.toList(), sending = guest.sending, sent = guest.uploaded.toList(),
+                    notSent = guest.uploadFailed,
+                    sentRevision = guest.sentRevision, savedRevision = guest.savedRevision)
             }
             BbsGuest.State.FULL -> { finish(Status.FULL); return false }
             BbsGuest.State.ENDED -> { finish(Status.ENDED, guest.endReason ?: networkReason()); return false }
@@ -645,7 +649,7 @@ class BbsDialer(
         pendingListing = null
         guest.end()
         view = view.copy(status = status, endReason = reason, downloading = null, sending = null,
-            notSaved = guest.downloadsFailed.size, notSent = guest.uploadFailed)
+            notSaved = guest.saveFailureRevision, notSent = guest.uploadFailed)
         publishFileView()
     }
 
@@ -840,7 +844,8 @@ class BbsDialer(
         clearSelected()
         cleanup {
             guest.end()
-            view = view.copy(downloading = null, sending = null, notSaved = guest.downloadsFailed.size, notSent = guest.uploadFailed)
+            view = view.copy(downloading = null, sending = null,
+                notSaved = guest.saveFailureRevision, notSent = guest.uploadFailed)
             if (view.status in setOf(Status.LOOKING, Status.WAITING, Status.CONNECTING, Status.CONNECTED)) finish(Status.ENDED)
             publishFileView()
         }

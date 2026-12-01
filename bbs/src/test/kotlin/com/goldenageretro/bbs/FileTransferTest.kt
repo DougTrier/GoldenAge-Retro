@@ -101,6 +101,7 @@ class FileTransferTest {
         say(guest.listFiles(area.id))
         assertEquals(listOf(entry.id to bytes.size.toLong()), guest.files[area.id]!!.map { it.id to it.size })
         say(guest.download(entry.id))
+        assertEquals(1L, guest.savedRevision)
         val got = guest.downloaded.single()
         assertEquals("Tiger Woods PGA Tour 06.iso", got.name)
         assertArrayEquals(bytes, got.readBytes())
@@ -113,6 +114,7 @@ class FileTransferTest {
         connect()
         say(guest.download(entry.id))
         assertTrue(guest.downloaded.isEmpty())
+        assertEquals(0L, guest.savedRevision)
         assertEquals(1, guest.downloadsFailed.size)
         assertTrue("nothing left behind", downloads.listFiles()!!.isEmpty())
     }
@@ -415,6 +417,7 @@ class FileTransferTest {
         val activeId = guestUploadId()
         guest.receive(SessionProtocol.encode(SessionProtocol.UPLOADED, mapOf("upload" to oldId, "name" to "stale.bin")))
         assertEquals("695 stale success is not a new completion", listOf("first.bin"), guest.uploaded)
+        assertEquals(1L, guest.sentRevision)
         assertEquals(activeId, guestUploadId())
         run()
         assertEquals(listOf("first.bin", "second.bin"), guest.uploaded)
@@ -495,6 +498,7 @@ class FileTransferTest {
         guest.receive(SessionProtocol.encode(SessionProtocol.UPLOADED, mapOf("upload" to id, "name" to "duplicate.bin")))
         guest.receive(SessionProtocol.encode(SessionProtocol.UPLOAD_FAILED, mapOf("upload" to id)))
         assertEquals("695 terminal receipt is counted once", listOf("once.bin"), guest.uploaded)
+        assertEquals(1L, guest.sentRevision)
         assertEquals(0, guest.uploadFailed)
         assertEquals(listOf("once.bin"), folder.listFiles()!!.map { it.name })
         assertArrayEquals(bytes, File(folder, "once.bin").readBytes())
@@ -509,4 +513,26 @@ class FileTransferTest {
             SessionProtocol.Bulk.decode(junk)
         }
     }
+    @Test fun receiptRevisionsContinueAfterTheDisplayHistoryIsFull() {
+        val folder = tmp.newFolder("receipt-history")
+        val area = areas.createArea("Uploads", isPrivate = false, uploads = folder)
+        val empty = ByteArray(0)
+        connect()
+        repeat(BbsGuest.MAX_NOTES + 1) {
+            say(guest.upload(area.id, "file-$it.zip", memorySource(empty), sha(empty)))
+        }
+        assertEquals(BbsGuest.MAX_NOTES, guest.uploaded.size)
+        assertEquals(BbsGuest.MAX_NOTES.toLong() + 1, guest.sentRevision)
+    }
+
+    @Test fun failedDownloadCountOutlivesItsBoundedHistoryWithoutCreatingSuccess() {
+        val area = areas.createArea("Downloads", isPrivate = false)
+        val entry = publish(area, "bad.bin", ByteArray(0), claimedSha = ByteArray(32))
+        connect()
+        repeat(BbsGuest.MAX_NOTES + 1) { say(guest.download(entry.id)) }
+        assertEquals(BbsGuest.MAX_NOTES, guest.downloadsFailed.size)
+        assertEquals(BbsGuest.MAX_NOTES + 1, guest.saveFailureRevision)
+        assertEquals(0L, guest.savedRevision)
+    }
+
 }

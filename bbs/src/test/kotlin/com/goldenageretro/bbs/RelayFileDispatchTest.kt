@@ -86,6 +86,7 @@ class RelayFileDispatchTest {
         assertArrayEquals(bytes, g.downloaded.single().readBytes())
         assertArrayEquals(bytes, File(receiving, "upload.bin").readBytes())
         assertEquals(listOf("upload.bin"), g.uploaded)
+        assertEquals(1L, g.sentRevision); assertEquals(1L, g.savedRevision)
         assertFalse(g.relayFileWorkPending); assertFalse(host.fileRoutePending(key, c))
         assertTrue(c.legacyBulk.isEmpty()); assertFalse(c.closed)
     }

@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 -B -X utf8 scripts/verify_source.py --include-untracked
           python3 -B -X utf8 scripts/check_secrets.py
+          python3 -B -X utf8 scripts/check_build_docs.py
           python3 -B -X utf8 scripts/check_personal_info.py --tree --drive-paths
 
       - name: Install the Android SDK packages the build names

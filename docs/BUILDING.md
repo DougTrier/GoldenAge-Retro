@@ -1,5 +1,7 @@
 # Building Goldenage Retro
 
+**Source version: Version 1.33.0.0 · build 17.** This is the version compiled from the current source. The [README](../README.md#install) identifies the separately published download; building newer source does not publish an APK. See the [source notes](releases/build17.md).
+
 ## What you need
 
 | Tool | Version |
@@ -102,6 +104,7 @@ blanket binary-reproducibility certificate.
 ```
 python scripts/verify_source.py --include-untracked   # every source file carries its licence header
 python scripts/check_secrets.py                      # no keys, passwords or private files
+python scripts/check_build_docs.py                   # source and published-download version claims agree
 python scripts/check_personal_info.py --tree --drive-paths   # no personal information (paths, addresses, device IDs)
 ```
 

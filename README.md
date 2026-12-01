@@ -8,7 +8,9 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 ## Install
 
-**Version 1.33.0.0 · build 14** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
+**Published download: Version 1.33.0.0 · build 14** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
+
+**Current source: Version 1.33.0.0 · build 17.** The [source notes](docs/releases/build17.md) describe the simpler BBS transfer screen and the fixes since build 14. The download links below still point to the published build 14 APK.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.

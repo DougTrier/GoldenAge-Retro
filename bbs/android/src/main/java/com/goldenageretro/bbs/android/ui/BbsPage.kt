@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -52,6 +55,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import com.goldenageretro.bbs.BbsDesk
 import com.goldenageretro.bbs.BbsDialer
 import com.goldenageretro.bbs.BbsState
+import com.goldenageretro.bbs.RelayFileDisposition
+import com.goldenageretro.bbs.RelayFileRoute
 import com.goldenageretro.bbs.PhoneBook
 import com.goldenageretro.bbs.TrustStore
 import com.goldenageretro.bbs.android.AbuseHotline
@@ -925,26 +932,26 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
     val scope = rememberCoroutineScope()
     val gap = theme.metric(MetricRole.GAP).dp
     var folder by remember(owner) { mutableStateOf<android.net.Uri?>(null) }
-    var folderName by remember(owner) { mutableStateOf("") }
     // The area open, the file being picked to send and its preparation, each checked against the call (INV-869).
     val upload = remember(owner) { CallerUploadState(owner) }
+    val sentNotice = remember(owner) { TransferFeedback() }
+    val savedNotice = remember(owner) { TransferFeedback() }
     DisposableEffect(owner) { onDispose { upload.dispose() } }
     LaunchedEffect(owner) {
         owner.listAreas()
         folder = withContext(Dispatchers.IO) { AndroidBbs.folder(context) }
-        folder?.let { f -> folderName = withContext(Dispatchers.IO) { AndroidBbs.folderName(context, f) } }
     }
     val choose = LocalBbsUiHost.current.selectFolder(theme) { picked ->
         val kept = withContext(Dispatchers.IO) {
             AndroidBbs.setFolder(context, picked).also { ok -> if (ok) AndroidBbs.updateCallDownloadFolder(context) }
         }
-        if (kept) { folder = picked; folderName = withContext(Dispatchers.IO) { AndroidBbs.folderName(context, picked) } }
+        if (kept) folder = picked
         kept
     }
     val open = upload.area?.let { id -> call.areas.firstOrNull { it.id == id } }
     val send = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { picked ->
-        if (picked == null) { upload.pickerClosed(); return@rememberLauncherForActivityResult }
+        if (picked == null) { upload.pickerClosed(); sentNotice.cancel(); return@rememberLauncherForActivityResult }
         val sending = upload.picked(AndroidBbs.call) ?: return@rememberLauncherForActivityResult
         upload.preparingIn(scope.launch {
             try {
@@ -962,44 +969,49 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         if (open != null && open.uploads && call.sending == null) TermButton(stringResource(R.string.bbs_send_file), theme,
             enabled = upload.canSend) {
             // Bound to this call BEFORE Android opens the picker.
-            if (upload.choose(open.id, AndroidBbs.call)) send.launch(arrayOf("*/*"))
+            if (upload.choose(open.id, AndroidBbs.call)) {
+                sentNotice.begin(call.sentRevision, call.notSent, call.relayFileDispositions["upload"]?.request)
+                send.launch(arrayOf("*/*"))
+            }
         }
     }
     call.sending?.let { u ->
-        Term(stringResource(R.string.bbs_sending, if (u.size == 0L) 100 else (u.sent * 100 / u.size).toInt()), theme, bold = true)
+        FileProgress(theme, stringResource(R.string.bbs_sending, (fileProgressFraction(u.sent, u.size) * 100).toInt()),
+            fileProgressFraction(u.sent, u.size))
     }
-    call.sent.lastOrNull()?.let { Term(stringResource(R.string.bbs_sent_file, it), theme) }
-    if (call.notSent > 0) Term(stringResource(R.string.bbs_not_sent_file), theme)
+    val transferActive = upload.choosing != null || upload.preparing || call.sending != null || call.downloading != null
+    sentNotice.completed(call.sent, transferActive,
+        upload.refusal != null || call.pickedUploadRefusal != null, revision = call.sentRevision)?.let {
+        FileCompleted(theme, stringResource(R.string.bbs_sent_file, it))
+    }
+    if (sentNotice.failed(call.notSent, transferActive)) Term(stringResource(R.string.bbs_not_sent_file), theme)
     if (upload.preparing) Term(stringResource(R.string.bbs_picked_upload_preparing), theme)
     (upload.refusal ?: call.pickedUploadRefusal)?.let { reason -> Term(pickedUploadRefusalText(reason), theme) }
     if (folder == null) {
         Term(stringResource(R.string.bbs_folder_needed), theme)
         TermButton(stringResource(R.string.bbs_folder_choose), theme) { choose() }
-        InternalBbsFolderChoice(theme, updateCall = true) { picked, name -> folder = picked; folderName = name }
-        Term(stringResource(R.string.bbs_folder_internal_note), theme)
-    } else Term(stringResource(R.string.bbs_folder_is, folderName), theme)
-    call.downloading?.let { d ->
-        Term(stringResource(R.string.bbs_downloading, d.name, if (d.size == 0L) 100 else (d.written * 100 / d.size).toInt()), theme, bold = true)
+        InternalBbsFolderChoice(theme, updateCall = true) { picked, _ -> folder = picked }
     }
-    call.saved.lastOrNull()?.let { Term(stringResource(R.string.bbs_saved_file, it), theme) }
-    if (call.notSaved > 0) Term(stringResource(R.string.bbs_not_saved_file), theme)
-    if ((call.relayFileLimit ?: 0L) > com.goldenageretro.bbs.SessionProtocol.RELAY_FILE_LIMIT) {
-        call.relayFileDispositions.values.forEach { result ->
-            if (result.resumedFrom > 0 && result.result in setOf(
-                com.goldenageretro.bbs.RelayFileDisposition.Result.SAVED_LOCAL,
-                com.goldenageretro.bbs.RelayFileDisposition.Result.SAVED_REMOTE))
-                Term(stringResource(R.string.bbs_file_resumed_receipt,
-                    android.text.format.Formatter.formatFileSize(context, result.resumedFrom),
-                    android.text.format.Formatter.formatFileSize(context, result.payloadBytes)), theme)
-            when (result.result) {
-                com.goldenageretro.bbs.RelayFileDisposition.Result.FAILED -> Term(stringResource(
-                    if (result.direction == "upload") R.string.bbs_not_sent_file else R.string.bbs_not_saved_file), theme)
-                com.goldenageretro.bbs.RelayFileDisposition.Result.UNCONFIRMED ->
-                    Term(stringResource(R.string.bbs_relay_transfer_unconfirmed), theme)
-                else -> Unit
-            }
+    call.downloading?.let { d ->
+        val fraction = fileProgressFraction(d.written, d.size)
+        FileProgress(theme, stringResource(R.string.bbs_downloading, d.name, (fraction * 100).toInt()), fraction)
+    }
+    savedNotice.completed(call.saved, transferActive, revision = call.savedRevision)?.let {
+        FileCompleted(theme, stringResource(R.string.bbs_saved_file, it))
+    }
+    if (savedNotice.failed(call.notSaved, transferActive))
+        Term(stringResource(R.string.bbs_not_saved_file), theme)
+    if (!transferActive) call.relayFileDispositions.values.forEach { result ->
+        val notice = if (result.direction == "upload") sentNotice else savedNotice
+        if (notice.accepts(result.request)) when (result.result) {
+            RelayFileDisposition.Result.FAILED -> Term(stringResource(
+                if (result.direction == "upload") R.string.bbs_not_sent_file else R.string.bbs_not_saved_file), theme)
+            RelayFileDisposition.Result.UNCONFIRMED ->
+                Term(stringResource(R.string.bbs_relay_transfer_unconfirmed), theme)
+            else -> Unit
         }
     }
+
 
     call.refusals.lastOrNull()?.let { reason ->
         Term(stringResource(when (reason) {
@@ -1027,12 +1039,10 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
     }
     if (AndroidBbs.callerRelayChoice(owner) == AndroidBbs.RelayChoice.AUTOMATIC &&
         call.effectiveLane == com.goldenageretro.peer.meet.Rendezvous.State.SLOW_LANE &&
-        call.relayFileRoute == com.goldenageretro.bbs.RelayFileRoute.WAITING)
+        call.relayFileRoute == RelayFileRoute.WAITING)
         Term(stringResource(R.string.bbs_relay_automatic_preparing), theme)
-    else Term(fileRouteText(call.effectiveLane, call.relayFileRoute == com.goldenageretro.bbs.RelayFileRoute.READY,
-        call.relayFileLimit, call.relayFileRoute == com.goldenageretro.bbs.RelayFileRoute.ENDED), theme)
-    Term(stringResource(if (call.relayFileResumeSupported) R.string.bbs_file_resume_available
-        else R.string.bbs_file_resume_unavailable), theme)
+    else if (call.relayFileRoute == RelayFileRoute.ENDED)
+        Term(stringResource(R.string.bbs_relay_live_unavailable), theme)
     call.relayFileRefusal?.let { reason ->
         Term(stringResource(when (reason) {
             "relay-too-large" -> R.string.bbs_relay_request_too_large
@@ -1056,12 +1066,32 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
                     Term("${f.name} · ${android.text.format.Formatter.formatShortFileSize(context, f.size)}", theme, modifier = Modifier.weight(1f))
                     if (folder != null && call.downloading == null) TermButton(stringResource(R.string.bbs_download), theme) {
-                        if (upload.admits(AndroidBbs.call)) owner.download(f.id)
+                        if (upload.admits(AndroidBbs.call)) {
+                            savedNotice.begin(call.savedRevision, call.notSaved,
+                                call.relayFileDispositions["download"]?.request)
+                            owner.download(f.id)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** The normal transfer display uses progress and a confirmed result, without transport diagnostics. */
+@Composable
+private fun FileProgress(theme: Theme, label: String, fraction: Float) {
+    Term(label, theme, bold = true)
+    val ink = theme.ink(LocalTermText.current)
+    Canvas(Modifier.fillMaxWidth().height(theme.metric(MetricRole.GAP).dp / 2).progressSemantics(fraction)) {
+        drawRect(ink.copy(alpha = .2f))
+        drawRect(ink, size = size.copy(width = size.width * fraction))
+    }
+}
+
+@Composable
+private fun FileCompleted(theme: Theme, message: String) {
+    Term(message, theme, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, bold = true)
 }
 
 @Composable

@@ -117,10 +117,11 @@ class BbsPickedUploadUiTest {
         }
         assertTrue("721 chat presentation did not fetch directory", fixture.call.view.areas.isEmpty())
         press(text(BbsR.string.bbs_files_caller))
-        ui.waitUntil(10_000) { shown(text(BbsR.string.bbs_file_resume_unavailable)) }
         ui.waitUntil(10_000) { shown(fixture.area.name) }
         assertTrue("725 real actor supplied upload-enabled area", fixture.call.view.areas.any { it.id == fixture.area.id && it.uploads })
         displayed(fixture.area.name)
+        assertFalse("transfer help belongs in the manual", shown(text(BbsR.string.bbs_file_resume_unavailable)))
+        assertFalse("resume policy is not a transfer control", shown(text(BbsR.string.bbs_file_resume_available)))
         fixture.assertReady()
         fixture.assertInboxUntouched()
         assertTrue("721 metadata alone creates no transfer", fixture.call.view.relayFileDispositions.isEmpty())

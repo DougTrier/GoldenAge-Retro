@@ -50,11 +50,22 @@ class BbsGuest(
     /** Downloads that arrived whole with the right SHA-256, as saved (never overwriting). */
     val downloaded = ArrayList<Received>()
     val downloadsFailed = ArrayList<String>()
+    var saveFailureRevision = 0
+        private set
     val uploaded = ArrayList<String>()
+    /** Receipt revisions outlive the bounded display history; only verified completions advance them. */
+    var sentRevision = 0L
+        private set
+    var savedRevision = 0L
+        private set
     var uploadFailed = 0
         private set
     /** Refusals from the host: "needs-direct", "busy", "gone", "not-accepted", "bad-offset". */
     val refusals = ArrayList<String>()
+    private fun recordFailedDownload(transfer: String) { downloadsFailed += transfer; saveFailureRevision++ }
+    private fun recordSent(name: String) { uploaded += name; sentRevision++ }
+    private fun recordSaved(file: Received) { downloaded += file; savedRevision++ }
+
     private var download: Download? = null
 
     /** The upload under way: into which area, and how much has been sent of how much (baseline 91). */
@@ -101,7 +112,7 @@ class BbsGuest(
     val relayFileResumeSupported: Boolean get() = relay.resumeAdvertised
     internal fun bindResumePeer(peer: String) = relay.bindResumePeer(peer)
     private val relay = RelayFileSession(null, "", { downloads }, elapsed, elapsed, { relayFileLimit },
-        onLocalSaved = { downloaded += it }, onRemoteSaved = { uploaded += it }, metadata = { message ->
+        onLocalSaved = { recordSaved(it) }, onRemoteSaved = { recordSent(it) }, metadata = { message ->
             when (message.type) {
                 SessionProtocol.AREAS -> {
                     areas = areaList(message.fields["areas"])
@@ -209,7 +220,7 @@ class BbsGuest(
                 val sha = SessionProtocol.sha256Of(f["sha256"]) ?: return
                 val size = f["size"] as? Long ?: return
                 val incoming = downloads?.begin(f["name"] as? String ?: "", size)
-                if (incoming == null) { downloadsFailed += t; return }
+                if (incoming == null) { recordFailedDownload(t); return }
                 download?.incoming?.abandon()
                 download = Download(t, f["file"] as? String ?: "", incoming, sha)
                 if (size == 0L) completeDownload()
@@ -218,7 +229,7 @@ class BbsGuest(
             SessionProtocol.UPLOADED -> {
                 val u = upload
                 if (u?.id != null && u.id == SessionProtocol.transferId(f["upload"]) && u.offset == u.source.size) {
-                    (f["name"] as? String)?.let { uploaded += SafeName.of(it) ?: "" }
+                    (f["name"] as? String)?.let { recordSent(SafeName.of(it) ?: "") }
                     upload = null
                 }
             }
@@ -242,7 +253,7 @@ class BbsGuest(
         val frame = SessionProtocol.Bulk.decode(bytes) ?: return
         val d = download ?: return
         if (frame.kind != SessionProtocol.Bulk.DOWNLOAD || frame.id != d.transfer) return
-        if (!d.incoming.write(frame.offset, frame.data)) { download = null; downloadsFailed += d.transfer }
+        if (!d.incoming.write(frame.offset, frame.data)) { download = null; recordFailedDownload(d.transfer) }
         else if (d.incoming.written == d.incoming.size) completeDownload()
     }
 
@@ -257,7 +268,7 @@ class BbsGuest(
         val u = upload
         download = null
         upload = null
-        if (d != null) { d.incoming.abandon(); downloadsFailed += d.transfer }
+        if (d != null) { d.incoming.abandon(); recordFailedDownload(d.transfer) }
         if (u != null) uploadFailed++
         return d != null || u != null || relayActive
     }
@@ -266,7 +277,7 @@ class BbsGuest(
     private fun completeDownload() {
         val d = download ?: return
         download = null
-        d.incoming.finish(d.sha256)?.let { downloaded += it } ?: run { downloadsFailed += d.transfer }
+        d.incoming.finish(d.sha256)?.let { recordSaved(it) } ?: run { recordFailedDownload(d.transfer) }
     }
 
     fun listFiles(area: String) = SessionProtocol.encode(SessionProtocol.FILES_GET, mapOf("area" to area))
