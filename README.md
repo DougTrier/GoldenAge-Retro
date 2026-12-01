@@ -88,12 +88,12 @@ Your library, play history and settings stay on your device. The launcher has no
 
 ## Known limitations
 
-- **Game lookup.** ROM search matches both the displayed title, including edited or downloaded titles, and the original filename. A–Z ordering still uses original filenames. Imported Android games are also available in Library, search and Favorites. The scanner skips PS3 games stored as folder dumps.
-- **Updates and backups.** The first start after an update prepares your library. This took about two minutes for 4,773 games on Odin and three minutes for 27,343 on Thor. The app retains the previous library through three successful starts. Restoring a backup merges settings and entries, keeps your existing favorites, hidden games and collections, and saves the pre-restore state in `Download/Goldenage/Backups`.
-- **Long operations.** Android can interrupt a long scan or transfer in the background. The launcher reports the interruption and keeps eligible completed work. Reopen the app to continue.
-- **File Transfer and Android sharing.** Browser File Transfer requires the same local network. Five incorrect pairing attempts generate a new code. Ten lock pairing until you restart receiving. Sharing a file *from another Android app* opens the file picker again on Android 11–14. Android 15+ accepts the share directly.
-- **BBS and paired PCs.** BBS voice messages are recorded mail. If a direct connection fails, file transfers can use public Syncthing community relays subject to operator limits. To fully unpair a Sunshine PC, forget it in GoldenAge Retro and remove the client named `goldenage` in Sunshine’s web interface.
-- **Android TV storage.** On TVs that cannot browse internal storage, put your games on a USB drive and select its folder in **Settings › Game folders**. The tested Sansui Google TV required this setup.
+- **Library ordering and formats.** A–Z ordering uses original filenames. PS3 games stored as folder dumps are not automatically indexed as games.
+- **Background work.** Android can interrupt a long scan or transfer in the background. GoldenAge reports the interruption and preserves eligible completed work; reopen the app to continue.
+- **Sharing from other Android apps.** Android 11–14 asks you to choose the shared file again so GoldenAge can verify access. Android 15 and later support direct sharing after the sender's access is checked.
+- **Android TV storage.** TVs that cannot browse internal storage need a game folder on a USB drive. Select it in **Settings › Game folders**. The tested Sansui Google TV required this setup.
+
+The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cover connection setup, storage choices and recovery steps.
 
 ## Developers and support
 
