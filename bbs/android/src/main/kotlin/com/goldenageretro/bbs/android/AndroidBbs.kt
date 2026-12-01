@@ -88,7 +88,9 @@ object AndroidBbs {
             allowLoopback = fixture != null,
             wall = System::currentTimeMillis, stamps = steady, selectedEndpoint = endpoint,
             publicFileRoute = if (automatic) ({ PublicBbsFileRoute(host = true) }) else null,
-                onTransportHealth = { android.util.Log.i("GoldenAgeBbsLink", "host $it") })
+                onTransportHealth = { health, relays ->
+                    android.util.Log.i("GoldenAgeBbsLink", "host $health relays=$relays")
+                })
         if (endpoint != null || automatic) {
             if (lease != null) {
                 val receiving = HostReceiving(context.applicationContext, made, saved)
@@ -1109,7 +1111,9 @@ object AndroidBbs {
                 wall = System::currentTimeMillis, selectedEndpoint = capture.endpoint,
                 directDownloads = if (selected) directDownloads(context, fixedRoot) else target,
                 publicFileRoute = if (automatic) ({ PublicBbsFileRoute(host = false) }) else null,
-                onTransportHealth = { android.util.Log.i("GoldenAgeBbsLink", "caller $it") })
+                onTransportHealth = { health, relays ->
+                    android.util.Log.i("GoldenAgeBbsLink", "caller $health relays=$relays")
+                })
         }
         receivingLease?.let { lease -> callerReceivingSlot.bind(lease, dialer,
             { dialer.receivingRetirement }, { receivingInbox?.revokeRelayTarget() }) }

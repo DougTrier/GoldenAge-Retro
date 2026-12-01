@@ -63,7 +63,7 @@ class BbsDialer(
     /** Legacy DIRECT receiving is independent of the fixed selected-only receiving capability. */
     directDownloads: FileInbox? = downloads,
     private val publicFileRoute: (() -> PublicFileRoute)? = null,
-    private val onTransportHealth: ((Rendezvous.Health) -> Unit)? = null,
+    private val onTransportHealth: ((Rendezvous.Health, List<Pair<RelayPool.State, Long>>) -> Unit)? = null,
 ) : AutoCloseable {
     enum class Status { LOOKING, NOT_FOUND, WAITING, CONNECTING, CONNECTED, FULL, DECLINED, UNAVAILABLE, NOT_THE_SAME_BBS, ENDED }
 
@@ -457,6 +457,11 @@ class BbsDialer(
     /** Ends the call at once, at any stage (INV-291). */
     fun hangUp() = close()
 
+    /** The observer gets relay enums and attempt counters, never URIs or server-supplied problem strings. */
+    private fun transportHealthSink(): ((Rendezvous.Health) -> Unit)? = onTransportHealth?.let { observer ->
+        { health -> observer(health, pool?.status()?.map { it.state to it.attempts }.orEmpty()) }
+    }
+
     private fun loop() {
         val started = clock()
         var lastTick = 0L
@@ -602,7 +607,7 @@ class BbsDialer(
                     if (channel == ReliableLink.BULK) guest.receiveBulk(message) else guest.receive(message)
                 }, signal = { packet -> publish(c.sendAfter(packet)) },
                 allowLoopback = allowLoopback, selectedFiles = policy,
-                publicFiles = publicPolicy, onHealth = onTransportHealth)
+                publicFiles = publicPolicy, onHealth = transportHealthSink())
             view = view.copy(status = Status.CONNECTING)
             // Gathered off this thread: a slow STUN server never holds up the call.
             Thread({ own = try { candidates(s) } catch (_: Exception) { emptyList() } }, "goldenage-bbs-call-addresses")
