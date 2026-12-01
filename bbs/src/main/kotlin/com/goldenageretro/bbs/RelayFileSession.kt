@@ -399,8 +399,10 @@ internal class RelayFileSession(
         val buffer = ByteArray(if (maximum > SessionProtocol.RELAY_FILE_LIMIT)
             minOf(SessionProtocol.Bulk.CHUNK, com.goldenageretro.peer.meet.PublicFileRoute.MAX_FRAME_BYTES - SessionProtocol.Bulk.HEADER)
             else SessionProtocol.Bulk.CHUNK)
+        // A fast writer may never fill its queue. Yield even then so the owner services chat and live consent.
+        var turnsLeft = if (maximum > SessionProtocol.RELAY_FILE_LIMIT) PUBLIC_BULK_TURN_CHUNKS else Int.MAX_VALUE
         for (s in senders) {
-            while (route == RelayFileRoute.READY && !s.allQueued) {
+            while (route == RelayFileRoute.READY && !s.allQueued && turnsLeft-- > 0) {
                 if (age(now(), s.created) >= deadline(s)) { terminate(s, "deadline", false); break }
                 if (!valid(s)) { fail(s, "access-or-target-revoked"); break }
                 val source = s.source ?: break
@@ -818,6 +820,7 @@ internal class RelayFileSession(
         const val RETRY = 2_000L
         const val MAX_SENDS = 8
         const val DEADLINE = 300_000L
+        private const val PUBLIC_BULK_TURN_CHUNKS = 4
         private fun age(now: Long, before: Long) = (now - before).let { if (it < 0) Long.MAX_VALUE else it }
         private fun eligible(now: Long, lastAttempt: Long?) = lastAttempt == null || age(now, lastAttempt) >= RETRY
     }
