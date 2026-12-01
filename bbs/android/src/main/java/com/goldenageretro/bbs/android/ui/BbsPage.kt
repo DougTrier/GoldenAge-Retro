@@ -984,9 +984,7 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         upload.refusal != null || call.pickedUploadRefusal != null, revision = call.sentRevision)?.let {
         FileCompleted(theme, stringResource(R.string.bbs_sent_file, it))
     }
-    if (sentNotice.failed(call.notSent, transferActive)) Term(stringResource(R.string.bbs_not_sent_file), theme)
     if (upload.preparing) Term(stringResource(R.string.bbs_picked_upload_preparing), theme)
-    (upload.refusal ?: call.pickedUploadRefusal)?.let { reason -> Term(pickedUploadRefusalText(reason), theme) }
     if (folder == null) {
         Term(stringResource(R.string.bbs_folder_needed), theme)
         TermButton(stringResource(R.string.bbs_folder_choose), theme) { choose() }
@@ -999,28 +997,22 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
     savedNotice.completed(call.saved, transferActive, revision = call.savedRevision)?.let {
         FileCompleted(theme, stringResource(R.string.bbs_saved_file, it))
     }
-    if (savedNotice.failed(call.notSaved, transferActive))
-        Term(stringResource(R.string.bbs_not_saved_file), theme)
-    if (!transferActive) call.relayFileDispositions.values.forEach { result ->
+    val refusal = upload.refusal ?: call.pickedUploadRefusal ?: call.relayFileRefusal ?: call.refusals.lastOrNull()
+    val relayFailure = call.relayFileDispositions.values.firstOrNull { result ->
         val notice = if (result.direction == "upload") sentNotice else savedNotice
-        if (notice.accepts(result.request)) when (result.result) {
-            RelayFileDisposition.Result.FAILED -> Term(stringResource(
-                if (result.direction == "upload") R.string.bbs_not_sent_file else R.string.bbs_not_saved_file), theme)
-            RelayFileDisposition.Result.UNCONFIRMED ->
-                Term(stringResource(R.string.bbs_relay_transfer_unconfirmed), theme)
-            else -> Unit
-        }
+        notice.accepts(result.request) && result.result in setOf(
+            RelayFileDisposition.Result.FAILED, RelayFileDisposition.Result.UNCONFIRMED)
     }
-
-
-    call.refusals.lastOrNull()?.let { reason ->
-        Term(stringResource(when (reason) {
-            "needs-direct" -> R.string.bbs_files_need_direct
-            "busy" -> R.string.bbs_files_busy
-            "not-accepted" -> R.string.bbs_files_not_accepted
-            "gone" -> R.string.bbs_files_gone
-            else -> R.string.bbs_files_refused
-        }), theme)
+    // Prefer the observed reason to a second generic failure for the same file.
+    if (!transferActive) when {
+        refusal != null -> Term(fileRefusalText(refusal), theme)
+        relayFailure?.result == RelayFileDisposition.Result.UNCONFIRMED ->
+            Term(stringResource(R.string.bbs_relay_transfer_unconfirmed), theme)
+        relayFailure != null -> Term(stringResource(
+            if (relayFailure.direction == "upload") R.string.bbs_not_sent_file else R.string.bbs_not_saved_file), theme)
+        sentNotice.failed(call.notSent, false) -> Term(stringResource(R.string.bbs_not_sent_file), theme)
+        savedNotice.failed(call.notSaved, false) -> Term(stringResource(R.string.bbs_not_saved_file), theme)
+        call.relayFileRoute == RelayFileRoute.ENDED -> Term(stringResource(R.string.bbs_relay_live_unavailable), theme)
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
     AndroidBbs.callerRelayChoice(owner)?.takeIf { it != AndroidBbs.RelayChoice.PERMITTED && it != AndroidBbs.RelayChoice.AUTOMATIC }?.let { choice ->
@@ -1041,17 +1033,6 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         call.effectiveLane == com.goldenageretro.peer.meet.Rendezvous.State.SLOW_LANE &&
         call.relayFileRoute == RelayFileRoute.WAITING)
         Term(stringResource(R.string.bbs_relay_automatic_preparing), theme)
-    else if (call.relayFileRoute == RelayFileRoute.ENDED)
-        Term(stringResource(R.string.bbs_relay_live_unavailable), theme)
-    call.relayFileRefusal?.let { reason ->
-        Term(stringResource(when (reason) {
-            "relay-too-large" -> R.string.bbs_relay_request_too_large
-            "busy" -> R.string.bbs_files_busy
-            "target-unqualified" -> R.string.bbs_relay_request_target
-            "access-or-target-revoked" -> R.string.bbs_relay_request_revoked
-            else -> R.string.bbs_files_refused
-        }), theme)
-    }
         if (open == null) {
             if (call.areas.isEmpty()) Term(stringResource(R.string.bbs_no_areas_caller), theme)
             call.areas.forEach { a -> TermButton(a.name, theme) {
@@ -1095,18 +1076,23 @@ private fun FileCompleted(theme: Theme, message: String) {
 }
 
 @Composable
-private fun pickedUploadRefusalText(reason: String): String = stringResource(when (reason) {
+private fun fileRefusalText(reason: String): String = stringResource(when (reason) {
     "unreadable" -> R.string.bbs_send_unreadable
     "source-changed" -> R.string.bbs_picked_upload_source_changed
+    "relay-unavailable" -> R.string.bbs_picked_upload_relay_unavailable
     "call-changed" -> R.string.bbs_picked_upload_call_changed
     "preparation-busy" -> R.string.bbs_picked_upload_preparation_busy
     "relay-unavailable" -> R.string.bbs_picked_upload_relay_unavailable
     "relay-too-large" -> R.string.bbs_picked_upload_relay_too_large
     "unknown-size" -> R.string.bbs_picked_upload_unknown_size
-    "busy" -> R.string.bbs_picked_upload_busy
+    "busy" -> R.string.bbs_files_busy
     "area-unavailable" -> R.string.bbs_picked_upload_area_unavailable
     "malformed-request" -> R.string.bbs_picked_upload_malformed_request
     "needs-direct" -> R.string.bbs_picked_upload_needs_direct
+    "target-unqualified" -> R.string.bbs_relay_request_target
+    "access-or-target-revoked" -> R.string.bbs_relay_request_revoked
+    "not-accepted" -> R.string.bbs_files_not_accepted
+    "gone" -> R.string.bbs_files_gone
     else -> R.string.bbs_picked_upload_refused
 })
 

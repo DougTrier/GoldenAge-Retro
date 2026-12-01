@@ -92,7 +92,7 @@ SPDX-License-Identifier: MPL-2.0
     <string name="bbs_picked_upload_area_unavailable">That area is not accepting uploads for this call.</string>
     <string name="bbs_picked_upload_malformed_request">File name or request not supported.</string>
     <string name="bbs_picked_upload_needs_direct">This file needs a direct connection.</string>
-    <string name="bbs_picked_upload_refused">File could not be prepared.</string>
+    <string name="bbs_picked_upload_refused">File transfer failed.</string>
     <string name="bbs_sending">Sending: %1$d%%</string>
     <string name="bbs_sent_file">File sent successfully: %1$s</string>
     <string name="bbs_not_sent_file">File send failed: the receiving device did not confirm it.</string>
@@ -113,7 +113,7 @@ SPDX-License-Identifier: MPL-2.0
     <string name="bbs_not_saved_file">Download failed: the file could not be saved.</string>
     <string name="bbs_files_need_direct">Files need a direct connection between your devices; this call is going through the relays.</string>
     <string name="bbs_local_network_off">Local network access is off. Internet connections can still work. Allow Nearby devices for Goldenage Retro in Android settings to connect directly on the same Wi-Fi.</string>
-    <string name="bbs_files_busy">One download at a time.</string>
+    <string name="bbs_files_busy">Another file transfer is in progress.</string>
     <string name="bbs_files_gone">That file is no longer offered.</string>
     <string name="bbs_files_refused">The BBS did not send that file.</string>
     <string name="bbs_new_area">New area</string>
