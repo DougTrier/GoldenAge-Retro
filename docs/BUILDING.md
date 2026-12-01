@@ -1,6 +1,6 @@
 # Building Goldenage Retro
 
-**Source version: Version 1.33.0.0 · build 17.** This is the version compiled from the current source. The [README](../README.md#install) identifies the separately published download; building newer source does not publish an APK. See the [source notes](releases/build17.md).
+**Source version: Version 1.33.0.0 · build 18.** This is the version compiled from the current source. The [README](../README.md#install) identifies the separately published download; building newer source does not publish an APK. See the [source notes](releases/build18.md).
 
 ## What you need
 
