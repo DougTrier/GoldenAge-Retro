@@ -1,5 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 19
 
+Historical local candidate; this build was not published separately. The [current release](v1.33.0.0.md) identifies today’s download. References below to build 17 describe the published version at the time of this candidate’s review.
 Local BBS diagnostic candidate. The [published release](v1.33.0.0.md) remains build 17. Build 18 failed idle hardware qualification; its [failure record](build18.md) remains valid.
 
 ## Purpose

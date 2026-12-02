@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 17**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
+**Published download: Version 1.33.0.0 · build 23**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 23.** See the [source notes](docs/releases/build23.md) for the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 23 requires its own qualification. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 23.** See the [release notes](docs/releases/build23.md) for BBS connection recovery, navigation, receiving folders and foreground update notices.
 
 ## Explore the features
 
@@ -192,6 +192,8 @@ the interfaces the installed applications provide.
 
 ## Two-screen experiences
 
+Screen placement and controller focus are different. See [Screen arrangement and controller focus](docs/SCREENS.md), including the current shortcut limits and device-owned focus controls.
+
 - **Remembered screen roles.** Keep the physical arrangement separate from the content selected for each screen.
 - **Main and companion views.** Browse a shared Library while the companion shows details or supporting information.
   GoldenAge remembers the roles when reopened from either display on compatible devices.
@@ -336,7 +338,7 @@ computer's device navigation is dedicated to inspecting and editing GoldenAge's 
 - **Play from a share.** The share must be reachable and the emulator must accept the file from that location.
   For an emulator that requires a local file, provide the game in a folder on the device.
 - **Find an earlier copy.** Open **Settings › App maintenance › Storage › Copies of network games** to see the
-  volumes and paths recorded by an earlier build. Build 12 shows this list read-only. A recorded path can still
+  volumes and paths recorded by an earlier build. This release shows this list read-only. A recorded path can still
   appear after a file has moved.
 
 ## File Transfer and computer tools
@@ -480,7 +482,7 @@ information.
 - **Signed update verification.** Enabled availability notices check the configured feed on launch and hourly while GoldenAge is active. The small red notice below Settings can be dismissed for one build or disabled; manual checks remain available. Downloads require your choice, and installed updates must pass integrity, package, build and signer checks plus Android confirmation.
 - **Storage breakdown.** Open **Settings › App maintenance › Storage** to see downloaded art and game details
   together, plus separate totals for library data, downloaded videos and manuals, game fingerprints and temporary
-  files. Box covers share the art total with screenshots, logos and other downloaded images.
+  files. Separate rows show box art, screenshots/logos/other images, and game details/other downloaded files.
 - **Managed cleanup.** Storage offers controls for downloaded videos and manuals, fingerprints and temporary
   files. The network game copies view lists copies recorded by earlier builds.
 - **Recovery-aware retention.** Protect assets still referenced by the current look, named copies or recovery state.
@@ -489,7 +491,10 @@ information.
 
 ## Device and release verification
 
-- **Published build 17.** Signed in-place installation, installed APK checksum, About and preserved Library counts were verified on Thor and Flip 2. BBS checks covered a 52 MB upload, a separate 52 MB download, progress bars, saved-file confirmations and a concise refused-upload message.
+- **Published build 23.** Signed in-place installation, exact APK checksums, About labels, original installation dates and Library counts were verified on six handhelds. Build 23 corrects the BBS-specific offline instructions; no new transfer, idle or emulator gameplay test is claimed.
+- **Earlier builds 20–22.** Build 20 passed 45 minutes of awake idle, chat and reconnect checks on Thor, Flip 2 and Odin. Build 21 passed five simultaneous verified downloads from Thor and fresh six-device chat afterward; three saved files were independently hashed and two protected files were confirmed by the app. Build 22 passed 54 selected native UI executions across two viewport sizes, including compact contact actions and managed receiving-file contents.
+
+- **Earlier build 17.** Signed in-place installation, installed APK checksum, About and preserved Library counts were verified on Thor and Flip 2. BBS checks covered a 52 MB upload, a separate 52 MB download, progress bars, saved-file confirmations and a concise refused-upload message.
 
 - **Earlier build 14.** Signed in-place installation, APK checksum and About checks covered Thor and Duo. DS and 3DS tests covered touch and controller launches, both physical panels, normal emulator exit and return to the original Library query and card. These are the build 14 checks, not a nine-device qualification of build 14.
 

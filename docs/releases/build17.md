@@ -1,6 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 17
 
-The [release page](v1.33.0.0.md) identifies the signed build 17 APK and checksum. [Build 14 notes](build14.md) remain available for the preceding release.
+The archived [build 17 release](https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B17) identifies its signed APK and checksum. See the [current release](v1.33.0.0.md) for the latest download. [Build 14 notes](build14.md) remain available for the preceding release.
 
 ## Changes since build 14
 

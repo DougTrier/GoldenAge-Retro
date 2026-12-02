@@ -34,4 +34,8 @@ Call sounds can be skipped by tapping the call panel or pressing a controller bu
 
 ## Navigation
 
-A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. The dial form and saved contacts scroll together so a short window can reveal complete contact actions. These navigation and receiving-folder changes are in the local build 23 candidate, pending final qualification.
+A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. The dial form and saved contacts scroll together so a short window can reveal complete contact actions. These navigation and receiving-folder changes are included in build 23.
+
+## Build 23 Manual clarification
+
+The general **Folder access** help topic still describes the older Android-picker-first route for both Library and BBS. In build 23, **BBS receiving folders always use GoldenAge’s own chooser**; Library still normally uses Android’s picker. The BBS-specific **BBS chat, boards and files** topic and the steps above describe the current route. The general help wording is queued for the next app build.

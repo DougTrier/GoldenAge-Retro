@@ -1,5 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 18
 
+Historical local candidate; this build was not published separately. The [current release](v1.33.0.0.md) identifies today’s download. References below to build 17 describe the published version at the time of this candidate’s review.
 Local connection-recovery candidate. The [published release page](v1.33.0.0.md) continues to identify build 17 until a new release is verified and published.
 
 ## Changes since build 17

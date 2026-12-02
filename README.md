@@ -10,9 +10,9 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 ## Install
 
-**Published download: Version 1.33.0.0 · build 17** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
+**Published download: Version 1.33.0.0 · build 23** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
 
-**Current source: Version 1.33.0.0 · build 23.** The [build notes](docs/releases/build23.md) describe the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 23 requires its own qualification. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 23.** The [build notes](docs/releases/build23.md) cover BBS connection recovery, responsive navigation, receiving folders and update notices.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -23,19 +23,19 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 17), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 23), the signed APK has this SHA-256.
 
 ```text
-0e78f05ab0100bcb51a77507ae2916ea8fb9895eb0288dcf3ae7fcba3c655801
+8a7b7d3bfb9b6ada08bb7c74797dcca21a441c8c79ff74cd95b24c55d425149d
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build17.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build17.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build17.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build23.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build23.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build23.apk` |
 
-Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. On builds with an update feed, **Settings › Updates** checks for a release when you ask and requests confirmation before installing it.
+Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
 </details>
 
@@ -58,7 +58,7 @@ Install the signed update over your existing copy to keep your library, settings
 | --- | --- |
 | Find tonight’s game | Search by the title on the card or the original filename. Browse by system, filter, or jump through the alphabet with a controller. Mark favorites, hide entries, build collections, or let the random-game spinner choose. |
 | Launch with the right emulator | Press Play to use the one compatible emulator installed for a system. When several are available, choose your default. You can override it for an individual game. |
-| Use a second display | Choose where to show the Library, game details and supported apps. The available routes depend on Android and the app you launch. |
+| Use a second display | Choose where to show the Library, game details and supported apps. The available routes depend on Android and the app you launch. [Screen arrangement and controller focus](docs/SCREENS.md). |
 | Make the library yours | Change colors, fonts, backgrounds and icons on the handheld or pair a desktop browser with Theme studio. Changes save as you work, and Undo lets you try another look. |
 | Add artwork and game details | Use local art offline, fetch box art from libretro, or connect ScreenScraper, SteamGridDB, TheGamesDB or IGDB with the credentials each service requires. Storage settings show downloaded box art, other images and game details separately. |
 | Bring a collection across | Pair a computer’s browser with the code on your handheld for encrypted file transfers over your own Wi-Fi. Export settings, collections and themes to a backup you keep. |
@@ -67,7 +67,9 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 17 APK was installed in place on AYN Thor and Retroid Pocket Flip 2. The installed APK checksum and About build number were verified on both, and their existing Library counts were preserved. BBS checks covered a 52 MB upload, a separate 52 MB download, visible progress and verified-save confirmations, and a concise refusal when the receiving test area stopped accepting uploads. These checks concern the launcher and BBS; they are not a new emulator gameplay qualification.
+The signed build 23 APK was installed in place on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2, Pocket 5, Pocket Duo and ANBERNIC RG556. Each installed APK matched the release checksum; About showed build 23, original installation dates and Library counts were preserved. Earlier BBS checks covered a 45-minute idle/reconnect test on build 20 and five simultaneous downloads from Thor on build 21. Those tests were not repeated for the build 23 documentation follow-up. [Exact qualification scope](docs/releases/build23.md#qualification).
+
+Earlier, the signed build 17 APK was installed in place on AYN Thor and Retroid Pocket Flip 2. The installed APK checksum and About build number were verified on both, and their existing Library counts were preserved. BBS checks covered a 52 MB upload, a separate 52 MB download, visible progress and verified-save confirmations, and a concise refusal when the receiving test area stopped accepting uploads. These checks concern the launcher and BBS; they are not a new emulator gameplay qualification.
 
 The earlier signed build 14 APK was installed over the existing app on AYN Thor and Retroid Pocket Duo. Both installed files matched the release checksum, and both About screens showed **Version 1.33.0.0 · build 14**. DS and 3DS checks covered touch and D-pad/button launch paths, both physical displays, normal emulator exit and return to the same Library query and card, with controller focus restored.
 
@@ -108,6 +110,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B17/GoldenAge-Retro-1.33.0.0-build17.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B17/GoldenAge-Retro-1.33.0.0-build17.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B17
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B23/GoldenAge-Retro-1.33.0.0-build23.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B23/GoldenAge-Retro-1.33.0.0-build23.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B23

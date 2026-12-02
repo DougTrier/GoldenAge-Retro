@@ -110,7 +110,7 @@ That is the rule. These places knowingly depart from it, each for a stated reaso
 - **Turning the BBS on** opens its small saved state on the main thread, under that lock, in `BbsService`; no screen
   can be waiting on a worker then.
 
-**Legacy network game copies.** Build 12 sets `keptCopiesOffered` to false. The Storage screen calls
+**Legacy network game copies.** This release sets `keptCopiesOffered` to false. The Storage screen calls
 `GameCopies.earlier` on an I/O worker and shows the recorded paths read-only. Play uses the network source
 when it is available and the selected emulator can open it.
 
