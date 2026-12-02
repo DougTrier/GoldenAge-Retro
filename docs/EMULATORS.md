@@ -27,6 +27,14 @@ declares Android file-opening support. It requires your explicit selection and d
 game. Refresh afterwards and select it in the normal chooser. Known special protocols are not replaced with this
 generic file-opening method. Apps that do not expose a public game-launch interface must be used directly.
 
+For a built-in content-URI route whose recorded activity has been renamed, GoldenAge also checks that same package's
+declared public file-opening handlers. It uses an alternative only when exactly one handler passes the normal
+availability checks. This does not convert a special extra or device-path protocol into a generic file launch.
+
+An installed edition without a usable entry is shown with its reported name and version. A newer emulator is not
+automatically more compatible with frontends: editions can change or remove external launching. Use a
+frontend-compatible edition and choose it once as the platform default; per-game Android shortcuts are not required.
+
 “No usable launch option” can mean an unrecognized edition, a disabled/non-exported entry point, an unsupported file
 type or incomplete setup. It is not proof that no emulator app is installed. If an edition is still absent, report its
 exact name/version, GoldenAge's About build number, platform and game-file extension. Do not send your games or BIOS.
@@ -78,6 +86,9 @@ from their displayed names. Installing RetroArch is not a workaround requirement
   ZIP/7Z archives are not accepted as playable GameCube/Wii images; extract them to a supported format first.
 - **3DS:** BIOS/keys, decryption and firmware requirements belong to the selected emulator. Azahar refuses encrypted
   games; GoldenAge does not bypass that requirement.
+- **Citra editions:** Citra Enhanced editions with a non-exported game activity cannot accept direct game launches
+  from another app. Some Citra MMJ releases have also removed external launching. Changing a private activity to its
+  public library screen does not make the selected game launch. Use an edition with a public frontend interface.
 - **Vita3K / Yaba Sanshiro 2 Pro:** complete installation/import inside the emulator first. Their launch protocols refer
   to the installed title or disc code rather than accepting an arbitrary file as a game.
 - **RetroArch users only:** install the appropriate core inside RetroArch. If offered, **Verify cores** grants read
@@ -101,3 +112,7 @@ extra keys and URI conventions are recorded explicitly in the catalog; no execut
 - [Cidemu's own frontend instructions](https://github.com/thisisAcidic/Cidemu).
 - [Play!'s Android entry points](https://github.com/jpd002/Play-/blob/1f27232772e484bfb79364b751b84f41f4c87481/build_android/src/main/AndroidManifest.xml).
 - [Emu EX Plus Alpha upstream](https://github.com/Rakashazi/emu-ex-plus-alpha).
+- [ES-DE's Android emulator edition and setup notes](https://gitlab.com/es-de/emulationstation-de/-/blob/master/ANDROID.md).
+- [Daijishō's Citra Enhanced integration report](https://github.com/TapiocaFox/Daijishou/issues/542) and
+  [Citra MMJ's external-launch regression report](https://github.com/weihuoya/citra/issues/1039).
+- [Argosy's ARMSX2 activity-rename report](https://github.com/rommapp/argosy-launcher/issues/338).

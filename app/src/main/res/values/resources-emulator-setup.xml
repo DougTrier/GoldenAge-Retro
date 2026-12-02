@@ -17,4 +17,6 @@ SPDX-License-Identifier: Apache-2.0
     <string name="emulator_setup_added">Emulator added. Choose Refresh emulators, then select it to set your default.</string>
     <string name="emulator_setup_downloads">Get an emulator</string>
     <string name="emulator_setup_install_note">Install the emulator separately from its official project. Finish its setup there, then return and choose Play with…. RetroArch is optional.</string>
+    <string name="emulator_setup_installed_unavailable">%1$s is installed, but this edition has no usable direct launch option here. Check that it is enabled and use a frontend-compatible edition. See Choose your emulator in the Manual.</string>
+    <string name="emulator_setup_version_unreadable">Emulator versions could not be checked. Refresh to try again.</string>
 </resources>

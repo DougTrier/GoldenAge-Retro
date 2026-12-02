@@ -44,6 +44,19 @@ internal fun StandaloneRecovery(theme: Theme, system: String, rendered: Any, ref
     var saving by remember(system, rendered) { mutableStateOf(false) }
     var said by remember(system, rendered) { mutableStateOf<Int?>(null) }
     var readFailed by remember(system, rendered) { mutableStateOf(false) }
+    val editions by produceState<InstalledEditionNotes.Read>(InstalledEditionNotes.Read.Loading, system, rendered) {
+        value = withContext(Dispatchers.IO) { InstalledEditionNotes.read(context, system) }
+    }
+    when (val shown = editions) {
+        is InstalledEditionNotes.Read.Ready -> shown.editions.forEach { edition ->
+            val name = listOf(edition.label, edition.version).filter { it.isNotBlank() }.joinToString(" · ")
+            Copy(stringResource(R.string.emulator_setup_installed_unavailable, name),
+                theme, MetricRole.CAPTION, ColorRole.ACCENT)
+        }
+        InstalledEditionNotes.Read.Unavailable -> Copy(stringResource(R.string.emulator_setup_version_unreadable),
+            theme, MetricRole.CAPTION, ColorRole.MUTED)
+        InstalledEditionNotes.Read.Loading -> Unit
+    }
     Copy(stringResource(R.string.emulator_setup_optional), theme, MetricRole.CAPTION, ColorRole.MUTED)
     if (!picking) {
         OwnedAction(stringResource(R.string.emulator_setup_add), theme, rendered, compact = true) {

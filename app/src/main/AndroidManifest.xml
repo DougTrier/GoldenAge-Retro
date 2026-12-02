@@ -133,6 +133,9 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch.ra32" />
         <!-- Reviewed standalone editions; no visibility of private emulator files. -->
+        <package android:name="org.gamerytb.citra_emu" />
+        <package android:name="xyz.aethersx2.android" />
+        <package android:name="xyz.aethersx2.custom" />
         <package android:name="com.explusalpha.A2600Emu" />
         <package android:name="com.explusalpha.GbaEmu" />
         <package android:name="com.explusalpha.GbcEmu" />

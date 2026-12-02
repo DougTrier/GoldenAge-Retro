@@ -58,6 +58,7 @@ class StandaloneSetupPresentationTest {
             }
         } }
         ui.waitForIdle()
+        ui.waitUntil(5_000) { ui.activity.window.decorView.hasWindowFocus() }
     }
 
     @Test fun emptyChooserOffersStandaloneRecoveryWithoutLaunchingOrChoosingACore() {
@@ -66,6 +67,7 @@ class StandaloneSetupPresentationTest {
         ui.onNodeWithText("Add installed emulator…").performScrollTo().performClick()
         ui.waitForIdle()
         ui.onNodeWithText("Choose an emulator for this platform", substring = true).assertExists()
+        ui.waitUntil(5_000) { ui.activity.window.decorView.hasWindowFocus() }
         ui.onNodeWithText("Back to emulators").performScrollTo().performClick()
         ui.onNodeWithText("Refresh emulators").performScrollTo().performClick()
         ui.waitForIdle()

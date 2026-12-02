@@ -114,6 +114,7 @@ internal object StandaloneEditions {
             "citra-nightly.view" -> route.copy(activity = "org.citra.citra_emu.ui.EmulationActivity",
                 handoff = Handoff.ExtraLink(Intent.ACTION_VIEW, "GamePath", path = true, clearTask = true))
             "lime3ds.view" -> route.copy(activity = "org.citra.citra_emu.activities.EmulationActivity")
+            "armsx2-legacy.view", "armsx2-nightly.view" -> route.copy(activity = "com.armsx2.MainActivity")
             else -> return route
         }
         if (usable(route)) return route

@@ -383,7 +383,9 @@ internal object EmulatorRoutes {
     /** Current-user package/activity resolution; callers already use the IO lane for package-manager reads. */
     fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
         val availability = EmulatorAvailability(context)
-        return forSystem(system).map { StandaloneEditions.resolve(it, availability::entryPoint) }
+        return forSystem(system).map {
+            PublicGameEntryPoint.resolve(context, StandaloneEditions.resolve(it, availability::entryPoint))
+        }
     }
 
     /** Kept for the direct-route tests and checks: the routes that take a game as "view this file". */

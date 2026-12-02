@@ -8,6 +8,8 @@ until signing and qualification are complete. This page does not claim that an u
 - Expand the standalone catalog with Joey64 and additional N64, PSP, GameCube/Wii, 3DS, DS, Wii U, PS2 and classic-system
   emulator editions. Check actual Android package/activity availability; do not inspect private emulator settings.
 - Resolve explicitly reviewed activity variants while retaining existing route IDs and saved choices.
+- Recover a renamed public content-URI activity only when the same emulator declares exactly one usable matching
+  handler. Keep special launch protocols unchanged. Show installed editions and versions that have no usable entry.
 - When Play cannot find a usable emulator, open Play with so the player can select or add an installed file-opening
   emulator, refresh the list or open official installation guidance. Adding an app does not launch a game or choose a default.
 - State clearly throughout setup, Play with, BIOS guidance and offline Help that RetroArch is optional. Explain the
