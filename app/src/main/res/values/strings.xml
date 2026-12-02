@@ -334,7 +334,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="library_line_empty">After you add a folder, choose Scan games.</string>
     <plurals name="library_need_system"><item quantity="one">%d file needs a system ›</item><item quantity="other">%d files need a system ›</item></plurals>
     <string name="first_run_head">Add your games folder</string>
-    <string name="first_run_line">Choose the folder that holds your games, such as the one on your SD card. Open that folder before choosing Use this folder. Nothing is copied, moved or changed.</string>
+    <string name="first_run_line">Choose the folder that holds your games, such as the one on your SD card. Open that folder before choosing Use this folder. Nothing is copied, moved or changed. Install and set up your preferred standalone emulators separately; RetroArch is optional. After scanning, open a game and choose Play with… to select its emulator.</string>
     <string name="sheet_title">%1$s · system folders to scan</string>
     <plurals name="sheet_chosen"><item quantity="one">%1$d of %2$d chosen</item><item quantity="other">%1$d of %2$d chosen</item></plurals>
 
@@ -588,7 +588,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="card_play_with">Play with…</string>
     <string name="card_hold_to_search">Hold to search</string>
     <string name="voice_choose_or_again">Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words</string>
-    <string name="launch_no_emulator">No usable supported emulator for %1$s was found on this device.</string>
+    <string name="launch_no_emulator">No usable emulator launch option for %1$s was found. Choose Play with… to select or add an installed emulator. RetroArch is optional.</string>
     <string name="launch398_switch_downloads">Eden official downloads</string>
     <string name="launch398_switch_guidance">GoldenAge can open compatible Switch games in Eden. Install and set up Eden, then return to the Library and choose Play. See the official website for its requirements.</string>
     <string name="launch398_browser_refused">Android could not open the official website. Nothing was downloaded or installed.</string>
@@ -600,7 +600,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="play_with_title">Play %1$s with</string>
     <string name="play_with_quick">It closed right after starting last time.</string>
     <string name="play_with_current">Current</string>
-    <string name="play_with_none">No emulator for this game is installed on this device.</string>
+    <string name="play_with_none">No supported game-launch option is available for this game yet. Your emulator may need to be installed, enabled or added below. RetroArch is optional.</string>
     <string name="launch_needs_system">This game doesn\'t have a system yet, so no emulator can be chosen for it.</string>
     <string name="launch_unavailable">The game couldn\'t be sent just now. Try again.</string>
     <string name="manual_leaving_title">Leaving a game</string>

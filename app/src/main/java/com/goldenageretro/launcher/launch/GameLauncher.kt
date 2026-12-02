@@ -94,7 +94,9 @@ internal class GameLauncher(
     private val installedVersion: (String) -> String? = { packageVersion(context, it) },
     private val start: (Intent) -> Unit = { startWithPath(context, it) },
     // The person's own apps and cores for a system follow the ones Goldenage knows (IMP-32.10, baseline 1090).
-    private val routes: (String) -> List<EmulatorRoute> = { EmulatorRoutes.forSystem(it) + CustomRoutes.forSystem(context, it) },
+    private val routes: (String) -> List<EmulatorRoute> = {
+        EmulatorRoutes.installedSystem(context, it) + CustomRoutes.forSystem(context, it)
+    },
     private val now: () -> Long = System::currentTimeMillis,
     private val sourceOf: suspend (String) -> LaunchSource = { launches.source(it) },
     private val choiceOf: suspend (String) -> String? = { launches.choice(it) },

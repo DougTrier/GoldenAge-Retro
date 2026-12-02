@@ -132,6 +132,41 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="org.dolphinemu.handheld" />
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch.ra32" />
+        <!-- Reviewed standalone editions; no visibility of private emulator files. -->
+        <package android:name="com.explusalpha.A2600Emu" />
+        <package android:name="com.explusalpha.GbaEmu" />
+        <package android:name="com.explusalpha.GbcEmu" />
+        <package android:name="com.explusalpha.MdEmu" />
+        <package android:name="com.explusalpha.MsxEmu" />
+        <package android:name="com.explusalpha.NeoEmu" />
+        <package android:name="com.explusalpha.NesEmu" />
+        <package android:name="com.explusalpha.NgpEmu" />
+        <package android:name="com.explusalpha.SaturnEmu" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="com.joeysretro.joey64" />
+        <package android:name="com.virtualapplications.play" />
+        <package android:name="come.nanodata.armsx2" />
+        <package android:name="come.nanodata.armsx2.debug" />
+        <package android:name="dev.cidix.cidemu" />
+        <package android:name="info.cemu.cemu" />
+        <package android:name="info.cemu.cemu.debug" />
+        <package android:name="io.github.borked3ds.android" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="io.github.mandarine3ds.mandarine" />
+        <package android:name="me.magnum.melonds.dev" />
+        <package android:name="me.magnum.melonds.nightly" />
+        <package android:name="org.citra.citra_emu" />
+        <package android:name="org.citra.citra_emu.canary" />
+        <package android:name="org.dolphin.ishiirukadark" />
+        <package android:name="org.dolphinemu.mmjr" />
+        <package android:name="org.dolphinemu.mmjr3" />
+        <package android:name="org.mm.j" />
+        <package android:name="org.mm.jr" />
+        <package android:name="org.mupen64plusae.v3.alpha" />
+        <package android:name="org.mupen64plusae.v3.fzurita.amazon" />
+        <package android:name="org.mupen64plusae.v3.fzurita.pro" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="org.ppsspp.ppsspplegacy" />
     </queries>
     <application
         android:allowBackup="false"

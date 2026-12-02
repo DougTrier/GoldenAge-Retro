@@ -40,7 +40,21 @@ internal class EmulatorInstallHelp private constructor(
             R.string.launch398_switch_downloads, R.string.launch398_switch_guidance,
             "https://eden-emu.dev/downloads/")
 
+        private val standalone = mapOf(
+            "nintendo-64" to "https://github.com/JoeysRetroHandhelds/Joey64/releases",
+            "gamecube" to "https://dolphin-emu.org/download/",
+            "wii" to "https://dolphin-emu.org/download/",
+            "nintendo-3ds" to "https://azahar-emu.org/",
+            "nintendo-ds" to "https://github.com/rafaelvcaetano/melonDS-android/releases",
+            "psp" to "https://www.ppsspp.org/download/",
+            "playstation-2" to "https://purei.org/downloads.php",
+            "wii-u" to "https://github.com/SSimco/Cemu/releases",
+        )
+
         /** Unknown systems deliberately get no guessed, obsolete or third-party APK address. */
-        fun forPlatform(platformId: String?): EmulatorInstallHelp? = if (platformId == "switch") switch else null
+        fun forPlatform(platformId: String?): EmulatorInstallHelp? = if (platformId == "switch") switch
+            else standalone[platformId]?.let {
+                EmulatorInstallHelp(R.string.emulator_setup_downloads, R.string.emulator_setup_install_note, it)
+            }
     }
 }

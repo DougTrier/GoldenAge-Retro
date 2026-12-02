@@ -1,0 +1,63 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.launch
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Missing standalone editions must not be mistaken for a requirement to install RetroArch. */
+class StandaloneCoverageTest {
+    @Test fun joey64HasItsOwnContentUriContract() {
+        val routes = EmulatorRoutes.forSystem("nintendo-64")
+        val joey = routes.singleOrNull { it.packageName == "com.joeysretro.joey64" }
+        assertTrue("Joey64 must be discoverable without adding a RetroArch core", joey != null)
+        requireNotNull(joey)
+        assertEquals("com.joeysretro.joey64.MainActivity", joey.activity)
+        assertEquals(setOf("nintendo-64", "nintendo-64dd"), joey.systems)
+        assertEquals(Handoff.ViewData(), joey.handoff)
+        for (format in listOf("z64", "n64", "v64", "zip", "7z", "ndd", "d64")) {
+            assertEquals(format, FormatAnswer.Supported, joey.formats.answer(format))
+        }
+    }
+
+    @Test fun commonStandaloneEditionsAreRegisteredForTheirOwnPlatforms() {
+        val expected = mapOf(
+            "nintendo-64" to setOf("org.mupen64plusae.v3.fzurita.pro", "org.mupen64plusae.v3.fzurita.amazon"),
+            "psp" to setOf("org.ppsspp.ppssppgold"),
+            "nintendo-3ds" to setOf("org.citra.citra_emu", "org.citra.citra_emu.canary", "io.github.lime3ds.android"),
+            "nintendo-ds" to setOf("me.magnum.melonds.nightly", "me.magnum.melonds.dev"),
+            "wii-u" to setOf("info.cemu.cemu", "dev.cidix.cidemu"),
+            "super-nintendo" to setOf("com.explusalpha.Snes9xPlus"),
+        )
+        for ((system, packages) in expected) {
+            val registered = EmulatorRoutes.forSystem(system).map { it.packageName }.toSet()
+            assertTrue("$system is missing ${packages - registered}", registered.containsAll(packages))
+        }
+    }
+
+    @Test fun dolphinFallbackKeepsTheSavedIdAndUsesOnlyACheckedEntryPoint() {
+        val tv = EmulatorRoutes.forSystem("gamecube").single { it.id == "dolphin.autostart" }
+        val main = StandaloneEditions.resolve(tv) { it.activity.endsWith(".main.MainActivity") }
+        assertEquals(tv.id, main.id)
+        assertEquals(tv.packageName, main.packageName)
+        assertEquals("org.dolphinemu.dolphinemu.ui.main.MainActivity", main.activity)
+        assertEquals(tv, StandaloneEditions.resolve(tv) { true })
+        assertEquals("no usable alternative cannot establish availability", tv,
+            StandaloneEditions.resolve(tv) { false })
+    }
+
+    @Test fun unknownPackagesNeverAcquireAnotherEmulatorsProtocol() {
+        val route = EmulatorRoute("example", "org.example.emulator", "org.example.emulator.Main", setOf("nintendo-64"))
+        var queried = false
+        assertEquals(route, StandaloneEditions.resolve(route) { queried = true; true })
+        assertEquals(false, queried)
+    }
+}

@@ -1197,6 +1197,8 @@ internal fun LibraryBrowser(theme: Theme,
                     if (current() || message == shownBefore) message = launchMessage(resources, sent, SearchLibrary.systemName(platformId))
                 } else if (current()) {
                     if (sent is LaunchOutcome.NeedsChoice) openPlayWith(game, authority, origin, sent.choices)
+                    else if (sent is LaunchOutcome.Refused && sent.reason == LaunchOutcome.Reason.NoEmulator)
+                        openPlayWith(game, authority, origin)
                     else report(launchMessage(resources, sent, SearchLibrary.systemName(platformId)), sent)
                 }
             }
@@ -2362,7 +2364,9 @@ internal fun LibraryBrowser(theme: Theme,
                 onInputLost = { playWithInputLost(sheet) },
                 onRetryRead = { rendered ->
                     if (livePlayWith(sheet) && sheet.inFront() &&
-                        (sheet.state == LibraryPlayWithState.Unavailable || sheet.state == LibraryPlayWithState.ChoiceChanged ||
+                        (sheet.state is LibraryPlayWithState.Ready ||
+                            sheet.state == LibraryPlayWithState.Unavailable ||
+                            sheet.state == LibraryPlayWithState.ChoiceChanged ||
                             sheet.state is LibraryPlayWithState.ChoiceFailed) &&
                         sheet.admit(rendered)) readPlayWith(sheet)
                 },

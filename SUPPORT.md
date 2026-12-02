@@ -3,6 +3,10 @@
 **Start with the Manual inside the app** (the Manual tab, or Quick actions › Manual). It works offline and covers
 setup, the Library, emulators, two screens, backups and what to do when something goes wrong.
 
+**RetroArch is optional.** Use [emulator setup and compatibility](docs/EMULATORS.md) to select your standalone emulator
+with **Play with…**, check its initial setup or troubleshoot a missing edition. Include its exact name/version and the
+game-file extension when reporting a launch problem.
+
 ## If Goldenage will not start
 
 Goldenage opens its own safe mode after repeated trouble starting. From there you can **Try Goldenage again**,

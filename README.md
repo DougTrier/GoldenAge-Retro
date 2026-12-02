@@ -12,11 +12,13 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Published download: Version 1.33.0.0 · build 23** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
 
-**Current source: Version 1.33.0.0 · build 23.** The [build notes](docs/releases/build23.md) cover BBS connection recovery, responsive navigation, receiving folders and update notices.
+**Current source: Version 1.33.0.0 · build 24.** The [build notes](docs/releases/build24.md) cover standalone-emulator discovery and setup recovery. The published download above remains build 23 until qualification is complete.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
 3. Open GoldenAge Retro and choose your game folders. Select a game in the Library and press **Play**. GoldenAge uses the one compatible emulator installed for that system, or asks you to pick a default when it finds several.
+
+**RetroArch is optional.** Install your preferred standalone emulator, finish its setup and confirm a game opens there. In GoldenAge, open a game and choose **Play with…** to select it. If it is missing, use **Add installed emulator…** and **Refresh emulators**. See the [emulator setup and compatibility guide](docs/EMULATORS.md).
 
 You supply the games, BIOS files and emulators. To make GoldenAge Retro your handheld’s home screen, open **Settings › Android Home**. You can switch back there at any time.
 

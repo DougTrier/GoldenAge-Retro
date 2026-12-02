@@ -80,6 +80,7 @@ import com.goldenageretro.launcher.launch.RouteChoices
 import com.goldenageretro.launcher.launch.RouteChoiceReason
 import com.goldenageretro.launcher.launch.RouteConfirmation
 import com.goldenageretro.launcher.launch.RetroArchCoreAccessRequest
+import com.goldenageretro.launcher.launch.StandaloneRecovery
 import com.goldenageretro.persistence.LaunchChoiceCommand
 import com.goldenageretro.persistence.LaunchChoiceScope
 import com.goldenageretro.persistence.SearchLibrary
@@ -527,7 +528,8 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
 internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: Any, onPick: (Any, RouteOption) -> Unit,
     onConfirm: (Any) -> Unit, onScope: (Any, LaunchChoiceScope) -> Unit, onAsk: (Any) -> Unit,
     onRetryRead: (Any) -> Unit,
-    onCoreAccess: ((Any, RetroArchCoreAccessRequest) -> Unit)? = null) {
+    onCoreAccess: ((Any, RetroArchCoreAccessRequest) -> Unit)? = null,
+    showSetup: Boolean = true) {
     when (state) {
         is LibraryPlayWithState.Provider -> Copy(stringResource(R.string.provider847_unreadable), theme)
         LibraryPlayWithState.Loading -> Copy(stringResource(R.string.play_with_loading), theme, color = ColorRole.MUTED)
@@ -557,6 +559,7 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
                     }
                 }
             }
+            if (showSetup) StandaloneRecovery(theme, state.choices.preferences.platformId, rendered, onRetryRead)
             if (onCoreAccess != null && state.choices.coreAccessRequests.isNotEmpty()) {
                 state.choices.coreAccessRequests.forEach { request ->
                     OwnedRow(theme, rendered, onPress = { onCoreAccess(it, request) }) {

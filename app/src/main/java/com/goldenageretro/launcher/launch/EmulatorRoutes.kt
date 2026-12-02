@@ -369,7 +369,7 @@ internal object EmulatorRoutes {
                 EmulatorRoute("retroarch.${pkg.substringAfterLast('.')}.$system", pkg, RETROARCH_ACTIVITY, setOf(system),
                     Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
             }
-        }
+        } + StandaloneEditions.routes
 
     /** Flycast's ignored warm request (baseline 784) keeps it in qualification builds until its contract is proved. */
     val RELEASE_ROUTES: List<EmulatorRoute> = ALL.filterNot { it.id == "flycast.view" }
@@ -379,6 +379,12 @@ internal object EmulatorRoutes {
 
     /** The routes for [system], in presentation order. */
     fun forSystem(system: String): List<EmulatorRoute> = offered().filter { system in it.systems }
+
+    /** Current-user package/activity resolution; callers already use the IO lane for package-manager reads. */
+    fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
+        val availability = EmulatorAvailability(context)
+        return forSystem(system).map { StandaloneEditions.resolve(it, availability::entryPoint) }
+    }
 
     /** Kept for the direct-route tests and checks: the routes that take a game as "view this file". */
     val DIRECT: List<EmulatorRoute> get() = ALL.filter { it.handoff is Handoff.ViewData }

@@ -21,7 +21,9 @@ internal object InstalledEmulators {
     fun bySystem(context: Context, systems: Collection<String>,
         // Test seam: an installed package's name, or null when it is not installed.
         installed: (String) -> String? = { label(context, it) },
-        routes: (String) -> List<EmulatorRoute> = { EmulatorRoutes.forSystem(it) + CustomRoutes.forSystem(context, it) },
+        routes: (String) -> List<EmulatorRoute> = {
+        EmulatorRoutes.installedSystem(context, it) + CustomRoutes.forSystem(context, it)
+    },
     ): Map<String, List<String>> {
         val names = HashMap<String, String?>()
         return systems.associateWith { system ->

@@ -72,7 +72,20 @@ class EmulatorFormatsTest {
             "com.github.stenzek.duckstation", "com.armsx2", "io.recompiled.redream", "com.flycast.emulator",
             "org.dolphinemu.dolphinemu", "org.dolphinemu.handheld", "app.gamenative", "org.azahar_emu.azahar",
             "me.magnum.melonds", "org.vita3k.emulator", "org.devmiyax.yabasanshioro2.pro", "dev.eden.eden_emulator",
-            "com.izzy2lost.x1box", "org.citra.emu"), standalone.map { it.packageName }.toSet())
+            "com.izzy2lost.x1box", "org.citra.emu",
+            "com.joeysretro.joey64", "org.mupen64plusae.v3.fzurita.pro",
+            "org.mupen64plusae.v3.fzurita.amazon", "org.mupen64plusae.v3.alpha",
+            "org.ppsspp.ppssppgold", "org.ppsspp.ppsspplegacy",
+            "org.citra.citra_emu", "org.citra.citra_emu.canary", "io.github.lime3ds.android",
+            "io.github.borked3ds.android", "io.github.mandarine3ds.mandarine",
+            "me.magnum.melonds.nightly", "me.magnum.melonds.dev",
+            "info.cemu.cemu", "info.cemu.cemu.debug", "dev.cidix.cidemu",
+            "come.nanodata.armsx2", "come.nanodata.armsx2.debug", "com.virtualapplications.play",
+            "org.dolphinemu.mmjr", "org.dolphinemu.mmjr3", "org.mm.jr", "org.mm.j",
+            "org.dolphin.ishiirukadark", "com.explusalpha.Snes9xPlus", "com.explusalpha.NesEmu",
+            "com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.MdEmu",
+            "com.explusalpha.A2600Emu", "com.explusalpha.MsxEmu", "com.explusalpha.NgpEmu",
+            "com.explusalpha.SaturnEmu", "com.explusalpha.NeoEmu"), standalone.map { it.packageName }.toSet())
         assertEquals("one standalone route per package", standalone.size, standalone.map { it.packageName }.distinct().size)
         assertEquals("route IDs are unique", EmulatorRoutes.ALL.size, EmulatorRoutes.ALL.map { it.id }.distinct().size)
     }

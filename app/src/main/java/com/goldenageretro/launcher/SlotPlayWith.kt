@@ -125,6 +125,7 @@ internal fun SlotPlayWithDialog(theme: Theme, title: String, sheet: SlotPlayWith
                     onScope = { token, scope -> inFront(token) { onScope(it, scope) } },
                     onAsk = { token -> inFront(token, onAsk) },
                     onRetryRead = { token -> inFront(token, onRetryRead) },
+                    showSetup = false,
                     // The note offers Verify cores, so its row is drawn here too (seen on the Thor, 2026-11-05: the note
                     // named a row that was not there); it hands over to the Library, where Android's picker is asked.
                     onCoreAccess = { token, _ -> inFront(token, onCoreAccess) })

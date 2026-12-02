@@ -40,7 +40,11 @@ class RetroArchAddedSystems1128Test {
     }
 
     @Test fun theNewRoutesComeAfterEveryEarlierRoute1128() {
-        val ids = EmulatorRoutes.ALL.map { it.id }
+        val all = EmulatorRoutes.ALL.map { it.id }
+        // This historical baseline predates the appended standalone editions. Its complete prefix must stay ordered.
+        val ids = all.takeWhile { it != "joey64.view" }
+        assertTrue("standalone editions are appended after the baseline", ids.size < all.size)
+        assertEquals("all earlier routes are retained", "retroarch.ra32.dos", ids.last())
         val added = ids.withIndex().filter { (_, id) -> expected.keys.any { id.endsWith(".$it") && id.startsWith("retroarch.") } }
         val firstAdded = added.minOf { it.index }
         assertEquals("no earlier route sits after a new one", ids.size - added.size, firstAdded)

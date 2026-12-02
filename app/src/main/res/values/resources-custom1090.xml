@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 <resources>
     <!-- IMP-32.10: a platform's own apps and RetroArch cores, shareable as a file. -->
     <string name="custom1090_row">Your own apps and cores for this platform</string>
-    <string name="custom1090_line">Add any app that opens files, or a RetroArch core by its name. They are offered when you play, beside the ones Goldenage knows.</string>
+    <string name="custom1090_line">Standalone emulators do not need RetroArch. Add an installed app that accepts game files here, then choose it in Play with… for a game. The optional RetroArch core controls below are only for RetroArch users.</string>
     <string name="custom1090_core_named">RetroArch core: %1$s</string>
     <string name="custom1090_remove">Remove</string>
     <string name="custom1090_removed">Removed.</string>

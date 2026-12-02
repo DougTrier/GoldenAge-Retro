@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="emulator_setup_optional">Use your preferred standalone emulator. RetroArch is optional. Open the emulator once to finish its setup and check a game opens there.</string>
+    <string name="emulator_setup_add">Add installed emulator…</string>
+    <string name="emulator_setup_refresh">Refresh emulators</string>
+    <string name="emulator_setup_back">Back to emulators</string>
+    <string name="emulator_setup_file_apps">Choose an emulator for this platform that accepts game files. Known emulators use the launch options above. Adding an app does not make it the default or start a game.</string>
+    <string name="emulator_setup_no_file_apps">No additional file-opening apps were found. Install a compatible emulator, complete its setup and refresh. An app without a public game-launch interface must be used directly.</string>
+    <string name="emulator_setup_added">Emulator added. Choose Refresh emulators, then select it to set your default.</string>
+    <string name="emulator_setup_downloads">Get an emulator</string>
+    <string name="emulator_setup_install_note">Install the emulator separately from its official project. Finish its setup there, then return and choose Play with…. RetroArch is optional.</string>
+</resources>
