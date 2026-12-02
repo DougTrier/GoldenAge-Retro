@@ -71,7 +71,13 @@ class AndroidCapabilityObserver(private val context: Context) {
             currentMode = read { display.mode.let { DisplayMode(it.physicalWidth, it.physicalHeight, it.refreshRate) } },
             supportedModes = read { display.supportedModes.map { DisplayMode(it.physicalWidth, it.physicalHeight, it.refreshRate) } },
             densityDpi = read { metrics(display).densityDpi },
-            physicalSizeMm = read { metrics(display).let { it.widthPixels / it.xdpi * MM_PER_INCH to it.heightPixels / it.ydpi * MM_PER_INCH } },
+            physicalSizeMm = read {
+                val mode = display.mode
+                // getRealMetrics pixel bounds can follow the last resumed window on another screen. A mode names
+                // this panel's physical pixels; combine those with its physical DPI, never a window's dimensions.
+                metrics(display).let { mode.physicalWidth / it.xdpi * MM_PER_INCH to
+                    mode.physicalHeight / it.ydpi * MM_PER_INCH }
+            },
             rotationDegrees = when (display.rotation) {
                 Surface.ROTATION_0 -> Observed.Known(0); Surface.ROTATION_90 -> Observed.Known(90)
                 Surface.ROTATION_180 -> Observed.Known(180); Surface.ROTATION_270 -> Observed.Known(270)

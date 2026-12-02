@@ -422,6 +422,11 @@ class CompanionGameDetailsTest {
             store.read(digest)
         }
         show(owned)
+        val currentSurfaces = UsableSurfaces.usable(AndroidCapabilityObserver(owned.context).observe())
+        val currentDigest = DisplayArrangements.configurationDigest(
+            Arrangement.configurationKey(currentSurfaces.map(DisplaySignature::of)))
+        assertEquals("Opening the companion must not change the saved screen configuration", digest, currentDigest)
+        assertEquals(before, runBlocking { DisplayArrangements.open(owned.context).read(currentDigest) })
         ui.runOnIdle { assertEquals(setOf(ui.activity.display!!.displayId), dialogDisplays()) }
         assertEquals(before, runBlocking { DisplayArrangements.open(owned.context).read(digest) })
     }

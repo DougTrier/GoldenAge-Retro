@@ -16,6 +16,8 @@ until signing and qualification are complete. This page does not claim that an u
   standalone emulator's own initial setup, game-folder access and BIOS requirements separately.
 - Replace misleading “no emulator installed” wording with a usable-launch-option message.
 - Correct the general offline folder-help paragraph to distinguish Library selection from the BBS receiving chooser.
+- Keep screen identity tied to each panel's physical mode when Android reports another resumed window's dimensions.
+  Opening the companion screen must preserve a saved single-screen choice and leave its stored record unchanged.
 
 See [emulator setup and compatibility](../EMULATORS.md) for the catalog, source references and edition-specific limits.
 
