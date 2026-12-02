@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 17**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 22.** See the [source notes](docs/releases/build22.md) for the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 22 requires its own qualification. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 23.** See the [source notes](docs/releases/build23.md) for the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 23 requires its own qualification. The published download remains build 17.
 
 ## Explore the features
 
@@ -401,7 +401,9 @@ information.
 - **Pause, revoke and block.** Manage trust without changing unrelated friends or board content.
 - **Chat and message boards.** Exchange bounded text messages and keep board conversations.
 - **File areas.** Publish selected files and choose where approved friends may upload. See the [BBS file guide](docs/BBS.md).
-- **Source build 17 transfer feedback.** Sending and downloading use progress bars, short confirmed-success notices and concise failures. Detailed connection and resume guidance is in the Manual.
+- **Receiving folders.** Choose compatible app-owned or explicitly authorized shared storage inside GoldenAge before a call. The chooser offers receiving locations for both direct and relay transfers. App-owned files are removed on uninstall; shared storage files remain.
+- **Responsive terminal.** Use the side navigation or compact Menu to reach Chat, Files, Connect and More. Management tasks have separate screens, and saved contacts scroll with the dial form.
+- **Transfer feedback.** Sending and downloading use progress bars, short confirmed-success notices and concise failures. Detailed connection and resume guidance is in the Manual.
 - **Encrypted connections and files.** Protect friend traffic, including encrypted file delivery through the available
   direct or relay route.
 - **Voice mail and greeting.** Leave and play voice messages with a personal greeting.

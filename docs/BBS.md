@@ -32,6 +32,6 @@ On connections supporting resume, interrupted progress can be retained for up to
 
 Call sounds can be skipped by tapping the call panel or pressing a controller button. Skipping sounds does not approve a caller or establish a connection.
 
-## Navigation in local build 22
+## Navigation
 
-A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. The dial form and saved contacts scroll together so a short window can reveal complete contact actions. Build 22 remains local pending its own qualification.
+A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. The dial form and saved contacts scroll together so a short window can reveal complete contact actions. These navigation and receiving-folder changes are in the local build 23 candidate, pending final qualification.

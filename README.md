@@ -12,7 +12,7 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Published download: Version 1.33.0.0 · build 17** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
 
-**Current source: Version 1.33.0.0 · build 22.** The [build notes](docs/releases/build22.md) describe the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 22 requires its own qualification. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 23.** The [build notes](docs/releases/build23.md) describe the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 23 requires its own qualification. The published download remains build 17.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
