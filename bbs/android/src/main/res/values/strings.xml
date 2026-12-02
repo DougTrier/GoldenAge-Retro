@@ -120,7 +120,7 @@ SPDX-License-Identifier: MPL-2.0
     <string name="bbs_area_name">Area name</string>
     <string name="bbs_board_name">Board name</string>
     <string name="bbs_new_private_area">New private area</string>
-    <string name="bbs_no_areas">No areas yet. Type a name and choose New area.</string>
+    <string name="bbs_no_areas">No shared areas yet. Choose New shared area to create one.</string>
     <string name="bbs_add_files">Add files</string>
     <string name="bbs_no_files">Nothing shared here yet.</string>
     <string name="bbs_file_missing">not found or changed — not offered</string>
@@ -292,4 +292,29 @@ SPDX-License-Identifier: MPL-2.0
     <string name="bbs_relay_request_revoked">Permission to receive this file was removed.</string>
     <string name="bbs_relay_receiving_new_call">Choose a receiving folder, then call again.</string>
     <string name="bbs_relay_host_receiving_unavailable">Receiving folder unavailable. Choose a folder in Manage my BBS, then turn the BBS off and on.</string>
+    <string name="bbs_area_create_title">New shared area</string>
+    <string name="bbs_area_rename_title">Rename area</string>
+    <string name="bbs_area_save_name">Save name</string>
+    <string name="bbs_area_settings">Area settings</string>
+    <string name="bbs_area_hide_settings">Hide area settings</string>
+    <plurals name="bbs_area_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="bbs_download_folder_title">Download folder</string>
+    <string name="bbs_nav_home">Home</string>
+    <string name="bbs_nav_chat">Chat</string>
+    <string name="bbs_nav_files">Files</string>
+    <string name="bbs_nav_connect">Connect</string>
+    <string name="bbs_nav_more">More</string>
+    <string name="bbs_nav_menu">Menu</string>
+    <string name="bbs_nav_close">Close menu</string>
+    <string name="bbs_navigation">BBS navigation</string>
+    <string name="bbs_settings_identity">Name and welcome</string>
+    <string name="bbs_settings_storage">Files and storage</string>
+    <string name="bbs_settings_appearance">Look, sound and startup</string>
+    <string name="bbs_settings_connection">Connection settings</string>
+    <string name="bbs_device_actions">Manage device</string>
+    <string name="bbs_fewer_friends">Fewer</string>
+    <string name="bbs_more_friends">More</string>
 </resources>

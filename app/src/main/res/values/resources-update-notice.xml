@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="update_notice_available">Update available</string>
+    <string name="update_notice_version">GoldenAge Retro %1$s · build %2$d</string>
+    <string name="update_notice_update">Update</string>
+    <string name="update_notice_dismiss">Dismiss this build</string>
+    <string name="update_notice_never">Don\'t notify again</string>
+    <string name="update_notice_save_failed">Could not save that choice. Please try again.</string>
+    <string name="update_notice_saving">Saving your choice…</string>
+    <string name="update_notice_enabled">Update notices: On</string>
+    <string name="update_notice_disabled">Update notices: Off</string>
+    <string name="update_notice_enable">Enable update notices</string>
+    <string name="update_notice_disable">Disable update notices</string>
+</resources>

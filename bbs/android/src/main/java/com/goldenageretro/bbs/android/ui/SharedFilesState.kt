@@ -26,6 +26,40 @@ internal class SharedFilesState {
     /** The area name being typed, for a new area or a rename. */
     val name = TypedLine()
 
+    /** Only the current task occupies the screen; file-picker ownership is kept separately below. */
+    var panel by mutableStateOf(SharedFilesPanel.LIST)
+        private set
+    var area by mutableStateOf<String?>(null)
+        private set
+    var settings by mutableStateOf(false)
+        private set
+    private var visit = Any()
+
+    fun create() { visit = Any(); name.edit(""); area = null; settings = false; panel = SharedFilesPanel.CREATE }
+    fun open(id: String) { visit = Any(); name.edit(""); area = id; settings = false; panel = SharedFilesPanel.AREA }
+    fun rename(currentName: String) { visit = Any(); name.edit(currentName); panel = SharedFilesPanel.RENAME }
+    fun showSettings() { settings = !settings }
+    fun created() { visit = Any(); name.edit(""); area = null; settings = false; panel = SharedFilesPanel.LIST }
+    fun renamed() { visit = Any(); name.edit(""); panel = SharedFilesPanel.AREA }
+
+    /** A completed write must not take the person away from a different task they opened while it was running. */
+    fun ifStillHere(action: () -> Unit): () -> Unit {
+        val original = visit
+        return { if (visit === original) action() }
+    }
+
+    /** A removed area cannot leave stale controls visible or retarget an already opened Android picker. */
+    fun reconcile(available: Set<String>) {
+        if (area != null && area !in available) created()
+    }
+
+    /** True when this handled Back; false only at the shared-area list. */
+    fun back(): Boolean = when (panel) {
+        SharedFilesPanel.LIST -> false
+        SharedFilesPanel.RENAME -> { renamed(); true }
+        SharedFilesPanel.CREATE, SharedFilesPanel.AREA -> { created(); true }
+    }
+
     /** The area Android's picker is open for, or null. */
     var addingTo by mutableStateOf<String?>(null)
         private set
@@ -59,6 +93,8 @@ internal class SharedFilesState {
         status = ShareStatus.NeedsFolder
     }
 }
+
+internal enum class SharedFilesPanel { LIST, CREATE, AREA, RENAME }
 
 /** The shared files screen's status line. */
 internal sealed interface ShareStatus {

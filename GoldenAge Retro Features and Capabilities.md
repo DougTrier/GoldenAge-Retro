@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 17**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 20.** See the [source notes](docs/releases/build20.md) for the local BBS relay-recovery candidate. Build 18 failed idle qualification; build 20 is awaiting qualification. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 21.** See the [source notes](docs/releases/build21.md) for the local BBS layout update. Build 20 passed the scoped local idle and reconnect qualification; build 21 requires its own checks. The published download remains build 17.
 
 ## Explore the features
 
@@ -475,7 +475,7 @@ information.
 - **Scoped permissions.** Choose the folders and Android permissions appropriate to the task.
 - **Authenticated local sessions.** Pair a computer or peer before granting its supported session capabilities.
 - **Explicit network controls.** Keep File Transfer, computer editing and BBS operation under visible start/stop control.
-- **Signed update verification.** Check for configured releases on request and verify the expected signing identity.
+- **Signed update verification.** Enabled availability notices check the configured feed on launch and hourly while GoldenAge is active. The small red notice below Settings can be dismissed for one build or disabled; manual checks remain available. Downloads require your choice, and installed updates must pass integrity, package, build and signer checks plus Android confirmation.
 - **Storage breakdown.** Open **Settings › App maintenance › Storage** to see downloaded art and game details
   together, plus separate totals for library data, downloaded videos and manuals, game fingerprints and temporary
   files. Box covers share the art total with screenshots, logos and other downloaded images.

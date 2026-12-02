@@ -9,6 +9,12 @@
 
 package com.goldenageretro.launcher
 
+import com.goldenageretro.launcher.update.UpdateNoticeObserver
+import com.goldenageretro.launcher.update.UpdateNoticeHeader
+import com.goldenageretro.launcher.update.UpdateNotices
+import com.goldenageretro.launcher.update.UpdateController
+import com.goldenageretro.theme.ThemeLabel
+
 import com.goldenageretro.launcher.appearance.LocalThemeContextHost
 import com.goldenageretro.launcher.appearance.ThemeViewSurface
 import com.goldenageretro.launcher.appearance.rememberThemeContextRoot
@@ -105,6 +111,14 @@ import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.TypeRole
 
 class MainActivity : ComponentActivity() {
+    internal var topResumedForUpdateNotices by mutableStateOf(false)
+        private set
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        topResumedForUpdateNotices = isTopResumedActivity
+    }
+
     private val initialMainPlacement = InitialMainPlacement(this)
     private lateinit var scans: LibraryScanController
     private lateinit var controllers: ControllerLearning
@@ -841,6 +855,9 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         com.goldenageretro.launcher.appearance.ScreenScope.MAIN, "library", stringResource(R.string.library),
         Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)),
         enabled = themeNavigation.recordsLibrary(themeContext), privacy = themeNavigation.libraryPrivacy) { _ ->
+    val (updateForeground, updateResumed) = com.goldenageretro.launcher.update.rememberUpdateNoticeForeground()
+    UpdateNoticeObserver(updateForeground)
+    val updateNotice by UpdateNotices.state.collectAsState()
     // The person's own background picture for this screen comes first (IMP-08.02), then the theme's.
     if (!com.goldenageretro.launcher.appearance.appearanceBackdrop(theme, com.goldenageretro.launcher.appearance.ScreenScope.MAIN) &&
         theme.image(ImageRole.BACKDROP) == "arcade") {
@@ -878,6 +895,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         highlight = null; manualRequest = null
         pageName = target.name; section = ""
     }
+    val pageInset = if (page == Page.BBS) padding / 3 else padding
     ShellViewports(
         Modifier.fillMaxSize()
             // The mapped Menu/Start control opens Quick actions from any page (WF-10); Back closes only the menu.
@@ -916,9 +934,9 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
             }
             .focusGroup()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(start = padding, end = padding, bottom = if (page == Page.MANUAL) 0.dp else padding,
+            .padding(start = pageInset, end = pageInset, bottom = if (page == Page.MANUAL) 0.dp else pageInset,
                 top = if (page == Page.MANUAL) 0.dp else padding / 2),
-        gap = if (page == Page.LIBRARY) gap / 2 else gap,
+        gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
         least = theme.metric(MetricRole.ACTION).dp, key = page,
         wholePageWhenTight = mainWholePageWhenTight(page, section),
         topPadding = if (page == Page.MANUAL) padding / 2 else 0.dp,
@@ -930,7 +948,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         // The page buttons move together to a second line when the title and they do not fit (narrow screens, large
         // text): an action is never pushed off the screen (INV-44, INV-51). On the Odin they share one row, as approved.
         // A phone held upright shows the wordmark and tabs smaller, on one row, as the approved phone design does.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = padding - pageInset)) {
         val narrow = maxWidth < NARROW
         // A phone held sideways (Galaxy S25: a 360 dp tall window) keeps the wordmark and tabs on one row with a smaller
         // wordmark; stacked, they took 40% of the height (Doug, 2026-11-25). The whole window is measured, bars included:
@@ -954,10 +972,22 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
                 // The record dot, left of the BBS (Doug, October 14, 2026; INV-559): recording is one press away.
                 RecordDot(theme) { pageName = Page.SETTINGS.name; section = "recordings" }
                 HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_BBS) { pageName = Page.BBS.name }
-                HeaderTab(stringResource(R.string.library), theme, Page.LIBRARY, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_LIBRARY) { selectTab(Page.LIBRARY) }
-                HeaderTab(stringResource(R.string.apps), theme, Page.APPS, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_APPS) { selectTab(Page.APPS) }
-                HeaderTab(stringResource(R.string.manual), theme, Page.MANUAL, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_MANUAL) { selectTab(Page.MANUAL) }
-                HeaderTab(stringResource(R.string.settings), theme, Page.SETTINGS, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_SETTINGS) { selectTab(Page.SETTINGS) }
+                HeaderTab(stringResource(R.string.library), theme, Page.LIBRARY, page, narrow,
+                    ThemeLabel.TAB_LIBRARY) { selectTab(Page.LIBRARY) }
+                HeaderTab(stringResource(R.string.apps), theme, Page.APPS, page, narrow,
+                    ThemeLabel.TAB_APPS) { selectTab(Page.APPS) }
+                HeaderTab(stringResource(R.string.manual), theme, Page.MANUAL, page, narrow,
+                    ThemeLabel.TAB_MANUAL) { selectTab(Page.MANUAL) }
+                UpdateNoticeHeader(theme, updateForeground, updateResumed, updateNotice,
+                    onUpdate = { release ->
+                        selectTab(Page.SETTINGS); section = "updates"
+                        UpdateController.fromNotice(appContext, release)
+                    }, onDismiss = { release, never ->
+                        UpdateNotices.dismiss(appContext, release.version.code, never)
+                    }) {
+                    HeaderTab(stringResource(R.string.settings), theme, Page.SETTINGS, page, narrow,
+                        ThemeLabel.TAB_SETTINGS) { selectTab(Page.SETTINGS) }
+                }
             }
         }
         }
@@ -1124,7 +1154,7 @@ private fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
 
 @Composable
 internal fun HeaderTab(label: String, theme: Theme, role: Page, page: Page, narrow: Boolean,
-    themeLabel: com.goldenageretro.theme.ThemeLabel, onClick: () -> Unit) {
+    themeLabel: ThemeLabel, onClick: () -> Unit) {
     val current = role == page
     var focused by remember { mutableStateOf(false) }
     // The tab element and the person's own words for it (baseline 1052); the original name stays the accessible one, so

@@ -334,6 +334,7 @@ class BbsDiagnosticsTest {
         press(text(R.string.bbs_tab))
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_write_failed)) }
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Saved with failed receipt")
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_saved)) }
         assertTrue("Saved belongs to the ordinary name, not the failed receipt", AndroidBbs.view(context).acknowledgmentFailed)
@@ -375,6 +376,7 @@ class BbsDiagnosticsTest {
         assertTrue(engine.rename("Saved despite receipt", "Welcome"))
         assertNotNull("ordinary actor save cannot clear the failed receipt", state.acknowledgmentProblem)
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("UI saved despite receipt")
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_saved)) }
         assertTrue(keep.delete()); assertTrue(receipt.delete())
@@ -494,6 +496,7 @@ class BbsDiagnosticsTest {
         ui.onAllNodesWithText(failure).onFirst().performScrollTo().assertIsDisplayed()
         picture("write-failed")
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_write_pending)) }
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("UI pending fixture")
         ui.waitUntil(10_000) { present(failure) && engine.inspect { _, host -> host.name } == "UI pending fixture" }
@@ -541,8 +544,10 @@ class BbsDiagnosticsTest {
         await("owned engine started") { BbsService.current != null }
         val engine = checkNotNull(BbsService.current)
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Pending before off")
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_write_failed)) }
+        press(text(BbsR.string.bbs_back))
         press(text(BbsR.string.bbs_back))
         press(text(BbsR.string.bbs_turn_off))
         await("BBS ended despite failed save") { BbsService.current == null && !BbsService.finishing }
@@ -551,6 +556,7 @@ class BbsDiagnosticsTest {
         }
         assertTrue("failed write survives engine shutdown", AndroidBbs.view(context).writeFailed)
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         val relayDraft = checkNotNull(AndroidBbs.relayPolicyForUi()).draft
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("  Off latest fixture  ")
         ui.onAllNodes(hasSetTextAction()).filter(hasText(AndroidBbs.view(context).welcome))
@@ -595,8 +601,11 @@ class BbsDiagnosticsTest {
         assertTrue(obstruction.mkdir())
         val keep = File(obstruction, "owned-obstruction").apply { writeText("test-only-obstruction") }
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Library retry fixture")
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_write_failed)) && AndroidBbs.view(context).writeFailed }
+        press(text(BbsR.string.bbs_back))
+        press(text(BbsR.string.bbs_settings_appearance))
         press(text(BbsR.string.bbs_look_green))
         ui.waitUntil(10_000) { AndroidBbs.state(context).green }
         assertTrue(AndroidBbs.view(context).writeFailed)

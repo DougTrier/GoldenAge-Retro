@@ -68,6 +68,7 @@ class BbsFolderSelectionTest {
         val manage = context.getString(BbsR.string.bbs_manage)
         ui.waitUntil(15_000) { present(manage) }
         press(manage)
+        press(context.getString(BbsR.string.bbs_settings_storage))
         val choose = context.getString(BbsR.string.bbs_folder_choose)
         ui.waitUntil(10_000) { present(choose) }
         press(choose)

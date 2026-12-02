@@ -63,6 +63,7 @@ class BbsFieldNames1053Test {
 
     @Test fun theManageFieldsSayWhatTheyAreFor() {
         open(context.getString(BbsR.string.bbs_manage))
+        ui.onAllNodesWithText(context.getString(BbsR.string.bbs_settings_identity)).onFirst().performClick()
         val bbsName = context.getString(BbsR.string.bbs_name_label)
         ui.waitUntil(10_000) { fieldsNamed(bbsName) > 0 }
         assertEquals(1, fieldsNamed(bbsName))

@@ -749,7 +749,10 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         }
         drums.getValue(Reel.Genre).centerOnly = { it == unknown }
         drums.getValue(Reel.Genre).look = { text ->
-            if (text == unknown || text in genreIds) pictures[ReelSymbols.genre(genreIds[text])]?.let { RowArt(symbol = it, caption = text) }
+            if (text == unknown || text in genreIds) pictures[ReelSymbols.genre(genreIds[text])]?.let {
+                // Keep the unknown label for reel identity and accessibility; the retro question gem needs no caption.
+                RowArt(symbol = it, caption = if (text == unknown) "" else text)
+            }
             else null
         }
         drums.getValue(Reel.Platform).look = { text ->

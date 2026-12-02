@@ -39,7 +39,7 @@ Goldenage never silently rewrites emulator settings.
 | Streaming | The service you choose (YouTube, Twitch, Facebook, Kick, or your own RTMPS address) | Your video and audio, with your own stream key |
 | Private BBS | Public Nostr relays (`relay.nostr.net`, `relay.snort.social`, `nos.lol`, `relay.primal.net`) to find each other; Syncthing's public relays (`relays.syncthing.net`) for files when a direct connection fails; Google's and Cloudflare's public STUN servers (`stun.l.google.com`, `stun.cloudflare.com`) to learn this device's public address for a direct connection | Encrypted traffic between you and the friends you approved. Relays can see that your BBS's public key is reaching another, and when; not what is said or sent. A STUN server sees your public IP address and when a BBS connection is tried, nothing else |
 | File Transfer | Your own local network only | Nothing leaves it; a computer on your Wi-Fi sends files to the handheld after pairing with a code |
-| Check for updates (when the build has a configured feed) | The configured GitHub release feed | Only when you press the button; nothing is installed without your confirmation |
+| Update availability (when the build has a configured feed) | The configured GitHub release feed | Metadata only on launch and hourly while GoldenAge is resumed and focused; overdue checks wait for your return. Disable notices to stop automatic checks. Manual checks remain available. APK downloads require an explicit choice; installation requires Android confirmation. |
 | Emulator download links | The emulator's own website, opened in your browser | Only when you choose to open it |
 
 Each of these services has its own privacy policy, which applies to what you send it.

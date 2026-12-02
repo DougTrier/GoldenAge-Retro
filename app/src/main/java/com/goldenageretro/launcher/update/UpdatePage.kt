@@ -55,6 +55,7 @@ internal fun UpdatePage(theme: Theme) {
         Panel(theme) {
             Copy(stringResource(R.string.update495_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
             Copy(stringResource(R.string.update495_intro), theme, MetricRole.CAPTION, ColorRole.MUTED)
+            UpdateNoticePreference(theme)
             when (current) {
                 UpdateState.Idle -> Action(stringResource(R.string.update495_check), theme, primary = true) { UpdateController.check(context) }
                 UpdateState.Checking -> Copy(stringResource(R.string.update495_checking), theme, color = ColorRole.ACCENT)

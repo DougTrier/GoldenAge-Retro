@@ -9,6 +9,8 @@
 
 package com.goldenageretro.launcher
 
+import com.goldenageretro.bbs.android.ui.FRAME_TAG
+
 import com.goldenageretro.bbs.android.R as BbsR
 
 import androidx.compose.ui.input.key.Key
@@ -286,10 +288,16 @@ class BbsPageTest {
                 assertTrue("his number is beside the choices, labelled as his", present(text(BbsR.string.bbs_caller_number, his)))
                 // A controller user: focus lands on the caller, not on a choice, and pressing A there lets nobody in.
                 InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+                // The first actual key enters controller/keyboard mode through MainActivity's input guard.
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
                 ui.waitForIdle()
-                ui.waitUntil(5_000) { ui.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+                ui.waitUntil(5_000) {
+                    ui.onAllNodes(isFocused() and hasContentDescription("Mike", substring = true))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
                 val focused = ui.onNode(isFocused())
                 focused.assertContentDescriptionContains("Mike", substring = true)
+                assertTrue("the native first press only restored focus", caller.call?.state == BbsCall.State.WAITING)
                 focused.performKeyInput { pressKey(Key.Enter); pressKey(Key.DirectionCenter); pressKey(Key.ButtonA) }
                 Thread.sleep(2_000)
                 assertTrue("still waiting after the first press", caller.call?.state == BbsCall.State.WAITING)
@@ -414,7 +422,7 @@ class BbsPageTest {
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_friends_at_once)) }
             ui.waitUntil(10_000) { present("Mike") && present("min left") }
             // The limit: raised on the page, kept when the BBS is turned off and on again.
-            press(">")
+            press(text(BbsR.string.bbs_more_friends))
             waitUntil(10_000, "limit 2") { BbsService.current?.host?.limit == 2 }
             press(text(BbsR.string.bbs_back))
             press(text(BbsR.string.bbs_turn_off))
@@ -424,7 +432,8 @@ class BbsPageTest {
             assertEquals("the limit is kept", 2, BbsService.current?.host?.limit)
             press(text(BbsR.string.bbs_devices))
             ui.waitUntil(10_000) { present("Mike") }
-            // Pause and Resume.
+            // Open only this device’s controls, then Pause and Resume.
+            press(text(BbsR.string.bbs_device_actions))
             press(text(BbsR.string.bbs_pause))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_allowed_paused)) }
             assertTrue(checkNotNull(BbsService.current).sysop { _, host -> host.trust.refusesRedial(ByteArray(32) { mikeHex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }) })
@@ -568,9 +577,17 @@ class BbsPageTest {
             val bbs = checkNotNull(BbsService.current)
             press(text(BbsR.string.bbs_files))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_no_areas)) }
+            assertTrue("Browsing areas has no creation field taking space",
+                ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+            captureFilesFrame("area-list-empty")
+            press(text(BbsR.string.bbs_area_create_title))
             ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Homebrew")
+            captureFilesFrame("create-area")
             press(text(BbsR.string.bbs_new_area))
-            ui.waitUntil(10_000) { present("Homebrew") && present(text(BbsR.string.bbs_no_files)) }
+            ui.waitUntil(10_000) { present("Homebrew") }
+            press("Homebrew")
+            ui.waitUntil(10_000) { present(text(BbsR.string.bbs_no_files)) }
+            assertFalse("Area settings stay out of everyday file browsing", present(text(BbsR.string.bbs_uploads_off)))
             val area = bbs.sysop { _, host -> host.files.all().single() }
             val file = File(context.cacheDir, "Pong.nes").apply { writeBytes(ByteArray(40_000) { (it % 251).toByte() }) }
             try {
@@ -578,8 +595,12 @@ class BbsPageTest {
                 assertEquals(listOf(AndroidBbs.ShareResult.Shared("Pong.nes")), results)
                 // The page shows it with its size once it looks again (leaving and coming back).
                 press(text(BbsR.string.bbs_back))
+                press(text(BbsR.string.bbs_back))
                 press(text(BbsR.string.bbs_files))
+                ui.waitUntil(10_000) { present("Homebrew") }
+                press("Homebrew")
                 ui.waitUntil(10_000) { present("Pong.nes · ") }
+                captureFilesFrame("area-files")
                 val entry = bbs.sysop { _, host -> host.files.entries(area.id).single() }
                 assertEquals("kept by reference, never copied", android.net.Uri.fromFile(file).toString(), entry.ref)
                 assertEquals(40_000L, entry.size)
@@ -591,7 +612,10 @@ class BbsPageTest {
                 file.appendBytes(byteArrayOf(1))
                 Thread.sleep(1_200)
                 press(text(BbsR.string.bbs_back))
+                press(text(BbsR.string.bbs_back))
                 press(text(BbsR.string.bbs_files))
+                ui.waitUntil(10_000) { present("Homebrew") }
+                press("Homebrew")
                 ui.waitUntil(10_000) { present(text(BbsR.string.bbs_file_missing)) }
                 assertEquals(0, bbs.sysop { _, host -> host.files.offered(area.id).size })
                 // Removed from the page.
@@ -602,6 +626,106 @@ class BbsPageTest {
             } finally {
                 file.delete()
             }
+        }
+    }
+
+    private fun captureFilesFrame(phase: String) {
+        if (InstrumentationRegistry.getArguments().getString("nativeCapture") != "true") return
+        val directory = File(context.cacheDir, "bbs-files-layout-${System.nanoTime()}").apply { check(mkdirs()) }
+        ui.waitForIdle()
+        val image = ui.onNodeWithTag(FRAME_TAG).captureToImage().asAndroidBitmap()
+        try {
+            File(directory, "$phase.png").outputStream().use { out ->
+                assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+            }
+        } finally { image.recycle() }
+    }
+
+    /** Navigation must keep the active task composed; merely opening Menu cannot discard an unsent message. */
+    @Test fun compactMenuKeepsTheChatDraftAndCanBeUsedWithKeys() {
+        allowNotifications()
+        TestRelay().use { relay ->
+            useRelay(relay)
+            turnedOn()
+            press(text(BbsR.string.bbs_chat))
+            val draft = "Keep this unsent draft"
+            ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(draft)
+            val menu = text(BbsR.string.bbs_nav_menu)
+            if (present(menu)) {
+                press(menu)
+                ui.waitUntil(5_000) { present(text(BbsR.string.bbs_nav_close)) }
+                // Android Back dismisses only navigation. The field beneath remains the same unsent draft.
+                InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                ui.waitUntil(5_000) { !present(text(BbsR.string.bbs_nav_close)) }
+                assertEquals(1, ui.onAllNodes(hasSetTextAction() and hasText(draft)).fetchSemanticsNodes().size)
+                press(menu)
+                ui.waitUntil(5_000) { ui.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithTag("bbs-nav-home").performKeyInput {
+                    pressKey(Key.DirectionDown)
+                    pressKey(Key.Enter)
+                }
+                ui.waitUntil(5_000) { !present(text(BbsR.string.bbs_nav_close)) }
+                assertEquals(1, ui.onAllNodes(hasSetTextAction() and hasText(draft)).fetchSemanticsNodes().size)
+            } else {
+                // A wide rail selects the same task without replacing its draft.
+                press(text(BbsR.string.bbs_nav_chat))
+                assertEquals(1, ui.onAllNodes(hasSetTextAction() and hasText(draft)).fetchSemanticsNodes().size)
+            }
+            assertTrue("navigation has not sent the draft", AndroidBbs.view(context).chat.none { it.text == draft })
+            captureFilesFrame("chat-menu-draft-kept")
+        }
+    }
+
+    /** Drawn glyphs, rather than merely computed color roles, verify the green-screen treatment. */
+    @Test fun greenScreenColorsTaskHeadingsAndFileNames() {
+        allowNotifications()
+        TestRelay().use { relay ->
+            useRelay(relay)
+            turnedOn()
+            press(text(BbsR.string.bbs_manage))
+            press(text(BbsR.string.bbs_settings_appearance))
+            press(text(BbsR.string.bbs_look_green))
+            ui.waitUntil(10_000) { present(text(BbsR.string.bbs_look_now_green)) }
+            fun greenGlyphs(label: String) {
+                val target = ui.onAllNodesWithText(label).onFirst()
+                runCatching { target.performScrollTo() }
+                target.assertIsDisplayed()
+                val shot = target.captureToImage().asAndroidBitmap()
+                var glyphs = 0
+                for (y in 0 until shot.height) for (x in 0 until shot.width) {
+                    val pixel = shot.getPixel(x, y)
+                    if (android.graphics.Color.green(pixel) > 150) {
+                        glyphs++
+                        assertTrue("$label has green glyphs rather than white",
+                            android.graphics.Color.red(pixel) < 150 &&
+                            android.graphics.Color.blue(pixel) < 170)
+                    }
+                }
+                assertTrue("$label has rendered glyphs", glyphs > 0)
+            }
+            greenGlyphs(text(BbsR.string.bbs_look_now_green))
+            captureFilesFrame("green-appearance")
+            press(text(BbsR.string.bbs_back))
+            press(text(BbsR.string.bbs_back))
+            press(text(BbsR.string.bbs_files))
+            greenGlyphs(text(BbsR.string.bbs_files))
+            press(text(BbsR.string.bbs_area_create_title))
+            ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Green area")
+            press(text(BbsR.string.bbs_new_area))
+            ui.waitUntil(10_000) { present("Green area") }
+            press("Green area")
+            greenGlyphs("Green area")
+            val area = checkNotNull(BbsService.current).sysop { _, host -> host.files.all().single() }
+            val file = File(context.cacheDir, "Green-file.txt").apply { writeText("owned layout fixture") }
+            try {
+                assertTrue(AndroidBbs.share(context, area.id,
+                    listOf(android.net.Uri.fromFile(file))).single() is AndroidBbs.ShareResult.Shared)
+                ui.waitUntil(10_000) { present("Green-file.txt · ") }
+                greenGlyphs(ui.onAllNodesWithText("Green-file.txt · ", substring = true).onFirst()
+                    .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text)
+                captureFilesFrame("green-area-files")
+            } finally { file.delete() }
         }
     }
 
@@ -621,29 +745,19 @@ class BbsPageTest {
         TestRelay().use { relay ->
             useRelay(relay)
             fun fits(state: String) {
-                ui.waitForIdle()
-                val frame = ui.onNodeWithTag(com.goldenageretro.bbs.android.ui.FRAME_TAG).fetchSemanticsNode()
-                val bottom = frame.positionInRoot.y + frame.size.height
-                // Every choice is there. With nobody to list, nothing on the screen (any text at all) ends below the frame;
-                // with real entries on this device (missed callers, friends on), the choices and the status line still fit
-                // and the list below them scrolls.
-                val choices = listOf(BbsR.string.bbs_chat, BbsR.string.bbs_voice, BbsR.string.bbs_boards, BbsR.string.bbs_files, BbsR.string.bbs_connect,
-                    BbsR.string.bbs_devices, BbsR.string.bbs_manage).map { text(it) }
-                choices.forEach { assertTrue(it, present(it)) }
-                val view = AndroidBbs.view(context)
-                val listing = view.missed.isNotEmpty() || view.connected.isNotEmpty()
-                val checked = if (!listing) ui.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes()
-                    else (choices + text(BbsR.string.bbs_missed, view.missed.size)).map { ui.onAllNodesWithText(it).onFirst().fetchSemanticsNode() }
-                for (node in checked) {
-                    val label = node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString { it.text }
-                    val end = node.positionInRoot.y + node.size.height
-                    assertTrue("$state: \"$label\" ends at $end, the frame at $bottom", end <= bottom)
-                    // INV-876: nothing is cut either. A clipped node shows less of itself than its size (its bounds in
-                    // the root are clipped), which the frame's outer edge alone did not catch (baseline 1171).
-                    val shown = node.boundsInRoot.height
-                    assertTrue("$state: \"$label\" is cut: $shown of ${node.size.height} px shown",
-                        shown >= node.size.height - 1)
+                val choices = listOf(BbsR.string.bbs_chat, BbsR.string.bbs_voice, BbsR.string.bbs_boards,
+                    BbsR.string.bbs_files, BbsR.string.bbs_connect, BbsR.string.bbs_devices, BbsR.string.bbs_manage)
+                choices.forEach { id ->
+                    val node = ui.onAllNodesWithText(text(id)).filter(hasClickAction()).onFirst()
+                    node.performScrollTo().assertIsDisplayed()
+                    val bounds = node.fetchSemanticsNode()
+                    assertTrue("$state: complete ${text(id)} target is visible: " +
+                            "${bounds.boundsInRoot.height} / ${bounds.size.height}",
+                        bounds.boundsInRoot.height >= bounds.size.height - 1)
                 }
+                // Return the status controls to the viewport before measuring or using them.
+                ui.onAllNodesWithText(text(if (state == "on") BbsR.string.bbs_turn_off else BbsR.string.bbs_turn_on))
+                    .filter(hasClickAction()).onFirst().assertIsDisplayed()
             }
             // Android 17 without local network access (INV-328 with INV-309, baseline 535): the reason is never on the off Home,
             // where on the 2026-10-11 nightly it pushed Manage my BBS past the bottom of a phone held upright, and it is said
@@ -662,11 +776,15 @@ class BbsPageTest {
             if (localOff) ui.waitUntil(5_000) { present(reason) }
             fits("on")
             captureHomeFrame925("on")
-            // Manage my BBS: its lowest choices are reachable on this screen (found on the Odin: cut off, not scrolling).
             press(text(BbsR.string.bbs_manage))
-            for (label in listOf(text(BbsR.string.bbs_folder_choose), text(BbsR.string.bbs_sounds_off))) {
-                ui.onAllNodesWithText(label).filter(hasClickAction()).onFirst().apply { runCatching { performScrollTo() } }.assertIsDisplayed()
-            }
+            press(text(BbsR.string.bbs_settings_storage))
+            ui.onAllNodesWithText(text(BbsR.string.bbs_folder_choose)).filter(hasClickAction()).onFirst()
+                .performScrollTo().assertIsDisplayed()
+            press(text(BbsR.string.bbs_back))
+            press(text(BbsR.string.bbs_settings_appearance))
+            ui.onAllNodesWithText(text(BbsR.string.bbs_sounds_off)).filter(hasClickAction()).onFirst()
+                .performScrollTo().assertIsDisplayed()
+
         }
     }
 
@@ -694,6 +812,7 @@ class BbsPageTest {
         fun keyboardUp() = ui.runOnUiThread { ImeTimeline.imeVisible(ui.activity.window.decorView) }
         openBbs()
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         val field = ui.onAllNodes(hasSetTextAction()).onFirst()
         repeat(6) { Thread.sleep(250); ui.waitForIdle(); assertFalse(keyboardUp()) }
         firstTouch926(field, ::keyboardUp, raw = true)
@@ -734,6 +853,7 @@ class BbsPageTest {
         }
         openBbs()
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         val field = ui.onAllNodes(hasSetTextAction()).onFirst()
         stillDown("the keyboard was already up before anything was focused")
         // A touch on the field opens it; Back puts it away. The touch goes through Android's own input, as a finger's
@@ -878,6 +998,7 @@ class BbsPageTest {
             }
             press(text(BbsR.string.bbs_back))
             press(text(BbsR.string.bbs_manage))
+            press(text(BbsR.string.bbs_settings_appearance))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_look)) }
             press(text(BbsR.string.bbs_look_green))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_look_now_green)) }
@@ -889,12 +1010,14 @@ class BbsPageTest {
             assertTrue("drawn green: text pixels found", bright.isNotEmpty())
             assertTrue("drawn green, not white", bright.all { android.graphics.Color.red(it) < 150 && android.graphics.Color.blue(it) < 170 })
             press(text(BbsR.string.bbs_back))
+            press(text(BbsR.string.bbs_back))
             press(text(BbsR.string.bbs_turn_off))
             ui.waitUntil(15_000) { present(text(BbsR.string.bbs_state_off)) }
             press(text(BbsR.string.bbs_turn_on))
             ui.waitUntil(15_000) { present(text(BbsR.string.bbs_state_on)) }
             assertTrue("kept across off and on", AndroidBbs.view(context).green)
             press(text(BbsR.string.bbs_manage))
+            press(text(BbsR.string.bbs_settings_appearance))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_look_now_green)) }
             press(text(BbsR.string.bbs_look_1990s))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_look_now_1990s)) }
@@ -1321,6 +1444,7 @@ class BbsPageTest {
         try {
             openBbs()
             press(text(BbsR.string.bbs_manage))
+            press(text(BbsR.string.bbs_settings_identity))
             ui.waitUntil(10_000) { present(text(BbsR.string.bbs_name_label)) }
             assertEquals("unnamed, a caller is known by the device's model, never the shared default",
                 android.os.Build.MODEL.trim(), AndroidBbs.callerName(context))
@@ -1340,6 +1464,8 @@ class BbsPageTest {
     @Test fun manageUsesASavedReservationBeforeItsParentViewAcknowledgesIt() {
         openBbs()
         assertEquals(null, BbsService.current)
+        // Position the new scrolling task list before freezing time; scrolling itself requires UI frames.
+        ui.onAllNodesWithText(text(BbsR.string.bbs_manage)).filter(hasClickAction()).onFirst().performScrollTo()
         val automatic = ui.mainClock.autoAdvance
         ui.mainClock.autoAdvance = false
         fun io(block: () -> Unit) = kotlinx.coroutines.runBlocking {
@@ -1380,6 +1506,9 @@ class BbsPageTest {
             ui.onAllNodesWithText(text(BbsR.string.bbs_manage)).filter(hasClickAction())
                 .onFirst().assertIsDisplayed().performClick()
             repeat(3) { ui.mainClock.advanceTimeByFrame() }
+            ui.onAllNodesWithText(text(BbsR.string.bbs_settings_identity)).filter(hasClickAction())
+                .onFirst().performClick()
+            repeat(3) { ui.mainClock.advanceTimeByFrame() }
             ui.waitForIdle()
             assertTrue("opening did not advance the one-second polling delay",
                 ui.mainClock.currentTime - openedAt < 1_000L)
@@ -1402,14 +1531,22 @@ class BbsPageTest {
             // Acknowledged SAVED intent cannot override a later unrelated durable rename.
             ui.onAllNodesWithText(text(BbsR.string.bbs_back)).filter(hasClickAction())
                 .onFirst().performClick()
+            repeat(3) { ui.mainClock.advanceTimeByFrame() }
+            ui.onAllNodesWithText(text(BbsR.string.bbs_back)).filter(hasClickAction()).onFirst().performClick()
             ui.mainClock.advanceTimeBy(1_000)
             ui.waitUntil(10_000) { ui.mainClock.advanceTimeByFrame(); present(latest) }
+            ui.mainClock.autoAdvance = automatic
+            ui.onAllNodesWithText(text(BbsR.string.bbs_manage)).filter(hasClickAction()).onFirst().performScrollTo()
+            ui.mainClock.autoAdvance = false
             val later = "Snapshot C Fixture"
             io { assertTrue(AndroidBbs.rename(context, later, editedWelcome)) }
             ui.mainClock.advanceTimeBy(1_000)
             ui.waitUntil(10_000) { ui.mainClock.advanceTimeByFrame(); present(later) }
             ui.onAllNodesWithText(text(BbsR.string.bbs_manage)).filter(hasClickAction())
-                .onFirst().performClick()
+                .onFirst().assertIsDisplayed().performClick()
+            repeat(3) { ui.mainClock.advanceTimeByFrame() }
+            ui.onAllNodesWithText(text(BbsR.string.bbs_settings_identity)).filter(hasClickAction()).onFirst()
+                .performClick()
             repeat(3) { ui.mainClock.advanceTimeByFrame() }
             ui.waitForIdle()
             assertEquals("acknowledged reservation preserves a later unrelated rename", 1,
@@ -1430,6 +1567,7 @@ class BbsPageTest {
         openBbs()
         assertEquals("offline fixture: no running BBS", null, BbsService.current)
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         val nameLabel = text(BbsR.string.bbs_name_label)
         ui.waitUntil(10_000) { present(nameLabel) }
         val previous = AndroidBbs.name(context)
@@ -1449,6 +1587,8 @@ class BbsPageTest {
 
             press(text(BbsR.string.bbs_back))
             repeat(3) { ui.mainClock.advanceTimeByFrame() }
+            press(text(BbsR.string.bbs_back))
+            repeat(3) { ui.mainClock.advanceTimeByFrame() }
             ui.waitForIdle()
             assertTrue("Manage closed before its 600 ms typing pause", ui.mainClock.currentTime - editedAt < 600L)
             assertTrue("Back removed the actual Manage field",
@@ -1462,7 +1602,10 @@ class BbsPageTest {
             while (AndroidBbs.name(context) != requested && System.nanoTime() < deadline) Thread.sleep(25)
             assertEquals("Back must keep the latest pending BBS name", requested, AndroidBbs.name(context))
             assertEquals("saving the name must not start the BBS", null, BbsService.current)
+            // Timing promises above are complete. Re-enable frames before scrolling Home to reopen the task.
+            ui.mainClock.autoAdvance = automatic
             press(text(BbsR.string.bbs_manage))
+            press(text(BbsR.string.bbs_settings_identity))
             repeat(3) { ui.mainClock.advanceTimeByFrame() }
             ui.waitForIdle()
             assertEquals("reopening Manage shows the retained name", 1,

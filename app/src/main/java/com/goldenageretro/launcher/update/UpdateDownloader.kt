@@ -28,7 +28,8 @@ internal sealed interface Fetched<out T> {
 
 /**
  * The network half of Check for updates (IMP-17.04, IMPLEMENTATION-BASELINE-495). Blocking; call it off the main
- * thread, and only because the user asked (INV-138).
+ * thread. Availability also supports owner-requested foreground notices; APK and digest requests require an explicit
+ * choice (INV-138).
  *
  * Every request goes through the shared [BoundedHttps] client (INV-394): platform TLS 1.2+ with the host name verified
  * explicitly (INV-242), each resolved address checked to be public (INV-391), and one strict bounded reader (INV-392).

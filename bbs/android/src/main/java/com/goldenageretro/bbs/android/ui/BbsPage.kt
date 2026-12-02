@@ -12,6 +12,8 @@
 
 package com.goldenageretro.bbs.android.ui
 
+import com.goldenageretro.peer.meet.Rendezvous
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +32,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +51,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -112,6 +119,7 @@ private fun BbsPageContent(theme: Theme) {
     var view by remember { mutableStateOf<AndroidBbs.View?>(null) }
     var refused by remember { mutableStateOf(false) }
     var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Section.HOME) }
+    val callerTab = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(CallTab.CHAT) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val withLocalAccess = rememberLocalNetworkAction()
@@ -132,7 +140,8 @@ private fun BbsPageContent(theme: Theme) {
     androidx.compose.runtime.CompositionLocalProvider(LocalTermText provides if (shown?.green == true) ColorRole.TERMINAL_GREEN else ColorRole.TERMINAL_TEXT) {
     Column(Modifier.fillMaxSize().testTag(FRAME_TAG).background(theme.ink(ColorRole.TERMINAL))
         .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current))
-        .padding(theme.metric(MetricRole.GAP).dp), verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+        .padding(theme.metric(MetricRole.GAP).dp / 2),
+            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
         if (shown == null) { Term(stringResource(R.string.bbs_reading), theme); return@Column }
         if (shown.storageProblem != null) {
             Term(stringResource(R.string.bbs_storage_unavailable), theme, size = MetricRole.HEAD, bold = true)
@@ -147,13 +156,30 @@ private fun BbsPageContent(theme: Theme) {
             Term(stringResource(R.string.bbs_write_pending), theme, bold = true)
         }
         fun act(block: () -> Unit) = scope.launch { performStateAction(block); refresh++ }
+        val connectedCall = AndroidBbs.call?.view?.status == BbsDialer.Status.CONNECTED
+        val navSection = if (section == Section.CONNECT && connectedCall) when (callerTab.value) {
+            CallTab.CHAT -> Section.CHAT
+            CallTab.FILES -> Section.FILES
+            CallTab.BOARDS -> Section.MORE
+        } else section
+        BbsNavigation(theme, navSection,
+            enabled = !(section == Section.HOME && shown.on && shown.waiting.isNotEmpty()),
+                onNavigate = { destination ->
+            // Navigation never hangs up or grants access. A caller's Chat/Files stay on that exact call.
+            if (connectedCall && destination in setOf(Section.CHAT, Section.FILES)) {
+                callerTab.value = if (destination == Section.FILES) CallTab.FILES else CallTab.CHAT
+                section = Section.CONNECT
+            } else section = destination
+        }) {
         when {
+            section == Section.MORE -> More(theme, onBack = { section = Section.HOME }, onOpen = { section = it })
             section == Section.HOTLINE -> HotlineSection(theme) { section = Section.HOME; refresh++ }
             section == Section.MANAGE -> Manage(theme, shown, onGreen = { green -> act { AndroidBbs.setGreen(context, green) } },
                 onSounds = { on -> act { AndroidBbs.setSounds(context, on) } }) {
                 section = Section.HOME; refresh++
             }
-            section == Section.CONNECT -> Connect(theme, onBack = { section = Section.HOME; refresh++ })
+            section == Section.CONNECT -> Connect(theme, onBack = { section = Section.HOME; refresh++ },
+                tabState = callerTab)
             section == Section.BOARDS -> Boards(theme, shown, onChanged = { refresh++ }, onBack = { section = Section.HOME; refresh++ })
             section == Section.FILES -> SharedFiles(theme, shown, onChanged = { refresh++ }, onBack = { section = Section.HOME; refresh++ })
             section == Section.VOICE -> Voice(theme, shown, onChanged = { refresh++ }, onBack = { section = Section.HOME; refresh++ })
@@ -185,11 +211,104 @@ private fun BbsPageContent(theme: Theme) {
                 onBoards = { section = Section.BOARDS }, onFiles = { section = Section.FILES },
                 onHotline = { section = Section.HOTLINE })
         }
+        }
     }
     }
 }
 
-private enum class Section { HOME, MANAGE, DEVICES, CONNECT, CHAT, VOICE, BOARDS, FILES, HOTLINE }
+private enum class Section { HOME, MANAGE, DEVICES, CONNECT, CHAT, VOICE, BOARDS, FILES, HOTLINE, MORE }
+
+/** Common tasks stay reachable without taking a row of space from every compact BBS screen. */
+@Composable
+private fun ColumnScope.BbsNavigation(theme: Theme, section: Section, enabled: Boolean, onNavigate: (Section) -> Unit,
+    content: @Composable ColumnScope.() -> Unit) {
+    val gap = theme.metric(MetricRole.GAP).dp / 2
+    var menu by remember { mutableStateOf(false) }
+    val menuFocus = remember { FocusRequester() }
+    val firstFocus = remember { FocusRequester() }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // A caller awaiting approval owns first focus; navigation must not become the controller's default target.
+    if (!enabled) {
+        LaunchedEffect(Unit) { menu = false }
+        content()
+        return
+    }
+    val choices = listOf(Section.HOME to R.string.bbs_nav_home, Section.CHAT to R.string.bbs_nav_chat,
+        Section.FILES to R.string.bbs_nav_files, Section.CONNECT to R.string.bbs_nav_connect,
+            Section.MORE to R.string.bbs_nav_more)
+    fun navigate(destination: Section) { focus.clearFocus(); menu = false; onNavigate(destination) }
+    BackHandler(enabled = menu) { menu = false; runCatching { menuFocus.requestFocus() } }
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val wide = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 780.dp &&
+            maxHeight >= theme.metric(MetricRole.ACTION).dp * 5 + gap * 4
+        LaunchedEffect(menu, wide) {
+            if (wide) menu = false
+            else if (menu) runCatching { firstFocus.requestFocus() }
+        }
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            if (wide) Column(Modifier.width(132.dp).fillMaxSize().weight(0.19f, fill = false)
+                .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 2)) {
+                choices.forEach { (destination, label) ->
+                    TermButton(stringResource(label), theme, Modifier.fillMaxWidth(),
+                        selected = section == destination) { navigate(destination) }
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    TermButton(stringResource(if (menu) R.string.bbs_nav_close else R.string.bbs_nav_menu), theme,
+                        Modifier.focusRequester(menuFocus), compact = true) {
+                        menu = !menu
+                    }
+                    Term(stringResource(R.string.bbs_navigation), theme, size = MetricRole.CAPTION)
+                }
+                content()
+            }
+        }
+        if (menu && !wide) androidx.compose.ui.window.Dialog(onDismissRequest = {
+            menu = false; runCatching { menuFocus.requestFocus() }
+        }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)
+                .background(theme.ink(ColorRole.TERMINAL))
+                .border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(LocalTermText.current))
+                .padding(gap).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(gap)) {
+                choices.forEachIndexed { index, (destination, label) ->
+                    TermButton(stringResource(label), theme, Modifier.fillMaxWidth()
+                        .testTag("bbs-nav-${destination.name.lowercase()}")
+                        .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
+                        selected = section == destination) { navigate(destination) }
+                }
+                TermButton(stringResource(R.string.bbs_nav_close), theme) {
+                    menu = false; runCatching { menuFocus.requestFocus() }
+                }
+
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.More(theme: Theme, onBack: () -> Unit, onOpen: (Section) -> Unit) {
+    PageHeading(stringResource(R.string.bbs_nav_more), theme, onBack)
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+        listOf(Section.BOARDS to R.string.bbs_boards, Section.VOICE to R.string.bbs_voice,
+            Section.DEVICES to R.string.bbs_devices, Section.MANAGE to R.string.bbs_manage,
+            Section.HOTLINE to R.string.hotline_quick_dial).forEach { (destination, label) ->
+            TermButton(stringResource(label), theme, Modifier.fillMaxWidth()) { onOpen(destination) }
+        }
+    }
+}
+
+@Composable
+private fun PageHeading(title: String, theme: Theme, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+        TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = onBack)
+        Term(title, theme, Modifier.weight(1f), size = MetricRole.HEAD, bold = true)
+    }
+}
 
 /** One explicit operation waits for Android's answer; disposal prevents a delayed answer starting a departed action. */
 @Composable
@@ -444,18 +563,30 @@ private fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp: 
 @Composable
 private fun TermButton(label: String, theme: Theme, modifier: Modifier = Modifier,
     primary: Boolean = false, enabled: Boolean = true, centred: Boolean = false,
-    onClick: () -> Unit) {
+    selected: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val text = LocalTermText.current
-    val fill = if (focused) text else ColorRole.TERMINAL
-    Box(modifier.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp, minHeight = theme.metric(MetricRole.ACTION).dp)
+    val fill = if (focused || selected) text else ColorRole.TERMINAL
+    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp / 2)
+    Box(modifier.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp,
+        minHeight = theme.metric(if (compact) MetricRole.COMPACT else MetricRole.ACTION).dp)
         .then(if (primary) LocalBbsUiHost.current.primaryFocus else Modifier)
         .onFocusChanged { focused = it.isFocused }
+        .semantics { this.selected = selected }
         .clickable(enabled = enabled, interactionSource = null, indication = null,
             role = Role.Button, onClick = onClick)
-        .background(theme.ink(fill)).border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current))
-        .padding(horizontal = theme.metric(MetricRole.GAP).dp), contentAlignment = Alignment.Center) {
-        Term(label, theme, color = if (focused) ColorRole.TERMINAL else text, centred = centred)
+        .background(theme.ink(fill), shape).border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(text), shape)
+        .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
+        contentAlignment = Alignment.Center) {
+        val type = theme.typography(TypeRole.BODY)
+        androidx.compose.foundation.text.BasicText(label, style = TextStyle(
+            color = theme.ink(if (focused || selected) ColorRole.TERMINAL else text)
+                .copy(alpha = if (enabled) 1f else 0.6f),
+            fontSize = theme.metric(MetricRole.BODY).sp,
+            fontFamily = LocalBbsUiHost.current.fontFamily(type),
+            fontWeight = FontWeight(if (selected) 700 else type.weight),
+            textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text
+                .style.TextAlign.Unspecified))
     }
 }
 
@@ -488,50 +619,57 @@ private fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Boole
                 onClick = onHotline)
         } else title()
     }
-    Boxed(theme, Modifier.fillMaxWidth()) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            Term(view.number?.let { stringResource(R.string.bbs_number, it) } ?: stringResource(R.string.bbs_no_number), theme,
-                modifier = Modifier.align(Alignment.CenterVertically))
-            Term(stringResource(if (view.on) R.string.bbs_state_on else R.string.bbs_state_off), theme, bold = true,
-                modifier = Modifier.align(Alignment.CenterVertically))
-            TermButton(stringResource(if (view.on) R.string.bbs_turn_off else R.string.bbs_turn_on), theme, primary = true, onClick = onSwitch)
-            Term(if (view.on) stringResource(R.string.bbs_friends_on, view.friendsOn, view.limit) else stringResource(R.string.bbs_friends_none),
-                theme, modifier = Modifier.align(Alignment.CenterVertically))
-            Term(stringResource(R.string.bbs_missed, view.missed.size), theme, modifier = Modifier.align(Alignment.CenterVertically))
-            Term(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()), theme,
-                modifier = Modifier.align(Alignment.CenterVertically))
-        }
+    // Only the switch and its truthful state stay fixed; counts and timestamps never squeeze navigation to zero height.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
+        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+        Term(stringResource(if (view.on) R.string.bbs_state_on else R.string.bbs_state_off), theme, bold = true,
+            modifier = Modifier.align(Alignment.CenterVertically))
+        TermButton(stringResource(if (view.on) R.string.bbs_turn_off else R.string.bbs_turn_on), theme,
+            primary = true, onClick = onSwitch)
     }
-    if (refused) Term(stringResource(R.string.bbs_start_refused), theme, bold = true)
-    // Off is said right under the switch, always in view (INV-140), not below the fold of a short screen (found on the Odin).
-    if (!view.on) Term(stringResource(R.string.bbs_off_note), theme)
-    // No network: said under the switch, and nobody is listed as connected while nobody can be reached (QA-09.16).
-    if (view.on && !view.network) Term(stringResource(R.string.bbs_network_lost), theme, bold = true)
     val connected = if (view.network) view.connected else emptyList()
     // The choices and the activity scroll together, so on a short screen (the Flip 2 at 1080 lines) the activity keeps
     // a readable height instead of collapsing to nothing (found on the real Odin-Flip call).
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+    if (refused) Term(stringResource(R.string.bbs_start_refused), theme, bold = true)
+    // The fixed switch says Off; the explanation below it scrolls with the choices on a short screen (INV-140).
+    if (!view.on) Term(stringResource(R.string.bbs_off_note), theme)
+    // No network: said under the switch, and nobody is listed as connected while nobody can be reached (QA-09.16).
+    if (view.on && !view.network) Term(stringResource(R.string.bbs_network_lost), theme, bold = true)
     Diagnostics(theme, view)
     // Wraps rather than pushing a choice off a narrow screen (INV-44).
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val wide = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >=
-            theme.metric(MetricRole.ACTION).dp * HOME_ACTION_WIDTHS
-        // The same width test as the title row's, so the hotline shows in exactly one place.
-        val hotlineHere = !hotlineBesideTitle(maxWidth, theme)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
-            // In one row each choice is as wide as its label needs on two lines, not an equal share: "Connect to a friend"
-            // was squeezed onto three (Doug, on the Thor, 2026-11-03: "has very little space"; INV-759).
-            for ((label, onClick) in listOf(R.string.bbs_chat to onChat, R.string.bbs_voice to onVoice,
-                R.string.bbs_boards to onBoards, R.string.bbs_files to onFiles, R.string.bbs_connect to onConnect,
-                R.string.bbs_devices to onDevices, R.string.bbs_manage to onManage)) {
-                val words = stringResource(label)
-                TermButton(words, theme, modifier = if (wide) Modifier.weight(twoLineShare(words)) else Modifier,
-                    centred = wide, onClick = onClick)
+        val twoColumns = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 420.dp
+        val actions = listOf(R.string.bbs_chat to onChat, R.string.bbs_files to onFiles,
+            R.string.bbs_connect to onConnect, R.string.bbs_boards to onBoards,
+            R.string.bbs_voice to onVoice, R.string.bbs_manage to onManage,
+            R.string.bbs_devices to onDevices) +
+            if (!hotlineBesideTitle(maxWidth, theme)) listOf(R.string.hotline_quick_dial to onHotline) else emptyList()
+        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+            actions.chunked(if (twoColumns) 2 else 1).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+                    row.forEach { (label, action) -> TermButton(stringResource(label), theme, Modifier.weight(1f),
+                        onClick = action) }
+                    if (twoColumns && row.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
-            if (hotlineHere) TermButton(stringResource(R.string.hotline_quick_dial), theme, onClick = onHotline)
+        }
+    }
+
+    Boxed(theme, Modifier.fillMaxWidth()) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
+            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+            Term(view.number?.let { stringResource(R.string.bbs_number,
+                it) } ?: stringResource(R.string.bbs_no_number), theme,
+                modifier = Modifier.align(Alignment.CenterVertically))
+            Term(if (view.on) stringResource(R.string.bbs_friends_on, view.friendsOn,
+                view.limit) else stringResource(R.string.bbs_friends_none),
+                theme, modifier = Modifier.align(Alignment.CenterVertically))
+            Term(stringResource(R.string.bbs_missed, view.missed.size), theme,
+                modifier = Modifier.align(Alignment.CenterVertically))
+            Term(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()), theme,
+                modifier = Modifier.align(Alignment.CenterVertically))
         }
     }
     if (view.on && view.hostReceivingUnavailable)
@@ -551,8 +689,6 @@ private fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Boole
     }
 }
 
-/** Seven Home actions each have two theme action units of width before sharing the wide row. */
-private const val HOME_ACTION_WIDTHS = 14
 /** The title and the hotline button share one line from this many action widths (INV-758). */
 private const val TITLE_ROW_WIDTHS = 8
 
@@ -585,10 +721,29 @@ private fun ColumnScope.Incoming(theme: Theme, view: AndroidBbs.View, onChoose: 
     DisposableEffect(Unit) { incomingOnPage.value = true; onDispose { incomingOnPage.value = false } }
     // INV-286: focus arrives on the caller, never on a choice, so the first press lets nobody in.
     val here = remember(caller.number) { FocusRequester() }
-    LaunchedEffect(caller.number) { runCatching { here.requestFocus() } }
+    val inputModes = LocalInputModeManager.current
+    val inputMode = inputModes.inputMode
+    var panelHasFocus by remember(caller.number) { mutableStateOf(false) }
+    val bindAnyButton = LocalBbsUiHost.current.bindAnyButton
+    LaunchedEffect(caller.number, inputMode) { runCatching { here.requestFocus() } }
+    DisposableEffect(caller.number, bindAnyButton, inputModes) {
+        // Android can assign default focus while switching out of touch mode. That first press may only
+        // restore caller focus; it must not activate a header action or an approval outside this panel.
+        val unbind = bindAnyButton {
+            if (inputModes.inputMode != InputMode.Keyboard || !panelHasFocus) {
+                inputModes.requestInputMode(InputMode.Keyboard)
+                runCatching { here.requestFocus() }
+                true
+            } else false
+        }
+        onDispose { unbind() }
+    }
     val waited = ((AndroidBbs.elapsed() - caller.since) / 1000).coerceAtLeast(0)
     Term(stringResource(R.string.bbs_incoming), theme, size = MetricRole.HEAD, bold = true)
-    Boxed(theme, Modifier.fillMaxWidth().focusRequester(here).focusable()
+    Column(Modifier.weight(1f).fillMaxWidth().onFocusChanged { panelHasFocus = it.hasFocus }
+        .focusGroup().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+    Boxed(theme, Modifier.fillMaxWidth().then(LocalBbsUiHost.current.primaryFocus).focusRequester(here).focusable()
         .semantics { contentDescription = "${caller.name} ${caller.number}" }) {
         Term(caller.name, theme, size = MetricRole.TITLE, bold = true)
         Term(stringResource(R.string.bbs_caller_number, caller.number), theme)
@@ -616,8 +771,8 @@ private fun ColumnScope.Incoming(theme: Theme, view: AndroidBbs.View, onChoose: 
         Term(stringResource(R.string.bbs_also_waiting, view.waiting.size - 1), theme, bold = true)
         view.waiting.drop(1).forEach { Term("${it.name}  ${it.number}", theme) }
     }
-    Spacer(Modifier.weight(1f))
     Term(stringResource(R.string.bbs_incoming_foot), theme)
+    }
 }
 
 /**
@@ -928,11 +1083,12 @@ private fun ColumnScope.Boards(theme: Theme, view: AndroidBbs.View, onChanged: (
  * time into the Goldenage BBS folder picked once — checked and never replacing anything there (INV-143, INV-311, INV-312).
  */
 @Composable
-private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDialer.View, onHangUp: () -> Unit) {
+private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDialer.View, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gap = theme.metric(MetricRole.GAP).dp
     var folder by remember(owner) { mutableStateOf<android.net.Uri?>(null) }
+    var choosingFolder by remember(owner) { mutableStateOf(false) }
     // The area open, the file being picked to send and its preparation, each checked against the call (INV-869).
     val upload = remember(owner) { CallerUploadState(owner) }
     val sentNotice = remember(owner) { TransferFeedback() }
@@ -946,8 +1102,20 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         val kept = withContext(Dispatchers.IO) {
             AndroidBbs.setFolder(context, picked).also { ok -> if (ok) AndroidBbs.updateCallDownloadFolder(context) }
         }
-        if (kept) folder = picked
+        if (kept) { folder = picked; choosingFolder = false }
         kept
+    }
+    if (choosingFolder) {
+        BackHandler { choosingFolder = false }
+        TermButton(stringResource(R.string.bbs_back), theme, primary = true) { choosingFolder = false }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(gap / 2)) {
+            Term(stringResource(R.string.bbs_download_folder_title), theme, size = MetricRole.HEAD, bold = true)
+            Term(stringResource(R.string.bbs_folder_needed), theme)
+            TermButton(stringResource(R.string.bbs_folder_choose), theme) { choose() }
+            InternalBbsFolderChoice(theme, updateCall = true) { picked, _ -> folder = picked; choosingFolder = false }
+        }
+        return
     }
     val open = upload.area?.let { id -> call.areas.firstOrNull { it.id == id } }
     val send = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -964,9 +1132,12 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
             } finally { upload.preparationEnded() }
         })
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-        if (open == null) TermButton(stringResource(R.string.bbs_hang_up), theme, onClick = onHangUp)
-        else TermButton(stringResource(R.string.bbs_back), theme) { upload.closeArea() }
+    fun back() { if (open == null) onBack() else upload.closeArea() }
+    BackHandler(onBack = ::back)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+        TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = ::back)
+        Term(open?.name ?: stringResource(R.string.bbs_files_caller), theme, modifier = Modifier.weight(1f),
+            size = MetricRole.HEAD, bold = true)
         if (open != null && open.uploads && call.sending == null) TermButton(stringResource(R.string.bbs_send_file), theme,
             enabled = upload.canSend) {
             // Bound to this call BEFORE Android opens the picker.
@@ -986,11 +1157,6 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         FileCompleted(theme, stringResource(R.string.bbs_sent_file, it))
     }
     if (upload.preparing) Term(stringResource(R.string.bbs_picked_upload_preparing), theme)
-    if (folder == null) {
-        Term(stringResource(R.string.bbs_folder_needed), theme)
-        TermButton(stringResource(R.string.bbs_folder_choose), theme) { choose() }
-        InternalBbsFolderChoice(theme, updateCall = true) { picked, _ -> folder = picked }
-    }
     call.downloading?.let { d ->
         val fraction = fileProgressFraction(d.written, d.size)
         FileProgress(theme, stringResource(R.string.bbs_downloading, d.name, (fraction * 100).toInt()), fraction)
@@ -1016,39 +1182,40 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
         call.relayFileRoute == RelayFileRoute.ENDED -> Term(stringResource(R.string.bbs_relay_live_unavailable), theme)
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-    AndroidBbs.callerRelayChoice(owner)?.takeIf { it != AndroidBbs.RelayChoice.PERMITTED && it != AndroidBbs.RelayChoice.AUTOMATIC }?.let { choice ->
-        Term(stringResource(when (choice) {
-            AndroidBbs.RelayChoice.DISABLED -> R.string.bbs_relay_call_disabled
-            AndroidBbs.RelayChoice.INVALID -> R.string.bbs_relay_call_invalid
-            AndroidBbs.RelayChoice.NOT_PERMITTED -> R.string.bbs_relay_call_not_permitted
-            AndroidBbs.RelayChoice.PENDING -> R.string.bbs_relay_call_pending
-            AndroidBbs.RelayChoice.FAILED -> R.string.bbs_relay_call_failed
-            AndroidBbs.RelayChoice.WAITING -> R.string.bbs_relay_call_waiting
-            else -> R.string.bbs_relay_call_unavailable
-        }), theme)
-    }
-    if (AndroidBbs.callerReceivingUnavailable(owner)) {
-        Term(stringResource(R.string.bbs_relay_receiving_new_call), theme)
-    }
-    if (AndroidBbs.callerRelayChoice(owner) == AndroidBbs.RelayChoice.AUTOMATIC &&
-        call.effectiveLane == com.goldenageretro.peer.meet.Rendezvous.State.SLOW_LANE &&
-        call.relayFileRoute == RelayFileRoute.WAITING)
-        Term(stringResource(R.string.bbs_relay_automatic_preparing), theme)
+        AndroidBbs.callerRelayChoice(owner)?.takeIf { it != AndroidBbs.RelayChoice.PERMITTED && it != AndroidBbs
+            .RelayChoice.AUTOMATIC }?.let { choice ->
+            Term(stringResource(when (choice) {
+                AndroidBbs.RelayChoice.DISABLED -> R.string.bbs_relay_call_disabled
+                AndroidBbs.RelayChoice.INVALID -> R.string.bbs_relay_call_invalid
+                AndroidBbs.RelayChoice.NOT_PERMITTED -> R.string.bbs_relay_call_not_permitted
+                AndroidBbs.RelayChoice.PENDING -> R.string.bbs_relay_call_pending
+                AndroidBbs.RelayChoice.FAILED -> R.string.bbs_relay_call_failed
+                AndroidBbs.RelayChoice.WAITING -> R.string.bbs_relay_call_waiting
+                else -> R.string.bbs_relay_call_unavailable
+            }), theme)
+        }
+        if (AndroidBbs.callerReceivingUnavailable(owner)) {
+            Term(stringResource(R.string.bbs_relay_receiving_new_call), theme)
+        }
+        if (AndroidBbs.callerRelayChoice(owner) == AndroidBbs.RelayChoice.AUTOMATIC &&
+            call.effectiveLane == Rendezvous.State.SLOW_LANE &&
+            call.relayFileRoute == RelayFileRoute.WAITING)
+            Term(stringResource(R.string.bbs_relay_automatic_preparing), theme)
         if (open == null) {
             if (call.areas.isEmpty()) Term(stringResource(R.string.bbs_no_areas_caller), theme)
             call.areas.forEach { a -> TermButton(a.name, theme) {
                 if (upload.openArea(a.id, AndroidBbs.call)) owner.listFiles(a.id)
             } }
         } else {
-            Term(open.name, theme, bold = true)
             val files = call.files[open.id]
             if (files == null) Term(stringResource(R.string.bbs_files_reading), theme)
             else if (files.isEmpty()) Term(stringResource(R.string.bbs_no_files), theme)
             files.orEmpty().forEach { f ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
                     Term("${f.name} · ${android.text.format.Formatter.formatShortFileSize(context, f.size)}", theme, modifier = Modifier.weight(1f))
-                    if (folder != null && call.downloading == null) TermButton(stringResource(R.string.bbs_download), theme) {
-                        if (upload.admits(AndroidBbs.call)) {
+                    if (call.downloading == null) TermButton(stringResource(R.string.bbs_download), theme) {
+                        if (folder == null) choosingFolder = true
+                        else if (upload.admits(AndroidBbs.call)) {
                             savedNotice.begin(call.savedRevision, call.notSaved,
                                 call.relayFileDispositions["download"]?.request)
                             owner.download(f.id)
@@ -1057,6 +1224,8 @@ private fun ColumnScope.CallerFiles(theme: Theme, owner: BbsDialer, call: BbsDia
                 }
             }
         }
+        TermButton(stringResource(R.string.bbs_download_folder_title), theme,
+            enabled = !transferActive) { choosingFolder = true }
     }
 }
 
@@ -1107,71 +1276,127 @@ private fun ColumnScope.SharedFiles(theme: Theme, view: AndroidBbs.View, onChang
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gap = theme.metric(MetricRole.GAP).dp
-    // The area name being typed, the area files are picked for, and what came of the last action (INV-869).
     val files = remember { SharedFilesState() }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    fun act(block: () -> Unit) = scope.launch { performStateAction(block); onChanged() }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val backFocus = remember { FocusRequester() }
+    fun act(after: () -> Unit = {}, block: () -> Unit) = scope.launch {
+        performStateAction(block); after(); onChanged()
+    }
+    fun back() { focus.clearFocus(); if (!files.back()) onBack() }
+    BackHandler(enabled = files.panel != SharedFilesPanel.LIST, onBack = ::back)
+    LaunchedEffect(view.areas.map { it.id }) { files.reconcile(view.areas.map { it.id }.toSet()) }
+    LaunchedEffect(files.panel, files.area) { runCatching { backFocus.requestFocus() } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val area = files.picked(uris.size) ?: return@rememberLauncherForActivityResult
         scope.launch {
             files.shared(withContext(Dispatchers.IO) { AndroidBbs.share(context, area, uris) })
             onChanged()
         }
     }
+    val area = view.areas.firstOrNull { it.id == files.area }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = onBack)
-        Term(stringResource(R.string.bbs_files), theme, size = MetricRole.HEAD, bold = true)
+        TermButton(stringResource(R.string.bbs_back), theme,
+            modifier = Modifier.focusRequester(backFocus), primary = true, onClick = ::back)
+        Term(when (files.panel) {
+            SharedFilesPanel.CREATE -> stringResource(R.string.bbs_area_create_title)
+            SharedFilesPanel.RENAME -> stringResource(R.string.bbs_area_rename_title)
+            SharedFilesPanel.AREA -> area?.name ?: stringResource(R.string.bbs_files)
+            SharedFilesPanel.LIST -> stringResource(R.string.bbs_files)
+        }, theme, modifier = Modifier.weight(1f), size = MetricRole.HEAD, bold = true)
     }
-    Term(stringResource(R.string.bbs_area_name), theme, bold = true)
-    Field(files.name.text, stringResource(R.string.bbs_area_name), theme, Modifier.fillMaxWidth()) {
-        files.name.edit(it)
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-        TermButton(stringResource(R.string.bbs_new_area), theme) {
-            files.name.take()?.let { n -> act { AndroidBbs.createArea(context, n, false) } }
-        }
-        TermButton(stringResource(R.string.bbs_new_private_area), theme) {
-            files.name.take()?.let { n -> act { AndroidBbs.createArea(context, n, true) } }
-        }
-    }
-    files.status?.let { Term(shareStatusText(it), theme) }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 2)) {
-        if (view.areas.isEmpty()) Term(stringResource(R.string.bbs_no_areas), theme)
-        view.areas.forEach { area ->
-            Boxed(theme, Modifier.fillMaxWidth()) {
-                Term("${area.name} · ${stringResource(if (area.isPrivate) R.string.bbs_board_private else R.string.bbs_board_open)}", theme, bold = true)
+    // Only Back and the current title are fixed. Every task remains reachable on a short screen or above the keyboard.
+    androidx.compose.runtime.key(files.panel, files.area) {
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(gap / 2)) {
+        files.status?.let { Term(shareStatusText(it), theme) }
+        when (files.panel) {
+            SharedFilesPanel.CREATE, SharedFilesPanel.RENAME -> {
+                Term(stringResource(R.string.bbs_area_name), theme, bold = true)
+                Field(files.name.text, stringResource(R.string.bbs_area_name), theme, Modifier.fillMaxWidth()) {
+                    files.name.edit(it)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2),
+                    verticalArrangement = Arrangement.spacedBy(gap / 3)) {
+                    if (files.panel == SharedFilesPanel.CREATE) {
+                        TermButton(stringResource(R.string.bbs_new_area), theme) {
+                            files.name.take()?.let { name ->
+                                focus.clearFocus(); act(after = files.ifStillHere(files::created)) { AndroidBbs
+                                    .createArea(context, name, false) }
+                            }
+                        }
+                        TermButton(stringResource(R.string.bbs_new_private_area), theme) {
+                            files.name.take()?.let { name ->
+                                focus.clearFocus(); act(after = files.ifStillHere(files::created)) { AndroidBbs
+                                    .createArea(context, name, true) }
+                            }
+                        }
+                    } else if (area != null) {
+                        TermButton(stringResource(R.string.bbs_area_save_name), theme) {
+                            files.name.take()?.let { name ->
+                                focus.clearFocus(); act(after = files.ifStillHere(files::renamed)) { AndroidBbs
+                                    .renameArea(context, area.id, name) }
+                            }
+                        }
+                    }
+                }
+            }
+            SharedFilesPanel.LIST -> {
+                TermButton(stringResource(R.string.bbs_area_create_title), theme) { files.create() }
+                if (view.areas.isEmpty()) Term(stringResource(R.string.bbs_no_areas), theme)
+                view.areas.forEach { entry ->
+                    Boxed(theme, Modifier.fillMaxWidth()) {
+                        TermButton(entry.name, theme, modifier = Modifier.fillMaxWidth()) { files.open(entry.id) }
+                        val count = view.shared[entry.id].orEmpty().size
+                        Term(stringResource(if (entry.isPrivate) R.string.bbs_board_private else R.string
+                            .bbs_board_open) +
+                            " · " + pluralStringResource(R.plurals.bbs_area_file_count, count, count), theme)
+                    }
+                }
+            }
+            SharedFilesPanel.AREA -> if (area != null) {
+                Term(stringResource(if (area.isPrivate) R.string.bbs_board_private else R.string.bbs_board_open), theme)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-                    // Focus leaves the name field first, so coming back from the picker never raises the keyboard over the list.
                     TermButton(stringResource(R.string.bbs_add_files), theme) {
                         focus.clearFocus(); files.addTo(area.id); picker.launch(arrayOf("*/*"))
                     }
-                    // Friends may send files here: off until the SYSOP turns it on, and only once there is a folder for them (INV-315).
-                    TermButton(stringResource(if (area.acceptsUploads) R.string.bbs_uploads_on else R.string.bbs_uploads_off), theme) {
-                        val turnOn = !area.acceptsUploads
-                        scope.launch {
-                            val ready = !turnOn || withContext(Dispatchers.IO) { AndroidBbs.folder(context) } != null
-                            if (ready) { withContext(Dispatchers.IO) { AndroidBbs.setAreaUploads(context, area.id, turnOn) }; onChanged() }
-                            else files.needsFolder()
-                        }
-                    }
-                    TermButton(stringResource(R.string.bbs_rename_board), theme) {
-                        files.name.take()?.let { n -> act { AndroidBbs.renameArea(context, area.id, n) } }
-                    }
-                    TermButton(stringResource(R.string.bbs_remove_board), theme) { act { AndroidBbs.removeArea(context, area.id) } }
-                }
-                if (area.isPrivate) FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-                    view.devices.filter { !it.blocked }.forEach { device ->
-                        val member = device.fingerprint in area.members
-                        TermButton("${if (member) "✓" else "+"} ${device.name.ifEmpty { device.number }}", theme) {
-                            act { AndroidBbs.setAreaMember(context, area.id, device.fingerprint, !member) }
-                        }
+                    TermButton(stringResource(if (files.settings) R.string.bbs_area_hide_settings else R.string
+                        .bbs_area_settings), theme) {
+                        files.showSettings()
                     }
                 }
-                if (area.acceptsUploads) Term(stringResource(R.string.bbs_uploads_land, area.name), theme)
-                val files = view.shared[area.id].orEmpty()
-                if (files.isEmpty()) Term(stringResource(R.string.bbs_no_files), theme)
-                files.forEach { file ->
+                if (files.settings) Boxed(theme, Modifier.fillMaxWidth()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2),
+                        verticalArrangement = Arrangement.spacedBy(gap / 3)) {
+                        TermButton(stringResource(if (area.acceptsUploads) R.string.bbs_uploads_on else R.string
+                            .bbs_uploads_off), theme) {
+                            val turnOn = !area.acceptsUploads
+                            scope.launch {
+                                val ready = !turnOn || withContext(Dispatchers.IO) { AndroidBbs
+                                    .folder(context) } != null
+                                if (ready) { withContext(Dispatchers.IO) { AndroidBbs.setAreaUploads(context,
+                                    area.id, turnOn) }; onChanged() }
+                                else files.needsFolder()
+                            }
+                        }
+                        TermButton(stringResource(R.string.bbs_area_rename_title), theme) { files.rename(area.name) }
+                        TermButton(stringResource(R.string.bbs_remove_board), theme) {
+                            act(after = files.ifStillHere(files::created)) { AndroidBbs.removeArea(context, area.id) }
+                        }
+                    }
+                    if (area.isPrivate) FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2),
+                        verticalArrangement = Arrangement.spacedBy(gap / 3)) {
+                        view.devices.filter { !it.blocked }.forEach { device ->
+                            val member = device.fingerprint in area.members
+                            TermButton("${if (member) "✓" else "+"} ${device.name.ifEmpty { device.number }}", theme) {
+                                act { AndroidBbs.setAreaMember(context, area.id, device.fingerprint, !member) }
+                            }
+                        }
+                    }
+                    if (area.acceptsUploads) Term(stringResource(R.string.bbs_uploads_land, area.name), theme)
+                }
+                val shared = view.shared[area.id].orEmpty()
+                if (shared.isEmpty()) Term(stringResource(R.string.bbs_no_files), theme)
+                shared.forEach { file ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
                         val size = android.text.format.Formatter.formatShortFileSize(context, file.size)
                         Term(if (file.available) "${file.name} · $size" else "${file.name} · ${stringResource(R.string.bbs_file_missing)}",
@@ -1181,6 +1406,7 @@ private fun ColumnScope.SharedFiles(theme: Theme, view: AndroidBbs.View, onChang
                 }
             }
         }
+    }
     }
 }
 
@@ -1219,7 +1445,8 @@ private data class CallerPresentation(val owner: BbsDialer, val view: BbsDialer.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit) {
+private fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
+    tabState: androidx.compose.runtime.MutableState<CallTab>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val withLocalAccess = rememberLocalNetworkAction()
@@ -1230,7 +1457,7 @@ private fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit) {
     // is a local call, never the network. Their rules are in one holder (INV-869).
     val typed = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val chatLine = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    val tab = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(CallTab.CHAT) }
+    val tab = tabState
     val hotlineOpen = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val screen = remember { CallScreenState(typed, chatLine, tab, hotlineOpen) }
     val hotline by screen::onHotline
@@ -1308,13 +1535,14 @@ private fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit) {
         // pushed every control below off a portrait screen (found by BbsPageTest on the API 37 phone profile).
         Term("${current.bbsName.ifEmpty { current.number }} · ${stringResource(R.string.bbs_call_connected)}", theme, bold = true)
         if (!current.network) Term(stringResource(R.string.bbs_call_network_lost), theme, bold = true)
+        if (screen.shown == CallTab.FILES) {
+            CallerFiles(theme, checkNotNull(presentation).owner, current,
+                onBack = { screen.show(CallTab.CHAT) }); return
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
             TermButton(stringResource(R.string.bbs_chat), theme) { screen.show(CallTab.CHAT) }
             TermButton(stringResource(R.string.bbs_boards), theme) { screen.show(CallTab.BOARDS) }
             TermButton(stringResource(R.string.bbs_files_caller), theme) { screen.show(CallTab.FILES) }
-        }
-        if (screen.shown == CallTab.FILES) {
-            CallerFiles(theme, checkNotNull(presentation).owner, current, onHangUp = { hangUp() }); return
         }
         if (screen.shown == CallTab.BOARDS) { CallerBoards(theme, current, onHangUp = { hangUp() }); return }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
@@ -1455,13 +1683,16 @@ private fun callStatus(status: com.goldenageretro.bbs.BbsDialer.Status): Int = w
 @Composable
 private fun ColumnScope.Devices(theme: Theme, view: AndroidBbs.View, onLimit: (Int) -> Unit,
     onDecide: (String, AndroidBbs.Decision) -> Unit, onBack: () -> Unit) {
+    var expanded by remember { mutableStateOf<String?>(null) }
     val gap = theme.metric(MetricRole.GAP).dp
-    Term(stringResource(R.string.bbs_devices), theme, size = MetricRole.HEAD, bold = true)
+    PageHeading(stringResource(R.string.bbs_devices), theme, onBack)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
         Term(stringResource(R.string.bbs_friends_at_once), theme)
-        TermButton("<", theme) { if (view.limit > 1) onLimit(view.limit - 1) }
+        TermButton(stringResource(R.string.bbs_fewer_friends), theme,
+            enabled = view.limit > 1) { onLimit(view.limit - 1) }
         Term(view.limit.toString(), theme, bold = true)
-        TermButton(">", theme) { if (view.limit < 10) onLimit(view.limit + 1) }
+        TermButton(stringResource(R.string.bbs_more_friends), theme,
+            enabled = view.limit < 10) { onLimit(view.limit + 1) }
         Term(stringResource(R.string.bbs_one_to_ten), theme)
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 2)) {
@@ -1471,6 +1702,11 @@ private fun ColumnScope.Devices(theme: Theme, view: AndroidBbs.View, onLimit: (I
             Boxed(theme, Modifier.fillMaxWidth()) {
                 Term("${if (connected) "●" else "○"} ${device.name.ifEmpty { device.number }}  ${device.number}", theme, bold = true)
                 Term(allowed(device), theme)
+                TermButton(stringResource(R.string.bbs_device_actions), theme,
+                    selected = expanded == device.fingerprint) {
+                    expanded = if (expanded == device.fingerprint) null else device.fingerprint
+                }
+                if (expanded == device.fingerprint) {
                 // Kick, which comes and goes with the friend, is last: nothing slides under a finger as they leave (INV-558).
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
                     com.goldenageretro.bbs.DeviceChoices.of(device.blocked, device.paused, connected, device.length != null).forEach { choice ->
@@ -1484,6 +1720,7 @@ private fun ColumnScope.Devices(theme: Theme, view: AndroidBbs.View, onLimit: (I
                         }
                         TermButton(stringResource(label), theme) { onDecide(device.fingerprint, decision) }
                     }
+                }
                 }
             }
         }
@@ -1501,7 +1738,6 @@ private fun ColumnScope.Devices(theme: Theme, view: AndroidBbs.View, onLimit: (I
             }
         }
     }
-    TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = onBack)
 }
 
 /** How long a device is let in, as the drawing says it: Always, time left, not started, Paused, Blocked. */
@@ -1551,10 +1787,90 @@ private fun InternalBbsFolderChoice(theme: Theme, updateCall: Boolean = false,
 }
 
 /** The BBS's name and welcome, saved as soon as typing pauses (INV-283; automatic persistence), with what happened said. */
+private enum class SettingsPanel { ROOT, IDENTITY, STORAGE, APPEARANCE, CONNECTION }
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ColumnScope.Manage(theme: Theme, view: AndroidBbs.View, onGreen: (Boolean) -> Unit, onSounds: (Boolean) -> Unit,
     onBack: () -> Unit) {
+    var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPanel.ROOT) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun back() { focus.clearFocus(); if (panel == SettingsPanel.ROOT) onBack() else panel = SettingsPanel.ROOT }
+    BackHandler(enabled = panel != SettingsPanel.ROOT, onBack = ::back)
+    if (panel == SettingsPanel.IDENTITY) { ManageName(theme, view, ::back); return }
+    val title = when (panel) {
+        SettingsPanel.ROOT -> R.string.bbs_manage
+        SettingsPanel.STORAGE -> R.string.bbs_settings_storage
+        SettingsPanel.APPEARANCE -> R.string.bbs_settings_appearance
+        SettingsPanel.CONNECTION -> R.string.bbs_settings_connection
+        SettingsPanel.IDENTITY -> R.string.bbs_settings_identity
+    }
+    PageHeading(stringResource(title), theme, ::back)
+    androidx.compose.runtime.key(panel) {
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+        val context = LocalContext.current
+        when (panel) {
+            SettingsPanel.ROOT -> listOf(SettingsPanel.IDENTITY to R.string.bbs_settings_identity,
+                SettingsPanel.STORAGE to R.string.bbs_settings_storage,
+                SettingsPanel.APPEARANCE to R.string.bbs_settings_appearance,
+                SettingsPanel.CONNECTION to R.string.bbs_settings_connection).forEach { (destination, label) ->
+                TermButton(stringResource(label), theme, Modifier.fillMaxWidth()) { panel = destination }
+            }
+            SettingsPanel.STORAGE -> {
+                // The Goldenage BBS folder, chosen here before any call as well as from a call's
+                // Files (baseline 90; INV-314).
+                var folderLine by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) {
+                    folderLine = withContext(Dispatchers.IO) {
+                        AndroidBbs.folder(context)?.let { AndroidBbs.folderName(context, it) }
+                    } ?: ""
+                }
+                val chooseFolder = LocalBbsUiHost.current.selectFolder(theme) { picked ->
+                    val name = withContext(Dispatchers.IO) {
+                        if (AndroidBbs.setFolder(context, picked)) AndroidBbs.folderName(context, picked) else null
+                    }
+                    if (name != null) folderLine = name
+                    name != null
+                }
+                Term(stringResource(R.string.bbs_folder_title), theme, bold = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2),
+                    verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+                    TermButton(stringResource(R.string.bbs_folder_choose), theme) { chooseFolder() }
+                    InternalBbsFolderChoice(theme) { _, name -> folderLine = name }
+                    folderLine?.let { Term(if (it.isEmpty()) stringResource(R.string
+                        .bbs_folder_none) else stringResource(R.string.bbs_folder_is, it), theme) }
+                }
+                Term(stringResource(R.string.bbs_folder_internal_note), theme)
+            }
+            SettingsPanel.APPEARANCE -> {
+                Term(stringResource(R.string.bbs_look), theme, bold = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2),
+                    verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+                    TermButton(stringResource(R.string.bbs_look_1990s), theme) { onGreen(false) }
+                    TermButton(stringResource(R.string.bbs_look_green), theme) { onGreen(true) }
+                    Term(stringResource(if (view.green) R.string.bbs_look_now_green else R.string
+                        .bbs_look_now_1990s), theme)
+                }
+                Term(stringResource(R.string.bbs_sounds), theme, bold = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2),
+                    verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+                    TermButton(stringResource(R.string.bbs_sounds_on), theme) { onSounds(true) }
+                    TermButton(stringResource(R.string.bbs_sounds_off), theme) { onSounds(false) }
+                    Term(stringResource(if (view.sounds) R.string.bbs_sounds_now_on else R.string
+                        .bbs_sounds_now_off), theme)
+                }
+                KeepOn(theme)
+            }
+            SettingsPanel.CONNECTION -> RelaySettings(theme, view)
+            SettingsPanel.IDENTITY -> Unit
+        }
+    }
+    }
+}
+
+@Composable
+private fun ColumnScope.ManageName(theme: Theme, view: AndroidBbs.View, onBack: () -> Unit) {
     val context = LocalContext.current
     // The name and welcome as typed, and what their last write came to (INV-283, INV-91).
     val retained = remember {
@@ -1592,7 +1908,7 @@ private fun ColumnScope.Manage(theme: Theme, view: AndroidBbs.View, onGreen: (Bo
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
         // Back first: an on-screen keyboard over the lower half never hides the way out (INV-292).
         TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = onBack)
-        Term(stringResource(R.string.bbs_manage), theme, size = MetricRole.HEAD, bold = true)
+        Term(stringResource(R.string.bbs_settings_identity), theme, size = MetricRole.HEAD, bold = true)
     }
     // Below Back, everything scrolls: on a short screen (the Odin) the lower choices stay reachable (INV-309).
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1608,37 +1924,6 @@ private fun ColumnScope.Manage(theme: Theme, view: AndroidBbs.View, onGreen: (Bo
             edited()
         }
         draft.status?.let { Term(stringResource(it), theme) }
-        Term(stringResource(R.string.bbs_look), theme, bold = true)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2), verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            TermButton(stringResource(R.string.bbs_look_1990s), theme) { onGreen(false) }
-            TermButton(stringResource(R.string.bbs_look_green), theme) { onGreen(true) }
-            Term(stringResource(if (view.green) R.string.bbs_look_now_green else R.string.bbs_look_now_1990s), theme)
-        }
-        // The Goldenage BBS folder, chosen here before any call as well as from a call's Files (baseline 90; INV-314).
-        var folderLine by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(Unit) { folderLine = withContext(Dispatchers.IO) { AndroidBbs.folder(context)?.let { AndroidBbs.folderName(context, it) } } ?: "" }
-        val chooseFolder = LocalBbsUiHost.current.selectFolder(theme) { picked ->
-            val name = withContext(Dispatchers.IO) {
-                if (AndroidBbs.setFolder(context, picked)) AndroidBbs.folderName(context, picked) else null
-            }
-            if (name != null) folderLine = name
-            name != null
-        }
-        Term(stringResource(R.string.bbs_folder_title), theme, bold = true)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2), verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            TermButton(stringResource(R.string.bbs_folder_choose), theme) { chooseFolder() }
-            InternalBbsFolderChoice(theme) { _, name -> folderLine = name }
-            folderLine?.let { Term(if (it.isEmpty()) stringResource(R.string.bbs_folder_none) else stringResource(R.string.bbs_folder_is, it), theme) }
-        }
-        Term(stringResource(R.string.bbs_folder_internal_note), theme)
-        RelaySettings(theme, view)
-        Term(stringResource(R.string.bbs_sounds), theme, bold = true)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2), verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            TermButton(stringResource(R.string.bbs_sounds_on), theme) { onSounds(true) }
-            TermButton(stringResource(R.string.bbs_sounds_off), theme) { onSounds(false) }
-            Term(stringResource(if (view.sounds) R.string.bbs_sounds_now_on else R.string.bbs_sounds_now_off), theme)
-        }
-        KeepOn(theme)
     }
 }
 
@@ -1751,11 +2036,11 @@ private fun HostFileRoutes(theme: Theme, view: AndroidBbs.View) {
 
 /** Uses only observed core fields: a saved preference is never advertised as a ready live file route. */
 @Composable
-private fun fileRouteText(lane: com.goldenageretro.peer.meet.Rendezvous.State?, ready: Boolean,
+private fun fileRouteText(lane: Rendezvous.State?, ready: Boolean,
     limit: Long?, refused: Boolean): String = when {
-    lane == com.goldenageretro.peer.meet.Rendezvous.State.DIRECT -> stringResource(R.string.bbs_relay_live_direct)
-    refused || lane == com.goldenageretro.peer.meet.Rendezvous.State.ENDED -> stringResource(R.string.bbs_relay_live_unavailable)
-    lane == com.goldenageretro.peer.meet.Rendezvous.State.SLOW_LANE && ready && limit != null ->
+    lane == Rendezvous.State.DIRECT -> stringResource(R.string.bbs_relay_live_direct)
+    refused || lane == Rendezvous.State.ENDED -> stringResource(R.string.bbs_relay_live_unavailable)
+    lane == Rendezvous.State.SLOW_LANE && ready && limit != null ->
         pluralStringResource(R.plurals.bbs_relay_live_ready, minOf(limit, Int.MAX_VALUE.toLong()).toInt(), limit)
     else -> stringResource(R.string.bbs_relay_live_unconfirmed)
 }

@@ -275,6 +275,7 @@ class BbsRelayPolicyUiTest {
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_state_off)) }
         assertOff()
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_connection))
         ui.waitUntil(10_000) { present(text(BbsR.string.bbs_relay_settings)) }
         cachedPolicyState = AndroidBbs.state(context) // Public offline authority, on the test thread only.
         editField()

@@ -45,9 +45,9 @@ internal sealed interface UpdateState {
 }
 
 /**
- * Check for updates (IMP-17.04, IMPLEMENTATION-BASELINE-495; Doug, September 24: no automatic updates). Three presses,
- * each the user's: check, download, install. Nothing schedules, repeats or resumes any of them, and a failure stops
- * with its reason, keeping the installed app and its data; the next attempt is another press (INV-138, INV-139).
+ * Explicit download and install (INV-138/139). Manual checking remains available. Owner direction, December 1,
+ * adds a separate foreground availability notice; selecting its Update action starts this same download path.
+ * No availability result starts a download or install. Failures preserve the installed app and require a new choice.
  */
 internal object UpdateController {
     private val mutable = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -78,6 +78,15 @@ internal object UpdateController {
                 } else UpdateState.UpToDate(BuildConfig.VERSION_NAME)
             })
         }
+    }
+
+    /** Explicit Update on the header notice starts the same bounded download;
+        Android still requires installation consent. */
+    fun fromNotice(context: Context, release: ReleaseFeed.Release) {
+        if (release.version.code <= BuildConfig.VERSION_CODE) return
+        if (move(setOf(UpdateState.Idle::class, UpdateState.UpToDate::class, UpdateState.Available::class,
+                UpdateState.Failed::class, UpdateState.Installed::class),
+                UpdateState.Available(release, BuildConfig.VERSION_NAME))) download(context)
     }
 
     /** The user pressed Download update for the release on screen. */

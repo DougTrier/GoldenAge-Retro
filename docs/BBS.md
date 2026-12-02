@@ -4,8 +4,8 @@ Start in **Library** and choose **BBS**. The receiving handheld hosts the BBS; t
 
 ## Receiving handheld
 
-1. Open **Manage my BBS** and choose a Goldenage BBS folder. **Use internal BBS folder** is available without browsing for a directory.
-2. Open **Shared files**, create or select an area, and turn **Friends may send files here** on.
+1. Open **Manage my BBS → Files and storage** and choose a Goldenage BBS folder. **Use internal BBS folder** is available without browsing for a directory.
+2. Open **Shared files**, create or select an area, then open **Area settings** and turn **Friends may send files here** on.
 3. Return and choose **Turn on**. You can return to Library while waiting.
 4. When the incoming-call prompt appears, check the caller and choose how long to let them in. An already approved caller can reconnect during the allowed period.
 
@@ -20,7 +20,7 @@ Received uploads go under **Uploads from friends / the area name** within the ch
 
 ## Downloading a shared file
 
-The host adds a file to an area using **Shared files → Add files**. Approved callers choose **Files**, open the area and choose **Download** beside the file. Choose a receiving folder when prompted. **Downloaded successfully** confirms the file was verified and saved. Existing files are never overwritten.
+The host adds a file to an area using **Shared files → an area → Add files**. Approved callers choose **Files**, open the area and choose **Download** beside the file. Choose a receiving folder when prompted. **Downloaded successfully** confirms the file was verified and saved. Existing files are never overwritten.
 
 ## Storage and connection details
 
@@ -31,3 +31,7 @@ Files use the actual direct or permitted encrypted-relay connection. Automatic I
 On connections supporting resume, interrupted progress can be retained for up to a day. Reconnect to the same BBS and select the original upload again, or download the same offered file. Other connections restart interrupted files. If the receiving device has not confirmed a file, check with its owner before retrying.
 
 Call sounds can be skipped by tapping the call panel or pressing a controller button. Skipping sounds does not approve a caller or establish a connection.
+
+## Navigation in local build 21
+
+A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. Build 21 remains local pending its own qualification.

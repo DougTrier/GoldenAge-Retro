@@ -148,7 +148,8 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         add(Tile(stringResource(R.string.cover_style_tile_title_283), stringResource(R.string.cover_style_tile_line_283),
             null, key = SettingsTileKey.COVER_STYLE) { onSection("cover-style") })
         // Updates (IMP-17.04, baseline 495): only in a build made with a release source. The tile shows the installed
-        // version; nothing is checked until the user presses Check for updates on its page (INV-138).
+        // version; the tile opens the explicit updater. Header availability checks are separate (owner
+        // direction, December 1).
         if (com.goldenageretro.launcher.update.UpdateFeed.available) {
             add(Tile(stringResource(R.string.update495_tile), stringResource(R.string.update495_tile_line),
                 stringResource(R.string.update495_tile_state, BuildConfig.VERSION_NAME), key = SettingsTileKey.UPDATES) { onSection("updates") })
@@ -251,7 +252,7 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                 horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
                 itemVerticalAlignment = Alignment.CenterVertically) {
                 Action(stringResource(R.string.about1235_button), theme, compact = true) { aboutOpen = true }
-                // Update opens Check for updates; nothing is checked until the person presses it there (INV-138).
+                // Update opens the manual updater; enabled header notices can check availability separately.
                 if (com.goldenageretro.launcher.update.UpdateFeed.available) {
                     Action(stringResource(R.string.about1235_update), theme, compact = true) {
                         onOpened(SettingsTileKey.UPDATES.key); onSection("updates")

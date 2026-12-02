@@ -130,6 +130,7 @@ class BbsRecreationTest {
     @Test fun manageRestoresItsSectionAndPersistedNameAfterActivityRecreation() {
         home()
         press(text(BbsR.string.bbs_manage))
+        press(text(BbsR.string.bbs_settings_identity))
         ui.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Recreation fixture")
         ui.waitUntil(15_000) {
             AndroidBbs.state(context).name == "Recreation fixture"
