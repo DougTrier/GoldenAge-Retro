@@ -309,8 +309,11 @@ class EmulatorRoutesTest {
             assertEquals(Handoff.RetroArchCore("stella"), route("retroarch.$short.atari-2600").handoff)
         }
         assertEquals("stella2023_libretro_android.so", Handoff.RetroArchCore("stella2023").fileName)
-        val atari = EmulatorRoutes.forSystem("atari-2600").map { (it.handoff as Handoff.RetroArchCore).core }.toSet()
+        val atari = EmulatorRoutes.forSystem("atari-2600")
+            .mapNotNull { (it.handoff as? Handoff.RetroArchCore)?.core }.toSet()
         assertEquals(setOf("stella", "stella2014", "stella2023"), atari)
+        assertTrue("standalone choices coexist with every core",
+            EmulatorRoutes.forSystem("atari-2600").any { it.id == "2600-emu.view" })
     }
 
     /** No platform is coupled to one emulator or core; a multi-platform emulator serves each of its platforms (INV-378). */

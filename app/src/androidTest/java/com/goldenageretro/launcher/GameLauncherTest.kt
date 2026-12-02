@@ -400,7 +400,8 @@ class GameLauncherTest {
     /** "Play with…" lists the installed emulators for the system and marks the game's current one. */
     @Test fun playWithListsInstalledEmulatorsAndMarksTheCurrentOne() = runBlocking {
         val options = launcher(choice = "retroarch.aarch64.psp").options(psp)
-        assertEquals(listOf("ppsspp.view", "retroarch.aarch64.psp", "retroarch.ra32.psp"), options.map { it.routeId })
+        assertEquals(listOf("ppsspp.view", "retroarch.aarch64.psp", "retroarch.ra32.psp",
+            "ppsspp-gold.view", "ppsspp-legacy.view"), options.map { it.routeId })
         assertEquals(listOf("retroarch.aarch64.psp"), options.filter { it.current }.map { it.routeId })
     }
 

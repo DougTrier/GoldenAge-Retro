@@ -559,7 +559,6 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
                     }
                 }
             }
-            if (showSetup) StandaloneRecovery(theme, state.choices.preferences.platformId, rendered, onRetryRead)
             if (onCoreAccess != null && state.choices.coreAccessRequests.isNotEmpty()) {
                 state.choices.coreAccessRequests.forEach { request ->
                     OwnedRow(theme, rendered, onPress = { onCoreAccess(it, request) }) {
@@ -574,6 +573,7 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
                 Copy(stringResource(R.string.emulator1049_verify_steps, state.choices.coreAccessRequests.first().label),
                     theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
+            if (showSetup) StandaloneRecovery(theme, state.choices.preferences.platformId, rendered, onRetryRead)
         }
         is LibraryPlayWithState.Review -> {
             Copy(state.option.label, theme, color = ColorRole.ACCENT)
