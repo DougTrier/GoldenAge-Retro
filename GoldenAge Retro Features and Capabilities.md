@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 17**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 21.** See the [source notes](docs/releases/build21.md) for the local BBS layout update. Build 20 passed the scoped local idle and reconnect qualification; build 21 requires its own checks. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 22.** See the [source notes](docs/releases/build22.md) for the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 22 requires its own qualification. The published download remains build 17.
 
 ## Explore the features
 

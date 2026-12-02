@@ -175,7 +175,13 @@ class UpdateNoticeHeaderTest {
         // Return through Main's real launcher activity while Settings remains in its separate task.
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        ui.waitUntil(5_000) { top() }
+        // Top-resumed arrives before native window focus and the next Compose draw.
+        // Wait for the actual foreground notice, the same condition a person can observe.
+        ui.waitUntil(5_000) {
+            top() && runCatching {
+                ui.onNodeWithText(text(R.string.update_notice_available)).assertIsDisplayed()
+            }.isSuccess
+        }
         ui.onNodeWithText(text(R.string.update_notice_available)).assertIsDisplayed()
         ui.onNodeWithText(text(R.string.update_notice_update)).assertDoesNotExist()
     }

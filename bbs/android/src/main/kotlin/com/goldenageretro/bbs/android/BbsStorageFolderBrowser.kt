@@ -27,7 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 
-/** Writable BBS storage is disjoint from read-only games, state and credentials. */
+/** Directory-backed receiving folders support direct and relay files, outside BBS state and credentials. */
 class BbsStorageFolderBrowser(context: Context) : StorageFolderBrowser {
     private val app = context.applicationContext
     private val authorized = AndroidStorageFolderBrowser(app)
@@ -45,17 +45,16 @@ class BbsStorageFolderBrowser(context: Context) : StorageFolderBrowser {
             StorageBrowserFolder(uri, "", name, true,
                 if (it.id.startsWith(SharedStorageAccess.PREFIX)) StorageSourceKind.DirectPath else StorageSourceKind.AppOwned)
         }
-        val grants = app.contentResolver.persistedUriPermissions.filter { it.isReadPermission && it.isWritePermission }
-            .map { it.uri.toString() }.toSet()
-        val prior = authorized.locations().filter { it.location in grants }
-        roots.clear(); (own + prior).forEach { roots[it.location] = it }
+        // A persisted Android tree grant is enough for direct files, but not a selected relay inbox.
+        // Offer only the directory-backed locations the receiving lease can actually authorize.
+        roots.clear(); own.forEach { roots[it.location] = it }
         roots.values.toList()
     }
 
     override suspend fun children(folder: StorageBrowserFolder, offset: Int): StorageBrowserPage = withContext(Dispatchers.IO) {
         check(roots.containsKey(folder.location)) { "Location changed" }
         val root = folder.location.toUri()
-        if (!OwnedBbsStorage.isOwned(root)) return@withContext authorized.children(folder, offset)
+        check(OwnedBbsStorage.isOwned(root)) { "Unsupported receiving location" }
         require(offset in 0..100_000)
         val base = OwnedBbsStorage.directory(app, root) ?: error("Storage unavailable")
         val selected = OwnedBbsStorage.uri(app, root.pathSegments.single().substringBefore(':'), folder.document)
@@ -84,9 +83,7 @@ class BbsStorageFolderBrowser(context: Context) : StorageFolderBrowser {
     override suspend fun selection(folder: StorageBrowserFolder): Intent? = withContext(Dispatchers.IO) {
         if (!folder.canChoose || !roots.containsKey(folder.location)) return@withContext null
         val root = folder.location.toUri()
-        if (!OwnedBbsStorage.isOwned(root)) return@withContext authorized.selection(folder)?.takeIf {
-            app.contentResolver.persistedUriPermissions.any { grant -> grant.uri == it.data && grant.isReadPermission && grant.isWritePermission }
-        }?.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (!OwnedBbsStorage.isOwned(root)) return@withContext null
         val selected = OwnedBbsStorage.uri(app, root.pathSegments.single().substringBefore(':'), folder.document)
         if (OwnedBbsStorage.directory(app, selected) == null) null else Intent().setData(selected)
     }

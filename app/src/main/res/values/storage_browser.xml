@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <resources>
     <string name="storage_bbs_title">Choose a BBS folder</string>
-    <string name="storage_bbs_note">GoldenAge BBS files folders belong to this app and are removed if you uninstall it. Shared and previously authorized writable folders keep their original access scope. To browse shared storage, allow access in Android settings.</string>
+    <string name="storage_bbs_note">Choose where files from friends are saved. Folders named GoldenAge BBS files are removed if you uninstall the app; shared storage folders remain.</string>
     <string name="storage_selection_rejected">This folder could not be accessed or kept. Choose another folder.</string>
     <string name="storage_browser_title">Choose a game folder</string>
     <string name="storage_picker_unavailable">Android has no compatible folder picker. Choose accessible storage here.</string>

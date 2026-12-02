@@ -9,7 +9,7 @@
 package com.goldenageretro.launcher
 
 /** Capability result, separate from the later activity result (INV-375). No hardware/model inputs. */
-internal enum class FolderPickerRoute { System, Unavailable, LaunchFailed }
+internal enum class FolderPickerRoute { System, App, Unavailable, LaunchFailed }
 
 /** Framework placeholders resolve successfully but implement no selection capability. */
 internal fun functionalFolderPicker(name: String, stub: Boolean, enabled: Boolean, exported: Boolean,

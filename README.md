@@ -4,13 +4,15 @@
 
 A free, controller-first Android launcher for the games and emulators you already own. Pick a folder, browse your collection by box art, and press **Play**. Your library works offline on one screen or two. You can set it up entirely on the handheld.
 
+**Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. The work follows 900+ documented engineering invariants and includes engineering reviews, automated release gates and live testing on physical devices. Doug directs the product and release decisions.
+
 **[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.0.0.md) · [Get help](SUPPORT.md)
 
 ## Install
 
 **Published download: Version 1.33.0.0 · build 17** · Android 11 or later (API 30+) · Signed APK, 18.1 MB
 
-**Current source: Version 1.33.0.0 · build 21.** Local development: the [build notes](docs/releases/build21.md) describe the BBS layout update. Build 20 passed the scoped local idle and reconnection qualification; build 21 requires its own checks. The published download remains build 17.
+**Current source: Version 1.33.0.0 · build 22.** The [build notes](docs/releases/build22.md) describe the BBS layout, update notices and receiving-folder improvements. Build 21 passed a scoped five-device download test; build 22 requires its own qualification. The published download remains build 17.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.

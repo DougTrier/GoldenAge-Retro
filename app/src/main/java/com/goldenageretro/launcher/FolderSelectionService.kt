@@ -61,7 +61,7 @@ internal fun accessiblePickedTree(context: Context, result: Intent, writable: Bo
 @Composable
 internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser, writable: Boolean = false,
     cancel: () -> Unit = {}, resolve: ((Intent) -> ComponentName?)? = null, initialUri: android.net.Uri? = null, note: String? = null,
-    rejectedSelection: () -> Unit = {}, coreFolder: Boolean = false,
+    rejectedSelection: () -> Unit = {}, coreFolder: Boolean = false, useAppBrowser: Boolean = false,
     accept: suspend (Intent) -> Boolean): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -109,7 +109,9 @@ internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
                 if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
             initialUri?.let { request.putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
-            val route = chooseFolderPicker(resolve = { resolve?.invoke(request) ?: if (resolve == null) folderPickerComponent(context, request) else null },
+            val route = if (useAppBrowser) FolderPickerRoute.App else chooseFolderPicker(resolve = {
+                resolve?.invoke(request) ?: if (resolve == null) folderPickerComponent(context, request) else null
+            },
                 launch = { picker.launch(request.setComponent(it)) })
             if (route != FolderPickerRoute.System) fallback = route
         }

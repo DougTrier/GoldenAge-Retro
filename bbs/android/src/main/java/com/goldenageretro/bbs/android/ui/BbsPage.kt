@@ -1599,24 +1599,26 @@ private fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     if (current != null) return
     // Only the idle dial form leaves Connect; an active call keeps its own controls.
     BackHandler(onBack = onBack)
-    Term(stringResource(R.string.bbs_dial_label), theme, bold = true)
-    // Dial never does nothing: a number that is not ten digits is answered with what a BBS number is (surface run,
-    // 2026-10-28; INV-638). The note goes once the person types again.
-    fun tryDial() { screen.dialTyped()?.let(::dial) }
-    Field(screen.number, stringResource(R.string.bbs_dial_label), theme, Modifier.fillMaxWidth(),
-        onAction = ::tryDial) {
-        screen.editNumber(it)
-    }
-    if (screen.incomplete) Term(stringResource(R.string.bbs_dial_incomplete), theme, bold = true)
-    if (screen.noIdentity) Term(stringResource(R.string.bbs_no_number), theme)
-    Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
-        TermButton(stringResource(R.string.bbs_dial), theme, primary = true) { tryDial() }
-        TermButton(stringResource(R.string.bbs_back), theme, onClick = onBack)
-    }
-    Term(stringResource(R.string.bbs_dial_hint), theme)
-    Term(stringResource(R.string.bbs_recent, book.size), theme, bold = true)
-    forgetNote?.let { Term(stringResource(it.text, it.number), theme, bold = true) }
+    // The form and saved contacts share the available height. A fixed form can otherwise leave
+    // a short handheld's contact list too small to reveal even one complete action.
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 3)) {
+        Term(stringResource(R.string.bbs_dial_label), theme, bold = true)
+        // Dial never does nothing: a number that is not ten digits is answered with what a BBS number is (surface run,
+        // 2026-10-28; INV-638). The note goes once the person types again.
+        fun tryDial() { screen.dialTyped()?.let(::dial) }
+        Field(screen.number, stringResource(R.string.bbs_dial_label), theme, Modifier.fillMaxWidth(),
+            onAction = ::tryDial) {
+            screen.editNumber(it)
+        }
+        if (screen.incomplete) Term(stringResource(R.string.bbs_dial_incomplete), theme, bold = true)
+        if (screen.noIdentity) Term(stringResource(R.string.bbs_no_number), theme)
+        Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+            TermButton(stringResource(R.string.bbs_dial), theme, primary = true) { tryDial() }
+            TermButton(stringResource(R.string.bbs_back), theme, onClick = onBack)
+        }
+        Term(stringResource(R.string.bbs_dial_hint), theme)
+        Term(stringResource(R.string.bbs_recent, book.size), theme, bold = true)
+        forgetNote?.let { Term(stringResource(it.text, it.number), theme, bold = true) }
         book.forEach { entry ->
             Boxed(theme, Modifier.fillMaxWidth()) {
                 Term("${entry.name.ifEmpty { entry.number }}  ${entry.number}", theme, bold = true)

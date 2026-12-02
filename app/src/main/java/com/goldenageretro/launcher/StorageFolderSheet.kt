@@ -106,8 +106,12 @@ internal fun StorageFolderSheet(theme: Theme, browser: StorageFolderBrowser, rea
                 else -> R.string.storage_browser_title
             }
             Copy(stringResource(title), theme, size = MetricRole.HEAD)
-            Copy(stringResource(if (reason == FolderPickerRoute.LaunchFailed) R.string.storage_picker_failed else R.string.storage_picker_unavailable),
-                theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
+            if (reason != FolderPickerRoute.App) {
+                val reasonText = if (reason == FolderPickerRoute.LaunchFailed) R.string.storage_picker_failed
+                    else R.string.storage_picker_unavailable
+                Copy(stringResource(reasonText),
+                    theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
+            }
             Copy(note ?: stringResource(if (writable) R.string.storage_bbs_note else R.string.storage275_access_note), theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
             current?.let { Copy(it.name, theme, weight = 600) }
             Row(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {

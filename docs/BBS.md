@@ -24,7 +24,7 @@ The host adds a file to an area using **Shared files → an area → Add files**
 
 ## Storage and connection details
 
-The internal BBS folder belongs to GoldenAge Retro and is removed if the app is uninstalled. It is separate from Android's Downloads folder. Choose storage before starting the BBS or call. If receiving is unavailable after changing storage, let earlier transfers finish, then restart the BBS or call.
+The BBS folder chooser offers receiving locations that support both direct and relay files. Folders named **GoldenAge BBS files** belong to the app and are removed if it is uninstalled; shared storage folders remain. The internal BBS folder is separate from Android's Downloads folder. Choose storage before starting the BBS or call. If receiving is unavailable after changing storage, let earlier transfers finish, then restart the BBS or call. Existing Android-selected folders can still support direct transfers; select a location in the BBS chooser before the next call to enable relay receiving.
 
 Files use the actual direct or permitted encrypted-relay connection. Automatic Internet file connections can support up to 8 GiB per file when both devices and receiving storage qualify; the available limit can be lower. A custom endpoint is optional. Permission to enter a BBS does not by itself permit uploads to every area.
 
@@ -32,6 +32,6 @@ On connections supporting resume, interrupted progress can be retained for up to
 
 Call sounds can be skipped by tapping the call panel or pressing a controller button. Skipping sounds does not approve a caller or establish a connection.
 
-## Navigation in local build 21
+## Navigation in local build 22
 
-A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. Build 21 remains local pending its own qualification.
+A side rail is shown where the window has enough room; compact windows use Menu. Name and welcome, files and storage, look/sound/startup, and connection settings have separate screens under Manage my BBS. Opening navigation keeps the current task and unsent text. Trusted-device actions expand for the selected device. The dial form and saved contacts scroll together so a short window can reveal complete contact actions. Build 22 remains local pending its own qualification.

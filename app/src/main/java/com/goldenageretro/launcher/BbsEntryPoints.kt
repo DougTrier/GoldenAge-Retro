@@ -42,7 +42,8 @@ internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.cont
             bindAnyButton = { handler -> (context as? MainActivity)?.bindAnyButton(handler) ?: {} },
             selectFolder = { theme, keep ->
                 val browser = remember(context) { com.goldenageretro.bbs.android.BbsStorageFolderBrowser(context) }
-                rememberFolderSelection(theme, browser, writable = true, resolve = folderResolver) { result -> result.data?.let { keep(it) } ?: false }
+                rememberFolderSelection(theme, browser, writable = true, resolve = folderResolver,
+                    useAppBrowser = true) { result -> result.data?.let { keep(it) } ?: false }
             },
         )
     }
