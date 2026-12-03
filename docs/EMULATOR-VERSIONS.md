@@ -17,7 +17,7 @@ The files used for these checks were separate test copies. All saved choices use
 | DraStic DS Emulator | `com.dsemu.drastic` | `r2.6.0.4a` (109) | Odin Lite M2 | Mario Kart DS title and both logical DS screens on one panel; native Quit returned to GoldenAge. |
 | ARMSX2, current package | `com.armsx2` | `2.7.1` (1647) | Odin Lite M2 | Correct Super Bust-A-Move boot and game serial; native Close returned to GoldenAge. |
 | redream | `io.recompiled.redream` | `1.2.12` (212) | Odin Lite M2 | Namco Museum title. GoldenAge context restored after Home/resume; native quit was not qualified. |
-| Yaba Sanshiro 2 Pro | `org.devmiyax.yabasanshioro2.pro` | `3.1.3-PRO` (3008) | Odin Lite M2 | Shanghai: Triple-Threat boot and native menu title; native Exit returned to GoldenAge. |
+| Yaba Sanshiro Z Pro | `org.devmiyax.yabasanshioro2.pro` | `3.1.3-PRO` (3008) | Odin Lite M2 | Shanghai: Triple-Threat boot and native menu title; native Exit returned to GoldenAge. |
 | Citra MMJ | `org.citra.emu` | `8feb64222` (3917) | Retroid Pocket Duo | Culdcept Revolt title on the physical upper panel and second-screen content below. GoldenAge context restored after ending the test session. |
 | melonDS | `me.magnum.melonds` | `2.0.1` (40) | Retroid Pocket Duo | Mario Kart DS race above and map/touch below on the two physical panels; native Exit returned to GoldenAge. |
 
@@ -74,7 +74,7 @@ The following is a read-only package/version inventory from the test handhelds. 
 | Snes9x EX+ | `com.explusalpha.Snes9xPlus` | `1.5.58` — RG556 |
 | Vita3K | `org.vita3k.emulator` | `0.2.1` — Thor |
 | X1 Box | `com.izzy2lost.x1box` | `1.2.7` — Thor |
-| Yaba Sanshiro 2 Pro | `org.devmiyax.yabasanshioro2.pro` | `1.9.4-PRO` — RG556; `3.1.3-PRO` — Odin Lite M2 |
+| Yaba Sanshiro 2 Pro / Z Pro (shared package) | `org.devmiyax.yabasanshioro2.pro` | `1.9.4-PRO` — RG556; `3.1.3-PRO` — Odin Lite M2 |
 | yuzu | `org.yuzu.yuzu_emu` | `d590cfb9d` — Odin Lite M2, Pocket 5 |
 
 Joey64 `0.2.12` was added separately for qualification and appears in the selected-game table above. Entries in the [source catalog](EMULATORS.md#built-in-standalone-contracts) that have no recorded installed version remain **catalog only / version not yet qualified**. Cemu/Wii U, other forks, additional classic-system apps and untested versions are not converted into hardware passes by this inventory.

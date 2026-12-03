@@ -57,7 +57,7 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | PlayStation | DuckStation |
 | PSP | PPSSPP standard, Gold and Legacy |
 | Dreamcast | Redream; Flycast remains excluded from shipping automatic routes until its warm handoff is qualified |
-| Saturn | Yaba Sanshiro 2 Pro; Saturn.emu |
+| Saturn | Yaba Sanshiro 2 Pro / Z Pro; Saturn.emu |
 | NES / Famicom Disk System | NES.emu |
 | Super Nintendo | Snes9x EX+ |
 | Game Boy / Game Boy Color | GBC.emu |
@@ -89,7 +89,7 @@ from their displayed names. Installing RetroArch is not a workaround requirement
 - **Citra editions:** Citra Enhanced editions with a non-exported game activity cannot accept direct game launches
   from another app. Some Citra MMJ releases have also removed external launching. Changing a private activity to its
   public library screen does not make the selected game launch. Use an edition with a public frontend interface.
-- **Vita3K / Yaba Sanshiro 2 Pro:** complete installation/import inside the emulator first. Their launch protocols refer
+- **Vita3K / Yaba Sanshiro 2 Pro / Z Pro:** complete installation/import inside the emulator first. Their launch protocols refer
   to the installed title or disc code rather than accepting an arbitrary file as a game.
 - **RetroArch users only:** install the appropriate core inside RetroArch. If offered, **Verify cores** grants read
   access to inspect the core folder. It does not install a core, choose a default or launch a game. The BIOS page's
