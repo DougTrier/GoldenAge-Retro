@@ -12,12 +12,13 @@ SPDX-License-Identifier: Apache-2.0
          These are update notices, not correctness/security checks. See BUILDING.md. -->
     <issue id="AndroidGradlePluginVersion" severity="ignore" />
     <issue id="NewerVersionAvailable" severity="ignore" />
-    <!-- Baseline1229 / INV-274, reviewed by Codex root: only this exact Compose BOM update-availability notice.
+    <!-- Baseline1229 / INV-274, reviewed by Codex root: only these exact Compose BOM update-availability notices.
          Keep the qualified 2026.09.00 pin during candidate stabilization; this message reports no security or
          compatibility defect. Other GradleDependency findings remain enforced. Review on a pin/latest/message change
-         or relevant security/compatibility advisory. Regexp alone is intentional: path+regexp is not an AND filter. -->
+         or relevant security/compatibility advisory. The 2026.12.00 availability notice was reviewed on 2026-12-02;
+         keep the qualified dependency pin unchanged. Regexp alone is intentional: path+regexp is not an AND filter. -->
     <issue id="GradleDependency">
-        <ignore regexp="^A newer version of androidx\.compose:compose-bom than 2026\.09\.00 is available: 2026\.11\.01$" />
+        <ignore regexp="^A newer version of androidx\.compose:compose-bom than 2026\.09\.00 is available: 2026\.(11\.01|12\.00)$" />
     </issue>
     <!-- Baseline275: owner-requested, explicitly granted shared-storage file browser; no Play eligibility claim.
          Filter only this permission's policy message, keeping other ScopedStorage diagnostics active.

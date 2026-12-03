@@ -58,6 +58,10 @@ On Windows use `gradlew.bat`. The debug package differs from the release package
 copy with that same debug suffix. Maintainers use admitted disposable profiles and scoped device procedures, never
 assume an attached device is authorized, and preserve existing app data and signing identity.
 
+Dependency upgrades go through review and qualification. `app/lint.xml` excludes only the reviewed Compose BOM
+update-availability messages for the pinned 2026.09.00 dependency; other dependency findings and lint errors remain
+enforced. An update notice alone does not change the qualified libraries or require a new signed APK.
+
 ## Sign your own release
 
 The release build is unsigned. Sign it with your own key:
