@@ -38,4 +38,4 @@ A side rail is shown where the window has enough room; compact windows use Menu.
 
 ## Build 23 Manual clarification
 
-The general **Folder access** help topic still describes the older Android-picker-first route for both Library and BBS. In build 23, **BBS receiving folders always use GoldenAge’s own chooser**; Library still normally uses Android’s picker. The BBS-specific **BBS chat, boards and files** topic and the steps above describe the current route. The general help wording is queued for the next app build.
+Build 23’s general **Folder access** help topic retained the older Android-picker-first wording for both Library and BBS. **Build 24 corrects that paragraph:** BBS receiving folders use GoldenAge’s own chooser; Library normally uses Android’s picker. The BBS-specific **BBS chat, boards and files** topic and the steps above describe the same current route.

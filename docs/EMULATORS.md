@@ -44,7 +44,7 @@ exact name/version, GoldenAge's About build number, platform and game-file exten
 The table describes the build 24 source catalog. An entry appears in Play with only when its exact installed activity
 passes availability checks and the game's format is eligible. A catalog entry is not a claim that every historical or
 future version, game or device has been physically tested. Emulator gameplay and performance remain the emulator's
-responsibility. Release notes identify the actual hardware qualification.
+responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and release notes identify the actual hardware qualification.
 
 | Platform | Cataloged standalone apps and editions |
 | --- | --- |

@@ -10,9 +10,9 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 ## Install
 
-**Published download: Version 1.33.0.0 · build 23** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
+**Published download: Version 1.33.0.0 · build 24** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
 
-**Current source: Version 1.33.0.0 · build 24.** The [build notes](docs/releases/build24.md) cover standalone-emulator discovery and setup recovery. The published download above remains build 23 until qualification is complete.
+**Current source: Version 1.33.0.0 · build 24.** The [build notes](docs/releases/build24.md) cover standalone-emulator discovery and setup recovery. The [versioned emulator record](docs/EMULATOR-VERSIONS.md) separates tested editions from catalog coverage.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -25,17 +25,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 23), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 24), the signed APK has this SHA-256.
 
 ```text
-8a7b7d3bfb9b6ada08bb7c74797dcca21a441c8c79ff74cd95b24c55d425149d
+7fa7fed95fb845633d2c757cedf705fa0f761e480c4bba17436b1d1be072e6c2
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build23.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build23.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build23.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build24.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build24.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build24.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -69,7 +69,9 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 23 APK was installed in place on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2, Pocket 5, Pocket Duo and ANBERNIC RG556. Each installed APK matched the release checksum; About showed build 23, original installation dates and Library counts were preserved. Earlier BBS checks covered a 45-minute idle/reconnect test on build 20 and five simultaneous downloads from Thor on build 21. Those tests were not repeated for the build 23 documentation follow-up. [Exact qualification scope](docs/releases/build23.md#qualification).
+The signed build 24 APK was installed in place on Thor, Odin Lite M2, Flip 2 and Pocket Duo. All four installed APKs matched the release checksum, and About showed build 24. Selected-game handoffs covered ten standalone emulator editions across Odin and Duo, including DS and 3DS on both of Duo's physical panels. Touch and injected controller events were checked; emulator-side startup/rendering issues are listed separately. [Exact build 24 qualification](docs/releases/build24.md#qualification) · [Emulator versions and results](docs/EMULATOR-VERSIONS.md).
+
+Earlier, the signed build 23 APK was installed in place on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2, Pocket 5, Pocket Duo and ANBERNIC RG556. Each installed APK matched the release checksum; About showed build 23, original installation dates and Library counts were preserved. Earlier BBS checks covered a 45-minute idle/reconnect test on build 20 and five simultaneous downloads from Thor on build 21. Those tests were not repeated for the build 23 documentation follow-up. [Exact qualification scope](docs/releases/build23.md#qualification).
 
 Earlier, the signed build 17 APK was installed in place on AYN Thor and Retroid Pocket Flip 2. The installed APK checksum and About build number were verified on both, and their existing Library counts were preserved. BBS checks covered a 52 MB upload, a separate 52 MB download, visible progress and verified-save confirmations, and a concise refusal when the receiving test area stopped accepting uploads. These checks concern the launcher and BBS; they are not a new emulator gameplay qualification.
 
@@ -112,6 +114,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B23/GoldenAge-Retro-1.33.0.0-build23.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B23/GoldenAge-Retro-1.33.0.0-build23.apk.sha256
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B24/GoldenAge-Retro-1.33.0.0-build24.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B24/GoldenAge-Retro-1.33.0.0-build24.apk.sha256
 [release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B23
