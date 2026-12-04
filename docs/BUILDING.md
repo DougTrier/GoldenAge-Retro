@@ -103,6 +103,15 @@ difference. Native provenance uses the tracked `core/sqlite/source-pins.json`,
 `config/native-source-components.json` and generated SBOM inputs. A successful offline source build is not a
 blanket binary-reproducibility certificate.
 
+The pinned Android Gradle Plugin produced `NO_VALID_GIT_FOUND` instead of a revision when the build 25 candidate
+was assembled in a linked Git worktree. Building the same frozen commit in a normal Git checkout with its own
+`.git` directory produced the correct revision. For release qualification, inspect this entry in the actual APK
+and require its revision to match the recorded source commit. If provenance is missing or reports an error,
+build from a normal checkout and repeat the affected artifact checks; do not edit the packaged metadata by hand.
+Debug APKs can omit this entry and are not evidence of a release APK's provenance. In the measured candidate
+comparison, this metadata was the only differing release entry; that result applies to those two artifacts,
+not every worktree or future build.
+
 ## Checks before you send a change
 
 ```
