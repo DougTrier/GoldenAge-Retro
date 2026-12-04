@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
@@ -149,7 +150,7 @@ class CompanionGameDetailsTest {
         view is android.view.ViewGroup && (0 until view.childCount).any { containsDialog(view.getChildAt(it)) }
 
     internal fun show(owned: GenreEditorFixture = GenreEditorFixture(), includeChooser: Boolean = false,
-        launchStatus: String? = null, onLaunch: (View) -> Unit = {}) {
+        launchStatus: String? = null, rootOverlay: @Composable () -> Unit = {}, onLaunch: (View) -> Unit = {}) {
         fixture = owned
         val showing = mutableStateOf(true)
         val chooser = mutableStateOf(false)
@@ -198,6 +199,7 @@ class CompanionGameDetailsTest {
                             onRetryRead = {}, onInputLost = {},
                             onClose = { rendered -> if (sheet.inFront() && sheet.admit(rendered)) chooser.value = false })
                     }
+                    rootOverlay()
                 }
             }
         } }

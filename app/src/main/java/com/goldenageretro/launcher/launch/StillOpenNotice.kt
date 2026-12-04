@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.Action
@@ -92,10 +95,17 @@ internal object StillOpenNotice {
 /** The player can resume through Recent apps, stay in the library, or open Android's app info. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun StillOpenDialog(theme: Theme, shown: StillOpenNotice.Shown, onDone: () -> Unit) {
+internal fun StillOpenDialog(theme: Theme, shown: StillOpenNotice.Shown,
+    // Read-only wiring-test observation of the actual dialog view; null in production, never input authority.
+    observeWindow: ((View?) -> Unit)? = null, onDone: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val first = remember(shown) { FocusRequester() }
     CompanionDialog(onDismissRequest = onDone) {
+        val window = LocalView.current
+        DisposableEffect(window, observeWindow) {
+            observeWindow?.invoke(window)
+            onDispose { observeWindow?.invoke(null) }
+        }
         Column(Modifier.widthIn(max = (theme.metric(MetricRole.ACTION) * NOTICE_WIDTH_ACTIONS).dp).fillMaxWidth()
             .padding(theme.metric(MetricRole.GAP).dp).themedSurface(theme)
             .verticalScroll(rememberScrollState()).padding(theme.metric(MetricRole.GAP).dp),

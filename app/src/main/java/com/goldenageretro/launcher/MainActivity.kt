@@ -41,6 +41,7 @@ import kotlinx.coroutines.cancel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.goldenageretro.launcher.launch.GameLauncher
+import com.goldenageretro.launcher.launch.StillOpenNotice
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -823,9 +824,11 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
     val shellView = androidx.compose.ui.platform.LocalView.current
     SideEffect { CompanionLaunches.publishLibrary(shellView.display?.displayId) }
     if (section != "arrange") CompanionRestingScreen(theme, companion)
-    com.goldenageretro.launcher.launch.StillOpenNotice.showing?.let { shown ->
-        com.goldenageretro.launcher.launch.StillOpenDialog(theme, shown) {
-            com.goldenageretro.launcher.launch.StillOpenNotice.showing = null
+    StillOpenNotice.showing?.let { shown ->
+        CompositionLocalProvider(LocalCompanionSurface provides companion) {
+            EmulatorReturnNotice(theme, shown) {
+                StillOpenNotice.showing = null
+            }
         }
     }
     val globalVoice = rememberGlobalSettingsVoice(pageName + ":" + section)

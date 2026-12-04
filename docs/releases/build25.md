@@ -23,6 +23,8 @@ Local development candidate; not a published download. The signed public downloa
   cached warm, controller activation and native return check. Final signed-production qualification is separate.
 - Start emulator confirmation at the top after choosing an entry from a scrolled list, so Play is fully visible.
   Keep the review's scroll position when changing its scope or Ask setting.
+- Show the emulator-return notice on the game details' controller surface. On dual-screen layouts, dismissing it
+  keeps controller input with the selected game instead of leaving a notice on the other screen.
 - Register the shared AetherSX2/NetherSX2 public boot interface, retaining the selected document and disabling
   resume-state loading. Native BIOS, game-folder setup and edition-specific initialization remain prerequisites.
 - Add EmuBox's separate public SNES and PlayStation activities with a typed integer save-slot parameter. SNES task
@@ -85,14 +87,16 @@ debug lint, five Android intent-contract tests on Thor, and source, secret, priv
 These results describe the earlier DS-only candidate, not acceptance of the combined adapter changes.
 No production-signed APK, release publication, release-variant qualification or other-device gameplay pass is claimed.
 
-The current combined local proof passed 96 targeted Android checks covering the named-document bridge,
+The current combined local proof passed 99 targeted Android checks with no skips, covering the named-document bridge,
 Panda3DS bulk mapping/import, converted Java-library indexing, installed capability and confirmation/dispatch fences,
 guided package inputs, Nesoid's retained public path interface, and installed metadata for the reviewed Citra
 variant, Nesoid and EKA2L1, the original-JAR Java interfaces and Flycast release eligibility. The app JVM suite completed
 1,239 executions with no failures and 11 environmental skips;
 the persistence suite completed 832 with no failures and 12 environmental skips. Symbian-folder recognition and
-wrong-file refusal passed, along with debug assembly and lint. These are backend, metadata
-and build checks. A separate six-phase ordinary-UID proof verified selected bytes, the null-valued legacy metadata
+wrong-file refusal passed, along with debug assembly and lint. Backend and metadata cases do not certify gameplay.
+Additional UI cases verify actual return-notice window ownership, global controller B/A, single-screen dismissal
+without closing GoldenAge, and full chooser-confirmation visibility. A separate six-phase ordinary-UID proof
+verified selected bytes, the null-valued legacy metadata
 query, denied writes/sibling/original/calls, and revoked access. The strengthened long-chooser regression failed when
 only a strip of Play was visible and passed after the confirmation scroll reset.
 
@@ -101,5 +105,5 @@ original-JAR Java interfaces,
 with exact versions and limited cold/cached-warm/return/controller scopes in the [version record](../EMULATOR-VERSIONS.md).
 Panda3DS's actual bulk import and exact selected-UUID dispatch passed; its subsequent native engine abort is recorded
 separately from GoldenAge's handoff and survival. These checks do not certify physical buttons, final signed
-production, every other emulator edition or every handheld. Unreal Speccy's recorded touch launch/return passed;
-its controller-return sequence remains unqualified.
+production, every other emulator edition or every handheld. Unreal Speccy's recorded touch and injected-controller
+launch/return checks passed, including A without a display specified after native Quit and return-notice dismissal.
