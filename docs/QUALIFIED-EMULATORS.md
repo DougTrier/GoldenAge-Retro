@@ -1,10 +1,10 @@
 # Qualified Android emulators
 
-Reviewed December 4, 2026. This is the consolidated list of **68 standalone emulator editions** with recorded GoldenAge selected-game handoff and return results. RetroArch and the native-library workflows are listed separately below.
+Reviewed December 4, 2026. This is the consolidated list of **79 standalone emulator editions** with successful Android selected-game handoff and return tests and corresponding connectors included in GoldenAge Retro build 26. RetroArch and the native-library workflows are listed separately below.
 
-Qualification here means a selected game was identified by its title or exact emulator-side file identity after GoldenAge handed it off, and GoldenAge was restored afterward. Tests cover the named editions and platforms. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
+Tests used GoldenAge’s own UI or a private ordinary Android test caller to exercise the emulator’s public handoff and return interface. The matching connectors are included in the release catalog. Qualification covers the named editions, platforms and stated workflows; it does not imply that every edition was retested through the final signed APK. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
 
-[Set up an emulator](EMULATORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Current release qualification](releases/build26.md#qualification)
+[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Current release qualification](releases/build26.md#qualification)
 
 ## Nintendo
 
@@ -19,24 +19,29 @@ Qualification here means a selected game was identified by its title or exact em
 | Game Boy, Game Boy Color | Pizza Boy C Basic | 4.1.18 | — |
 | Game Boy, Game Boy Color | VGB | 5.8.2 | — |
 | GameCube | Dolphin Emulator, official | 2609b (43134) | Recorded game handoff was GameCube. |
-| GameCube | Dolphin MMJR2 (org.dolphinemu.mmjr edition) | 2.0-16805 (17163) | Recorded game handoff was GameCube. |
 | GameCube | Dolphin for Handheld | 1.2.1 (4) | Recorded game handoff was GameCube. |
-| NES / Famicom | NES.emu | 1.5.85 | — |
+| GameCube | Dolphin MMJR2 (org.dolphinemu.mmjr edition) | 2.0-16805 (17163) | Recorded game handoff was GameCube. |
+| NES / Famicom | ClassicBoy free / Lite | 7.0.4 (142) | Choose NES/FDS in the native prompt; exit the game before switching. |
 | NES / Famicom | iNES, author edition | 6.1.4 (6104) | — |
+| NES / Famicom | NES.emu | 1.5.85 | — |
+| Nintendo 3DS | +AzaharPlus+, coexist edition | 75ed75d23-vanilla (33992729) | Complete native setup, then use Play with. |
 | Nintendo 3DS | Azahar (former Lime3DS package) | 2127.1-googleplay (34437200) | One selected title and normal return verified; rendering remains emulator-owned. |
+| Nintendo 3DS | Azahar, official package | 2126.1.1-vanilla (33755511) | Complete native setup; save and exit before changing games. |
 | Nintendo 3DS | Citra MMJ | 3eb22034a (3932) | — |
 | Nintendo 3DS | Citra MMJ Storage Access Antutu | 3eb22034a | — |
 | Nintendo 3DS | Panda3DS, official v0.9 Android asset | 1.0 (1) | Import the native library once from the platform menu. |
 | Nintendo 64 | Gopher64 | 1.2.4 | Choose the supported custom handler in Play with. |
 | Nintendo 64 | Joey64 | 0.2.12 | — |
 | Nintendo 64 | M64Plus FZ | 3.0.335 (335) | Return verified through Home and resuming GoldenAge. |
+| Nintendo 64 | M64Plus FZ Pro | 3.0.294 (beta)-pro (294) | Complete the emulator’s storage setup. |
 | Nintendo 64 | Super64 Plus | 3.4.1 | — |
 | Nintendo DS | DraStic DS Emulator | r2.6.0.4a (109) | — |
+| Nintendo DS | melonDS | 2.0.1 | — |
 | Nintendo DS | NooDS | 0.1 | — |
 | Nintendo DS | SeedlessDS | 1.0.3 | — |
 | Nintendo DS | WatermelonDS | 0.8.0 | — |
-| Nintendo DS | melonDS | 2.0.1 | — |
 | Nintendo Switch | Eden | 1f6734c | — |
+| Nintendo Switch | yuzu | d590cfb9d (25082497) | One-game cold handoff and return passed; exit before changing games. Active switching was not established. |
 | Super Nintendo | Snes9x EX | 1.5.85 | — |
 | Super Nintendo | Snes9x EX+ | 1.5.85 | — |
 | Virtual Boy | VVb (Virtual Virtual Boy) | 1.18.2 | — |
@@ -58,12 +63,15 @@ Qualification here means a selected game was identified by its title or exact em
 
 | Tested platform | Emulator edition | Recorded version | Setup / return note |
 | --- | --- | --- | --- |
-| PSP | PPSSPP | v1.20.4 (120040000) | — |
-| PSP | PPSSPP Legacy | v1.20.4-5530-HEAD | — |
 | PlayStation | DuckStation | 0.1-8974-g1efe969f7 | — |
 | PlayStation 2 | ARMSX2, current package | 2.7.1 (1647) | — |
 | PlayStation 2 | NetherSX2, regular 4248 edition | v2.1-4248 | Initialize the emulator first; confirm its BIOS and game setup. |
 | PlayStation 2 | Play! | 0.72 | — |
+| PlayStation 3 | aPS3e | 2.43 (43) | Keep the complete unpacked title directory; GoldenAge derives it from the selected EBOOT. |
+| PlayStation 3 | ARMSX3 | 0.9.8 (65) | Use the selected game’s local EBOOT.BIN path. |
+| PS Vita | Vita3K | 0.2.1 (21); in-app build 4187 | Install the game in Vita3K first; the GoldenAge entry must identify its title ID. |
+| PSP | PPSSPP | v1.20.4 (120040000) | — |
+| PSP | PPSSPP Legacy | v1.20.4-5530-HEAD | — |
 
 ## Other consoles and handhelds
 
@@ -78,6 +86,7 @@ Qualification here means a selected game was identified by its title or exact em
 | V.Smile | D.Smile | 0.4.4 | — |
 | WonderSwan, WonderSwan Color | Swan.emu | 1.5.85 | — |
 | Xbox | hakuX | 0.3.1 | Selected-file identity and return verified; gameplay is emulator-owned. |
+| Xbox | X1 BOX | 1.2.7 (28) | Complete native firmware and disk setup first. |
 | Xbox 360 | XenDroid | 0b11201 | — |
 
 ## Arcade, computers and multi-system apps
@@ -86,13 +95,15 @@ Qualification here means a selected game was identified by its title or exact em
 | --- | --- | --- | --- |
 | 8-bit systems (selected-file handler) | 8-Bit Wonders | 0.8.11 | Reviewed exported selected-file handler; no claim for every bundled system. |
 | Arcade | MAME4droid (Current) | 1.41.2 / MAME0.289 | Add the installed file handler; use a matching ROM set and exit before switching. |
+| Arcade | MAME4droid 0.139u1 | 1.16.8-arm64 (60) | Use a matching ROM set and native Exit before launching another game. |
 | Atari ST | Hataroid | 1.866 | — |
 | Commodore 64 | C64.emu | 1.5.85 | — |
 | Java ME | J2ME Loader | 1.8.2-open | Original JAR or linked shared converted folder; native Start on first use. |
 | Java ME | JL-Mod | 0.87.1 | Original JAR or linked shared converted folder; native Start on first use. |
-| MSX | MSX.emu | 1.5.85 | — |
 | MSX | fMSX | 6.0.15 | Selected-file identity and return verified; complete native setup first. |
+| MSX | MSX.emu | 1.5.85 | — |
 | PC Engine / TurboGrafx-16, SuperGrafx | PCE.emu | 1.5.85 | PC Engine and SuperGrafx recorded; CD route is not included. |
+| ScummVM adventure games | ScummVM | 2026.4.1 (26041002) | Register the game in ScummVM first; use a .scummvm/.svm target descriptor. |
 | Super Nintendo, PlayStation | EmuBox / EmulatorBox | 3.6.0 | — |
 | Symbian / N-Gage | EKA2L1 | 0.1.0 | Install the game in the emulator first. |
 | TIC-80 | TIC-80 | 1.4.1 | — |

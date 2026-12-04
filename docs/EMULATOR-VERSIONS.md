@@ -1,6 +1,6 @@
 # Emulator editions and versioned results
 
-Current release **1.33.0.0 · build 26**, verified December 4, 2026. GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Setup and catalog](EMULATORS.md) · [Release qualification](releases/build26.md#qualification)
+Current release **1.33.0.0 · build 26**, verified December 4, 2026. GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Connector status review](EMULATOR-CONNECTORS.md) · [Setup and catalog](EMULATORS.md) · [Release qualification](releases/build26.md#qualification)
 
 ## Current signed-build checks
 
@@ -31,13 +31,13 @@ The table records the exact editions used to review public launch interfaces. Cu
 | VGB free author release | `com.fms.vgb` | `5.8.2 (5802)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Gopher64 — supported custom platform import | `io.github.gopher64.gopher64` | `1.2.4` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | MAME4droid Current — normal custom-app setup | `com.seleuco.mame4d2024` | `1.41.2 / MAME0.289` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
-| MAME4droid 0.139u1 — compatible simple-game follow-up | `com.seleuco.mame4droid` | `1.16.8-arm64 (60)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
+| MAME4droid 0.139u1 — compatible simple-game follow-up | `com.seleuco.mame4droid` | `1.16.8-arm64 (60)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
 | D.Smile | `com.dsmile.emulator` | `0.4.4 (45)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | hakuX original | `com.rfandango.haku_x` | `0.3.1 (5)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | VVb | `com.simongellis.vvb` | `1.18.2 (49)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | SkyEmu | `com.sky.SkyEmu` | `v3.2 (32)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | DroidArcadia | `com.amigan.droidarcadia` | `4.78 (1)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
-| +AzaharPlus+ coexist edition, official release 2126.2-A | `io.github.azaharplus.android` | `75ed75d23-vanilla (33992729)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
+| +AzaharPlus+ coexist edition, official release 2126.2-A | `io.github.azaharplus.android` | `75ed75d23-vanilla (33992729)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
 | TIC-80 official free Android | `com.nesbox.tic` | `1.4.1 (10401)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | My Boy! Free | `com.fastemulator.gbafree` | `1.8.0.1 (140051)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | My OldBoy! Free | `com.fastemulator.gbcfree` | `1.5.2 (140021)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
@@ -47,12 +47,12 @@ The table records the exact editions used to review public launch interfaces. Cu
 | Hataroid official 1.866 beta | `com.RetroSoft.Hataroid` | `1.866 (1866) beta` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Yaba Sanshiro 2 free archived edition | `org.devmiyax.yabasanshioro2` | `1.13.0 (86)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Snes9x EX legacy | `com.explusalpha.Snes9x` | `1.5.85` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
-| ARMSX3 | `com.armsx3` | `0.9.8 (65)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
+| ARMSX3 | `com.armsx3` | `0.9.8 (65)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
 | XenDroid | `xendroid.compose` | `0b11201 (1)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Super64 Plus, Google Play | `org.mupen64plusae.super64bit.free` | `3.4.1 (341)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
-| ClassicBoy free / Lite | `com.portableandroid.classicboyLite` | `7.0.4 (142)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
-| ScummVM | `org.scummvm.scummvm` | `2026.4.1 (26041002)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
-| aPS3e | `aenu.aps3e` | `2.43 (43)` | Public interface reviewed; end-to-end selected-game handoff remains unverified. |
+| ClassicBoy free / Lite | `com.portableandroid.classicboyLite` | `7.0.4 (142)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
+| ScummVM | `org.scummvm.scummvm` | `2026.4.1 (26041002)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
+| aPS3e | `aenu.aps3e` | `2.43 (43)` | Android lab handoff and return passed; the matching connector is included in build 26. See the qualified list for setup conditions. |
 | Unreal Speccy Portable | `app.usp` | `0.0.86.29 (84)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | NetherSX2, regular 4248 edition | `xyz.aethersx2.android` | `v2.1-4248 (15245)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | EmuBox / EmulatorBox | `com.emulator.box.aio` | `3.6.0 (46)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |

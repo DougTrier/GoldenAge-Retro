@@ -1,6 +1,6 @@
 # Emulator setup and compatibility
 
-Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build26.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions.
+Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build26.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions. The [connector status review](EMULATOR-CONNECTORS.md) accounts for all 108 inventory entries, including native-library workflows and exact-edition limits.
 
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
