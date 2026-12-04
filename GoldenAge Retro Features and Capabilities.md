@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 24**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
+**Published download: Version 1.33.0.0 · build 26**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
 **Current source: Version 1.33.0.0 · build 26.** See the [build notes](docs/releases/build26.md) for emulator handoff reporting and library setup. [Emulator setup and compatibility](docs/EMULATORS.md) explains supported editions and their prerequisites.
 
@@ -491,7 +491,8 @@ information.
 
 ## Device and release verification
 
-- **Published build 24.** Signed in-place installation, exact installed APK checksums and About labels were verified on Thor, Odin, Flip 2 and Duo. Selected-game handoffs covered ten standalone emulator editions on Odin and Duo, with DS/3DS physical-panel checks on Duo. Touch and injected controller navigation passed; emulator startup/rendering issues are attributed separately. [Qualification and limits](docs/releases/build24.md#qualification) · [Exact emulator versions](docs/EMULATOR-VERSIONS.md).
+- **Published build 26.** Production signature, embedded source revision and About label verified on Thor. iNES, Panda3DS and J2ME Loader selected-game handoffs and normal returns passed using test copies, with repeated Java ME Play and restored injected D-pad focus. Both Java ME original-JAR routes and JL-Mod's converted route were also checked in an isolated profile. [Qualification and limits](docs/releases/build26.md#qualification).
+- **Earlier build 24.** Signed in-place installation, exact installed APK checksums and About labels were verified on Thor, Odin, Flip 2 and Duo. Selected-game handoffs covered ten standalone emulator editions on Odin and Duo, with DS/3DS physical-panel checks on Duo. Touch and injected controller navigation passed; emulator startup/rendering issues are attributed separately. [Qualification and limits](docs/releases/build24.md#qualification) · [Exact emulator versions](docs/EMULATOR-VERSIONS.md).
 - **Published build 23.** Signed in-place installation, exact APK checksums, About labels, original installation dates and Library counts were verified on six handhelds. Build 23 corrects the BBS-specific offline instructions; no new transfer, idle or emulator gameplay test is claimed.
 - **Earlier builds 20–22.** Build 20 passed 45 minutes of awake idle, chat and reconnect checks on Thor, Flip 2 and Odin. Build 21 passed five simultaneous verified downloads from Thor and fresh six-device chat afterward; three saved files were independently hashed and two protected files were confirmed by the app. Build 22 passed 54 selected native UI executions across two viewport sizes, including compact contact actions and managed receiving-file contents.
 

@@ -1,6 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 25
 
-Local development candidate; not a published download. The signed public download remains build 24.
+Historical build 25 integration record. These changes ship with [build 26](build26.md), whose notes identify the published APK and final targeted checks. Results below retain their original build and test scope.
 
 ## Changes
 
@@ -107,3 +107,7 @@ Panda3DS's actual bulk import and exact selected-UUID dispatch passed; its subse
 separately from GoldenAge's handoff and survival. These checks do not certify physical buttons, final signed
 production, every other emulator edition or every handheld. Unreal Speccy's recorded touch and injected-controller
 launch/return checks passed, including A without a display specified after native Quit and return-notice dismissal.
+
+## Signed build 25 follow-up
+
+The merged signed build 25 was tested on Thor across 60 changed emulator/platform combinations. Fifty-nine were attempted and 46 paired selected-game or exact native-file delivery with normal return. Build 26 then repaired and retested the iNES feedback, Panda3DS import and Java ME picker/grant cases. [Current qualification](build26.md#qualification) · [Versioned results](../EMULATOR-VERSIONS.md).

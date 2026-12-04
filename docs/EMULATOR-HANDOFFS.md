@@ -1,8 +1,8 @@
-# Additional handoffs in the local build 25 candidate
+# Standalone emulator handoff contracts
 
-These adapters are being integrated locally. The published APK remains build 24. Catalog registration is distinct
+These adapters ship in build 26. Catalog registration is distinct
 from qualification of the final signed APK. No all-game, all-device or physical-controller pass is implied by this
-table. See [versioned results](EMULATOR-VERSIONS.md) and [candidate notes](releases/build25.md).
+table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build26.md).
 
 GoldenAge checks the installed public activity for the current Android profile and hands off the selected game
 through that edition’s interface: a readable document, local path or explicit native game identifier. Existing route IDs and saved preferences retain their meaning. Games, BIOS files, saves
@@ -70,10 +70,10 @@ recordings, ROMs, BIOS files and diagnostic data are retained outside this repos
 | Edition | Recorded version | Correction | Qualification boundary |
 | --- | --- | --- | --- |
 | melonDS | `2.0.1 GH` (40) | Retain the activity; send `me.magnum.melonds.LAUNCH_ROM` and the selected `uri`. | Native confirmation controls switching. Do not apply this result to other editions automatically. |
-| DuckStation | `0.1-8974-g1efe969f7` (8447) | Replace the game activity; keep the selected `bootPath`, read attachment and `resumeState=false`. | Save before replacing an active session; final GoldenAge verification pending. |
-| Play! | `0.72` (148) | Accept the tested CHD format and replace the stale game activity. | Private cold/warm and native return observed; final GoldenAge verification pending. |
+| DuckStation | `0.1-8974-g1efe969f7` (8447) | Replace the game activity; keep the selected `bootPath`, read attachment and `resumeState=false`. | Save before replacing an active session. Signed build 25 selected-game delivery and native return passed on Thor. |
+| Play! | `0.72` (148) | Accept the tested CHD format and replace the stale game activity. | Signed build 25 selected-game delivery and native return passed on Thor. |
 | Eden | `1f6734c` (32873047) | Use its public file action, `android.nfc.action.TECH_DISCOVERED`, with the selected readable document. | Homebrew delivery observed; unrelated native rendering errors are not launcher failures. |
-| Flycast | `v2.7-1-g44e4c7b50` | Read-granted document and task replacement replace the earlier bare-path recipe. | Integrated Thor cold, cached same-game warm, directed gamepad activation and native Close Game/Back return passed. Available in the local build 25 release catalog; final signed qualification remains separate. |
+| Flycast | `v2.7-1-g44e4c7b50` | Read-granted document and task replacement replace the earlier bare-path recipe. | Integrated Thor cold, cached same-game warm, directed gamepad activation and native Close Game/Back return passed. Signed build 25 selected-game delivery and native return also passed on Thor. |
 | Cemu / Cidemu | Cemu `0.5`; Cidemu `0.7` | An unpacked `code/*.rpx` or `code/*.elf` selection sends its own containing title-directory URI. Packed images retain their original URI. | The title must stay inside GoldenAge's selected folder. Grant the same game directory inside the emulator. Correct selected title and normal return observed in the combined proof app on Thor. Cidemu also relaunched after native Exit with its UI process cached. Native Exit remains required; this is not an active-game switching pass. |
 
 For unpacked Wii U games, choose a source folder containing the complete title directory with its `code`, `content`
@@ -135,7 +135,7 @@ This is the reviewed native protocol, not a claim that Panda3DS’s engine works
 The recorded v0.9 secondary-profile runtime failure remains an emulator diagnostic. The current combined proof
 passed 69 targeted Android backend checks, including bulk and ambiguous input, actual owned-provider import,
 installation binding, changed-confirmation refusal, exact native-ID dispatch and a final IO-to-Main mapping-withdrawal
-race. These synthetic backend checks do not qualify the real emulator UI or the signed release; both remain pending.
+race. Signed build 26 subsequently passed the native import, selected-game launch and return on Thor in the primary profile. The size-boundary regression also passed on an isolated Android emulator.
 
 ## Java ME converted libraries
 
@@ -168,8 +168,7 @@ Play matches full original bytes, verifies the selected native resources, and re
 A filename, displayed title, file size or first directory match never selects the native game. A changed index or
 emulator installation invalidates rendered confirmations. Link again after importing or reconverting native games.
 **Forget** removes only GoldenAge’s index; it does not revoke a shared folder permission used elsewhere in the app.
-Save and exit the current native game before switching. Real GoldenAge UI and signed-production qualification
-remain pending; the earlier ordinary-caller native proofs are recorded separately.
+Save and exit the current native game before switching. Signed build 26 passed the original-JAR and linked converted-folder routes on Thor at the scopes recorded in the versioned results. The earlier ordinary-caller proofs remain separate.
 
 ## Conditional and guided editions
 

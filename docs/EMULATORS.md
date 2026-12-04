@@ -1,7 +1,6 @@
 # Emulator setup and compatibility
 
-The local build 25 candidate adds [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). Its final production
-qualification is pending; the published build 24 download is unchanged.
+Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [release qualification](releases/build26.md#qualification) and [versioned results](EMULATOR-VERSIONS.md) describe the exact tested editions and hardware.
 
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
@@ -46,7 +45,7 @@ exact name/version, GoldenAge's About build number, platform and game-file exten
 
 ## Built-in standalone contracts
 
-The table describes the build 25 source catalog. An entry appears in Play with only when its exact installed activity
+The table describes the build 26 source catalog. An entry appears in Play with only when its exact installed activity
 passes availability checks and the game's format is eligible. A catalog entry is not a claim that every historical or
 future version, game or device has been physically tested. Emulator gameplay and performance remain the emulator's
 responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and release notes identify the actual hardware qualification.
@@ -94,9 +93,9 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | ScummVM games | ScummVM, explicit configured-target descriptor |
 | PC | GameNative store exports; streaming and Android shortcuts use their separate documented paths |
 
-The local build 25 candidate registers the shared AetherSX2/NetherSX2 public boot interface. NetherSX2 v2.1-4248
+Build 26 registers the shared AetherSX2/NetherSX2 public boot interface. NetherSX2 v2.1-4248
 passed integrated cold and cached same-game launches and native Exit return on Thor after BIOS and game-folder setup.
-Final production-signed qualification remains pending.
+Signed build 25 selected-game handoff and native Exit return also passed on Thor.
 Other shared-package versions do not inherit that result. Some editions require opening the native emulator first
 to initialize it. Renamed packages that impersonate unrelated apps are not inferred from their displayed names.
 Installing RetroArch is not a workaround requirement for an unavailable standalone interface.
@@ -116,7 +115,7 @@ Installing RetroArch is not a workaround requirement for an unavailable standalo
 - **3DS:** BIOS/keys, decryption and firmware requirements belong to the selected emulator. Azahar refuses encrypted
   games; GoldenAge does not bypass that requirement.
 - **Cemu / Cidemu, unpacked Wii U games:** choose a folder containing the whole title, including `code`, `content`
-  and `meta`, in GoldenAge and inside the emulator. Do not select only the `code` subfolder. The local build 25
+  and `meta`, in GoldenAge and inside the emulator. Do not select only the `code` subfolder. Build 26
   adapter sends the title-directory document for a selected RPX/ELF code file; it refuses a parent outside the
   selected source. Correct selected-title handoff and normal return were observed in the combined proof app on Thor.
   Save and exit the native game before choosing another; an active-game switch is not qualified.
@@ -189,8 +188,7 @@ Optional advanced setup: Java ME platform menu → **Java ME native libraries** 
 folder by complete JAR bytes. A readable current link selects that direct interface instead. Protected Android/data
 cannot be linked, and GoldenAge does not move native settings or saves. Relink after native library or installation
 changes. [The exact bounds and launch requirements](EMULATOR-HANDOFFS.md#java-me-converted-libraries) separate native
-setup from GoldenAge's handoff. The original-JAR interface has integrated Thor launch/return proof; the optional
-converted-folder linking UI and final production-signed qualification remain pending.
+setup from GoldenAge's handoff. Build 26 passed original-JAR and linked converted-folder launch/return checks on Thor. See the versioned results for the edition and Android profile used.
 
 **Citra’s Antutu package variant** is conditional: GoldenAge checks the reviewed current certificate and exact
 public emulator component. Installing the ordinary benchmark does not make it an emulator. The reviewed local-path
