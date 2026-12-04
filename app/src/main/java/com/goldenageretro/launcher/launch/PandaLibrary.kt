@@ -172,11 +172,13 @@ internal object PandaLibrary {
             if (parse(normalized)?.digest != library.digest) return null
             synchronized(lock) {
                 if (currentInstallation() != before) return null
-                val record = JSONObject().put("installation", before).put("library", JSONObject(normalized))
+                val record = JSONObject().put("installation", before).put("library", JSONObject(normalized)).toString()
+                // Validate the complete persisted record with the same limits used on reload.
+                NativeLibraryJson().read(record)
                 // Withdraw old Main-thread dispatch proofs before committing the replacement on IO.
                 liveDigest.set(context.packageName to null)
                 val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(RECORD, record.toString()).commit()
+                    .putString(RECORD, record).commit()
                 if (!saved) {
                     liveDigest.set(context.packageName to null)
                     return null

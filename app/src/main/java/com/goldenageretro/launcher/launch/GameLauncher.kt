@@ -262,9 +262,19 @@ internal class GameLauncher(
         confirmation: RouteConfirmation?, ownsInput: () -> Boolean, canonicalCurrent: (suspend () -> Boolean)?,
         trial: Boolean = false): LaunchOutcome {
         val trace = Trace()
-        val outcome = launchTraced(target, returnSurface, returnQuery, routeId, confirmation, ownsInput, canonicalCurrent, trace, trial)
-        report(target, outcome, trace)
-        return outcome
+        val ticket = LaunchOwnership.admit() ?: return LaunchOutcome.Busy
+        val caller = currentCoroutineContext()[Job]
+        val press = CurrentPress(ticket, caller)
+        currentPress.set(press)
+        try {
+            val outcome = launchTraced(target, returnSurface, returnQuery, routeId, confirmation, ownsInput,
+                canonicalCurrent, trace, press, trial)
+            report(target, outcome, trace)
+            return outcome
+        } finally {
+            currentPress.compareAndSet(press, null)
+            LaunchOwnership.release(ticket)
+        }
     }
 
     private suspend fun report(target: LaunchTarget, outcome: LaunchOutcome, trace: Trace) {
@@ -285,11 +295,9 @@ internal class GameLauncher(
 
     private suspend fun launchTraced(target: LaunchTarget, returnSurface: String, returnQuery: String?, routeId: String?,
         confirmation: RouteConfirmation?, ownsInput: () -> Boolean, canonicalCurrent: (suspend () -> Boolean)?,
-        trace: Trace, trial: Boolean = false): LaunchOutcome {
-        val ticket = LaunchOwnership.admit() ?: return LaunchOutcome.Busy
-        val caller = currentCoroutineContext()[Job]
-        val press = CurrentPress(ticket, caller)
-        currentPress.set(press)
+        trace: Trace, press: CurrentPress, trial: Boolean): LaunchOutcome {
+        val ticket = press.ticket
+        val caller = press.caller
         var record: LaunchRecord? = null
         // Set inside the Main block the moment start returns, before anything else can cancel or fail (baseline 249).
         var accepted = false
@@ -430,9 +438,6 @@ internal class GameLauncher(
                 record?.let { closePrepared(ticket, it, UNAVAILABLE) }
                 LaunchOutcome.Refused(LaunchOutcome.Reason.Unavailable, trace.emulator)
             }
-        } finally {
-            currentPress.compareAndSet(press, null)
-            LaunchOwnership.release(ticket)
         }
     }
 

@@ -126,6 +126,22 @@ class PandaLibraryTest {
             var reads = 0
             assertNull(PandaLibrary.import(context, uri) { if (++reads == 1) "fixture-installation" else "updated" })
             assertEquals(saved, prefs.getString("record", null))
+            // A valid ASCII export can fit by itself while its installation-bound record exceeds the limit.
+            val rows = JSONArray()
+            val example = game(UUID(0, 0).toString(), doc("primary:Roms/0000/.3ds").toString())
+            val width = PandaLibrary.MAX_BYTES / 2000 - example.toString().length - 2
+            repeat(2000) { i -> rows.put(game(UUID(0, i.toLong()).toString(),
+                doc("primary:Roms/" + i.toString().padStart(4, '0') + "/" + "a".repeat(width) + ".3ds").toString())) }
+            val last = rows.getJSONObject(rows.length() - 1)
+            val envelope = JSONObject().put("folders", JSONObject()).put("games", rows)
+            val padding = PandaLibrary.MAX_BYTES - envelope.toString().length
+            check(padding in 1..16000)
+            last.put("romPath", last.getString("romPath") + "b".repeat(padding))
+            source.writeText(envelope.toString(), Charsets.UTF_8)
+            assertNotNull(PandaLibrary.parse(source.readText()))
+            assertNull(PandaLibrary.import(context, uri) { "fixture-installation" })
+            assertEquals(saved, prefs.getString("record", null))
+            assertEquals(nativeId, PandaLibrary.read(context, "fixture-installation")?.target(doc("primary:Roms/Game.3ds")))
             source.writeBytes(byteArrayOf(-61, 40))
             assertNull(PandaLibrary.import(context, uri) { "fixture-installation" })
             assertEquals(saved, prefs.getString("record", null))

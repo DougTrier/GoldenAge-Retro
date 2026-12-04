@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,8 +49,8 @@ internal fun ConvertedJavaGamesRow(theme: Theme) {
             ConvertedJavaGames.PACKAGES.filter { ConvertedJavaGames.installation(context, it) != null }
         }
     }
-    var open by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<String?>(null) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     fun change(work: suspend () -> String) {

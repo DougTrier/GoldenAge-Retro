@@ -20,6 +20,7 @@ import com.goldenageretro.launcher.launch.CorePresence
 import com.goldenageretro.launcher.launch.EmulatorRoute
 import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.launch.GameLauncher
+import com.goldenageretro.launcher.launch.LaunchReports
 import com.goldenageretro.launcher.launch.PlatformLaunchProblem
 import com.goldenageretro.launcher.launch.Handoff
 import com.goldenageretro.launcher.launch.LaunchOutcome
@@ -91,7 +92,7 @@ class GameLauncherTest {
      */
     private suspend fun launcher(installed: (String) -> String? = { "1.18.1" }, start: (Intent) -> Unit = {},
         source: suspend (String) -> LaunchSource = ready, choice: String? = "ppsspp.view", target: LaunchTarget = psp,
-        later: (Long, () -> Unit) -> Unit = { _, _ -> }, preferences: LaunchChoiceSnapshot? = null,
+        reports: LaunchReports? = null, later: (Long, () -> Unit) -> Unit = { _, _ -> }, preferences: LaunchChoiceSnapshot? = null,
         budget: Long = PREPARATION_BUDGET_MS, resolve: (suspend (LaunchChoiceCommand) -> LaunchChoiceResult)? = null,
         entry: (EmulatorRoute) -> Boolean = { true }, access: (String) -> Boolean = { true },
         present: (String, String) -> Boolean? = { _, _ -> true },
@@ -122,7 +123,7 @@ class GameLauncherTest {
                 }
                 copyStill(game, kept)
             },
-            graphicsPause = graphics, shareGame = onShare, shareAnswers = answers, gamesScreen = screen,
+            reports = reports, graphicsPause = graphics, shareGame = onShare, shareAnswers = answers, gamesScreen = screen,
             startOn = startOn, readTrialPreferences = { _, _ -> trialChoices?.invoke(snapshot) ?: snapshot })
         if (preferences != null) return build(preferences)
         val absent = LaunchPreference(null, null, null, 0)
@@ -637,6 +638,29 @@ class GameLauncherTest {
         assertEquals("a press Android accepted cannot be retired", false, withTimeoutOrNull(5_000) { retiring.await() })
         assertTrue(send.await() is LaunchOutcome.Sent)
         assertEquals(1, sent.size)
+    }
+
+    @Test fun acceptedPressCannotBeRetiredWhileWritingItsReport() = runBlocking {
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val directory = File(context.cacheDir, "handoff-report-" + UUID.randomUUID())
+        val reports = LaunchReports(directory) {
+            writing.countDown()
+            check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            System.currentTimeMillis()
+        }
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            val sender = launcher(reports = reports, start = { starts.incrementAndGet() })
+            val pending = async(Dispatchers.Default) { sender.launch(psp, RETURN_VOICE, null) }
+            try {
+                assertTrue(writing.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertFalse(sender.retireBeforeDispatch())
+            } finally { resume.countDown() }
+            assertTrue(pending.await() is LaunchOutcome.Sent)
+            assertEquals(1, starts.get())
+            assertTrue(reports.forGame(psp.gameId).single().handedOver)
+        } finally { directory.deleteRecursively() }
     }
 
     /** Baseline 249: once Android accepted the start, a journal failure means only that the return is not recorded. */

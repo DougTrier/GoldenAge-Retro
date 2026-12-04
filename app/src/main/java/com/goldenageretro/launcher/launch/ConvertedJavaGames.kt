@@ -197,13 +197,39 @@ internal object ConvertedJavaGames {
         if (pkg !in PACKAGES || rootId(tree) == null) return null
         return try {
             val before = installation(context, pkg) ?: return null
-            context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (!rootReadAccess(context.contentResolver, tree)) return null
             val value = scan(tree, { root, parent, max -> children(context.contentResolver, root, parent, max) },
                 { uri -> hash(context.contentResolver, uri) }) ?: return null
             currentCoroutineContext().ensureActive()
-            if (save(context, pkg, value, before)) value.entries.size else null
+            val job = currentCoroutineContext()
+            synchronized(lock) {
+                job.ensureActive()
+                if (installation(context, pkg) != before) return null
+                val resolver = context.contentResolver
+                val readFlag = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val alreadyHeld = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+                val saved = commitWithReadGrant(alreadyHeld,
+                    acquire = { resolver.takePersistableUriPermission(tree, readFlag) },
+                    release = { resolver.releasePersistableUriPermission(tree, readFlag) }) {
+                    job.ensureActive()
+                    rootReadAccess(resolver, tree) && save(context, pkg, value, before)
+                }
+                if (saved) value.entries.size else null
+            }
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+    }
+
+    /** Called under the link lock after scanning, so concurrent editions cannot roll back each other's grant. */
+    internal fun commitWithReadGrant(alreadyHeld: Boolean, acquire: () -> Unit, release: () -> Unit,
+        commit: () -> Boolean): Boolean {
+        if (alreadyHeld) return commit()
+        acquire()
+        var saved = false
+        try {
+            saved = commit()
+            return saved
+        } finally {
+            if (!saved) release()
+        }
     }
 
     suspend fun resolve(context: Context, pkg: String, installation: String, original: Uri,

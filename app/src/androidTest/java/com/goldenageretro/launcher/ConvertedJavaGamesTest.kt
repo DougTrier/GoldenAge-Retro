@@ -36,6 +36,29 @@ class ConvertedJavaGamesTest {
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
 
+    @Test fun failedAndCancelledLinksReleaseOnlyNewGrants() {
+        for (existing in listOf(false, true)) {
+            for (outcome in listOf("failed", "cancelled", "saved")) {
+                val calls = mutableListOf<String>()
+                val result = runCatching {
+                    ConvertedJavaGames.commitWithReadGrant(existing, { calls += "acquire" }, { calls += "release" }) {
+                        calls += "commit"
+                        if (outcome == "cancelled") throw kotlinx.coroutines.CancellationException()
+                        outcome == "saved"
+                    }
+                }
+                if (outcome == "cancelled") assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+                else assertEquals(outcome == "saved", result.getOrThrow())
+                val expected = buildList {
+                    if (!existing) add("acquire")
+                    add("commit")
+                    if (!existing && outcome != "saved") add("release")
+                }
+                assertEquals(expected, calls)
+            }
+        }
+    }
+
     @Test fun onlyAnExplicitSharedConvertedRootCanSupplyNativeDirectories() {
         assertEquals(rootId, ConvertedJavaGames.rootId(tree))
         assertTrue(ConvertedJavaGames.nativePath(tree, "$rootId/Game")!!.endsWith("/JavaTest/converted/Game"))

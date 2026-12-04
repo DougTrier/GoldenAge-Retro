@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 24**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
 
-**Current source: Version 1.33.0.0 · build 25.** See the [build notes](docs/releases/build25.md) for standalone-emulator discovery and setup recovery. [Emulator setup and compatibility](docs/EMULATORS.md) explains supported editions and their prerequisites.
+**Current source: Version 1.33.0.0 · build 26.** See the [build notes](docs/releases/build26.md) for emulator handoff reporting and library setup. [Emulator setup and compatibility](docs/EMULATORS.md) explains supported editions and their prerequisites.
 
 ## Explore the features
 
