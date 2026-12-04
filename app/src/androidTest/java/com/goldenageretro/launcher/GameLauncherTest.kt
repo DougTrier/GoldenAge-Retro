@@ -647,7 +647,7 @@ class GameLauncherTest {
         val reports = LaunchReports(directory) {
             writing.countDown()
             check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
-            System.currentTimeMillis()
+            1_000L // Match the launcher fixture clock so pruning retains this report.
         }
         val starts = java.util.concurrent.atomic.AtomicInteger()
         try {

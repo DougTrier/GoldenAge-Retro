@@ -128,15 +128,18 @@ class PandaLibraryTest {
             assertEquals(saved, prefs.getString("record", null))
             // A valid ASCII export can fit by itself while its installation-bound record exceeds the limit.
             val rows = JSONArray()
-            val example = game(UUID(0, 0).toString(), doc("primary:Roms/0000/.3ds").toString())
-            val width = PandaLibrary.MAX_BYTES / 2000 - example.toString().length - 2
-            repeat(2000) { i -> rows.put(game(UUID(0, i.toLong()).toString(),
-                doc("primary:Roms/" + i.toString().padStart(4, '0') + "/" + "a".repeat(width) + ".3ds").toString())) }
-            val last = rows.getJSONObject(rows.length() - 1)
+            val parent = "primary:Roms/" + ("a".repeat(100) + "/").repeat(4)
+            repeat(3300) { i -> rows.put(game(UUID(0, i.toLong()).toString(),
+                doc(parent + i.toString().padStart(4, '0') + ".3ds").toString())) }
             val envelope = JSONObject().put("folders", JSONObject()).put("games", rows)
             val padding = PandaLibrary.MAX_BYTES - envelope.toString().length
-            check(padding in 1..16000)
-            last.put("romPath", last.getString("romPath") + "b".repeat(padding))
+            // Spread padding across valid filenames, all below Android's component length limit.
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val extra = padding / rows.length() + (if (i < padding % rows.length()) 1 else 0)
+                check(extra in 0..240)
+                row.put("romPath", row.getString("romPath").removeSuffix(".3ds") + "b".repeat(extra) + ".3ds")
+            }
             source.writeText(envelope.toString(), Charsets.UTF_8)
             assertNotNull(PandaLibrary.parse(source.readText()))
             assertNull(PandaLibrary.import(context, uri) { "fixture-installation" })
