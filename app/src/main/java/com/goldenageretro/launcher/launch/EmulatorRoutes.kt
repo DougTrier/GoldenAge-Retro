@@ -399,8 +399,8 @@ internal object EmulatorRoutes {
             }
         } + StandaloneEditions.routes + AdditionalStandaloneEditions.routes
 
-    /** Flycast's corrected document/task contract remains in proof builds pending integrated qualification. */
-    val RELEASE_ROUTES: List<EmulatorRoute> = ALL.filterNot { it.id == "flycast.view" }
+    /** Flycast's corrected document/task contract passed the integrated Thor cold/cached-warm/return check. */
+    val RELEASE_ROUTES: List<EmulatorRoute> = ALL
 
     /** Release-eligible routes, with unqualified contracts retained only in a test build. */
     fun offered(): List<EmulatorRoute> = if (com.goldenageretro.launcher.BuildConfig.DEBUG) ALL else RELEASE_ROUTES
@@ -412,7 +412,8 @@ internal object EmulatorRoutes {
     fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
         val availability = EmulatorAvailability(context)
         return forSystem(system).filter { BorrowedEmulatorPackages.allows(context, it) }.map {
-            PublicGameEntryPoint.resolve(context, StandaloneEditions.resolve(it, availability::entryPoint))
+            PublicGameEntryPoint.resolve(context, JavaMeEntryPoint.resolve(context,
+                StandaloneEditions.resolve(it, availability::entryPoint), availability::entryPoint))
         }
     }
 

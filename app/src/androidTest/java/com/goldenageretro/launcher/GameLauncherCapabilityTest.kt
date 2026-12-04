@@ -292,6 +292,22 @@ class GameLauncherCapabilityTest {
         assertFalse(message.contains("8bw"))
     }
 
+    @Test fun aWrongOriginalJavaFileGetsJarHelpBeforeRecordingOrDispatch() = runBlocking {
+        var sends = 0
+        val candidate = route.copy(id = "j2me-loader.converted", packageName = "org.example.emulator",
+            activity = "org.example.emulator.MainActivity", handoff = Handoff.ViewData(
+            mimeType = "application/java-archive", clipData = true, requiredExtension = "jar"))
+        val source = ready.copy(documentId = "primary:Roms/NotAJar.dat")
+        val resolver = launcher({ CorePresence.Missing }, { sends++ }, candidates = listOf(candidate), source = source)
+        val result = resolver.launch(target, "library", "NotAJar") as LaunchOutcome.Refused
+        assertEquals(LaunchOutcome.Reason.NeedsJavaJar, result.reason)
+        assertEquals(0, sends)
+        assertNull(journal.launches.latest())
+        val message = requireNotNull(launchMessage(context.resources, result, "Java ME"))
+        assertTrue(message.contains(".jar") && message.contains("Start"))
+        assertFalse(message.contains("8bw"))
+    }
+
     @Test fun titleParentOutsideTheGrantedTreeIsRefusedBeforeRecordingOrDispatch() = runBlocking {
         var sends = 0
         val candidate = EmulatorRoute("test.title", "org.example.emulator", "org.example.emulator.GameActivity",

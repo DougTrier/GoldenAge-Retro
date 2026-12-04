@@ -49,17 +49,18 @@ and emulator configuration are not bundled or rewritten.
 | aPS3e, unpacked title | `aenu.aps3e` | `aenu.intent.action.APS3E`, local containing-title `game_dir`; task replacement | Native firmware and game-folder access first. Select `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN` inside the granted complete title. No private imported-library mapping is needed for this interface. ISO/PKG dispatch is not qualified by this route. |
 | Citra MMJ Storage Access Antutu | `com.antutu.ABenchMark` | Local `GamePath` String to public `org.citra.emu.ui.EmulationActivity` | Reviewed current signer and exact component required. Native folder setup and Exit Game before switching. The genuine benchmark is excluded; other editions are not automatically qualified. |
 | 8-Bit Wonders | `de.rainerhock.eightbitwonders` | Read-granted exported `.8bw` package to public `ImportFileActivity` | Native Run emulation confirmation. Raw ROMs are refused before dispatch; private EmulationActivity is never called. Different-game switching and final UI qualification are pending. |
-| J2ME Loader | `ru.playsoftware.j2meloader` | Full JAR hash → linked native converted directory; VIEW to `config.ConfigActivity`, String `midletName`, task replacement | Native import/run first; link a shared converted folder once. Protected Android/data is excluded; save/exit before switching. Combined UI qualification pending. |
-| JL-Mod | `ru.woesss.j2meloader` | Same reviewed native-directory protocol in its own package; original Java activity namespace retained | Separate native working folder and index from J2ME Loader; link again after native import, conversion or emulator-installation changes. |
-| EKA2L1 | `com.github.eka2l1` | Read-granted exported JSON launch file to public `emu.EmulatorActivity`, `application/json`, exact read attachment | Install firmware and the game in EKA2L1, save its native game profile and export its launch file first. SIS/SISX/BLZ installers are refused. Native Exit before another title; final UI qualification pending. |
-| Panda3DS | `com.panda3ds.pandroid` | Native `pandroid-game://UUID` to public `app.game.GameLauncher` | One explicit app.GameUtils.json import links the native library by exact storage document. Reimport after library or emulator-installation changes; native Exit before switching. Actual emulator UI and signed qualification pending. |
+| J2ME Loader | `ru.playsoftware.j2meloader` | Original read-granted JAR to public `MainActivity`; an explicitly linked converted library selects `config.ConfigActivity` with content matching and `midletName` instead. Both replace the native task. | Native import/run first. Choose Start for an already installed JAR; no reinstall or shared-folder link is required for this ordinary path. Integrated Thor original-JAR launch and native Exit/Back return passed. Shared converted-folder linking UI and signed qualification remain separate. |
+| JL-Mod | `ru.woesss.j2meloader` | Same two reviewed Java interfaces in its own package; original Java activity namespace retained | The reviewed edition starts an unchanged imported JAR directly. Converted-library linking is optional; native Exit and Back return to the caller. Save and exit before switching. |
+| EKA2L1 | `com.github.eka2l1` | Read-granted exported JSON launch file to public `emu.EmulatorActivity`, `application/json`, exact read attachment | Install firmware and the game in EKA2L1, save its native game profile and export its launch file first. SIS/SISX/BLZ installers are refused. Integrated Thor one-game enrollment, launch and native return passed; final signed qualification remains separate. |
+| Panda3DS | `com.panda3ds.pandroid` | Native `pandroid-game://UUID` to public `app.game.GameLauncher` | Actual file-picker import linked two games, and GoldenAge sent the selected game's exact UUID to the public native entry. The native engine then aborted in the secondary profile; GoldenAge survived with its query/selection and installed-emulator entry intact. This is handoff/crash-containment evidence, not a gameplay pass. Signed qualification remains separate. |
 | Unreal Speccy Portable | `app.usp` | Read-granted named document to `app.usp.Main`; task replacement | The tested 0.0.86.29 build requires an ordinary final filename. GoldenAge forwards the selected local Android document through its non-exported read-only bridge. Native tape setup remains emulator-owned. |
 
 Task replacement is used only for reviewed interfaces that require it. It does not force-stop the emulator process
 or change its settings. Save and exit through the emulator before switching when its current session cannot accept
 a new selection. An internal native crash is recorded separately from GoldenAge's discovery and dispatch behavior.
 
-Panda3DS native UUID mapping and Java ME converted-application directory mapping remain separate integration work.
+Panda3DS native UUID import/dispatch and the ordinary original-JAR Java interfaces have integrated Thor checks.
+Optional Java ME converted-folder linking still needs its separate real UI qualification.
 ScummVM uses an explicit configured-target descriptor; it does not automatically discover or create native targets. Opening a native
 library or accepting an Android intent is not successful selected-game delivery. Private test
 recordings, ROMs, BIOS files and diagnostic data are retained outside this repository.
@@ -72,7 +73,7 @@ recordings, ROMs, BIOS files and diagnostic data are retained outside this repos
 | DuckStation | `0.1-8974-g1efe969f7` (8447) | Replace the game activity; keep the selected `bootPath`, read attachment and `resumeState=false`. | Save before replacing an active session; final GoldenAge verification pending. |
 | Play! | `0.72` (148) | Accept the tested CHD format and replace the stale game activity. | Private cold/warm and native return observed; final GoldenAge verification pending. |
 | Eden | `1f6734c` (32873047) | Use its public file action, `android.nfc.action.TECH_DISCOVERED`, with the selected readable document. | Homebrew delivery observed; unrelated native rendering errors are not launcher failures. |
-| Flycast | `v2.7-1-g44e4c7b50` | Read-granted document and task replacement replace the earlier bare-path recipe. | Proof-only until integrated qualification; production chooser remains unchanged for this entry. |
+| Flycast | `v2.7-1-g44e4c7b50` | Read-granted document and task replacement replace the earlier bare-path recipe. | Integrated Thor cold, cached same-game warm, directed gamepad activation and native Close Game/Back return passed. Available in the local build 25 release catalog; final signed qualification remains separate. |
 | Cemu / Cidemu | Cemu `0.5`; Cidemu `0.7` | An unpacked `code/*.rpx` or `code/*.elf` selection sends its own containing title-directory URI. Packed images retain their original URI. | The title must stay inside GoldenAge's selected folder. Grant the same game directory inside the emulator. Correct selected title and normal return observed in the combined proof app on Thor. Cidemu also relaunched after native Exit with its UI process cached. Native Exit remains required; this is not an active-game switching pass. |
 
 For unpacked Wii U games, choose a source folder containing the complete title directory with its `code`, `content`
@@ -104,6 +105,12 @@ settings, accept arbitrary provider URIs, list folders or implement writes. The 
 read URI, without prefix, write or persistable permission. A URI naming another document cannot substitute for the
 selected game. The bridge is not exported and its command interface is owner-only.
 
+The reviewed Unreal Speccy edition also queries the deprecated MediaStore `_data` column before falling back to
+the URI's filename. The bridge accepts that bounded projection and returns `null`, never a raw device path.
+Display-name and size queries, exact recipient authorization and read-only opening retain their existing bounds.
+Unknown or duplicate columns and unsupported selection/sort arguments remain refused. The regression reproduces
+the original query failure; the ordinary-caller grant/revocation check also verifies this null-valued query.
+
 [Android provider permissions](https://developer.android.com/guide/topics/manifest/provider-element) define the
 per-URI delegation. [Binder identity restoration](https://developer.android.com/reference/android/os/Binder#clearCallingIdentity())
 is paired around the authorized backing-document read. Runtime ordinary-caller and final release checks are required
@@ -132,11 +139,19 @@ race. These synthetic backend checks do not qualify the real emulator UI or the 
 
 ## Java ME converted libraries
 
-J2ME Loader and JL-Mod convert a JAR before playing it. This local adapter uses the converted-directory interface
-rather than relying on the main activity’s version-dependent import and confirmation behavior. Import and run the games in the chosen emulator first. In GoldenAge’s
-Java ME platform menu, open **Java ME native libraries**, then **Link J2ME Loader folder** or **Link JL-Mod folder**.
+J2ME Loader and JL-Mod convert a JAR before playing it. The ordinary handoff sends the selected original JAR to the
+edition's public main activity with one-file read permission and task replacement. Finish native import/setup first.
+For an already installed game, J2ME Loader 1.8.2-open offers **Start**; choose it instead of **Install**. JL-Mod 0.87.1
+starts an unchanged imported JAR directly. After native **Exit** and its confirmation, press **Back** from the native
+library to return to GoldenAge. No protected native directory or shared-folder migration is needed for this path.
+
+The converted-directory interface is optional advanced setup. In GoldenAge's Java ME platform menu, open
+**Java ME native libraries**, then **Link J2ME Loader folder** or **Link JL-Mod folder**.
 Choose that edition’s shared `converted` folder through Android’s folder picker. This indexes all converted games
 at once, using complete SHA-256 content matches between the original JAR and the native `res.jar`.
+An installation-bound readable link selects the converted interface; without one, the reviewed public original-JAR
+interface is used if available. The stable choice ID is retained, and a changed activity/protocol changes its
+confirmation fingerprint. There remains one choice per emulator edition, rather than duplicate chooser entries.
 
 If the emulator keeps its working folder under protected `Android/data`, use its own backup and working-folder
 controls to establish a shared working folder first. GoldenAge cannot choose protected storage or move native

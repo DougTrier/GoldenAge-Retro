@@ -17,6 +17,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -330,6 +331,9 @@ class UntrustedCallerTest {
             assertThrows(SecurityException::class.java) {
                 context.contentResolver.query(uri, null, null, null, null)?.close()
             }
+            assertThrows(SecurityException::class.java) {
+                context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.close()
+            }
             if (revoked != null) InstrumentationRegistry.getInstrumentation().sendStatus(0,
                 android.os.Bundle().apply { putString("stream", "NAMED_READ_REVOKED\n") })
             return
@@ -344,6 +348,11 @@ class UntrustedCallerTest {
         val actual = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         assertEquals(expected, actual)
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, "_data"), null, null, null)!!.use {
+            assertTrue(it.moveToFirst())
+            assertEquals(uri.lastPathSegment, it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
+            assertTrue(it.isNull(it.getColumnIndexOrThrow("_data")))
+        }
         assertThrows(SecurityException::class.java) { context.contentResolver.openFileDescriptor(uri, "rw")?.close() }
         for (key in listOf("named_sibling_uri", "named_original_uri")) {
             val other = Uri.parse(requireNotNull(arguments.getString(key)))
@@ -354,7 +363,8 @@ class UntrustedCallerTest {
         }
         assertThrows(SecurityException::class.java) { context.contentResolver.call(uri, "probe", null, null) }
         InstrumentationRegistry.getInstrumentation().sendStatus(0,
-            android.os.Bundle().apply { putString("stream", "NAMED_SINGLE_FILE_READ_CONFIRMED\n") })
+            android.os.Bundle().apply { putString("stream",
+                "NAMED_SINGLE_FILE_READ_CONFIRMED\nNAMED_LEGACY_QUERY_READ_CONFIRMED\n") })
     }
 
     /** Every service is internal: start, foreground start and bind are each refused outright. */

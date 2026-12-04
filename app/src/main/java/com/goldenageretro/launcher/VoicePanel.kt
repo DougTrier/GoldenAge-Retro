@@ -1791,6 +1791,7 @@ internal fun launchMessage(resources: Resources, outcome: LaunchOutcome, system:
         LaunchOutcome.Reason.NeedsEmulatorPackage -> resources.getString(R.string.launch_needs_emulator_package)
         LaunchOutcome.Reason.NeedsSymbianLaunchFile -> resources.getString(R.string.launch_needs_symbian_file)
         LaunchOutcome.Reason.NeedsConvertedJava -> resources.getString(R.string.launch_needs_converted_java)
+        LaunchOutcome.Reason.NeedsJavaJar -> resources.getString(R.string.launch_needs_java_jar)
         LaunchOutcome.Reason.NeedsPandaLibrary -> resources.getString(R.string.launch_needs_panda_library)
         LaunchOutcome.Reason.NeedsNativeTarget -> resources.getString(R.string.launch_needs_native_target)
         LaunchOutcome.Reason.NeedsPs3Folder -> resources.getString(R.string.launch_needs_ps3_folder)

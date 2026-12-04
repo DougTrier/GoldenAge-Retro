@@ -55,6 +55,27 @@ class NamedGameDocumentsTest {
                 assertTrue(it.moveToFirst())
                 assertEquals(file.name, it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
             }
+            // Unreal Speccy requests the deprecated MediaStore _data column, then falls back to lastPathSegment
+            // when it is null. A content provider must not substitute a real device path or throw on this query.
+            context.contentResolver.query(wrapped, arrayOf("_data"), null, null, null)!!.use {
+                assertTrue(it.moveToFirst())
+                assertTrue(it.isNull(it.getColumnIndexOrThrow("_data")))
+            }
+            context.contentResolver.query(wrapped, arrayOf(OpenableColumns.DISPLAY_NAME, "_data",
+                OpenableColumns.SIZE), null, null, null)!!.use {
+                assertTrue(it.moveToFirst())
+                assertEquals(file.name, it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)))
+                assertTrue(it.isNull(it.getColumnIndexOrThrow("_data")))
+            }
+            for (projection in listOf(arrayOf("_private_path"),
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.DISPLAY_NAME))) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    context.contentResolver.query(wrapped, projection, null, null, null)?.close()
+                }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                context.contentResolver.query(wrapped, arrayOf("_data"), "1", null, null)?.close()
+            }
             assertArrayEquals(bytes, context.contentResolver.openInputStream(wrapped)!!.use { it.readBytes() })
             for (mode in listOf("w", "wt", "wa", "rw", "rwt")) {
                 assertThrows(SecurityException::class.java) {

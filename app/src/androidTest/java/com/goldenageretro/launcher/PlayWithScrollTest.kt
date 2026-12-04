@@ -31,6 +31,7 @@ import com.goldenageretro.theme.ThemeResolver
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -66,5 +67,9 @@ class PlayWithScrollTest {
         ui.waitForIdle()
         val confirm = context.getString(R.string.launch264_confirm, "Scroll emulator 59")
         ui.onNodeWithText(confirm).assertIsDisplayed()
+        val action = ui.onNodeWithText(confirm).fetchSemanticsNode()
+        assertTrue("The whole confirmation action must be visible, not a clipped strip: " +
+            "${action.boundsInRoot.height}/${action.size.height}",
+            action.boundsInRoot.height >= action.size.height - 1f)
     }
 }

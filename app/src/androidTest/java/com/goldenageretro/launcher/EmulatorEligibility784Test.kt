@@ -29,16 +29,17 @@ class EmulatorEligibility784Test {
             InstrumentationRegistry.getInstrumentation().targetContext.packageName)
     }
 
-    @Test fun correctedFlycastCandidateWaitsForIntegratedQualification() {
+    @Test fun integratedFlycastUsesTheSameQualifiedContractInRelease() {
         assertTrue(EmulatorRoutes.ALL.any { it.id == "flycast.view" })
-        assertFalse(EmulatorRoutes.RELEASE_ROUTES.any { it.id == "flycast.view" })
+        assertEquals(EmulatorRoutes.ALL.single { it.id == "flycast.view" },
+            EmulatorRoutes.RELEASE_ROUTES.single { it.id == "flycast.view" })
     }
 
     @Test fun everyOtherReleaseRecordAndItsOrderSurvive() {
         val all = EmulatorRoutes.ALL
         val release = EmulatorRoutes.RELEASE_ROUTES
         val ids = release.map { it.id }
-        assertEquals(setOf("flycast.view"), all.map { it.id }.toSet() - ids.toSet())
+        assertEquals(emptySet<String>(), all.map { it.id }.toSet() - ids.toSet())
         assertTrue(all.map { it.id }.containsAll(ids))
         assertEquals(ids.size, ids.toSet().size)
         val positions = release.map { route ->

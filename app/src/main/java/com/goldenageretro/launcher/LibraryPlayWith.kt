@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -497,7 +498,11 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
                 .themedSurface(theme)
                 .padding(theme.metric(MetricRole.GAP).dp), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
                 if (pinTitle) heading()
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                // A new confirmation starts at its first action. Scope/Ask edits within that review keep its position.
+                val scroll = key((sheet.state as? LibraryPlayWithState.Review)?.option?.routeId) {
+                    rememberScrollState()
+                }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(theme.tight())) {
                     if (!pinTitle) heading()
                     if (sheet.quick) Copy(stringResource(R.string.play_with_quick), theme)

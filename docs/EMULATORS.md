@@ -62,7 +62,7 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | PlayStation | DuckStation; EmuBox PlayStation activity |
 | PlayStation 3 | ARMSX3 with a local EBOOT path; aPS3e with its complete unpacked title directory |
 | PSP | PPSSPP standard, Gold and Legacy |
-| Dreamcast | Redream; Flycast remains excluded from shipping automatic routes until its warm handoff is qualified |
+| Dreamcast | Redream; Flycast with the reviewed read-granted document and task-replacement handoff |
 | Saturn | Yaba Sanshiro 2 Pro / Z Pro; Yaba Sanshiro 2 free; Saturn.emu |
 | NES / Famicom Disk System | NES.emu; iNES author edition and Nesoid for NES; ClassicBoy free for NES with native core confirmation |
 | Super Nintendo | Snes9x EX+; Snes9x EX legacy; EmuBox SNES activity |
@@ -89,13 +89,14 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | Arcadia 2001 | DroidArcadia |
 | Atari ST | Hataroid |
 | TIC-80 | TIC-80 |
-| Java ME phones | J2ME Loader; JL-Mod, each with an explicitly linked shared converted library |
+| Java ME phones | J2ME Loader; JL-Mod, using original JARs or an optional explicitly linked converted library |
 | Symbian / N-Gage | EKA2L1, using its exported game-launch JSON after native firmware, game and profile setup |
 | ScummVM games | ScummVM, explicit configured-target descriptor |
 | PC | GameNative store exports; streaming and Android shortcuts use their separate documented paths |
 
-The local build 25 candidate registers the shared AetherSX2/NetherSX2 public boot interface. The recorded NetherSX2
-v2.1-4248 cold launch passed after native BIOS and game-folder setup; the final GoldenAge integration remains pending.
+The local build 25 candidate registers the shared AetherSX2/NetherSX2 public boot interface. NetherSX2 v2.1-4248
+passed integrated cold and cached same-game launches and native Exit return on Thor after BIOS and game-folder setup.
+Final production-signed qualification remains pending.
 Other shared-package versions do not inherit that result. Some editions require opening the native emulator first
 to initialize it. Renamed packages that impersonate unrelated apps are not inferred from their displayed names.
 Installing RetroArch is not a workaround requirement for an unavailable standalone interface.
@@ -179,12 +180,17 @@ library or updating/reinstalling Panda3DS. Unsupported providers and duplicate m
 mapping is retained when validation fails. **Forget imported library** removes only GoldenAge’s mapping, not native games
 or settings. See [the import limits and launch contract](EMULATOR-HANDOFFS.md#panda3ds-native-library).
 
-For **J2ME Loader / JL-Mod**, import and run the original JARs in the emulator, then open GoldenAge’s Java ME platform
-menu → **Java ME native libraries** and link that edition’s shared `converted` folder once. This links the library by
-complete JAR bytes, without per-game shortcuts. Keep each edition’s working folder separate. Protected Android/data
-cannot be linked; use the emulator’s own backup/working-folder controls if needed. Relink after importing, converting
-or updating the native emulator. [The exact bounds and launch requirements](EMULATOR-HANDOFFS.md#java-me-converted-libraries)
-separate native setup from GoldenAge’s handoff. Actual integrated UI qualification is still pending.
+For **J2ME Loader / JL-Mod**, import and run the original JARs in the emulator first, then select the original JAR in
+GoldenAge. If J2ME Loader offers **Start** for an installed game, choose **Start**, not **Install**. The reviewed JL-Mod
+edition starts an unchanged imported JAR directly. Native **Exit**, its confirmation and **Back** from its library
+return to GoldenAge. No shared-folder link is required for this ordinary path.
+
+Optional advanced setup: Java ME platform menu → **Java ME native libraries** links an edition's shared `converted`
+folder by complete JAR bytes. A readable current link selects that direct interface instead. Protected Android/data
+cannot be linked, and GoldenAge does not move native settings or saves. Relink after native library or installation
+changes. [The exact bounds and launch requirements](EMULATOR-HANDOFFS.md#java-me-converted-libraries) separate native
+setup from GoldenAge's handoff. The original-JAR interface has integrated Thor launch/return proof; the optional
+converted-folder linking UI and final production-signed qualification remain pending.
 
 **Citra’s Antutu package variant** is conditional: GoldenAge checks the reviewed current certificate and exact
 public emulator component. Installing the ordinary benchmark does not make it an emulator. The reviewed local-path

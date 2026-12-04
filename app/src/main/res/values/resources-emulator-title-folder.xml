@@ -33,10 +33,11 @@ SPDX-License-Identifier: Apache-2.0
     <string name="panda_library_forgotten">Imported library removed. Panda3DS games and settings were kept.</string>
     <string name="panda_library_busy">Reading Panda3DS library…</string>
     <string name="panda_library_forget_failed">Could not remove the imported library. Try again.</string>
-    <string name="note25_converted_java">Import and run your JARs in this emulator first. In GoldenAge’s Java ME platform menu, link that emulator’s shared converted folder once. Protected Android/data folders cannot be linked. Save and exit before switching games.</string>
+    <string name="note25_converted_java">Finish setup in the emulator first. For an installed JAR, choose Start in J2ME Loader; JL-Mod can start it directly. Linking a shared converted library is optional. Save and Exit before switching; Back from the native library returns to GoldenAge.</string>
+    <string name="launch_needs_java_jar">Choose this game’s original .jar file. Finish its setup in the emulator first. If J2ME Loader offers Start for an installed game, choose Start.</string>
     <string name="launch_needs_converted_java">In the Java ME platform menu, link this emulator’s shared converted folder. Import the game in the emulator first. After adding or changing native games, link the folder again.</string>
     <string name="converted_java_title">Java ME native libraries</string>
-    <string name="converted_java_help">Import your JARs in each emulator first. Link its shared converted folder once; GoldenAge matches complete JAR contents. If it is under Android/data, use the emulator’s own backup and working-folder controls to keep the library in shared storage. GoldenAge never moves native games or settings.</string>
+    <string name="converted_java_help">Optional advanced setup: the ordinary original-JAR handoff does not need this link. To use the converted-directory route, import your JARs in the emulator, then link its shared converted folder. GoldenAge matches complete JAR contents and never moves native games or settings. Protected Android/data folders cannot be linked.</string>
     <string name="converted_java_choose">Link %1$s folder</string>
     <string name="converted_java_forget">Forget %1$s link</string>
     <string name="converted_java_working">Reading converted games…</string>

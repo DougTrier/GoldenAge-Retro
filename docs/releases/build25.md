@@ -19,8 +19,10 @@ Local development candidate; not a published download. The signed public downloa
 - Retain current melonDS's activity so its own switch confirmation handles a new selected game.
 - Replace stale DuckStation and Play! game activities; include Play!'s tested CHD format.
 - Send Eden's selected document through its public `android.nfc.action.TECH_DISCOVERED` interface.
-- Prepare Flycast's read-granted document/task-replacement adapter in the proof build. It remains excluded from
-  the production chooser until the integrated correction is qualified.
+- Enable Flycast's corrected read-granted document/task-replacement adapter after its integrated Thor cold,
+  cached warm, controller activation and native return check. Final signed-production qualification is separate.
+- Start emulator confirmation at the top after choosing an entry from a scrolled list, so Play is fully visible.
+  Keep the review's scroll position when changing its scope or Ask setting.
 - Register the shared AetherSX2/NetherSX2 public boot interface, retaining the selected document and disabling
   resume-state loading. Native BIOS, game-folder setup and edition-specific initialization remain prerequisites.
 - Add EmuBox's separate public SNES and PlayStation activities with a typed integer save-slot parameter. SNES task
@@ -38,14 +40,18 @@ Local development candidate; not a published download. The signed public downloa
 
 - Add Unreal Speccy Portable using a non-exported, exact-document read bridge that preserves the original filename.
   No game copy is made. Write modes, unrelated sources, alias retargeting and ungranted access are refused.
+  Its legacy `_data` metadata query receives an empty value so the emulator can use the ordinary URI filename;
+  GoldenAge never exposes a raw source path through that column.
 
 - Add Panda3DS’s native UUID handoff with one explicit bulk library import. Match exact storage documents,
   refuse ambiguous or malformed data, and bind mapping changes into launch confirmation and dispatch checks.
   Native library changes require reimport; the recorded secondary-profile engine issue remains separate.
 
-- Add J2ME Loader and JL-Mod converted-directory handoffs, with one-time shared-folder linking and complete JAR
-  hash matching. Native settings and saves are not moved or read; protected app storage remains excluded. Revalidate
-  original/native bytes and index/installation identity before dispatch. Real integrated UI qualification is pending.
+- Add J2ME Loader and JL-Mod original-JAR handoffs, including native Start/import guidance. Shared-folder linking
+  is optional advanced setup for the content-matched converted-directory route. Native settings and saves are not
+  moved or read; protected app storage remains excluded. The advanced route revalidates original/native bytes and
+  index/installation identity before dispatch. The original-JAR integrated UI has Thor launch/return proof;
+  the optional converted-folder linking UI and final signed-production checks remain pending.
 
 - Add the reviewed Citra MMJ Antutu package variant behind a current-certificate and exact-component guard.
   Preserve the genuine benchmark’s normal app role; require native Exit Game before another selected game.
@@ -55,7 +61,8 @@ Local development candidate; not a published download. The signed public downloa
   Preserve its own game-replacement confirmation; do not treat the engine failure as a universal launch ban.
 - Add the Symbian/N-Gage platform and EKA2L1's public exported-JSON handoff. Keep JSON recognition restricted to an
   explicit system folder, refuse SIS/SISX/BLZ installers, and preserve native profile/setup and Exit prerequisites.
-  Native per-game export is required; no automatic bulk-enrollment or final UI qualification is claimed.
+  Native per-game export is required; one descriptor was enrolled through the integrated UI and launched/returned
+  on Thor. No automatic bulk enrollment or final signed-production qualification is claimed.
 
 ## Local qualification
 
@@ -78,10 +85,21 @@ debug lint, five Android intent-contract tests on Thor, and source, secret, priv
 These results describe the earlier DS-only candidate, not acceptance of the combined adapter changes.
 No production-signed APK, release publication, release-variant qualification or other-device gameplay pass is claimed.
 
-The current combined local proof passed 90 targeted Android checks covering the named-document bridge,
+The current combined local proof passed 96 targeted Android checks covering the named-document bridge,
 Panda3DS bulk mapping/import, converted Java-library indexing, installed capability and confirmation/dispatch fences,
 guided package inputs, Nesoid's retained public path interface, and installed metadata for the reviewed Citra
-variant, Nesoid and EKA2L1. The app JVM suite completed 1,234 executions with no failures and 11 environmental skips;
+variant, Nesoid and EKA2L1, the original-JAR Java interfaces and Flycast release eligibility. The app JVM suite completed
+1,239 executions with no failures and 11 environmental skips;
 the persistence suite completed 832 with no failures and 12 environmental skips. Symbian-folder recognition and
 wrong-file refusal passed, along with debug assembly and lint. These are backend, metadata
-and build checks, not a real-emulator UI, physical-controller, final signed-production or all-device qualification claim.
+and build checks. A separate six-phase ordinary-UID proof verified selected bytes, the null-valued legacy metadata
+query, denied writes/sibling/original/calls, and revoked access. The strengthened long-chooser regression failed when
+only a strip of Play was visible and passed after the confirmation scroll reset.
+
+Integrated Thor checks also cover ScummVM, EKA2L1, Flycast, NetherSX2, Unreal Speccy Portable and the ordinary
+original-JAR Java interfaces,
+with exact versions and limited cold/cached-warm/return/controller scopes in the [version record](../EMULATOR-VERSIONS.md).
+Panda3DS's actual bulk import and exact selected-UUID dispatch passed; its subsequent native engine abort is recorded
+separately from GoldenAge's handoff and survival. These checks do not certify physical buttons, final signed
+production, every other emulator edition or every handheld. Unreal Speccy's recorded touch launch/return passed;
+its controller-return sequence remains unqualified.

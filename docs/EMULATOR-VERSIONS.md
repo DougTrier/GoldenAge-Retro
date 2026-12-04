@@ -81,23 +81,24 @@ do not transfer to other editions. Existing successful baselines are retained wi
 | XenDroid | `xendroid.compose` | `0b11201 (1)` | Private XEX cold/warm selected-game delivery with task replacement and normal return; built-in adapter verification pending. |
 | Super64 Plus, Google Play | `org.mupen64plusae.super64bit.free` | `3.4.1 (341)` | Private cold/warm replacement and normal return in the primary profile. Separate-profile startup was not qualified; built-in adapter verification pending. |
 | ClassicBoy free / Lite | `com.portableandroid.classicboyLite` | `7.0.4 (142)` | Private NES cold and cached-after-Exit launch with native NES/FDS choice. Active-game switching failed; other cores and built-in adapter verification remain unqualified. |
-| ScummVM | `org.scummvm.scummvm` | `2026.4.1 (26041002)` | Private configured-target cold/warm launch and normal return. The explicit descriptor reader and final GoldenAge adapter still need combined verification. |
+| ScummVM | `org.scummvm.scummvm` | `2026.4.1 (26041002)` | Integrated GoldenAge configured-target cold and cached same-game warm launch, directed/global injected gamepad activation, native Quit return and query/card restoration passed on Thor Lab. One game; final signed qualification remains separate. |
 | aPS3e | `aenu.aps3e` | `2.43 (43)` | Private cold/warm launch and normal return from native imported titles; a later private cold launch also accepted the existing complete source title directory and native Quit returned normally. Built-in adapter verification pending. |
-| Unreal Speccy Portable | `app.usp` | `0.0.86.29 (84)` | Private selected-game cold/warm and normal return with an ordinary final filename URI; normal SAF document-ID delivery failed. The local bridge passed 58 Android backend checks and a separate permissionless-UID exact-read/write/sibling/original/call/revocation test. Actual emulator handoff and final signed verification remain pending. |
-| NetherSX2, regular 4248 edition | `xyz.aethersx2.android` | `v2.1-4248 (15245)` | Private initialization-first cold/warm and native Exit return on Thor. Native BIOS/folder setup and library initialization remain prerequisites; final built-in adapter verification is pending. Other shared-package editions do not inherit this result. |
+| Unreal Speccy Portable | `app.usp` | `0.0.86.29 (84)` | Integrated GoldenAge cold and cached same-game touch launches rendered the selected Gluf title; native Quit returned with query and selected card retained. Its legacy metadata query receives a null raw-path value. The current bridge passed the combined 96 Android checks and a separate permissionless-UID read/metadata/write/sibling/original/call/revocation proof. A controller-return sequence did not dispatch and remains unqualified; different-game and final signed verification remain pending. |
+| NetherSX2, regular 4248 edition | `xyz.aethersx2.android` | `v2.1-4248 (15245)` | Integrated GoldenAge cold and cached same-game warm launch, directed injected gamepad activation, native Exit return and query/selection retention passed on Thor Lab after native BIOS/folder setup. The native menu confirmed the selected disc ID. Other shared-package editions and final signed qualification do not inherit this result. |
 | EmuBox / EmulatorBox | `com.emulator.box.aio` | `3.6.0 (46)` | Private SNES cold/warm replacement and native Exit return. Its separate PlayStation interface passed cold and native-Exit-first checks; active switching failed. Other cores and final GoldenAge integration remain unqualified. |
 | Citra MMJ Storage Access Antutu, release 20251112 | `com.antutu.ABenchMark` | `3eb22034a (900903932)` | Private cold and native-Exit-first selected-game delivery; active switching failed. Current combined metadata check accepts the reviewed signer/component. Final built-in UI and signed qualification remain pending. |
 | 8-Bit Wonders, F-Droid | `de.rainerhock.eightbitwonders` | `0.8.11 (100100)` | Private exported-package cold and same-game warm launch after native Run emulation confirmation, then native Quit/Back return. Automatic launch, different-game switching and final built-in UI remain unqualified. |
-| Panda3DS, official v0.9 Android asset | `com.panda3ds.pandroid` | `1.0 (1)` | Asset tag and APK-reported version differ. Private public-UUID delivery reached the native entry, whose engine failed in the secondary profile. Bulk mapping and dispatch backend tests passed; actual built-in UI and signed qualification remain pending. |
-| J2ME Loader | `ru.playsoftware.j2meloader` | `1.8.2-open` | Private converted-directory cold/warm selected-game delivery and native Exit return with task replacement. The combined content-index backend passed; real shared-folder linking and built-in UI remain pending. |
-| JL-Mod | `ru.woesss.j2meloader` | `0.87.1 (48)` | Private converted-directory cold/warm selected-game delivery and native Exit return. This edition retains the original Java activity namespace. The combined content-index backend passed; built-in UI and signed qualification remain pending. |
-| EKA2L1, official continuous Android release | `com.github.eka2l1` | `0.1.0 (12)` | Private exported-JSON cold/repeated-cold Frozen Bubble launch after native profile setup, same-title warm resume and native Exit return. Different-game switching, bulk enrollment and final GoldenAge UI remain unqualified. |
+| Panda3DS, official v0.9 Android asset | `com.panda3ds.pandroid` | `1.0 (1)` | Asset tag and APK-reported version differ. Integrated file-picker import linked two games and dispatched the exact selected native UUID. The native engine aborted in the secondary profile; GoldenAge retained its query/selection and the installed entry. No native gameplay or signed qualification claim. |
+| J2ME Loader | `ru.playsoftware.j2meloader` | `1.8.2-open` | Integrated original-JAR cold handoff, native Start, selected game, native Exit/Back return and query/selection retention passed on Thor Lab. Directed gamepad activation reopened that game's native Start prompt with the cached process. Optional converted-folder UI and signed qualification remain separate. |
+| JL-Mod | `ru.woesss.j2meloader` | `0.87.1 (48)` | Integrated original-JAR cold and cached same-game warm launch, directed injected gamepad activation, native Exit/Back return and query/selection retention passed on Thor Lab. Optional converted-folder UI and signed qualification remain separate. |
+| EKA2L1, official continuous Android release | `com.github.eka2l1` | `0.1.0 (12)` | Integrated GoldenAge native-export enrollment, cold/repeated-cold Frozen Bubble JSON launch, directed injected gamepad activation, native Exit return and query/selection retention passed on Thor Lab. Different-game switching, bulk enrollment and signed qualification remain unqualified. |
 
 The table separates package presence, private protocol observations and combined-backend checks from final
 built-in UI qualification. A native setup or Exit prerequisite remains part of the tested procedure; it is not an
 automatic repair performed by GoldenAge.
 
-The final integrated build, automatic discovery, controller focus and normal return checks are still pending.
+The table identifies which integrated checks have passed. Remaining route-specific checks and the final signed
+production build are still pending; injected controller events are not physical-button certification.
 Save and native Exit prerequisites remain part of the procedure; emulator rendering and internal crash results
 are attributed separately. [Adapter details](EMULATOR-HANDOFFS.md).
 
@@ -129,7 +130,7 @@ A newer release can remove a frontend interface. For example, Citra MMJ `3deaa44
 
 ## Other installed versions: presence only
 
-The following is a read-only package/version inventory from the test handhelds. **Presence is not launch qualification.** An installed label can change while its package stays the same. Where a package is reused, identify the edition and version together. These rows also do not expand the shipping catalog: Flycast, for example, retains its documented automatic-route restriction.
+The following is a read-only package/version inventory from the test handhelds. **Presence is not launch qualification.** An installed label can change while its package stays the same. Where a package is reused, identify the edition and version together. These rows do not expand the shipping catalog; a separate exact-contract qualification is required. Flycast's corrected route passed the local build 25 integrated Thor check described in the [handoff record](EMULATOR-HANDOFFS.md#existing-routes-corrected-in-this-candidate), independently of this inventory.
 
 | App / package family | Android package | Reported versions and devices |
 | --- | --- | --- |
@@ -212,7 +213,14 @@ hashing, oversized-file rejection, changed native bytes, index/installation bind
 The app JVM suite passed with 1,229 executions and 11 environmental skips; current debug lint passed. Actual native
 UI/return and signed-production qualification remain pending.
 
-JL-Mod 0.87.1’s pinned `InstallerDialog` source also has a `STATUS_SAME` path that starts an already-imported game.
-That is an additional candidate for reducing setup; a direct original-JAR handoff and its return boundary have not
-been runtime-qualified here. It is not the default protocol in this local adapter. No blanket statement that every
-main-activity JAR request always opens an installer is intended.
+An additional ordinary-caller test verified the public main-activity original-JAR route with read attachment and
+task replacement in both recorded editions. JL-Mod 0.87.1 started the selected unchanged imported game on cold and
+warm dispatch. J2ME Loader 1.8.2-open showed that game's **Start** option, which launched it without reinstalling.
+Native **Exit**, its confirmation and **Back** from the native library returned to the caller. This was one existing
+game per edition; first-time import and different-game switching were not established by that test.
+
+The local adapter now uses this ordinary original-JAR interface when no current readable converted-library link is
+present. Linking a shared native library remains optional advanced setup. The stable choice ID remains unchanged,
+but a changed public activity/protocol invalidates old confirmation fingerprints. Subsequent integrated GoldenAge
+original-JAR checks passed with the versioned scope in the table above. Shared converted-folder linking and final
+signed-production qualification remain pending; the ordinary-caller experiment is not a signed-app pass.

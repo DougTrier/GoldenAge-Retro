@@ -65,6 +65,7 @@ internal sealed interface LaunchOutcome {
     enum class Reason {
         NoEmulator, NotInLibrary, FolderUnavailable, EmulatorRefused, NeedsDeviceStorage, NeedsTitleFolder,
         NeedsPs3Folder, NeedsPandaLibrary, NeedsConvertedJava, NeedsEmulatorPackage, NeedsSymbianLaunchFile,
+        NeedsJavaJar,
         CoreMissing, CoreUnknown, Unavailable, UnsupportedFormat, TimedOut, FileMissing, Incomplete, NeedsNativeTarget,
         GraphicsPaused, BiosMissing, Encrypted,
         /** The game's network share does not answer and no copy is kept (INV-830). */
@@ -600,6 +601,8 @@ internal class GameLauncher(
                         LaunchOutcome.Reason.NeedsTitleFolder
                     (route.handoff as? Handoff.ExtraLink)?.ps3Directory == true -> LaunchOutcome.Reason.NeedsPs3Folder
                     route.id == "eka2l1.file" -> LaunchOutcome.Reason.NeedsSymbianLaunchFile
+                    (route.handoff as? Handoff.ViewData)?.requiredExtension == "jar" ->
+                        LaunchOutcome.Reason.NeedsJavaJar
                     (route.handoff as? Handoff.ViewData)?.requiredExtension != null ->
                         LaunchOutcome.Reason.NeedsEmulatorPackage
                     route.handoff == Handoff.ScummVmTarget -> LaunchOutcome.Reason.NeedsNativeTarget

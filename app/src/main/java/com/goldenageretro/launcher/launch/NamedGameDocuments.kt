@@ -99,8 +99,9 @@ internal class NamedGameDocumentProvider : ContentProvider() {
         val source = selected(uri)
         require(selection == null && selectionArgs == null && sortOrder == null)
         val columns = projection?.toList() ?: listOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-        require(columns.size <= 2 && columns.distinct().size == columns.size && columns.all {
-            it == OpenableColumns.DISPLAY_NAME || it == OpenableColumns.SIZE })
+        // Legacy clients query MediaStore's _data, then use the URI filename when it is null. Never expose a raw path.
+        require(columns.size <= 3 && columns.distinct().size == columns.size && columns.all {
+            it == OpenableColumns.DISPLAY_NAME || it == OpenableColumns.SIZE || it == "_data" })
         return MatrixCursor(columns.toTypedArray(), 1).apply {
             addRow(columns.map { if (it == OpenableColumns.DISPLAY_NAME) source.name else null })
         }
