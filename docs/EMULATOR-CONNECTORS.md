@@ -2,6 +2,8 @@
 
 Reviewed December 4, 2026 against GoldenAge Retro **1.33.0.0 · build 26**. This review accounts for **108 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
 
+The full release catalog includes connectors for **99 distinct Android app packages**, including RetroArch variants and GameNative. **84** of those packages are in the 108-entry review inventory; **24 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
+
 A connector is the included code that hands the selected game to an emulator. Android must still expose the required public activity, and the emulator may require native folder, firmware, game or permission setup. A connector’s presence alone is not a successful launch test.
 
 ## Coverage summary
@@ -82,6 +84,28 @@ These 24 entries are not offered as automatic built-in selected-game handoffs in
 | Serious Sam TFE port | Game port outside this qualification scope; no included selected-game connector. |
 | PojavLauncher / Minecraft Java | Game launcher outside this qualification scope; no included selected-game connector. |
 | VCMI | Native game-data qualification incomplete; no included selected-game connector. |
+
+## Additional included connectors
+
+These 15 package interfaces are included in build 26 but are outside the completed 108-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
+
+| Edition | Platform | Connector in release |
+| --- | --- | --- |
+| Dolphin Ishiiruka Dark | GameCube / Wii | Yes |
+| Dolphin MMJ | GameCube / Wii | Yes |
+| Dolphin MMJR2, org.mm.jr edition | GameCube / Wii | Yes |
+| Dolphin MMJR3 | GameCube / Wii | Yes |
+| Citra Canary | Nintendo 3DS | Yes |
+| Mandarine | Nintendo 3DS | Yes |
+| M64Plus FZ, Amazon edition | Nintendo 64 | Yes |
+| Mupen64Plus AE Alpha | Nintendo 64 | Yes |
+| melonDS, dual-screen development edition | Nintendo DS | Yes |
+| melonDS, nightly edition | Nintendo DS | Yes |
+| PPSSPP Gold | PSP | Yes |
+| ARMSX2, legacy package | PlayStation 2 | Yes |
+| ARMSX2, nightly package | PlayStation 2 | Yes |
+| Cemu Android, debug edition | Wii U | Yes |
+| GameNative, Windows-game launcher | Windows games | Yes |
 
 ## Setup and reporting
 
