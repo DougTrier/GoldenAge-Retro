@@ -65,21 +65,9 @@ ScummVM uses an explicit configured-target descriptor; it does not automatically
 library or accepting an Android intent is not successful selected-game delivery. Private test
 recordings, ROMs, BIOS files and diagnostic data are retained outside this repository.
 
-## Existing routes corrected in this candidate
+## Updated existing routes
 
-| Edition | Recorded version | Correction | Qualification boundary |
-| --- | --- | --- | --- |
-| melonDS | `2.0.1 GH` (40) | Retain the activity; send `me.magnum.melonds.LAUNCH_ROM` and the selected `uri`. | Native confirmation controls switching. Do not apply this result to other editions automatically. |
-| DuckStation | `0.1-8974-g1efe969f7` (8447) | Replace the game activity; keep the selected `bootPath`, read attachment and `resumeState=false`. | Save before replacing an active session. Signed build 25 selected-game delivery and native return passed on Thor. |
-| Play! | `0.72` (148) | Accept the tested CHD format and replace the stale game activity. | Signed build 25 selected-game delivery and native return passed on Thor. |
-| Eden | `1f6734c` (32873047) | Use its public file action, `android.nfc.action.TECH_DISCOVERED`, with the selected readable document. | Homebrew delivery observed; unrelated native rendering errors are not launcher failures. |
-| Flycast | `v2.7-1-g44e4c7b50` | Read-granted document and task replacement replace the earlier bare-path recipe. | Integrated Thor cold, cached same-game warm, directed gamepad activation and native Close Game/Back return passed. Signed build 25 selected-game delivery and native return also passed on Thor. |
-| Cemu / Cidemu | Cemu `0.5`; Cidemu `0.7` | An unpacked `code/*.rpx` or `code/*.elf` selection sends its own containing title-directory URI. Packed images retain their original URI. | The title must stay inside GoldenAge's selected folder. Grant the same game directory inside the emulator. Correct selected title and normal return observed in the combined proof app on Thor. Cidemu also relaunched after native Exit with its UI process cached. Native Exit remains required; this is not an active-game switching pass. |
-
-For unpacked Wii U games, choose a source folder containing the complete title directory with its `code`, `content`
-and `meta` folders. Selecting only `code` is too narrow. GoldenAge refuses to name a parent outside its selected
-source tree and explains which folder is needed. It sends a read-only title-directory document; it does not grant
-write access or a new prefix grant over the source tree. The emulator's own readable-folder setup remains required.
+melonDS retains its activity for the emulator's own switch confirmation. DuckStation and Play! use their public game activities. Eden uses its selected-document action. Flycast receives a read-granted document with task replacement. Unpacked Wii U games send the containing title directory, which must stay inside GoldenAge's selected source folder. Give Cemu or Cidemu access to that same directory, including code, content and meta. Save and exit natively before another game where required.
 
 ## How to read coverage
 
@@ -131,11 +119,7 @@ are refused as a whole. Failed validation does not replace an existing mapping. 
 installation invalidates previously rendered confirmations; preparation and final dispatch recheck the mapping.
 Reimport after changing the native library. GoldenAge cannot observe unpublished changes inside Panda3DS’s database.
 
-This is the reviewed native protocol, not a claim that Panda3DS’s engine works on every Android profile or game.
-The recorded v0.9 secondary-profile runtime failure remains an emulator diagnostic. The current combined proof
-passed 69 targeted Android backend checks, including bulk and ambiguous input, actual owned-provider import,
-installation binding, changed-confirmation refusal, exact native-ID dispatch and a final IO-to-Main mapping-withdrawal
-race. Signed build 26 subsequently passed the native import, selected-game launch and return on Thor in the primary profile. The size-boundary regression also passed on an isolated Android emulator.
+Build 26 passed native-library import, selected-game UUID dispatch and native return on Thor in the primary profile. Its import-boundary regression passed on an isolated Android emulator. Panda3DS's recorded secondary-profile user-0 path error is an emulator runtime issue.
 
 ## Java ME converted libraries
 
@@ -168,7 +152,7 @@ Play matches full original bytes, verifies the selected native resources, and re
 A filename, displayed title, file size or first directory match never selects the native game. A changed index or
 emulator installation invalidates rendered confirmations. Link again after importing or reconverting native games.
 **Forget** removes only GoldenAge’s index; it does not revoke a shared folder permission used elsewhere in the app.
-Save and exit the current native game before switching. Signed build 26 passed the original-JAR and linked converted-folder routes on Thor at the scopes recorded in the versioned results. The earlier ordinary-caller proofs remain separate.
+Save and exit the current native game before switching. Signed build 26 passed the original-JAR and linked converted-folder routes at the scopes recorded in the versioned results.
 
 ## Conditional and guided editions
 
@@ -183,7 +167,7 @@ If the folder was scanned before this platform was added, scan it again, or clas
 GoldenAge hands over only the selected readable JSON and a one-file read attachment. It does not read EKA2L1's
 private registry, invent native UIDs, modify profiles or clear an active game task. Native export/setup remains
 per installed game; no automatic bulk-export or 200-game enrollment claim is made. Save and exit the native game
-before another title. The existing one-game ordinary-caller proof is separate from final GoldenAge UI qualification.
+before another title. Configure and test the native game before using its exported descriptor in GoldenAge.
 
 Nesoid's public activity reads the selected local path and keeps its own warm-game replacement confirmation.
 The catalog retains that interface despite the recorded legacy engine's native-library failure in a secondary

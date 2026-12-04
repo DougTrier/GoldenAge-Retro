@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 26**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks. Earlier build 12 installation and About checks covered nine devices.
+**Published download: Version 1.33.0.0 · build 26**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.0.0 · build 26.** See the [build notes](docs/releases/build26.md) for emulator handoff reporting and library setup. [Emulator setup and compatibility](docs/EMULATORS.md) explains supported editions and their prerequisites.
+**Current source: Version 1.33.0.0 · build 26.** See the [build notes](docs/releases/build26.md) for emulator handoff reporting and library setup. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
@@ -491,36 +491,7 @@ information.
 
 ## Device and release verification
 
-- **Published build 26.** Production signature, embedded source revision and About label verified on Thor. iNES, Panda3DS and J2ME Loader selected-game handoffs and normal returns passed using test copies, with repeated Java ME Play and restored injected D-pad focus. Both Java ME original-JAR routes and JL-Mod's converted route were also checked in an isolated profile. [Qualification and limits](docs/releases/build26.md#qualification).
-- **Earlier build 24.** Signed in-place installation, exact installed APK checksums and About labels were verified on Thor, Odin, Flip 2 and Duo. Selected-game handoffs covered ten standalone emulator editions on Odin and Duo, with DS/3DS physical-panel checks on Duo. Touch and injected controller navigation passed; emulator startup/rendering issues are attributed separately. [Qualification and limits](docs/releases/build24.md#qualification) · [Exact emulator versions](docs/EMULATOR-VERSIONS.md).
-- **Published build 23.** Signed in-place installation, exact APK checksums, About labels, original installation dates and Library counts were verified on six handhelds. Build 23 corrects the BBS-specific offline instructions; no new transfer, idle or emulator gameplay test is claimed.
-- **Earlier builds 20–22.** Build 20 passed 45 minutes of awake idle, chat and reconnect checks on Thor, Flip 2 and Odin. Build 21 passed five simultaneous verified downloads from Thor and fresh six-device chat afterward; three saved files were independently hashed and two protected files were confirmed by the app. Build 22 passed 54 selected native UI executions across two viewport sizes, including compact contact actions and managed receiving-file contents.
-
-- **Earlier build 17.** Signed in-place installation, installed APK checksum, About and preserved Library counts were verified on Thor and Flip 2. BBS checks covered a 52 MB upload, a separate 52 MB download, progress bars, saved-file confirmations and a concise refused-upload message.
-
-- **Earlier build 14.** Signed in-place installation, APK checksum and About checks covered Thor and Duo. DS and 3DS tests covered touch and controller launches, both physical panels, normal emulator exit and return to the original Library query and card. These are the build 14 checks, not a nine-device qualification of build 14.
-
-- **Build 12.** The signed APK and About screen were verified on AYN Thor, Odin Lite M2, Retroid Pocket Flip 2,
-  Retroid Pocket 5, Retroid Pocket Duo, ANBERNIC RG556, Samsung Galaxy S25, Sansui Google TV and Google TV
-  Streamer. The return prompt was exercised with touch and controller on Thor and Odin.
-
-Earlier device checks covered the following features.
-
-- **In-place installation and artwork.** The signed R018 check covered the Odin Lite, AYN Thor Max, Retroid Pocket
-  Flip 2, Retroid Pocket Duo, Retroid Pocket 5, Anbernic RG556, Galaxy S25 and an Android 14 Google TV. The scope was
-  upgrade preservation and artwork options. A signed-in Odin lookup added media and details while preserving its
-  existing selected cover.
-- **TV storage and Play.** On the tested TV, the full USB rescan retained 158 games. F-Zero ran from USB through
-  Snes9x EX+ and returned to its GoldenAge game card. RetroArch core verification on that TV remains limited.
-- **Offline search.** An earlier signed build exercised Football and Golf on the Flip 2 and Thor without
-  network access. Both devices kept their installed library, saved folders and cover style. Results retained
-  the previous counts and sampled order. Both devices showed the missing-genre count as a separate last-checked
-  figure. Warm Football and Golf searches took about half as long on Flip 2 and stayed in the previous range on
-  Thor.
-- **Manual and external resources.** Single-screen and dual-screen Help navigation and return were exercised on
-  Odin, Thor and Duo. YouTube Cast and return were observed on the TV's built-in receiver and a separate
-  Google TV Streamer. PDF page rendering was observed on Thor. The Odin reached the external reader's permission
-  screen and returned to the correct place in GoldenAge.
+Published build 26 was verified on AYN Thor, Android 13. iNES, Panda3DS, J2ME Loader and JL-Mod handoffs and native return passed with copied test games. Repeated Java ME Play, restored injected D-pad focus and Java ME picker restoration were checked. The production signature, embedded source revision and About build number were verified. [Current qualification](docs/releases/build26.md#qualification) · [Current emulator versions](docs/EMULATOR-VERSIONS.md)
 
 ## Open-source foundations
 

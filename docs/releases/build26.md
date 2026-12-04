@@ -2,7 +2,7 @@
 
 This update expands standalone-emulator handoffs and improves permission prompts and native-library setup. Install the signed APK over your existing production copy to keep your GoldenAge library, settings and themes. RetroArch is optional.
 
-## Changes since build 24
+## What changed
 
 - **More emulator choices.** Adds WatermelonDS, SeedlessDS and the reviewed classic-system, arcade and console interfaces listed in the [emulator catalog](../EMULATORS.md). Each edition uses its own public launch interface and setup requirements.
 - **Keep the selected game correct.** Updates reviewed DuckStation, Play!, melonDS, Eden and Flycast handoffs, plus unpacked Wii U title-directory handling and the shared AetherSX2/NetherSX2 boot interface.
@@ -12,8 +12,6 @@ This update expands standalone-emulator handoffs and improves permission prompts
 - **Improve chooser and return controls.** Confirmation starts with Play visible after choosing from a long emulator list. Dual-screen return notices follow the game-details controller surface.
 
 A changed handoff protocol can require one confirmation of an existing emulator choice after upgrading. Open **Play with…**, verify the edition and scope, then confirm. Finish each emulator's own folder/BIOS setup first. Save and use its native Exit before switching games where its documented contract requires that.
-
-The [adapter history](build25.md) records the work introduced in build 25. The [versioned emulator results](../EMULATOR-VERSIONS.md) distinguish catalog availability, tested editions and outstanding hardware checks.
 
 ## Qualification
 
@@ -26,6 +24,6 @@ The production-signed APK was built from commit `94fa7fa748b50885a454be90f75e0d6
 
 The host gates recorded 3,644 test executions with zero failures and 32 environmental skips. All 64 affected Android instrumentation tests passed, including the held post-dispatch report, size-boundary import and failed/cancelled grant cleanup regressions. Debug/release assembly, lint, release-surface, source, secret, privacy and documentation checks passed.
 
-These build 26 hardware checks were on Thor. They do not repeat the full earlier adapter matrix, BBS load tests, other handheld tests or every game's compatibility. Controller checks used injected events. The prior signed build 25 checked 59 of 60 changed emulator/platform combinations and verified 46 selected-game/native-file deliveries paired with normal return. See the [versioned results](../EMULATOR-VERSIONS.md).
+Build 26 hardware qualification covered Thor and the editions listed above. Controller checks used injected events. Emulator gameplay depends on the emulator, game and device. The [qualified Android emulator list](../QUALIFIED-EMULATORS.md) consolidates recorded handoff and return results across the tested editions.
 
 Test files were separate copies. Temporary native entries and GoldenAge library links were removed after qualification. Original game folders, platform defaults and the tested emulator's existing game entries and working-directory setting were retained.

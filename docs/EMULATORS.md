@@ -1,6 +1,6 @@
 # Emulator setup and compatibility
 
-Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [release qualification](releases/build26.md#qualification) and [versioned results](EMULATOR-VERSIONS.md) describe the exact tested editions and hardware.
+Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build26.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions.
 
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
@@ -25,7 +25,7 @@ GoldenAge asks Android about the emulator's package and exact public game-launch
 not inspected. An empty ROM list inside the emulator does not make its Android installation disappear, although
 incomplete emulator setup can prevent a game or its saves from working after handoff.
 
-In build 24, **Play** opens the selection/recovery list when no usable emulator is found. **Refresh emulators** rereads
+**Play** opens the selection/recovery list when no usable emulator is found. **Refresh emulators** rereads
 current installations without launching a game. **Add installed emulator…** can register an additional app that
 declares Android file-opening support. It requires your explicit selection and does not save a default or launch a
 game. Refresh afterwards and select it in the normal chooser. Known special protocols are not replaced with this
@@ -95,7 +95,6 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 
 Build 26 registers the shared AetherSX2/NetherSX2 public boot interface. NetherSX2 v2.1-4248
 passed integrated cold and cached same-game launches and native Exit return on Thor after BIOS and game-folder setup.
-Signed build 25 selected-game handoff and native Exit return also passed on Thor.
 Other shared-package versions do not inherit that result. Some editions require opening the native emulator first
 to initialize it. Renamed packages that impersonate unrelated apps are not inferred from their displayed names.
 Installing RetroArch is not a workaround requirement for an unavailable standalone interface.
@@ -117,7 +116,7 @@ Installing RetroArch is not a workaround requirement for an unavailable standalo
 - **Cemu / Cidemu, unpacked Wii U games:** choose a folder containing the whole title, including `code`, `content`
   and `meta`, in GoldenAge and inside the emulator. Do not select only the `code` subfolder. Build 26
   adapter sends the title-directory document for a selected RPX/ELF code file; it refuses a parent outside the
-  selected source. Correct selected-title handoff and normal return were observed in the combined proof app on Thor.
+  selected source.
   Save and exit the native game before choosing another; an active-game switch is not qualified.
 - **Citra editions:** Citra Enhanced editions with a non-exported game activity cannot accept direct game launches
   from another app. Some Citra MMJ releases have also removed external launching. Changing a private activity to its
