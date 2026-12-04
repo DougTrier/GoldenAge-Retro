@@ -79,14 +79,31 @@ class EmulatorFormatsTest {
             "org.citra.citra_emu", "org.citra.citra_emu.canary", "io.github.lime3ds.android",
             "io.github.borked3ds.android", "io.github.mandarine3ds.mandarine",
             "me.magnum.melonds.nightly", "me.magnum.melonds.dev",
+            "me.magnum.melondualds", "com.seedlessds.app",
             "info.cemu.cemu", "info.cemu.cemu.debug", "dev.cidix.cidemu",
             "come.nanodata.armsx2", "come.nanodata.armsx2.debug", "com.virtualapplications.play",
             "org.dolphinemu.mmjr", "org.dolphinemu.mmjr3", "org.mm.jr", "org.mm.j",
             "org.dolphin.ishiirukadark", "com.explusalpha.Snes9xPlus", "com.explusalpha.NesEmu",
             "com.explusalpha.GbaEmu", "com.explusalpha.GbcEmu", "com.explusalpha.MdEmu",
             "com.explusalpha.A2600Emu", "com.explusalpha.MsxEmu", "com.explusalpha.NgpEmu",
-            "com.explusalpha.SaturnEmu", "com.explusalpha.NeoEmu"), standalone.map { it.packageName }.toSet())
-        assertEquals("one standalone route per package", standalone.size, standalone.map { it.packageName }.distinct().size)
+            "com.explusalpha.SaturnEmu", "com.explusalpha.NeoEmu",
+            "com.explusalpha.C64Emu", "com.explusalpha.LynxEmu", "com.explusalpha.SwanEmu",
+            "com.PceEmu", "com.fms.colem", "com.fms.fmsx",
+            "com.fms.speccy", "com.fms.ines", "com.fms.vgb", "com.androidemu.nes", "com.github.eka2l1",
+            "io.github.gopher64.gopher64", "com.seleuco.mame4d2024", "com.seleuco.mame4droid",
+            "com.dsmile.emulator", "com.rfandango.haku_x", "com.simongellis.vvb",
+            "com.sky.SkyEmu", "com.amigan.droidarcadia", "io.github.azaharplus.android",
+            "com.nesbox.tic", "com.fastemulator.gbafree", "com.fastemulator.gbcfree",
+            "it.dbtecno.pizzaboygba", "it.dbtecno.pizzaboy", "com.hydra.noods",
+            "com.RetroSoft.Hataroid", "org.devmiyax.yabasanshioro2", "xyz.aethersx2.android",
+            "com.emulator.box.aio", "com.explusalpha.Snes9x", "com.armsx3", "xendroid.compose",
+            "org.mupen64plusae.super64bit.free", "com.portableandroid.classicboyLite", "org.scummvm.scummvm",
+            "aenu.aps3e", "app.usp", "com.panda3ds.pandroid",
+            "ru.playsoftware.j2meloader", "ru.woesss.j2meloader", "com.antutu.ABenchMark",
+            "de.rainerhock.eightbitwonders"),
+            standalone.map { it.packageName }.toSet())
+        val choices = standalone.flatMap { route -> route.systems.map { system -> system to route.packageName } }
+        assertEquals("one standalone choice per package and platform", choices.size, choices.distinct().size)
         assertEquals("route IDs are unique", EmulatorRoutes.ALL.size, EmulatorRoutes.ALL.map { it.id }.distinct().size)
     }
 

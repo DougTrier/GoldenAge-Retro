@@ -111,6 +111,8 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="org.azahar_emu.azahar" />
         <package android:name="org.citra.emu" />
         <package android:name="me.magnum.melonds" />
+        <package android:name="me.magnum.melondualds" />
+        <package android:name="com.seedlessds.app" />
         <package android:name="org.vita3k.emulator" />
         <package android:name="org.devmiyax.yabasanshioro2.pro" />
         <package android:name="dev.eden.eden_emulator" />
@@ -170,6 +172,49 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="org.mupen64plusae.v3.fzurita.pro" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="org.ppsspp.ppsspplegacy" />
+        <!-- Additional reviewed public emulator interfaces; no private-data visibility. -->
+        <package android:name="app.usp" />
+        <package android:name="com.panda3ds.pandroid" />
+        <package android:name="ru.playsoftware.j2meloader" />
+        <package android:name="ru.woesss.j2meloader" />
+        <package android:name="com.antutu.ABenchMark" />
+        <package android:name="de.rainerhock.eightbitwonders" />
+        <package android:name="org.scummvm.scummvm" />
+        <package android:name="aenu.aps3e" />
+        <package android:name="com.explusalpha.Snes9x" />
+        <package android:name="com.armsx3" />
+        <package android:name="xendroid.compose" />
+        <package android:name="org.mupen64plusae.super64bit.free" />
+        <package android:name="com.portableandroid.classicboyLite" />
+        <package android:name="com.emulator.box.aio" />
+        <package android:name="com.explusalpha.C64Emu" />
+        <package android:name="com.explusalpha.LynxEmu" />
+        <package android:name="com.explusalpha.SwanEmu" />
+        <package android:name="com.PceEmu" />
+        <package android:name="com.fms.colem" />
+        <package android:name="com.fms.fmsx" />
+        <package android:name="com.fms.speccy" />
+        <package android:name="com.fms.ines" />
+        <package android:name="com.androidemu.nes" />
+        <package android:name="com.github.eka2l1" />
+        <package android:name="com.fms.vgb" />
+        <package android:name="io.github.gopher64.gopher64" />
+        <package android:name="com.seleuco.mame4d2024" />
+        <package android:name="com.seleuco.mame4droid" />
+        <package android:name="com.dsmile.emulator" />
+        <package android:name="com.rfandango.haku_x" />
+        <package android:name="com.simongellis.vvb" />
+        <package android:name="com.sky.SkyEmu" />
+        <package android:name="com.amigan.droidarcadia" />
+        <package android:name="io.github.azaharplus.android" />
+        <package android:name="com.nesbox.tic" />
+        <package android:name="com.fastemulator.gbafree" />
+        <package android:name="com.fastemulator.gbcfree" />
+        <package android:name="it.dbtecno.pizzaboygba" />
+        <package android:name="it.dbtecno.pizzaboy" />
+        <package android:name="com.hydra.noods" />
+        <package android:name="com.RetroSoft.Hataroid" />
+        <package android:name="org.devmiyax.yabasanshioro2" />
     </queries>
     <application
         android:allowBackup="false"
@@ -247,6 +292,9 @@ SPDX-License-Identifier: Apache-2.0
         <!-- Share Goldenage (IMP-32.17, baseline 1062): this app's own installed file, read-only, to the app the person
              picks in Android's share menu; not exported, reached only through a one-time read grant. -->
         <provider android:name=".share.AppPackageProvider" android:authorities="com.goldenageretro.launcher.apppackage"
+            android:exported="false" android:grantUriPermissions="true" />
+        <!-- Exact selected-game document only: read grants, ordinary final filename, no copies or file writes. -->
+        <provider android:name=".launch.NamedGameDocumentProvider" android:authorities="com.goldenageretro.launcher.launchdocument"
             android:exported="false" android:grantUriPermissions="true" />
         <!-- Network shares (IMP-31.05): registers the app's SMB client as the owned folders' share backend at process
              start; it answers nothing itself. -->

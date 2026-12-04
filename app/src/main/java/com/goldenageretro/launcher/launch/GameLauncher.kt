@@ -62,7 +62,11 @@ internal sealed interface LaunchOutcome {
     /** Another launch is already being sent; this press does nothing (INV-11 to INV-17). */
     data object Busy : LaunchOutcome
 
-    enum class Reason { NoEmulator, NotInLibrary, FolderUnavailable, EmulatorRefused, NeedsDeviceStorage, CoreMissing, CoreUnknown, Unavailable, UnsupportedFormat, TimedOut, FileMissing, Incomplete, GraphicsPaused, BiosMissing, Encrypted,
+    enum class Reason {
+        NoEmulator, NotInLibrary, FolderUnavailable, EmulatorRefused, NeedsDeviceStorage, NeedsTitleFolder,
+        NeedsPs3Folder, NeedsPandaLibrary, NeedsConvertedJava, NeedsEmulatorPackage, NeedsSymbianLaunchFile,
+        CoreMissing, CoreUnknown, Unavailable, UnsupportedFormat, TimedOut, FileMissing, Incomplete, NeedsNativeTarget,
+        GraphicsPaused, BiosMissing, Encrypted,
         /** The game's network share does not answer and no copy is kept (INV-830). */
         ShareAway }
 }
@@ -149,6 +153,13 @@ internal class GameLauncher(
     private val gameCodeOf: (Uri) -> String? = { GameCodes.read(context.contentResolver, it) },
     /** Where each launch's report is kept for seven days (IMP-32.20, INV-782); none by default, so tests are unchanged. */
     private val reports: LaunchReports? = null,
+    /** A small explicit native descriptor, read under the same deadline as other launch preparation. */
+    private val nativeTargetOf: (Uri) -> String? = { ScummVmTargets.read(context.contentResolver, it) },
+    /** Read-only native-library seams; production uses the current grants and complete file bytes. */
+    private val convertedJavaOf: suspend (String, String, Uri) -> ConvertedJavaGames.Target? = { pkg, identity, uri ->
+        ConvertedJavaGames.resolve(context, pkg, identity, uri) },
+    private val convertedJavaCurrent: suspend (ConvertedJavaGames.Target) -> Boolean = {
+        ConvertedJavaGames.matches(context, it) },
 ) {
     private val preferences = launches.preferences()
     private suspend fun resolve(command: LaunchChoiceCommand): LaunchChoiceResult =
@@ -324,7 +335,8 @@ internal class GameLauncher(
                 if (proof?.fingerprint == option.fingerprint && current == source &&
                     (if (trial) readTrialPreferences else readPreferences)(target.gameId, system) == choices.preferences &&
                     (confirmation == null || resolve(confirmation.command) == confirmation.saved) &&
-                    (canonicalCurrent == null || canonicalCurrent())) proof else null
+                    (canonicalCurrent == null || canonicalCurrent()) &&
+                    (checked.convertedJava == null || convertedJavaCurrent(checked.convertedJava))) proof else null
             }
             if (dispatchProof == null) {
                 closePrepared(ticket, prepared, UNAVAILABLE)
@@ -557,9 +569,43 @@ internal class GameLauncher(
         } else null
         val version = installedVersion(route.packageName)
             ?: return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.NoEmulator))
+        val nativeTarget = if (route.handoff == Handoff.ScummVmTarget) {
+            bounded(deadline) { nativeTargetOf(document) }
+                ?: return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.NeedsNativeTarget, name))
+        } else if (route.handoff == Handoff.PandaLibraryTarget) {
+            val library = bounded(deadline) { PandaLibrary.read(context, inspected.identity) }
+            if (library?.digest != inspected.mappingDigest) {
+                return stop(LaunchOutcome.NeedsChoice(bounded(deadline) { currentChoices(target, trial) }))
+            }
+            library?.target(document)
+                ?: return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.NeedsPandaLibrary, name))
+        } else null
+        val convertedJava = if (route.handoff == Handoff.ConvertedJavaDirectory) {
+            val selected = bounded(deadline) { convertedJavaOf(route.packageName, inspected.identity, document) }
+                ?: return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.NeedsConvertedJava, name))
+            if (selected.indexDigest != inspected.mappingDigest) {
+                return stop(LaunchOutcome.NeedsChoice(bounded(deadline) { currentChoices(target, trial) }))
+            }
+            selected
+        } else null
+        val namedDocument = if ((route.handoff as? Handoff.ViewData)?.namedDocument == true) {
+            NamedGameDocuments.wrap(context.packageName, document)
+        } else null
         val intent = EmulatorRoutes.intent(route, handTree, handDocument, document, inspected.corePath, storeId, gameCode,
-            retroArchDocument = RetroArchVersion.playDocumentLaunch(version))
-            ?: return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.NeedsDeviceStorage, name))
+            retroArchDocument = RetroArchVersion.playDocumentLaunch(version), nativeTarget = nativeTarget,
+            namedDocument = namedDocument, convertedJava = convertedJava, nativeGameName = ready.title)
+            ?: return stop(LaunchOutcome.Refused(
+                when {
+                    (route.handoff as? Handoff.ViewData)?.titleDirectory == true ->
+                        LaunchOutcome.Reason.NeedsTitleFolder
+                    (route.handoff as? Handoff.ExtraLink)?.ps3Directory == true -> LaunchOutcome.Reason.NeedsPs3Folder
+                    route.id == "eka2l1.file" -> LaunchOutcome.Reason.NeedsSymbianLaunchFile
+                    (route.handoff as? Handoff.ViewData)?.requiredExtension != null ->
+                        LaunchOutcome.Reason.NeedsEmulatorPackage
+                    route.handoff == Handoff.ScummVmTarget -> LaunchOutcome.Reason.NeedsNativeTarget
+                    route.handoff == Handoff.ConvertedJavaDirectory -> LaunchOutcome.Reason.NeedsConvertedJava
+                    else -> LaunchOutcome.Reason.NeedsDeviceStorage
+                }, name))
         trace.sent = LaunchReports.sentSummary(intent)
         trace.version = version
         // A known graphics problem for this exact GPU, emulator version and route pauses before anything is prepared.
@@ -577,7 +623,7 @@ internal class GameLauncher(
             }
         }
         return LaunchPreparation.Ready(system, source, ready, choices, option, option.fingerprint, route, name, version,
-            intent, copy, awayCopy != null)
+            intent, copy, awayCopy != null, convertedJava)
     }
 
     /**
@@ -812,7 +858,8 @@ internal class GameLauncher(
     /** Current identity and actual core bytes, read only on the IO lane; no metadata-only proof reuse. */
     private suspend fun routeFingerprint(route: EmulatorRoute): String? = inspectRoute(route).proof?.fingerprint
 
-    private data class RouteProof(val identity: String, val fingerprint: String, val corePath: String?)
+    private data class RouteProof(val identity: String, val fingerprint: String, val corePath: String?,
+        val mappingDigest: String? = null)
     private data class RouteInspection(val proof: RouteProof?, val core: CorePresence? = null)
 
     /** No available route from a catalog/package alone. Core Unknown and Missing remain separate UI facts. */
@@ -828,9 +875,14 @@ internal class GameLauncher(
         if (installationIdentity(route.packageName) != identity || !entryPointAvailable(route)) {
             return RouteInspection(null, if (core != null) CorePresence.Unknown else null)
         }
-        val fingerprint = fingerprint(route, identity, verified) ?: return RouteInspection(null,
+        val mapping = when (route.handoff) {
+            Handoff.PandaLibraryTarget -> PandaLibrary.read(context, identity)?.digest
+            Handoff.ConvertedJavaDirectory -> ConvertedJavaGames.read(context, route.packageName, identity)?.digest
+            else -> null
+        }
+        val fingerprint = fingerprint(route, identity, verified, mapping) ?: return RouteInspection(null,
             if (core != null) CorePresence.Unknown else null)
-        return RouteInspection(RouteProof(identity, fingerprint, verified?.path), core)
+        return RouteInspection(RouteProof(identity, fingerprint, verified?.path, mapping), core)
     }
 
     /** The selected locator must name this package and this exact installed core, never a downloaded/shared binary. */
@@ -842,24 +894,42 @@ internal class GameLauncher(
 
     /** Cheap public installation fence on Main. Full actual core reading stays immediately before it on IO. */
     private fun matchesInstallation(route: EmulatorRoute, proof: RouteProof): Boolean =
-        entryPointAvailable(route) && installationIdentity(route.packageName) == proof.identity
+        entryPointAvailable(route) && installationIdentity(route.packageName) == proof.identity &&
+            (when (route.handoff) {
+                Handoff.PandaLibraryTarget -> PandaLibrary.currentDigest(context) == proof.mappingDigest
+                Handoff.ConvertedJavaDirectory ->
+                    ConvertedJavaGames.currentDigest(context, route.packageName) == proof.mappingDigest
+                else -> true
+            })
 
-    private fun fingerprint(route: EmulatorRoute, identity: String, core: CorePresence.Verified?): String? {
+    private fun fingerprint(route: EmulatorRoute, identity: String, core: CorePresence.Verified?,
+        mappingDigest: String? = null): String? {
         val fields = listOf("GoldenageRetro/launch-installation/v1", identity, route.id, route.packageName,
             route.activity) + route.systems.sorted() + when (val handoff = route.handoff) {
             // "bare" is appended only for a bare-path route, so every other route's fingerprint is unchanged. A fresh task
             // (INV-738) is left out: it changes how Android starts the emulator, not which app or file gets the game, so a
             // player's remembered Azahar choice still holds.
             is Handoff.ViewData -> listOf("view", handoff.mimeType, handoff.path.toString()) +
-                (if (handoff.bare) listOf("bare") else emptyList())
+                (if (handoff.bare) listOf("bare") else emptyList()) +
+                (if (handoff.action != Intent.ACTION_VIEW) listOf("file-action", handoff.action) else emptyList()) +
+                (if (handoff.clipData) listOf("read-attachment") else emptyList()) +
+                (if (handoff.titleDirectory) listOf("wii-u-title-directory") else emptyList()) +
+                (if (handoff.namedDocument) listOf("named-document/v1") else emptyList()) +
+                (handoff.requiredExtension?.let { listOf("native-package-extension/v1", it) } ?: emptyList())
             // "clear-task" is appended only for a route that clears its task, so every earlier route's is unchanged.
             is Handoff.ExtraLink -> listOf("extra", handoff.action, handoff.extra, handoff.category ?: "",
                 handoff.path.toString()) + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) } +
-                (if (handoff.clearTask) listOf("clear-task") else emptyList())
+                (if (handoff.clearTask) listOf("clear-task") else emptyList()) +
+                (if (handoff.integers.isEmpty()) emptyList() else listOf("integer-extras") +
+                    handoff.integers.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }) +
+                (if (handoff.ps3Directory) listOf("ps3-title-directory") else emptyList())
             is Handoff.StoreId -> listOf("store", handoff.action, handoff.idExtra, handoff.asInt.toString(),
                 handoff.sourceExtra ?: "") + handoff.sources.toSortedMap().flatMap { listOf(it.key, it.value) } +
                 handoff.alsoIn + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }
             is Handoff.TitleId -> listOf("title", handoff.extra)
+            Handoff.ScummVmTarget -> listOf("scummvm-target-file/v1")
+            Handoff.PandaLibraryTarget -> listOf("panda-native-library/v1", mappingDigest ?: "unconfigured")
+            Handoff.ConvertedJavaDirectory -> listOf("java-converted-directory/v1", mappingDigest ?: "unconfigured")
             is Handoff.RetroArchCore -> listOf("retroarch/core-presence/v2", handoff.core, core?.path ?: return null,
                 core.sha256)
         }
@@ -1133,5 +1203,7 @@ private sealed interface LaunchPreparation {
         /** The kept copy sent in the original's place, or null for the original's own document. */
         val keptCopy: Pair<String, String>? = null,
         /** Whether the kept copy was needed because the original is away (so no original can stand in). */
-        val copyNeeded: Boolean = false) : LaunchPreparation
+        val copyNeeded: Boolean = false,
+        /** Exact original/native byte match, revalidated before final dispatch. */
+        val convertedJava: ConvertedJavaGames.Target? = null) : LaunchPreparation
 }

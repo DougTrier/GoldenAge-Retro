@@ -38,7 +38,7 @@ internal object StandaloneEditions {
         Handoff.ExtraLink("$pkg.LAUNCH_ROM", "uri", clearTask = true), ds)
 
     private fun cemu(id: String, pkg: String) = EmulatorRoute(id, pkg, "info.cemu.cemu.emulation.EmulationActivity",
-        setOf("wii-u"), Handoff.ViewData(clearTask = true), cemu)
+        setOf("wii-u"), Handoff.ViewData(clearTask = true, clipData = true, titleDirectory = true), cemu)
 
     private fun dolphin(id: String, pkg: String, path: Boolean) = EmulatorRoute(id, pkg,
         "org.dolphinemu.dolphinemu.ui.main.MainActivity", setOf("gamecube", "wii"),
@@ -68,6 +68,14 @@ internal object StandaloneEditions {
             "io.github.mandarine3ds.mandarine.activities.EmulationActivity"),
         melon("melonds-nightly.launch", "me.magnum.melonds.nightly"),
         melon("melonds-dual.launch", "me.magnum.melonds.dev"),
+        // Its singleTask activity resumes the same ROM and confirms a different one in onNewIntent.
+        // Clearing its task bypasses that handler and failed a warm second-ROM load on Thor with 0.8.0.
+        EmulatorRoute("watermelonds.launch", "me.magnum.melondualds",
+            "me.magnum.melonds.ui.emulator.EmulatorActivity", setOf("nintendo-ds"),
+            Handoff.ExtraLink("me.magnum.melondualds.LAUNCH_ROM", "uri"), ds),
+        EmulatorRoute("seedlessds.view", "com.seedlessds.app", "com.seedlessds.app.emu.EmulatorActivity",
+            setOf("nintendo-ds"), Handoff.ViewData(clearTask = true),
+            RouteFormats(setOf("nds", "srl", "dsi", "ids", "zip", "7z", "rar"))),
         cemu("cemu.view", "info.cemu.cemu"),
         cemu("cemu-debug.view", "info.cemu.cemu.debug"),
         cemu("cidemu.view", "dev.cidix.cidemu"),
@@ -77,7 +85,8 @@ internal object StandaloneEditions {
             "kr.co.iefriends.pcsx2.activities.MainActivity",
             setOf("playstation-2"), Handoff.ViewData(clearTask = true), ps2),
         EmulatorRoute("play-ps2.view", "com.virtualapplications.play", "com.virtualapplications.play.MainActivity",
-            setOf("playstation-2"), formats = RouteFormats(setOf("iso", "bin", "cso", "isz", "elf"))),
+            setOf("playstation-2"), Handoff.ViewData(clearTask = true),
+            formats = RouteFormats(setOf("iso", "bin", "cso", "isz", "elf", "chd"))),
         dolphin("dolphin-mmjr.view", "org.dolphinemu.mmjr", path = false),
         dolphin("dolphin-mmjr3.view", "org.dolphinemu.mmjr3", path = false),
         dolphin("dolphin-mmjr2.view", "org.mm.jr", path = true),

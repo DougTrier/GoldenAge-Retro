@@ -9,6 +9,8 @@
 
 package com.goldenageretro.launcher.apps
 
+import com.goldenageretro.launcher.launch.BorrowedEmulatorPackages
+import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.storage.BoundedRead
 import com.goldenageretro.launcher.storage.ListEdit
 import com.goldenageretro.launcher.storage.StoredList
@@ -195,14 +197,18 @@ internal object AndroidGameList {
     }
 
     /** Goldenage's own route packages and the bundled emulator list (assets/emulator-packages.txt, baseline 615). */
-    internal fun emulatorPackages(context: Context): Set<String> = emulatorList ?: run {
-        val bundled = try {
-            context.assets.open(EMULATOR_LIST).bufferedReader().useLines { lines ->
-                lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
-            }
-        } catch (_: IOException) { emptySet() }
-        val routes = com.goldenageretro.launcher.launch.EmulatorRoutes.ALL.map { it.packageName }
-        (bundled + routes).also { emulatorList = it }
+    internal fun emulatorPackages(context: Context,
+        borrowed: () -> Boolean = { BorrowedEmulatorPackages.installed(context) }): Set<String> {
+        val ordinary = emulatorList ?: run {
+            val bundled = try {
+                context.assets.open(EMULATOR_LIST).bufferedReader().useLines { lines ->
+                    lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+                }
+            } catch (_: IOException) { emptySet() }
+            val routes = EmulatorRoutes.ALL.map { it.packageName }
+            (bundled + routes).filterNot(BorrowedEmulatorPackages::conditional).toSet().also { emulatorList = it }
+        }
+        return if (borrowed()) ordinary + BorrowedEmulatorPackages.PACKAGE else ordinary
     }
 
     private const val EMULATOR_LIST = "emulator-packages.txt"

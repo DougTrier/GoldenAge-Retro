@@ -29,7 +29,7 @@ class EmulatorEligibility784Test {
             InstrumentationRegistry.getInstrumentation().targetContext.packageName)
     }
 
-    @Test fun ignoredWarmRouteIsNotReleaseEligible() {
+    @Test fun correctedFlycastCandidateWaitsForIntegratedQualification() {
         assertTrue(EmulatorRoutes.ALL.any { it.id == "flycast.view" })
         assertFalse(EmulatorRoutes.RELEASE_ROUTES.any { it.id == "flycast.view" })
     }
@@ -49,7 +49,7 @@ class EmulatorEligibility784Test {
         assertEquals(positions.sorted(), positions)
     }
 
-    @Test fun debugKeepsOriginalBarePathContractWithoutTaskReset() {
+    @Test fun debugUsesReviewedDocumentContractWithTaskReset() {
         assertTrue(EmulatorRoutes.offered().any { it.id == "flycast.view" })
         val route = EmulatorRoutes.offered().single { it.id == "flycast.view" }
         val intent = checkNotNull(EmulatorRoutes.intent(route,
@@ -58,8 +58,9 @@ class EmulatorEligibility784Test {
         assertEquals("com.flycast.emulator", intent.component?.packageName)
         assertEquals("com.flycast.emulator.MainActivity", intent.component?.className)
         assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("/storage/emulated/0/Download/Route784.chd", intent.dataString)
-        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
-        assertNull(intent.clipData)
+        assertEquals("content://example.invalid/game", intent.dataString)
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP, intent.flags)
+        assertEquals(intent.data, intent.clipData?.getItemAt(0)?.uri)
     }
 }

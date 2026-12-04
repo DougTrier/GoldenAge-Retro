@@ -15,6 +15,25 @@ import org.junit.Test
 
 /** Missing standalone editions must not be mistaken for a requirement to install RetroArch. */
 class StandaloneCoverageTest {
+    @Test fun watermelonAndSeedlessAreDiscoverableAsStandaloneDsEmulators() {
+        val routes = EmulatorRoutes.forSystem("nintendo-ds")
+        val watermelon = routes.singleOrNull { it.packageName == "me.magnum.melondualds" }
+        val seedless = routes.singleOrNull { it.packageName == "com.seedlessds.app" }
+        assertTrue("WatermelonDS must be discoverable without a RetroArch core", watermelon != null)
+        assertTrue("SeedlessDS must be discoverable without a RetroArch core", seedless != null)
+        requireNotNull(watermelon)
+        requireNotNull(seedless)
+        assertEquals("me.magnum.melonds.ui.emulator.EmulatorActivity", watermelon.activity)
+        assertEquals(Handoff.ExtraLink("me.magnum.melondualds.LAUNCH_ROM", "uri"),
+            watermelon.handoff)
+        assertEquals("com.seedlessds.app.emu.EmulatorActivity", seedless.activity)
+        assertEquals(Handoff.ViewData(clearTask = true), seedless.handoff)
+        assertEquals(setOf("nintendo-ds"), watermelon.systems)
+        assertEquals(setOf("nintendo-ds"), seedless.systems)
+        assertEquals(FormatAnswer.Supported, watermelon.formats.answer("nds"))
+        assertEquals(FormatAnswer.Supported, seedless.formats.answer("nds"))
+    }
+
     @Test fun joey64HasItsOwnContentUriContract() {
         val routes = EmulatorRoutes.forSystem("nintendo-64")
         val joey = routes.singleOrNull { it.packageName == "com.joeysretro.joey64" }

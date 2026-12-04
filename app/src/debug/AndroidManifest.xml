@@ -10,6 +10,8 @@ SPDX-License-Identifier: Apache-2.0
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Exact codeless metadata885 subjects; no broad visibility or release permission. -->
     <queries>
+        <!-- Permissionless cross-UID named-document fixture; absent from the release manifest. -->
+        <package android:name="com.untrusted.probe" />
         <package android:name="com.goldenageretro.launcher.proof.metadata885.single" />
         <package android:name="com.goldenageretro.launcher.proof.metadata885.multiple" />
     </queries>
@@ -25,6 +27,10 @@ SPDX-License-Identifier: Apache-2.0
             android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="${applicationId}.clipprobe782"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Selected-game bridge: the same isolated debug authority pattern as the other private providers. -->
+        <provider android:name="com.goldenageretro.launcher.launch.NamedGameDocumentProvider"
+            android:authorities="${applicationId}.launchdocument" android:exported="false"
+            android:grantUriPermissions="true" tools:replace="android:authorities" />
         <provider android:name="com.goldenageretro.persistence.OwnedGameDocumentsProvider"
             android:authorities="${applicationId}.ownedfolders" android:exported="false"
             android:grantUriPermissions="true" tools:replace="android:authorities" />

@@ -3,6 +3,7 @@
 # https://gitlab.com/es-de/emulationstation-de/-/raw/master/resources/systems/android/es_find_rules.xml
 # (ES-DE is MIT-licensed; only the package names are used). Left out: packages some builds borrow from real games
 # or benchmarks (com.miHoYo.*, com.tencent.*, com.antutu.*, com.ludashi.*).
+# Additional author packages were identified by exact APK manifests during local handoff qualification.
 Ali.Xanite
 Ali.Xanite.green
 aenu.aps3e
@@ -10,7 +11,9 @@ aenu.aps3e.premium
 aenu.ax360e
 aenu.ax360e.free
 app.gamenative
+app.usp
 com.PceEmu
+com.RetroSoft.Hataroid
 com.amigan.droidarcadia
 com.androidemu.nes
 com.armsx2
@@ -21,6 +24,7 @@ com.bachatas4.android.github
 com.cmodded.winlator
 com.dsemu.drastic
 com.dsmile.emulator
+com.emulator.box.aio
 com.emulator.fpse
 com.emulator.fpse64
 com.epsxe.ePSXe
@@ -35,19 +39,24 @@ com.explusalpha.NeoEmu
 com.explusalpha.NesEmu
 com.explusalpha.NgpEmu
 com.explusalpha.SaturnEmu
+com.explusalpha.Snes9x
 com.explusalpha.Snes9xPlus
 com.explusalpha.SwanEmu
 com.fastemulator.gba
+com.fastemulator.gbafree
 com.fastemulator.gbc
+com.fastemulator.gbcfree
 com.flycast.emulator
 com.fms.colem
 com.fms.colem.deluxe
 com.fms.fmsx
 com.fms.fmsx.deluxe
+com.fms.ines
 com.fms.ines.free
 com.fms.mg
 com.fms.speccy
 com.fms.speccy.deluxe
+com.fms.vgb
 com.github.eka2l1
 com.github.stenzek.duckstation
 com.hydra.noods
@@ -57,8 +66,10 @@ com.izzy2lost.super3
 com.izzy2lost.x1box
 com.karin.idTech4Amm
 com.nanodata.armsx
+com.nesbox.tic
 com.panda3ds.pandroid
 com.pixelrespawn.linkboy
+com.portableandroid.classicboyLite
 com.retroarch
 com.retroarch.aarch64
 com.retroarch.ra32
@@ -87,6 +98,7 @@ gamehub.lite
 info.cemu.Cemu
 info.cemu.cemu
 io.github.azaharplus.android
+io.github.gopher64.gopher64
 io.github.lime3ds.android
 io.github.mandarine3ds.mandarine
 io.recompiled.redream
@@ -112,6 +124,7 @@ org.dolphinemu.mmjr
 org.force9.starboard
 org.kenjinx.android
 org.mm.jr
+org.mupen64plusae.super64bit.free
 org.mupen64plusae.v3.alpha
 org.mupen64plusae.v3.fzurita
 org.mupen64plusae.v3.fzurita.amazon
@@ -136,3 +149,6 @@ xendroid.compose
 xyz.aethersx2.android
 xyz.aethersx2.cturnip
 xyz.aethersx2.tturnip
+
+# Reviewed native .8bw importer; Run emulation confirmation remains native.
+de.rainerhock.eightbitwonders

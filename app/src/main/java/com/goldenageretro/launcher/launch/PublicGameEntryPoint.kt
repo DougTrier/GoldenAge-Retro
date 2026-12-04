@@ -36,7 +36,11 @@ internal object PublicGameEntryPoint {
     fun resolve(route: EmulatorRoute, usable: (EmulatorRoute) -> Boolean,
         handlers: () -> List<Pair<String, String>>): EmulatorRoute {
         val handoff = route.handoff
-        if (handoff !is Handoff.ViewData || handoff.path || usable(route)) return route
+        if (handoff !is Handoff.ViewData || handoff.path || handoff.titleDirectory || handoff.namedDocument ||
+            handoff.requiredExtension != null ||
+            handoff.action != Intent.ACTION_VIEW || usable(route)) {
+            return route
+        }
         val candidates = try { handlers() } catch (unreadable: RuntimeException) { return route }
         val eligible = candidates.filter { it.first == route.packageName }
             .distinct().map { route.copy(activity = it.second) }.filter(usable)

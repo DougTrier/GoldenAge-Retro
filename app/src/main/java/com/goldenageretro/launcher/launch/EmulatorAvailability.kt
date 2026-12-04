@@ -28,7 +28,7 @@ import android.os.Build
  */
 internal class EmulatorAvailability(private val context: Context) {
     fun entryPoint(route: EmulatorRoute): Boolean = try {
-        usable(route, facts(route))
+        BorrowedEmulatorPackages.allows(context, route) && usable(route, facts(route))
     } catch (missing: PackageManager.NameNotFoundException) {
         false
     } catch (unreadable: RuntimeException) {

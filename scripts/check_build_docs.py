@@ -7,9 +7,11 @@
 
 """Check declared source/download versions and About wiring without requiring network access.
 
-This checks named version claims, links and digests. It is not a factual review of all prose or proof of deployment.
+This checks named version claims, links, digests, additional-route table coverage and version-record coverage.
+It is not a factual review of all prose, verification of native test results or proof of deployment.
 """
 from pathlib import Path
+from collections import Counter
 import re
 
 
@@ -57,6 +59,45 @@ def check(root: Path) -> list[str]:
     release_hashes = re.findall(r'APK digest \| `([0-9a-f]{64})`', release)
     if len(readme_hashes) != 1 or readme_hashes != release_hashes:
         errors.append("published APK digests disagree")
+    # Additional reviewed editions use literal IDs/packages. Count rows as well as packages: a multi-platform app
+    # can have different public activities, and a blank line must not silently split the rendered contract table.
+    additions = root / "app/src/main/java/com/goldenageretro/launcher/launch/AdditionalStandaloneEditions.kt"
+    if additions.is_file():
+        declared = re.findall(r'(?:view|imagine|fms|pizza|EmulatorRoute)\(\s*"[^"\n]+"\s*,\s*"([^"\n]+)"',
+                              additions.read_text(encoding="utf-8"))
+        contracts = read("docs/EMULATOR-HANDOFFS.md")
+        header = "| Edition | Package | Selected-game interface | Prerequisite or boundary |"
+        lines = contracts.splitlines()
+        if lines.count(header) != 1:
+            errors.append("emulator handoffs: missing unique contract table")
+        else:
+            rows = []
+            for line in lines[lines.index(header) + 2:]:
+                if not line.startswith("|"):
+                    break
+                match = re.match(r'^\|[^|]+\|\s*`([^`]+)`\s*\|[^|]+\|[^|]+\|$', line)
+                if not match:
+                    errors.append("emulator handoffs: malformed contract row")
+                else:
+                    rows.append(match[1])
+            if not declared or Counter(declared) != Counter(rows):
+                errors.append("emulator handoffs: contract table does not cover every additional route exactly once")
+        version_lines = read("docs/EMULATOR-VERSIONS.md").splitlines()
+        version_header = "| Edition | Package | Recorded version | Evidence scope |"
+        if version_lines.count(version_header) != 1:
+            errors.append("emulator versions: missing unique additional-edition table")
+        else:
+            recorded = set()
+            for line in version_lines[version_lines.index(version_header) + 2:]:
+                if not line.startswith("|"):
+                    break
+                match = re.match(r'^\|[^|]+\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|[^|]+\|$', line)
+                if not match or not match[2].strip():
+                    errors.append("emulator versions: malformed or empty version record")
+                else:
+                    recorded.add(match[1])
+            for package in sorted(set(declared) - recorded):
+                errors.append(f"emulator versions: missing versioned record for {package}")
     return errors
 
 
@@ -65,5 +106,5 @@ if __name__ == "__main__":
     for finding in findings:
         print(f"FAIL build documentation: {finding}")
     if not findings:
-        print("PASS build documentation: source, About wiring and published download claims agree")
+        print("PASS build documentation: source, About wiring, download, handoff table and version records agree")
     raise SystemExit(bool(findings))

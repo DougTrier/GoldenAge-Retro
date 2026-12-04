@@ -118,19 +118,18 @@ class EmulatorRoutesTest {
             "content://com.example.cloud/tree/x", "primary:Roms/a.n64", document))
     }
 
-    /**
-     * Flycast 2.7 opens its data text as a file name: the bare device path, spaces and brackets as they are, to its own
-     * game screen (Thor, 2026-10-16, baseline 683). Forced red: a file:// link, or the old com.reicast screen.
-     */
-    @Test fun flycastIsGivenTheBareDevicePath() {
+    /** The current public document interface accepts the selected URI and replaces a stale game activity. */
+    @Test fun flycastReceivesTheSelectedDocumentAndReadGrant() {
         val intent = EmulatorRoutes.intent(route("flycast.view"), tree, "1234-ABCD:Roms/Dreamcast/AeroWings (USA).chd",
             document)!!
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("com.flycast.emulator.MainActivity", intent.component?.className)
-        assertEquals("/storage/1234-ABCD/Roms/Dreamcast/AeroWings (USA).chd", intent.dataString)
-        assertNull("no scheme", intent.data?.scheme)
-        assertNull("an off-device game cannot be given to it", EmulatorRoutes.intent(route("flycast.view"),
-            "content://com.example.cloud/tree/x", "primary:Roms/a.chd", document))
+        assertEquals(document, intent.data)
+        assertEquals(document, intent.clipData?.getItemAt(0)?.uri)
+        assertTrue(intent.granted())
+        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK != 0)
+        assertEquals(document, EmulatorRoutes.intent(route("flycast.view"),
+            "content://com.example.cloud/tree/x", "primary:Roms/a.chd", document)?.data)
     }
 
     /**
@@ -145,11 +144,11 @@ class EmulatorRoutesTest {
         assertEquals(document, azahar.data)
         assertTrue(azahar.granted())
         assertEquals(fresh, azahar.flags and fresh)
-        // melonDS too (INV-753; the Thor, 2026-11-03: Play on Advance Wars reopened this morning's Agatha Christie).
+        // Current melonDS handles the second request in its retained activity with a native confirmation.
         val melon = EmulatorRoutes.intent(any("melonds.launch"), tree, documentId, document)!!
         assertEquals("me.magnum.melonds.LAUNCH_ROM", melon.action)
-        assertEquals(fresh, melon.flags and fresh)
-        for (id in listOf("eden.view", "x1box.view", "ppsspp.view", "flycast.view")) {
+        assertEquals(0, melon.flags and fresh)
+        for (id in listOf("eden.view", "x1box.view", "ppsspp.view")) {
             val other = EmulatorRoutes.intent(any(id), "content://com.android.externalstorage.documents/tree/primary%3ARoms",
                 "primary:Roms/Game.chd", document)!!
             assertEquals(id, 0, other.flags and fresh)
@@ -208,7 +207,7 @@ class EmulatorRoutesTest {
                 DocumentsContract.buildDocumentUriUsingTree(primary.toUri(), doc), core))
         }
         assertEquals("$primaryRoot/Roms/N64/Test.n64", request("mupen64plusae.view", "N64/Test.n64").data?.path)
-        assertEquals("$primaryRoot/Roms/Dreamcast/Test.chd", request("flycast.view", "Dreamcast/Test.chd").dataString)
+        assertEquals("$primaryRoot/Roms/Gameboy/Test.gba", request("myboy-free.view", "Gameboy/Test.gba").dataString)
         assertEquals("$primaryRoot/Roms/Gamecube/Test.iso",
             request("dolphin.autostart", "Gamecube/Test.iso").getStringExtra("AutoStartFile"))
         val retro = request("retroarch.aarch64.super-nintendo", "SNES/Test.sfc", snesCore)
@@ -222,13 +221,14 @@ class EmulatorRoutesTest {
      * The original routes keep their order ahead of everything added later; the PCSX ReARMed alternatives follow them
      * (baseline 280). The order presents choices; it never makes one.
      */
-    @Test fun standaloneEmulatorsComeBeforeRetroArch() {
+    @Test fun originalRouteOrderSurvivesAndNewPlatformChoicesAppend() {
         val playstation = EmulatorRoutes.forSystem("playstation").map { it.id }
         assertEquals(listOf("duckstation.boot", "retroarch.aarch64.playstation", "retroarch.ra32.playstation"),
             playstation.take(3))
         assertEquals(listOf("duckstation.boot", "retroarch.aarch64.playstation", "retroarch.ra32.playstation",
-            "retroarch.aarch64.playstation.pcsx_rearmed", "retroarch.ra32.playstation.pcsx_rearmed"), playstation)
-        assertEquals("a system with no standalone emulator starts with RetroArch", "retroarch.aarch64.nes",
+            "retroarch.aarch64.playstation.pcsx_rearmed", "retroarch.ra32.playstation.pcsx_rearmed", "emubox.psx"),
+            playstation)
+        assertEquals("the original NES record keeps its order", "retroarch.aarch64.nes",
             EmulatorRoutes.forSystem("nes").first().id)
     }
 

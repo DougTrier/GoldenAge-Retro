@@ -296,9 +296,9 @@ class UntrustedCallerTest {
     }
 
     /**
-     * The two providers the merged manifest carries are not exported: the owned-folders browser
-     * (whose per-file grants go only to the emulator a game is handed to) and androidx-startup's
-     * initializer. Resolution is not the question; access is. Query, open and call must each be
+     * These reviewed internal providers are not exported: owned game folders, the named-document bridge
+     * (whose per-file grants go only to the selected recipient) and androidx-startup's initializer.
+     * Resolution is not the question; access is. Query, open and call must each be
      * refused with a SecurityException. A null or a FileNotFoundException would mean the
      * authority is absent, which proves nothing about a guard, so it fails here.
      */
@@ -317,6 +317,44 @@ class UntrustedCallerTest {
                 context.contentResolver.call(uri, "probe", null, null)
             }
         }
+    }
+
+    /** The app-side fixture supplies an exact read grant; without it this still proves the negative boundary. */
+    @Test fun namedDocumentAccessMatchesOnlyAnExplicitGrant() {
+        val arguments = InstrumentationRegistry.getArguments()
+        val granted = arguments.getString("named_read_uri")
+        if (granted == null) {
+            val revoked = arguments.getString("named_revoked_uri")
+            val uri = Uri.parse(revoked ?: "content://$target.launchdocument/file/ungranted/First.tap")
+            assertThrows(SecurityException::class.java) { context.contentResolver.openInputStream(uri)?.close() }
+            assertThrows(SecurityException::class.java) {
+                context.contentResolver.query(uri, null, null, null, null)?.close()
+            }
+            if (revoked != null) InstrumentationRegistry.getInstrumentation().sendStatus(0,
+                android.os.Bundle().apply { putString("stream", "NAMED_READ_REVOKED\n") })
+            return
+        }
+        val uri = Uri.parse(granted)
+        assertEquals(target + ".launchdocument", uri.authority)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+        while (context.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED &&
+            android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(100)
+        val expected = requireNotNull(arguments.getString("named_expected_hex"))
+        val actual = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        assertEquals(expected, actual)
+        assertThrows(SecurityException::class.java) { context.contentResolver.openFileDescriptor(uri, "rw")?.close() }
+        for (key in listOf("named_sibling_uri", "named_original_uri")) {
+            val other = Uri.parse(requireNotNull(arguments.getString(key)))
+            assertThrows(SecurityException::class.java) { context.contentResolver.openInputStream(other)?.close() }
+            assertThrows(SecurityException::class.java) {
+                context.contentResolver.query(other, null, null, null, null)?.close()
+            }
+        }
+        assertThrows(SecurityException::class.java) { context.contentResolver.call(uri, "probe", null, null) }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0,
+            android.os.Bundle().apply { putString("stream", "NAMED_SINGLE_FILE_READ_CONFIRMED\n") })
     }
 
     /** Every service is internal: start, foreground start and bind are each refused outright. */
@@ -520,7 +558,7 @@ class UntrustedCallerTest {
             "androidx.profileinstaller.action.BENCHMARK_OPERATION"
         )
         val AUTHORITY_GUESSES = listOf("", ".provider", ".files", ".library", ".documents")
-        val INTERNAL_PROVIDERS = listOf(".ownedfolders", ".androidx-startup")
+        val INTERNAL_PROVIDERS = listOf(".ownedfolders", ".androidx-startup", ".launchdocument")
         const val COMPANION_ACTIVITY = "com.goldenageretro.launcher.CompanionActivity"
         /** Each internal service and one real action it accepts from its own notification. */
         val SERVICES = linkedMapOf(

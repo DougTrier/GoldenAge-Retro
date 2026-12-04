@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="launch_needs_title_folder">For %1$s, choose a game folder that contains the Wii U title’s code, content and meta folders. Give the emulator access to that same folder, then try again.</string>
+    <string name="note25_watermelon">WatermelonDS needs access to this game’s folder in its own ROM-folder settings. Save before confirming a game switch.</string>
+    <string name="note25_seedless">SeedlessDS needs this game’s folder added to its own readable ROM folders first.</string>
+    <string name="note25_wiiu">For unpacked Wii U games, grant the complete title folder in both apps, including code, content and meta. Save and exit the emulator before another game.</string>
+    <string name="note25_nether">Complete BIOS and game-folder setup inside AetherSX2 or NetherSX2 first. Some editions also need their library opened before an external launch.</string>
+    <string name="note25_classicboy">ClassicBoy asks you to choose NES/FDS after handoff. Save and exit its current game first. Other ClassicBoy cores are not covered by this launch option.</string>
+    <string name="note25_native_exit">Save and exit the current game through this emulator before choosing another game.</string>
+    <string name="note25_scummvm">Add the game in ScummVM first. Its .scummvm or .svm file must contain the exact configured target ID, not the game-data path.</string>
+    <string name="launch_needs_native_target">Add this game inside ScummVM first, then use a .scummvm or .svm text file containing its exact configured target ID.</string>
+    <string name="launch_needs_ps3_folder">Choose the complete unpacked PS3 game folder in GoldenAge and select its EBOOT.BIN boot file. Give the emulator access to that same game folder first.</string>
+    <string name="note25_aps3e">aPS3e needs firmware and access to the complete unpacked PS3 title. Select EBOOT.BIN inside its USRDIR folder. A PKG installer or an ISO is not this launch option.</string>
+    <string name="note25_panda">Add your games in Panda3DS first, then import its app.GameUtils.json once from this platform’s Library menu. Save and exit the native game before choosing another. Reimport after changing its library or emulator installation.</string>
+    <string name="launch_needs_panda_library">Open this platform’s Library menu and import Panda3DS’s app.GameUtils.json. The selected file must be in that native library. RetroArch is optional.</string>
+    <string name="panda_library_title">Panda3DS library</string>
+    <string name="panda_library_help">After adding your games inside Panda3DS, choose its app.GameUtils.json from the Android file picker. This links the whole library by exact game file; no separate shortcuts are needed.</string>
+    <string name="panda_library_import">Import Panda3DS library</string>
+    <string name="panda_library_forget">Forget imported library</string>
+    <plurals name="panda_library_saved">
+        <item quantity="one">Linked %1$d game. Existing launch choices may need confirmation again.</item>
+        <item quantity="other">Linked %1$d games. Existing launch choices may need confirmation again.</item>
+    </plurals>
+    <string name="panda_library_failed">Could not link this library. Open Panda3DS once, check that this is its app.GameUtils.json, then try again. Unsupported paths or duplicate game mappings cannot be imported.</string>
+    <string name="panda_library_forgotten">Imported library removed. Panda3DS games and settings were kept.</string>
+    <string name="panda_library_busy">Reading Panda3DS library…</string>
+    <string name="panda_library_forget_failed">Could not remove the imported library. Try again.</string>
+    <string name="note25_converted_java">Import and run your JARs in this emulator first. In GoldenAge’s Java ME platform menu, link that emulator’s shared converted folder once. Protected Android/data folders cannot be linked. Save and exit before switching games.</string>
+    <string name="launch_needs_converted_java">In the Java ME platform menu, link this emulator’s shared converted folder. Import the game in the emulator first. After adding or changing native games, link the folder again.</string>
+    <string name="converted_java_title">Java ME native libraries</string>
+    <string name="converted_java_help">Import your JARs in each emulator first. Link its shared converted folder once; GoldenAge matches complete JAR contents. If it is under Android/data, use the emulator’s own backup and working-folder controls to keep the library in shared storage. GoldenAge never moves native games or settings.</string>
+    <string name="converted_java_choose">Link %1$s folder</string>
+    <string name="converted_java_forget">Forget %1$s link</string>
+    <string name="converted_java_working">Reading converted games…</string>
+    <string name="converted_java_failed">Could not link this folder. Choose the emulator’s shared converted folder containing imported games. Duplicate game contents, unreadable or oversized files, or a changed emulator installation need attention. Your previous index is kept if scanning fails.</string>
+    <string name="converted_java_forgotten">Native library link removed. Games, emulator settings, saves and shared folder permissions were kept.</string>
+    <string name="converted_java_forget_failed">Could not remove the native library link. Try again.</string>
+    <plurals name="converted_java_linked">
+        <item quantity="one">Linked %1$d converted game.</item>
+        <item quantity="other">Linked %1$d converted games.</item>
+    </plurals>
+    <string name="note25_citra_antutu">This is the reviewed Citra MMJ edition using the Antutu package name. Complete its game-folder setup and save and Exit Game before switching. The ordinary Antutu benchmark is not an emulator.</string>
+    <string name="note25_eightbit">This option opens an exported .8bw game package. Choose Run emulation in 8-Bit Wonders to continue. It does not automatically select a core or open an unpackaged ROM.</string>
+    <string name="note25_nesoid">Nesoid needs its own storage access to the game folder. It may ask you to confirm replacing a running game. Older builds can fail in secondary Android profiles.</string>
+    <string name="note25_eka">Install the game and firmware in EKA2L1, save its game profile, then export the game’s launch file. Use that .json file here. SIS/SISX files are installers. Save and exit the native game before another title.</string>
+    <string name="launch_needs_symbian_file">In EKA2L1, finish this game’s setup and save its profile, then export its game launch file. Use that JSON file in GoldenAge. A SIS or SISX file is an installer.</string>
+    <string name="launch_needs_emulator_package">Export this game as an .8bw package in 8-Bit Wonders first, then add that file to GoldenAge. An unpackaged ROM cannot use this launch option.</string>
+</resources>

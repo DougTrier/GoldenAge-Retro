@@ -12,8 +12,10 @@ package com.goldenageretro.launcher.launch
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Intent
+import com.goldenageretro.launcher.BuildConfig
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import java.security.MessageDigest
 
@@ -35,8 +37,21 @@ internal sealed interface Handoff {
      * Android systems start Azahar the same way.
      */
     data class ViewData(val mimeType: String = "application/octet-stream", val path: Boolean = false,
-        val bare: Boolean = false, val clearTask: Boolean = false) : Handoff {
-        init { require(!bare || path) { "a bare path is a path" } }
+        val bare: Boolean = false, val clearTask: Boolean = false,
+        /** Some public file interfaces require their own action while retaining the same document/read grant. */
+        val action: String = Intent.ACTION_VIEW, val clipData: Boolean = false,
+        /** Unpacked Wii U code files name their containing title directory, bounded by the selected source tree. */
+        val titleDirectory: Boolean = false,
+        /** A reviewed emulator needs a normal final filename instead of a storage document ID. */
+        val namedDocument: Boolean = false,
+        /** An explicit native package/container contract, not an arbitrary raw-ROM file interface. */
+        val requiredExtension: String? = null) : Handoff {
+        init {
+            require(requiredExtension == null || Regex("[a-z0-9]{1,8}").matches(requiredExtension))
+            require(!bare || path) { "a bare path is a path" }
+            require(!titleDirectory || !path) { "a title directory uses a document URI" }
+            require(!namedDocument || (!path && !titleDirectory)) { "a named document names one readable file" }
+        }
     }
 
     /**
@@ -49,7 +64,13 @@ internal sealed interface Handoff {
         /** Start the emulator's task afresh, as ES-DE does for Winlator, so a running session takes the new game. */
         val clearTask: Boolean = false,
         /** The extra that carries the disc's own product number, for an emulator that finds a game by it (INV-800). */
-        val gameCodeExtra: String? = null) : Handoff
+        val gameCodeExtra: String? = null,
+        /** Typed native parameters stay integers; a string with the same digits is a different IPC contract. */
+        val integers: Map<String, Int> = emptyMap(),
+        /** aPS3e accepts the complete unpacked title directory, bounded by the same selected source tree. */
+        val ps3Directory: Boolean = false) : Handoff {
+        init { require(!ps3Directory || path) { "a PS3 directory uses the emulator's native device path" } }
+    }
 
     /**
      * A store game by its ID (baseline 1082; ES-DE's Android systems): the game file is a small text file holding the
@@ -60,6 +81,15 @@ internal sealed interface Handoff {
     data class StoreId(val action: String, val idExtra: String, val asInt: Boolean, val sourceExtra: String? = null,
         val sources: Map<String, String> = emptyMap(), val alsoIn: List<String> = emptyList(),
         val booleans: Map<String, Boolean> = emptyMap()) : Handoff
+
+    /** A .scummvm/.svm text descriptor names an already configured native target; never infer it from a ROM name. */
+    data object ScummVmTarget : Handoff
+
+    /** Exact native library UUID, imported once for the installed Panda3DS edition. */
+    data object PandaLibraryTarget : Handoff
+
+    /** Full-JAR match to an explicitly linked native converted-directory library. */
+    data object ConvertedJavaDirectory : Handoff
 
     /**
      * Vita3K (baseline 499; its public `Emulator.java`, read again for baseline 1113): an installed game's title ID,
@@ -289,18 +319,17 @@ internal object EmulatorRoutes {
         EmulatorRoute("yuzu.view", "org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.activities.EmulationActivity", setOf("switch"),
             formats = YUZU),
         EmulatorRoute("duckstation.boot", "com.github.stenzek.duckstation", "com.github.stenzek.duckstation.EmulationActivity",
-            setOf("playstation"), Handoff.ExtraLink(Intent.ACTION_MAIN, "bootPath", booleans = mapOf("resumeState" to false)),
+            setOf("playstation"), Handoff.ExtraLink(Intent.ACTION_MAIN, "bootPath",
+                booleans = mapOf("resumeState" to false), clearTask = true),
             DUCKSTATION),
-        // AetherSX2 is not offered: its game screen crashes when opened cold by any front-end (Odin v1.4, Flip 2 v1.5,
-        // 2026-09-27), which fails INV-178. ARMSX2 declares "view this file" publicly.
+        // The shared AetherSX2/NetherSX2 interface is declared separately with its native setup prerequisites.
         EmulatorRoute("armsx2.view", "com.armsx2", "com.armsx2.MainActivity", setOf("playstation-2"), formats = ARMSX2),
         EmulatorRoute("redream.view", "io.recompiled.redream", "io.recompiled.redream.MainActivity", setOf("dreamcast"),
             formats = REDREAM),
-        // Flycast 2.7 (proven on the Thor, 2026-10-16, baseline 683): its game screen is com.flycast.emulator.MainActivity
-        // (the older com.reicast name no longer exists), and it opens the intent's data text as a file name, so the
-        // data is the bare device path.
+        // Current Flycast accepts a read-granted document. Replacing its activity task avoids resuming the old game;
+        // this does not stop the native process or rewrite its configuration.
         EmulatorRoute("flycast.view", "com.flycast.emulator", "com.flycast.emulator.MainActivity", setOf("dreamcast"),
-            Handoff.ViewData(path = true, bare = true), formats = FLYCAST),
+            Handoff.ViewData(clearTask = true, clipData = true), formats = FLYCAST),
         EmulatorRoute("dolphin.autostart", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.TvMainActivity",
             setOf("gamecube", "wii"), Handoff.ExtraLink(Intent.ACTION_MAIN, "AutoStartFile", Intent.CATEGORY_LEANBACK_LAUNCHER, path = true),
             DOLPHIN),
@@ -341,10 +370,9 @@ internal object EmulatorRoutes {
         EmulatorRoute("citra-mmj.gamepath", "org.citra.emu", "org.citra.emu.ui.EmulationActivity",
             setOf("nintendo-3ds"), Handoff.ExtraLink(Intent.ACTION_VIEW, "GamePath", path = true, clearTask = true),
             RouteFormats(setOf("3ds"))),
-        // melonDS finds a game only in folders it has scanned itself (its README); its own LAUNCH_ROM with a `uri`, in a
-        // fresh task (INV-753, Doug 2026-11-03: "Fresh task"): its task outlives the app and reopened the previous game.
+        // Current melonDS handles a new uri in its retained activity and asks before switching the active game.
         EmulatorRoute("melonds.launch", "me.magnum.melonds", "me.magnum.melonds.ui.emulator.EmulatorActivity",
-            setOf("nintendo-ds"), Handoff.ExtraLink("me.magnum.melonds.LAUNCH_ROM", "uri", clearTask = true), MELONDS),
+            setOf("nintendo-ds"), Handoff.ExtraLink("me.magnum.melonds.LAUNCH_ROM", "uri"), MELONDS),
         // Vita3K starts an installed game by its title ID.
         EmulatorRoute("vita3k.title", "org.vita3k.emulator", "org.vita3k.emulator.Emulator", setOf("ps-vita"),
             Handoff.TitleId(), VITA3K),
@@ -356,7 +384,7 @@ internal object EmulatorRoutes {
                 gameCodeExtra = "org.uoyabause.android.gamecode"), YABA_PRO),
         // Eden opens the selected Switch game cold and warm on Thor (baseline 1102).
         EmulatorRoute("eden.view", "dev.eden.eden_emulator", "org.yuzu.yuzu_emu.activities.EmulationActivity",
-            setOf("switch"), formats = YUZU),
+            setOf("switch"), Handoff.ViewData(action = "android.nfc.action.TECH_DISCOVERED", clipData = true), YUZU),
         // X1 Box (xemu for Android): its launcher activity declares "view this file" for any content (baseline 1049).
         EmulatorRoute("x1box.view", "com.izzy2lost.x1box", "com.izzy2lost.x1box.LauncherActivity", setOf("xbox"), formats = RouteFormats(setOf("iso"))),
         // X360 Mobile has no route (baseline 1049): on the Thor its main activity did not recognise a content link ("External
@@ -369,9 +397,9 @@ internal object EmulatorRoutes {
                 EmulatorRoute("retroarch.${pkg.substringAfterLast('.')}.$system", pkg, RETROARCH_ACTIVITY, setOf(system),
                     Handoff.RetroArchCore(core), retroArchCoreFormats[core] ?: RouteFormats.UNKNOWN)
             }
-        } + StandaloneEditions.routes
+        } + StandaloneEditions.routes + AdditionalStandaloneEditions.routes
 
-    /** Flycast's ignored warm request (baseline 784) keeps it in qualification builds until its contract is proved. */
+    /** Flycast's corrected document/task contract remains in proof builds pending integrated qualification. */
     val RELEASE_ROUTES: List<EmulatorRoute> = ALL.filterNot { it.id == "flycast.view" }
 
     /** Release-eligible routes, with unqualified contracts retained only in a test build. */
@@ -383,7 +411,7 @@ internal object EmulatorRoutes {
     /** Current-user package/activity resolution; callers already use the IO lane for package-manager reads. */
     fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
         val availability = EmulatorAvailability(context)
-        return forSystem(system).map {
+        return forSystem(system).filter { BorrowedEmulatorPackages.allows(context, it) }.map {
             PublicGameEntryPoint.resolve(context, StandaloneEditions.resolve(it, availability::entryPoint))
         }
     }
@@ -499,6 +527,65 @@ internal object EmulatorRoutes {
     private const val MAX_ID_LENGTH = 4096
     private const val MAX_NAME_LENGTH = 255
 
+    /** Pure boundary check; no file is accessed, no URI grant is issued and no name is guessed outside the tree. */
+    internal fun titleDirectoryId(treeId: String, documentId: String): String? {
+        if (RouteFormats.extension(documentId) !in setOf("rpx", "elf")) return null
+        val tree = StorageId.parse(treeId) ?: return null
+        val game = StorageId.parse(documentId) ?: return null
+        if (tree.volume != game.volume || game.folders.size < 3 || game.folders[game.folders.lastIndex - 1] != "code") {
+            return null
+        }
+        val title = game.folders.dropLast(2)
+        if (title.isEmpty() || title.size < tree.folders.size || title.take(tree.folders.size) != tree.folders) {
+            return null
+        }
+        return game.volume + ":" + title.joinToString("/")
+    }
+
+    /** Lexical containment only; the backing provider and the app's current root grant still control actual reads. */
+    internal fun documentInsideTree(treeId: String, documentId: String): Boolean {
+        val tree = StorageId.parse(treeId) ?: return false
+        val game = StorageId.parse(documentId) ?: return false
+        return tree.volume == game.volume && game.folders.size > tree.folders.size &&
+            game.folders.take(tree.folders.size) == tree.folders
+    }
+
+    private fun titleDirectoryDocument(treeUri: String, documentId: String, document: Uri): Uri? = try {
+        val tree = treeUri.toUri()
+        if (tree.scheme != "content" || document.scheme != "content" || tree.authority != EXTERNAL_STORAGE ||
+            document.authority != tree.authority ||
+            DocumentsContract.getDocumentId(document) != documentId) null else {
+            titleDirectoryId(DocumentsContract.getTreeDocumentId(tree), documentId)?.let { title ->
+                DocumentsContract.buildDocumentUriUsingTree(tree, title)
+            }
+        }
+    } catch (invalid: IllegalArgumentException) { null }
+
+    /** Only a known unpacked PS3 boot-file shape names a title root; arbitrary BIN files do not name a parent. */
+    internal fun ps3DirectoryId(treeId: String, documentId: String): String? {
+        val tree = StorageId.parse(treeId) ?: return null
+        val game = StorageId.parse(documentId) ?: return null
+        if (tree.volume != game.volume || game.folders.lastOrNull() != "EBOOT.BIN") return null
+        val parts = game.folders
+        val levels = when {
+            parts.takeLast(3) == listOf("PS3_GAME", "USRDIR", "EBOOT.BIN") -> 3
+            parts.takeLast(2) == listOf("USRDIR", "EBOOT.BIN") -> 2
+            else -> return null
+        }
+        val title = parts.dropLast(levels)
+        if (title.isEmpty() || title.size < tree.folders.size || title.take(tree.folders.size) != tree.folders) {
+            return null
+        }
+        return game.volume + ":" + title.joinToString("/")
+    }
+
+    private fun ps3DirectoryPath(treeUri: String, documentId: String): String? = try {
+        val tree = treeUri.toUri()
+        val treeId = DocumentsContract.getTreeDocumentId(tree)
+        val title = ps3DirectoryId(treeId, documentId)
+        if (title == null) null else if (title == treeId) folderPath(tree) else devicePath(tree, title)
+    } catch (_: IllegalArgumentException) { null }
+
     /**
      * The request for one game. The emulator opens in its own task (Doug, 2026-09-27): the Goldenage icon always opens
      * Goldenage however the game is left, and with the launcher role the exit lands on us (INV-177). Read permission is
@@ -510,25 +597,49 @@ internal object EmulatorRoutes {
     // storage, not ours, so Context.getFilesDir() cannot express it.
     @SuppressLint("SdCardPath")
     fun intent(route: EmulatorRoute, treeUri: String, documentId: String, document: Uri, corePath: String? = null,
-        storeId: String? = null, gameCode: String? = null, retroArchDocument: Boolean = false): Intent? {
+        storeId: String? = null, gameCode: String? = null, retroArchDocument: Boolean = false,
+        nativeTarget: String? = null, namedDocument: Uri? = null,
+        convertedJava: ConvertedJavaGames.Target? = null, nativeGameName: String? = null): Intent? {
         val base = Intent().setClassName(route.packageName, route.activity)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val requiredExtension = (route.handoff as? Handoff.ViewData)?.requiredExtension
+        if (requiredExtension != null && RouteFormats.extension(documentId) != requiredExtension) return null
         if ((route.handoff as? Handoff.ViewData)?.clearTask == true) {
             base.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         return when (val handoff = route.handoff) {
             is Handoff.ViewData -> if (handoff.path) {
                 val file = devicePath(treeUri.toUri(), documentId) ?: return null
-                base.setAction(Intent.ACTION_VIEW).setData(if (handoff.bare) file.toUri() else Uri.fromFile(java.io.File(file)))
-            } else base.setAction(Intent.ACTION_VIEW).setDataAndType(document, handoff.mimeType)
+                val value = if (handoff.bare) file.toUri() else Uri.fromFile(java.io.File(file))
+                base.setAction(handoff.action).setData(value)
+            } else {
+                val directory = handoff.titleDirectory && RouteFormats.extension(documentId) in setOf("rpx", "elf")
+                val selected = when {
+                    directory -> titleDirectoryDocument(treeUri, documentId, document) ?: return null
+                    handoff.namedDocument -> namedDocument?.takeIf {
+                        NamedGameDocuments.resolve(BuildConfig.APPLICATION_ID, it)
+                            ?.document == document
+                    } ?: return null
+                    else -> document
+                }
+                val mime = if (directory) DocumentsContract.Document.MIME_TYPE_DIR else handoff.mimeType
+                base.setAction(handoff.action).setDataAndType(selected, mime).apply {
+                    if (handoff.clipData) clipData = ClipData.newRawUri("", selected)
+                }
+            }
             is Handoff.ExtraLink -> {
-                val named = if (handoff.path) devicePath(treeUri.toUri(), documentId) ?: return null else document.toString()
+                val named = when {
+                    handoff.ps3Directory -> ps3DirectoryPath(treeUri, documentId) ?: return null
+                    handoff.path -> devicePath(treeUri.toUri(), documentId) ?: return null
+                    else -> document.toString()
+                }
                 base.setAction(handoff.action).apply {
                     if (handoff.clearTask) addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     handoff.category?.let(::addCategory)
                     putExtra(handoff.extra, named)
                     handoff.gameCodeExtra?.let { extra -> gameCode?.let { putExtra(extra, it) } }
                     handoff.booleans.forEach { (key, value) -> putExtra(key, value) }
+                    handoff.integers.forEach { (key, value) -> putExtra(key, value) }
                     if (!handoff.path) clipData = ClipData.newRawUri("", document)
                 }
             }
@@ -548,6 +659,24 @@ internal object EmulatorRoutes {
             is Handoff.TitleId -> {
                 val id = TITLE_ID.find(documentId.substringAfterLast('/'))?.value ?: return null
                 base.setAction("LAUNCH_$id").putExtra(handoff.extra, id).putExtra(handoff.parameters, arrayOf("-r", id))
+            }
+            Handoff.ConvertedJavaDirectory -> {
+                val target = convertedJava?.takeIf { it.packageName == route.packageName &&
+                    it.packageName in ConvertedJavaGames.PACKAGES && it.original == document } ?: return null
+                if (RouteFormats.extension(documentId) != "jar") return null
+                val path = ConvertedJavaGames.nativePath(target.tree, target.directoryId) ?: return null
+                base.setAction(Intent.ACTION_VIEW).setData(path.toUri())
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    .putExtra("midletName", (nativeGameName ?: documentId.substringAfterLast('/')).take(256))
+            }
+            Handoff.PandaLibraryTarget -> {
+                val id = nativeTarget?.takeIf(PandaLibrary::validId) ?: return null
+                base.setAction(Intent.ACTION_VIEW).setData(Uri.Builder().scheme("pandroid-game").authority(id).build())
+            }
+            Handoff.ScummVmTarget -> {
+                if (RouteFormats.extension(documentId) !in setOf("scummvm", "svm")) return null
+                val id = nativeTarget?.takeIf(ScummVmTargets::valid) ?: return null
+                base.setAction(Intent.ACTION_MAIN).setData(Uri.fromParts("scummvm", id, null))
             }
             is Handoff.RetroArchCore -> {
                 val core = corePath?.takeIf { isRetroArchCorePath(it, route.packageName, handoff.core) } ?: return null

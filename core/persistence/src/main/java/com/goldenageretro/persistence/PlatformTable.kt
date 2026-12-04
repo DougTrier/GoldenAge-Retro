@@ -25,7 +25,7 @@ internal data class PlatformEntry(
 )
 
 /**
- * Shipped platform table, version 3 (docs/critical/PLATFORM-TABLE.md): every game system users own, generated from each
+ * Shipped platform table (docs/critical/PLATFORM-TABLE.md): every game system users own, generated from each
  * system's native formats. Curated by what each file format is, not by which emulators accept it. Recognition data
  * only: it never limits what a user may play.
  */
@@ -34,8 +34,9 @@ internal object PlatformTable {
      * 4: the combined "Genesis Mega Drive" folder name (found on Doug's own library, September 25, 2026). 6: a Windows
      * folder's frontend files, Winlator's .desktop shortcuts and GameNative's store ID files (baseline 1082). 7: a
      * GameCube multi-disc playlist (.m3u), launched by Dolphin 2606a on the Thor (INV-792, baseline 1122).
+     * 8: EKA2L1 launch JSON belongs to an explicit Symbian folder; ordinary JSON never decides alone.
      */
-    const val TABLE_VERSION: Int = 7
+    const val TABLE_VERSION: Int = 8
 
     val ENTRIES: List<PlatformEntry> = listOf(
         PlatformEntry("nes", "NES / Famicom", "8-bit", "Nintendo", listOf("nes", "famicom", "nescolor", "Nintendo Entertainment System", "Family Computer"), listOf(".nes", ".nez", ".unf", ".unif"), listOf()),
@@ -157,6 +158,8 @@ internal object PlatformTable {
         PlatformEntry("ti-99", "TI-99/4A", "Computer", "Texas Instruments", listOf("ti99", "ti994a"), listOf(".rpk"), listOf()),
         PlatformEntry("palm-os", "Palm OS", "Handheld PDA", "Palm", listOf("palm", "palmos"), listOf(".prc", ".pqa"), listOf()),
         PlatformEntry("j2me", "Java ME phones", "Handheld PDA", "Various", listOf("j2me", "javame"), listOf(), listOf(".jar")),
+        PlatformEntry("symbian", "Symbian / N-Gage", "Handheld PDA", "Various",
+            listOf("symbian", "ngage", "Nokia N-Gage", "eka2l1"), listOf(), listOf(".json")),
         PlatformEntry("chip-8", "CHIP-8", "Engine", "Various", listOf("chip8", "schip", "xochip"), listOf(".c8", ".ch8", ".ch10", ".c8b", ".c8h", ".c8e", ".c8x", ".sc8", ".mc8", ".xo8"), listOf()),
         PlatformEntry("pico-8", "PICO-8", "Engine", "Lexaloffle", listOf("pico8"), listOf(".p8"), listOf(".png")),
         PlatformEntry("tic-80", "TIC-80", "Engine", "Various", listOf("tic80"), listOf(".tic"), listOf()),

@@ -1,6 +1,6 @@
 # Emulator editions and versioned results
 
-Recorded December 2, 2026 for GoldenAge Retro **1.33.0.0, build 24**. This is a versioned evidence record, not a guarantee for every game or every emulator release. [Setup and catalog](EMULATORS.md) · [Build qualification](releases/build24.md#qualification).
+Published build 24 observations were recorded December 2, 2026. Local build 25 integration observations were updated December 4, 2026. This is a versioned evidence record, not a guarantee for every game or every emulator release. [Setup and catalog](EMULATORS.md) · [Build qualification](releases/build24.md#qualification).
 
 GoldenAge is responsible for discovering a usable public launch interface, handing off the selected game, preserving the player's choice and restoring the Library afterward. The emulator handles its own setup, BIOS/firmware, saves, rendering and gameplay. A native emulator crash after a correct handoff is recorded as an emulator-side result.
 
@@ -23,6 +23,97 @@ The files used for these checks were separate test copies. All saved choices use
 
 Only Joey64's table entry explicitly qualifies both a fresh process and a different warm second-game launch. Do not infer a forced cold/warm matrix from the other rows. Touch and injected controller-event checks do not establish that a person pressed each physical button.
 
+## Local build 25 DS qualification
+
+The combined local build 25 source also includes [additional standalone contracts](EMULATOR-HANDOFFS.md).
+The final combined production APK has not yet been qualified. The earlier DS results below are carried forward
+at their recorded scope; private protocol observations are not production release passes.
+
+This development candidate is separate from the published build 24. Tests used an isolated AUDIT app on Thor
+(Android 13) and copied game files; existing platform defaults and original saves were not used or changed.
+
+| Full name / edition | Android package | Exact reported version | Observed result |
+| --- | --- | --- | --- |
+| WatermelonDS, official stable | `me.magnum.melondualds` | `0.8.0` (44) | Native and GoldenAge cold Mario Kart DS launch; New Super Mario Bros. accepted in the same process after the emulator's switch confirmation. Same-ROM resume did not ask to reload. Both physical DS panels captured; Home/resume restored the query/details. |
+| SeedlessDS, official stable | `com.seedlessds.app` | `1.0.3` (114) | Native and GoldenAge cold Mario Kart DS launch; a different warm second game reached New Super Mario Bros. Both physical panels captured; Home/resume restored the query/details. Its ROM folder was granted inside SeedlessDS first. |
+
+Native quit through injected touch was not qualified. No long-duration stability, all-game, other-Android-version or
+physical-button pass is inferred from these checks. These free official APKs were not substituted for existing emulator
+packages. [Local candidate notes](releases/build25.md).
+
+## Local build 25 additional adapter evidence
+
+These exact-version observations preceded the combined build. They establish the documented public-interface
+recipe, not acceptance of the final built-in route or signed APK. All checks used Thor, Android 13; version results
+do not transfer to other editions. Existing successful baselines are retained without repeating the native tests.
+
+| Edition | Package | Recorded version | Evidence scope |
+| --- | --- | --- | --- |
+| C64.emu | `com.explusalpha.C64Emu` | `1.5.85` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| Lynx.emu | `com.explusalpha.LynxEmu` | `1.5.85` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| Swan.emu | `com.explusalpha.SwanEmu` | `1.5.85` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| PCE.emu | `com.PceEmu` | `1.5.85` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| ColEm free Android | `com.fms.colem` | `5.6.14 (5614)` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| fMSX free Android | `com.fms.fmsx` | `6.0.15 (6015)` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| Speccy free Android | `com.fms.speccy` | `5.9.13 (5913)` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| iNES author free APK | `com.fms.ines` | `6.1.4 (6104)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Nesoid, F-Droid archive | `com.androidemu.nes` | `2.5 (61)` | Public NES path interface retained. Native and ordinary-caller startup both failed in the secondary-profile engine before gameplay; other profiles, final GoldenAge UI and signed qualification are unqualified. |
+| VGB free author release | `com.fms.vgb` | `5.8.2 (5802)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Gopher64 — supported custom platform import | `io.github.gopher64.gopher64` | `1.2.4` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| MAME4droid Current — normal custom-app setup | `com.seleuco.mame4d2024` | `1.41.2 / MAME0.289` | Earlier GoldenAge proof UI; final built-in adapter verification pending |
+| MAME4droid 0.139u1 — compatible simple-game follow-up | `com.seleuco.mame4droid` | `1.16.8-arm64 (60)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| D.Smile | `com.dsmile.emulator` | `0.4.4 (45)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| hakuX original | `com.rfandango.haku_x` | `0.3.1 (5)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| VVb | `com.simongellis.vvb` | `1.18.2 (49)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| SkyEmu | `com.sky.SkyEmu` | `v3.2 (32)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| DroidArcadia | `com.amigan.droidarcadia` | `4.78 (1)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| +AzaharPlus+ coexist edition, official release 2126.2-A | `io.github.azaharplus.android` | `75ed75d23-vanilla (33992729)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| TIC-80 official free Android | `com.nesbox.tic` | `1.4.1 (10401)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| My Boy! Free | `com.fastemulator.gbafree` | `1.8.0.1 (140051)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| My OldBoy! Free | `com.fastemulator.gbcfree` | `1.5.2 (140021)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Pizza Boy A Basic | `it.dbtecno.pizzaboygba` | `2.3.28 (261)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Pizza Boy C Basic | `it.dbtecno.pizzaboy` | `4.1.18 (214)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| NooDS official Android rolling release | `com.hydra.noods` | `0.1(1)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Hataroid official 1.866 beta | `com.RetroSoft.Hataroid` | `1.866 (1866) beta` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Yaba Sanshiro 2 free archived edition | `org.devmiyax.yabasanshioro2` | `1.13.0 (86)` | Private ordinary-app protocol; final GoldenAge integration verification pending |
+| Snes9x EX legacy | `com.explusalpha.Snes9x` | `1.5.85` | Earlier GoldenAge custom-route cold/warm switch and normal return observed; built-in adapter verification pending. |
+| ARMSX3 | `com.armsx3` | `0.9.8 (65)` | Private raw-EBOOT cold/warm selected-game delivery and normal return; built-in adapter verification pending. |
+| XenDroid | `xendroid.compose` | `0b11201 (1)` | Private XEX cold/warm selected-game delivery with task replacement and normal return; built-in adapter verification pending. |
+| Super64 Plus, Google Play | `org.mupen64plusae.super64bit.free` | `3.4.1 (341)` | Private cold/warm replacement and normal return in the primary profile. Separate-profile startup was not qualified; built-in adapter verification pending. |
+| ClassicBoy free / Lite | `com.portableandroid.classicboyLite` | `7.0.4 (142)` | Private NES cold and cached-after-Exit launch with native NES/FDS choice. Active-game switching failed; other cores and built-in adapter verification remain unqualified. |
+| ScummVM | `org.scummvm.scummvm` | `2026.4.1 (26041002)` | Private configured-target cold/warm launch and normal return. The explicit descriptor reader and final GoldenAge adapter still need combined verification. |
+| aPS3e | `aenu.aps3e` | `2.43 (43)` | Private cold/warm launch and normal return from native imported titles; a later private cold launch also accepted the existing complete source title directory and native Quit returned normally. Built-in adapter verification pending. |
+| Unreal Speccy Portable | `app.usp` | `0.0.86.29 (84)` | Private selected-game cold/warm and normal return with an ordinary final filename URI; normal SAF document-ID delivery failed. The local bridge passed 58 Android backend checks and a separate permissionless-UID exact-read/write/sibling/original/call/revocation test. Actual emulator handoff and final signed verification remain pending. |
+| NetherSX2, regular 4248 edition | `xyz.aethersx2.android` | `v2.1-4248 (15245)` | Private initialization-first cold/warm and native Exit return on Thor. Native BIOS/folder setup and library initialization remain prerequisites; final built-in adapter verification is pending. Other shared-package editions do not inherit this result. |
+| EmuBox / EmulatorBox | `com.emulator.box.aio` | `3.6.0 (46)` | Private SNES cold/warm replacement and native Exit return. Its separate PlayStation interface passed cold and native-Exit-first checks; active switching failed. Other cores and final GoldenAge integration remain unqualified. |
+| Citra MMJ Storage Access Antutu, release 20251112 | `com.antutu.ABenchMark` | `3eb22034a (900903932)` | Private cold and native-Exit-first selected-game delivery; active switching failed. Current combined metadata check accepts the reviewed signer/component. Final built-in UI and signed qualification remain pending. |
+| 8-Bit Wonders, F-Droid | `de.rainerhock.eightbitwonders` | `0.8.11 (100100)` | Private exported-package cold and same-game warm launch after native Run emulation confirmation, then native Quit/Back return. Automatic launch, different-game switching and final built-in UI remain unqualified. |
+| Panda3DS, official v0.9 Android asset | `com.panda3ds.pandroid` | `1.0 (1)` | Asset tag and APK-reported version differ. Private public-UUID delivery reached the native entry, whose engine failed in the secondary profile. Bulk mapping and dispatch backend tests passed; actual built-in UI and signed qualification remain pending. |
+| J2ME Loader | `ru.playsoftware.j2meloader` | `1.8.2-open` | Private converted-directory cold/warm selected-game delivery and native Exit return with task replacement. The combined content-index backend passed; real shared-folder linking and built-in UI remain pending. |
+| JL-Mod | `ru.woesss.j2meloader` | `0.87.1 (48)` | Private converted-directory cold/warm selected-game delivery and native Exit return. This edition retains the original Java activity namespace. The combined content-index backend passed; built-in UI and signed qualification remain pending. |
+| EKA2L1, official continuous Android release | `com.github.eka2l1` | `0.1.0 (12)` | Private exported-JSON cold/repeated-cold Frozen Bubble launch after native profile setup, same-title warm resume and native Exit return. Different-game switching, bulk enrollment and final GoldenAge UI remain unqualified. |
+
+The table separates package presence, private protocol observations and combined-backend checks from final
+built-in UI qualification. A native setup or Exit prerequisite remains part of the tested procedure; it is not an
+automatic repair performed by GoldenAge.
+
+The final integrated build, automatic discovery, controller focus and normal return checks are still pending.
+Save and native Exit prerequisites remain part of the procedure; emulator rendering and internal crash results
+are attributed separately. [Adapter details](EMULATOR-HANDOFFS.md).
+
+## Combined proof-app Wii U results, December 4, 2026
+
+The containing-title-directory adapter was exercised through GoldenAge's built-in Play with choices on Thor,
+Android 13, with Mighty Switch Force! Hyper Drive. These are local proof-app results, not the final signed release.
+
+| Edition | Package | Reported version | Observed result |
+| --- | --- | --- | --- |
+| Cemu Android | `info.cemu.cemu` | `0.5` (1) | Correct title from an empty emulator-process list. Native Exit ended all Cemu processes and returned to GoldenAge's retained query and card. Injected controller navigation resumed. No warm-process or active-game-switch pass is claimed. |
+| Cidemu | `dev.cidix.cidemu` | `0.7` (7) | Correct title from an empty process list. Native Exit returned to GoldenAge; a later same-game launch retained the cached UI process and started a new emulation worker. Native Exit returned again. Both physical panels were captured; native PAD presentation is emulator-owned. Injected navigation resumed; physical-button certification remains separate. |
+
+GoldenAge's selected test-game choices used Just this game. Existing platform defaults were preserved. These checks
+qualify delivery and return for one title; they do not establish another game's compatibility or seamless switching.
+
 ## Installed editions with separate limitations
 
 | Edition / version | Package | Result and attribution |
@@ -31,7 +122,7 @@ Only Joey64's table entry explicitly qualifies both a fresh process and a differ
 | Citra Enhanced, no reported version name (19785031) | `org.gamerytb.citra_emu` | The inspected edition's game activity is private. Opening its public library does not launch the chosen game. No per-ROM shortcut workaround is required or advertised. |
 | Azahar `2125.1.2-googleplay` (32715938), using the former Lime3DS package | `io.github.lime3ds.android` | Initial native setup was incomplete. After normal setup, both a native launch and GoldenAge's cold handoff loaded Culdcept Revolt program `00040000001BEC00`; both had a black game view. Correct selected-program handoff was observed; a rendered gameplay pass is not claimed. |
 | DuckStation `0.1-8974-g1efe969f7` (8447) | `com.github.stenzek.duckstation` | The selected American Pool identity reached the native menu. A black view also occurred from DuckStation's own file picker, and an earlier native session stopped responding. A gameplay pass is not claimed. |
-| NetherSX2 `v2.1-4248` (15245) | `xyz.aethersx2.android` | A cold external launch on Thor crashed in native initialization with a null Android context. A launch after opening its library accepted the selected PS2 identity. An automatic route remains excluded because a dependable cold handoff is not qualified. |
+| NetherSX2 `v2.1-4248` (15245) | `xyz.aethersx2.android` | A cold external launch on Thor crashed in native initialization with a null Android context. A launch after opening its library accepted the selected PS2 identity. That build 24 result is retained as history. After native BIOS/folder setup, a later private cold handoff passed; the local build 25 boot adapter and its limits are described above. This does not establish that every shared-package edition initializes correctly. |
 | Older AetherSX2 editions | `xyz.aethersx2.android` | They share Nether's package name. Their observed versions are listed below; package presence alone does not identify a compatible edition. |
 
 A newer release can remove a frontend interface. For example, Citra MMJ `3deaa4458` is present in the inventory below but is not a game-launch pass; [the upstream external-launch report](https://github.com/weihuoya/citra/issues/1039) documents the removed interface. Do not replace a non-exported game activity with an unrelated library activity and call it compatible.
@@ -89,3 +180,39 @@ Joey64 `0.2.12` was added separately for qualification and appears in the select
 6. Attribute an emulator's native startup/rendering failure separately from discovery, wrong-game delivery, lost choices or broken GoldenAge navigation.
 
 Publish technical versions/results only. Private recordings, device identifiers, game files, BIOS files and user reports do not belong in this record.
+
+### Panda3DS local build 25 adapter
+
+Panda3DS v0.9’s public `app.game.GameLauncher` accepts `pandroid-game://<native UUID>`; an ordinary ROM VIEW
+is not this contract. The local adapter imports `app.GameUtils.json` once through Android’s picker, retaining only
+exact external-storage document identities and native UUIDs. Individual and native-folder library entries are
+supported. Duplicate mappings refuse the import; a changed emulator installation requires reimport.
+
+The earlier ordinary-caller selected-ID proof and native secondary-profile runtime diagnostic remain separate
+from the combined GoldenAge adapter. The native engine used a user-0 path in the recorded Lab-profile run.
+The Panda-stage combined proof passed 69 targeted Android backend checks, including 512-game exact-document mapping,
+ambiguity and malformed-input refusal, actual provider import, installation/mapping fences and exact UUID dispatch.
+Current app JVM tests passed with 1,229 executions and 11 environmental skips; debug lint passed. The actual native
+emulator UI and final production-signed handoff still require qualification. No all-game pass is claimed here.
+
+### Java ME local build 25 adapter
+
+The earlier ordinary-caller proofs used J2ME Loader **1.8.2-open** and JL-Mod **0.87.1 (48)** on Thor, Android 13.
+Their public `ru.playsoftware.j2meloader.config.ConfigActivity` accepts a bare converted-game directory and a String
+`midletName`. Task replacement provided the recorded clean return boundary. Those native proofs remain distinct
+from the new GoldenAge adapter.
+
+The local adapter links one explicitly selected shared `converted` root per edition. It matches complete original
+JAR and native `res.jar` bytes and rechecks them before dispatch. It does not read native settings or saves, move
+working folders, guess directory names, or access protected Android/data. Its title extra is a bounded display title;
+it is not used as game identity. The native APK and index are both bound into the chooser’s confirmation proof.
+
+The combined proof passed **81 targeted Android backend checks**, including 512-entry linking, actual owned-provider
+hashing, oversized-file rejection, changed native bytes, index/installation binding and final dispatch withdrawal.
+The app JVM suite passed with 1,229 executions and 11 environmental skips; current debug lint passed. Actual native
+UI/return and signed-production qualification remain pending.
+
+JL-Mod 0.87.1’s pinned `InstallerDialog` source also has a `STATUS_SAME` path that starts an already-imported game.
+That is an additional candidate for reducing setup; a direct original-JAR handoff and its return boundary have not
+been runtime-qualified here. It is not the default protocol in this local adapter. No blanket statement that every
+main-activity JAR request always opens an installer is intended.

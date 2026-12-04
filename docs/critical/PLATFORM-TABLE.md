@@ -24,6 +24,10 @@ table does not recognise goes to Needs review, where you can pick its system or 
 
 Era labels: 8-bit, 16-bit, 32/64-bit, 128-bit, HD era, Arcade, Computer, Handheld LCD, Handheld PDA, Engine.
 
+Recognition revision 8 adds EKA2L1's exported JSON launch files under an explicit Symbian/N-Gage folder.
+Ordinary JSON elsewhere remains a non-game file. SIS/SISX installers are not playable launch descriptors.
+This recognition addition does not install native games, firmware or profiles, or change a saved platform choice.
+
 | Platform ID | Name | Era | Maker | Recognised folder names | Single-system extensions | Shared / container extensions |
 | --- | --- | --- | --- | --- | --- | --- |
 | `nes` | NES / Famicom | 8-bit | Nintendo | nes, famicom, nescolor, Nintendo Entertainment System, Family Computer | .nes .nez .unf .unif | — |
@@ -145,6 +149,7 @@ Era labels: 8-bit, 16-bit, 32/64-bit, 128-bit, HD era, Arcade, Computer, Handhel
 | `ti-99` | TI-99/4A | Computer | Texas Instruments | ti99, ti994a | .rpk | — |
 | `palm-os` | Palm OS | Handheld PDA | Palm | palm, palmos | .prc .pqa | — |
 | `j2me` | Java ME phones | Handheld PDA | Various | j2me, javame | — | .jar |
+| `symbian` | Symbian / N-Gage | Handheld PDA | Various | symbian, ngage, Nokia N-Gage, eka2l1 | — | .json |
 | `chip-8` | CHIP-8 | Engine | Various | chip8, schip, xochip | .c8 .ch8 .ch10 .c8b .c8h .c8e .c8x .sc8 .mc8 .xo8 | — |
 | `pico-8` | PICO-8 | Engine | Lexaloffle | pico8 | .p8 | .png |
 | `tic-80` | TIC-80 | Engine | Various | tic80 | .tic | — |

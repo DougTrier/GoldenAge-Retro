@@ -1,5 +1,8 @@
 # Emulator setup and compatibility
 
+The local build 25 candidate adds [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). Its final production
+qualification is pending; the published build 24 download is unchanged.
+
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
 
@@ -8,8 +11,10 @@ emulator, game, BIOS or firmware, and it does not change another app's settings.
 1. Install your preferred emulator from its official project or store listing.
 2. Open it directly. Complete its initial setup, choose your game folder and configure any required BIOS or firmware.
 3. Check that a game opens directly in that emulator.
-4. In GoldenAge's Library, open the game and select **Play with…**. Select the emulator, confirm the default for that
-   platform and press **Play**. Choose **Just this game** instead if you want an exception for this title.
+4. In GoldenAge's Library, open the game and select **Play with…**, then select the emulator.
+5. Choose **All games** for that platform to set its default, or **Just this game** for a title-specific choice.
+6. Press **Play with** followed by the emulator name to save the choice and launch. Later, the normal **Play** button
+   uses that saved choice.
 
 One compatible installed emulator can be used automatically. Several choices require a platform default. Existing
 choices remain yours. On dual-screen devices, Play with stays on the display showing game details; the chooser scrolls
@@ -41,40 +46,59 @@ exact name/version, GoldenAge's About build number, platform and game-file exten
 
 ## Built-in standalone contracts
 
-The table describes the build 24 source catalog. An entry appears in Play with only when its exact installed activity
+The table describes the build 25 source catalog. An entry appears in Play with only when its exact installed activity
 passes availability checks and the game's format is eligible. A catalog entry is not a claim that every historical or
 future version, game or device has been physically tested. Emulator gameplay and performance remain the emulator's
 responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and release notes identify the actual hardware qualification.
 
 | Platform | Cataloged standalone apps and editions |
 | --- | --- |
-| Nintendo 64 / 64DD | Joey64 (including standalone 64DD); M64Plus FZ standard, Pro, Amazon and AE Alpha for N64 |
+| Nintendo 64 / 64DD | Joey64 (including standalone 64DD); M64Plus FZ standard, Pro, Amazon and AE Alpha; Gopher64; Super64 Plus for N64 |
 | GameCube / Wii | Dolphin official and Handheld; MMJR, MMJR3, MMJR2 (`org.mm.jr`), MMJ and Ishiiruka Dark |
-| Nintendo DS | DraStic; melonDS stable, nightly and dual-screen development edition |
-| Nintendo 3DS | Azahar; Citra MMJ, Nightly and Canary; Lime3DS; Borked3DS; Mandarine |
+| Nintendo DS | DraStic; melonDS stable, nightly and dual-screen development edition; WatermelonDS; SeedlessDS; NooDS |
+| Nintendo 3DS | Azahar; +AzaharPlus+; Citra MMJ, its reviewed Storage Access Antutu variant, Nightly and Canary; Lime3DS; Borked3DS; Mandarine; Panda3DS with one native-library import |
 | Wii U | Cemu Android, Cemu debug edition and Cidemu |
-| PlayStation 2 | ARMSX2 current, legacy and nightly; Play! |
-| PlayStation | DuckStation |
+| PlayStation 2 | ARMSX2 current, legacy and nightly; Play!; the shared AetherSX2/NetherSX2 boot interface with the version and initialization limits below |
+| PlayStation | DuckStation; EmuBox PlayStation activity |
+| PlayStation 3 | ARMSX3 with a local EBOOT path; aPS3e with its complete unpacked title directory |
 | PSP | PPSSPP standard, Gold and Legacy |
 | Dreamcast | Redream; Flycast remains excluded from shipping automatic routes until its warm handoff is qualified |
-| Saturn | Yaba Sanshiro 2 Pro / Z Pro; Saturn.emu |
-| NES / Famicom Disk System | NES.emu |
-| Super Nintendo | Snes9x EX+ |
-| Game Boy / Game Boy Color | GBC.emu |
-| Game Boy Advance | GBA.emu |
+| Saturn | Yaba Sanshiro 2 Pro / Z Pro; Yaba Sanshiro 2 free; Saturn.emu |
+| NES / Famicom Disk System | NES.emu; iNES author edition and Nesoid for NES; ClassicBoy free for NES with native core confirmation |
+| Super Nintendo | Snes9x EX+; Snes9x EX legacy; EmuBox SNES activity |
+| Game Boy / Game Boy Color | GBC.emu; VGB author edition; My OldBoy! Free; Pizza Boy C Basic |
+| Game Boy Advance | GBA.emu; My Boy! Free; Pizza Boy A Basic; SkyEmu |
 | Mega Drive / Master System / Game Gear / Sega CD | MD.emu |
 | Atari 2600 | 2600.emu |
-| MSX | MSX.emu |
+| MSX | MSX.emu; fMSX |
 | Neo Geo Pocket / Color | NGP.emu |
 | Neo Geo arcade | NEO.emu |
 | PlayStation Vita | Vita3K, using an installed game's title ID |
 | Nintendo Switch | Eden and the existing yuzu route |
-| Xbox | X1 Box |
+| Xbox | X1 Box; hakuX |
+| Xbox 360 | XenDroid, selected XEX |
+| C64 | C64.emu |
+| Atari Lynx | Lynx.emu |
+| WonderSwan / Color | Swan.emu |
+| PC Engine / CD / SuperGrafx | PCE.emu, subject to native CD setup |
+| ColecoVision | ColEm |
+| ZX Spectrum | Speccy; Unreal Speccy Portable; 8-Bit Wonders through its exported .8bw package and native confirmation |
+| Arcade | MAME4droid Current and 0.139u1, with their matching native ROM sets |
+| V.Smile | D.Smile |
+| Virtual Boy | VVb |
+| Arcadia 2001 | DroidArcadia |
+| Atari ST | Hataroid |
+| TIC-80 | TIC-80 |
+| Java ME phones | J2ME Loader; JL-Mod, each with an explicitly linked shared converted library |
+| Symbian / N-Gage | EKA2L1, using its exported game-launch JSON after native firmware, game and profile setup |
+| ScummVM games | ScummVM, explicit configured-target descriptor |
 | PC | GameNative store exports; streaming and Android shortcuts use their separate documented paths |
 
-AetherSX2/NetherSX2 are not silently marked compatible: the existing cold-start failure must be independently
-requalified before an automatic route is enabled. Renamed packages that impersonate unrelated apps are not inferred
-from their displayed names. Installing RetroArch is not a workaround requirement for either limitation.
+The local build 25 candidate registers the shared AetherSX2/NetherSX2 public boot interface. The recorded NetherSX2
+v2.1-4248 cold launch passed after native BIOS and game-folder setup; the final GoldenAge integration remains pending.
+Other shared-package versions do not inherit that result. Some editions require opening the native emulator first
+to initialize it. Renamed packages that impersonate unrelated apps are not inferred from their displayed names.
+Installing RetroArch is not a workaround requirement for an unavailable standalone interface.
 
 ## Emulator-specific setup
 
@@ -82,10 +106,19 @@ from their displayed names. Installing RetroArch is not a workaround requirement
   required for 64DD. Cartridge-plus-disk combinations should be started through Joey64's own library.
 - **melonDS:** add the ROM folder and check its save-folder setting inside melonDS. Its documented frontend launch and
   save behavior depends on the app's own setup. Development builds can use a separate package/action.
+- **WatermelonDS / SeedlessDS:** open the emulator once and grant access to the same game folder used in GoldenAge.
+  SeedlessDS requires the selected game to belong to one of its own readable ROM roots; a one-file grant does not
+  replace that setup. These are separate apps with their own saves and settings. WatermelonDS asks before changing
+  an already running game; save your progress first, then confirm its switch prompt.
 - **Dolphin:** configure its folder access first. A raw device path may require the emulator's own storage grant.
   ZIP/7Z archives are not accepted as playable GameCube/Wii images; extract them to a supported format first.
 - **3DS:** BIOS/keys, decryption and firmware requirements belong to the selected emulator. Azahar refuses encrypted
   games; GoldenAge does not bypass that requirement.
+- **Cemu / Cidemu, unpacked Wii U games:** choose a folder containing the whole title, including `code`, `content`
+  and `meta`, in GoldenAge and inside the emulator. Do not select only the `code` subfolder. The local build 25
+  adapter sends the title-directory document for a selected RPX/ELF code file; it refuses a parent outside the
+  selected source. Correct selected-title handoff and normal return were observed in the combined proof app on Thor.
+  Save and exit the native game before choosing another; an active-game switch is not qualified.
 - **Citra editions:** Citra Enhanced editions with a non-exported game activity cannot accept direct game launches
   from another app. Some Citra MMJ releases have also removed external launching. Changing a private activity to its
   public library screen does not make the selected game launch. Use an edition with a public frontend interface.
@@ -94,6 +127,26 @@ from their displayed names. Installing RetroArch is not a workaround requirement
 - **RetroArch users only:** install the appropriate core inside RetroArch. If offered, **Verify cores** grants read
   access to inspect the core folder. It does not install a core, choose a default or launch a game. The BIOS page's
   RetroArch system-folder section is optional for standalone users.
+
+## Descriptors, unpacked games and guided choices
+
+- **ScummVM:** add the game in ScummVM first. A `.scummvm` or `.svm` file must contain only its exact configured target
+  ID, for example `sky`, optionally followed by one line ending. Use the target from your own ScummVM setup; a title,
+  data-file path, URI or configuration section is not a substitute. GoldenAge reads a bounded descriptor and sends the
+  target to ScummVM. It does not inspect private ScummVM settings, create native targets or guess from `sky.dsk`.
+- **aPS3e / ARMSX3, unpacked PS3 games:** complete native firmware and storage setup first. Keep the complete title
+  directory intact. An EBOOT inside a game-data directory is normally hidden by the Library's non-game rule; in
+  **Settings → Library and files → Ignored files**, choose that boot file's **This is a game** action and assign PlayStation 3.
+  This explicit file classification leaves the other game-data files hidden. ARMSX3 receives that local EBOOT path.
+  aPS3e receives its containing title folder only for `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN`, and only when
+  the complete title stays inside the selected source tree. No original file is renamed, extracted or modified.
+  The aPS3e route does not establish ISO or PKG support.
+- **ClassicBoy free / Lite:** the NES route hands over the local ROM and then ClassicBoy asks for **NES/FDS**. Choose
+  that core there. Save and exit the native game before another selection. Other ClassicBoy cores are not qualified.
+
+A native application ID, UUID, converted directory or pinned shortcut is different from a ROM URI. Some installed
+editions require mappings or public interfaces that are not integrated. The versioned record names those boundaries;
+a native library screen, import dialog or Android's successful start response is not a selected-game launch pass.
 
 ## Reviewed integration sources
 
@@ -107,6 +160,8 @@ extra keys and URI conventions are recorded explicitly in the catalog; no execut
 - [PPSSPP's Android entry points](https://github.com/hrydgard/ppsspp/blob/master/android/AndroidManifest.xml).
 - [Dolphin's Android entry points](https://github.com/dolphin-emu/dolphin/blob/master/Source/Android/app/src/main/AndroidManifest.xml).
 - [melonDS frontend and save instructions](https://github.com/rafaelvcaetano/melonDS-android).
+- [WatermelonDS 0.8.0 frontend arguments](https://github.com/SapphireRhodonite/WatermelonDS/blob/0.8.0/app/src/main/java/me/magnum/melonds/ui/emulator/model/LaunchArgs.kt).
+- [SeedlessDS 1.0.3 frontend validation](https://github.com/SapphireRhodonite/SeedlessDS/blob/1.0.3/app/src/main/java/com/seedlessds/app/emu/FrontendLaunch.kt).
 - [Cemu Android's exported activity](https://github.com/SSimco/Cemu/blob/8759323e5b72594665b55e02f99db3c1e1e7de8a/src/android/app/src/main/AndroidManifest.xml)
   and [URI handling](https://github.com/SSimco/Cemu/blob/8759323e5b72594665b55e02f99db3c1e1e7de8a/src/android/app/src/main/java/info/cemu/cemu/emulation/EmulationActivity.kt).
 - [Cidemu's own frontend instructions](https://github.com/thisisAcidic/Cidemu).
@@ -116,3 +171,26 @@ extra keys and URI conventions are recorded explicitly in the catalog; no execut
 - [Daijishō's Citra Enhanced integration report](https://github.com/TapiocaFox/Daijishou/issues/542) and
   [Citra MMJ's external-launch regression report](https://github.com/weihuoya/citra/issues/1039).
 - [Argosy's ARMSX2 activity-rename report](https://github.com/rommapp/argosy-launcher/issues/338).
+
+For **Panda3DS**, add the games in its own library first. Open the Nintendo 3DS platform menu in GoldenAge and choose
+**Import Panda3DS library**, then select Panda3DS’s `app.GameUtils.json` through Android’s file picker. This links the
+whole library by exact storage document rather than requiring individual shortcuts. Reimport after changing the native
+library or updating/reinstalling Panda3DS. Unsupported providers and duplicate mappings are refused; the previous valid
+mapping is retained when validation fails. **Forget imported library** removes only GoldenAge’s mapping, not native games
+or settings. See [the import limits and launch contract](EMULATOR-HANDOFFS.md#panda3ds-native-library).
+
+For **J2ME Loader / JL-Mod**, import and run the original JARs in the emulator, then open GoldenAge’s Java ME platform
+menu → **Java ME native libraries** and link that edition’s shared `converted` folder once. This links the library by
+complete JAR bytes, without per-game shortcuts. Keep each edition’s working folder separate. Protected Android/data
+cannot be linked; use the emulator’s own backup/working-folder controls if needed. Relink after importing, converting
+or updating the native emulator. [The exact bounds and launch requirements](EMULATOR-HANDOFFS.md#java-me-converted-libraries)
+separate native setup from GoldenAge’s handoff. Actual integrated UI qualification is still pending.
+
+**Citra’s Antutu package variant** is conditional: GoldenAge checks the reviewed current certificate and exact
+public emulator component. Installing the ordinary benchmark does not make it an emulator. The reviewed local-path
+route requires native folder setup and **Exit Game** before another title.
+
+**8-Bit Wonders** uses an exported `.8bw` game package. Open that package through GoldenAge and choose **Run emulation**
+in the emulator. A raw tape/snapshot cannot use this importer route; export it as a native package first. If the package
+is ignored during scanning, use **Settings → Library and files → Ignored files → This is a game → ZX Spectrum**.
+Neither its private game activity nor automatic native core selection is used.

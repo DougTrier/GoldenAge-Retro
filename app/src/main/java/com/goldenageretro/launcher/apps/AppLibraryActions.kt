@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.apps
 
+import com.goldenageretro.launcher.launch.BorrowedEmulatorPackages
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -41,13 +42,17 @@ internal enum class AppLibraryState { GameTagged, AddedByHand, NotInLibrary }
  */
 internal object GameApps {
     fun isGame(context: Context, entry: AppEntry): Boolean =
-        isEmulator(entry.component.packageName) || AppLibrary.state(context, entry) != AppLibraryState.NotInLibrary
+        isEmulator(entry.component.packageName) ||
+            (entry.user == Process.myUserHandle() &&
+                BorrowedEmulatorPackages.conditional(entry.component.packageName) &&
+                BorrowedEmulatorPackages.installed(context)) ||
+            AppLibrary.state(context, entry) != AppLibraryState.NotInLibrary
 
     fun isEmulator(packageName: String): Boolean = packageName in emulators
 
     private val emulators: Set<String> by lazy {
         com.goldenageretro.launcher.launch.EmulatorRoutes.ALL
-            .map { it.packageName }.toSet()
+            .map { it.packageName }.filterNot(BorrowedEmulatorPackages::conditional).toSet()
     }
 }
 

@@ -17,6 +17,22 @@ import org.junit.Test
 
 class PlatformRecognitionTest {
 
+    @Test fun `Symbian launch JSON belongs only to its explicit system folder`() {
+        for (folder in listOf("symbian", "Nokia N-Gage", "eka2l1")) {
+            assertEquals(recognised("symbian", PlatformEvidenceTier.FolderAndExtension),
+                PlatformRecognition.decide("Frozen Bubble.json", listOf(folder, "Games")))
+            assertNull(PlatformRecognition.nonGame("Frozen Bubble.json", listOf(folder, "Games")))
+        }
+        assertTrue(PlatformRecognition.decide("config.json", listOf("Downloads"))
+            !is PlatformRecognitionResult.Recognised)
+        assertTrue(PlatformRecognition.nonGame("config.json", listOf("Downloads")) != null)
+        for (installer in listOf("Game.sis", "Game.sisx", "Game.blz")) {
+            assertTrue(PlatformRecognition.decide(installer, listOf("symbian"))
+                !is PlatformRecognitionResult.Recognised)
+        }
+        assertTrue("Recognition table revision must include the new system", PlatformTable.TABLE_VERSION > 7)
+    }
+
     private fun recognised(id: String, tier: PlatformEvidenceTier, mismatch: String? = null) =
         PlatformRecognitionResult.Recognised(id, tier, mismatch)
 

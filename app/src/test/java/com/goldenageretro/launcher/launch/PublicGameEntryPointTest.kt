@@ -51,8 +51,10 @@ class PublicGameEntryPointTest {
         assertEquals(old, PublicGameEntryPoint.resolve(old, { false }) { throw SecurityException("unavailable") })
     }
 
-    @Test fun namedExtrasAndDevicePathsNeverAcquireAGenericViewFallback() {
-        for (handoff in listOf(Handoff.ViewData(path = true), Handoff.ExtraLink("example.OPEN", "GamePath"))) {
+    @Test fun specialContractsNeverAcquireAGenericViewFallback() {
+        for (handoff in listOf(Handoff.ViewData(path = true), Handoff.ExtraLink("example.OPEN", "GamePath"),
+                Handoff.ViewData(action = "example.OPEN"), Handoff.ViewData(titleDirectory = true),
+                Handoff.ViewData(namedDocument = true))) {
             var queried = false
             val special = old.copy(handoff = handoff)
             assertEquals(special, PublicGameEntryPoint.resolve(special, { false }) { queried = true; emptyList() })

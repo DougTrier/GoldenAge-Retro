@@ -80,6 +80,8 @@ internal fun CustomRoutesRow(theme: Theme, system: String) {
             if (imported) R.string.custom1090_imported else refused(R.string.custom1090_import_refused)
         }
     }
+    if (system == "nintendo-3ds") PandaLibraryRow(theme)
+    if (system == "j2me") ConvertedJavaGamesRow(theme)
     Copy(stringResource(R.string.custom1090_row), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
     Copy(stringResource(R.string.custom1090_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
     if (!readable) {
