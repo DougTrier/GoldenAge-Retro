@@ -1,8 +1,8 @@
 # Emulator connector and compatibility status
 
-Reviewed December 4, 2026 against GoldenAge Retro **1.33.0.0 · build 26**. This review accounts for **108 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
+Reviewed December 4, 2026 against GoldenAge Retro **1.33.0.0 · build 27**. This review accounts for **109 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
 
-The full release catalog includes connectors for **99 distinct Android app packages**, including RetroArch variants and GameNative. **84** of those packages are in the 108-entry review inventory; **24 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
+The full release catalog includes connectors for **100 distinct Android app packages**, including RetroArch variants and GameNative. **85** of those packages are in the 109-entry review inventory; **24 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
 
 A connector is the included code that hands the selected game to an emulator. Android must still expose the required public activity, and the emulator may require native folder, firmware, game or permission setup. A connector’s presence alone is not a successful launch test.
 
@@ -10,13 +10,13 @@ A connector is the included code that hands the selected game to an emulator. An
 
 | Recorded scope | Packages |
 | --- | --- |
-| Successful Android handoff/return tests with matching connectors in the release catalog | 79 |
+| Successful Android handoff/return tests with matching connectors in the release catalog | 80 |
 | RetroArch variants, handled separately from the standalone count | 2 |
 | Connectors present with unresolved exact-edition setup, availability or startup conditions | 3 |
 | No built-in selected-game connector in this release | 24 |
-| **Total reviewed inventory** | **108** |
+| **Total reviewed inventory** | **109** |
 
-The [79 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in the release. The [current signed-build qualification](releases/build26.md#qualification) identifies the checks repeated on the published APK.
+The [80 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in the release. The [current signed-build qualification](releases/build27.md#qualification) identifies the checks repeated on the published APK.
 
 ## Other included connectors
 
@@ -87,7 +87,7 @@ These 24 entries are not offered as automatic built-in selected-game handoffs in
 
 ## Additional included connectors
 
-These 15 package interfaces are included in build 26 but are outside the completed 108-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
+These 15 package interfaces are included in build 27 but are outside the completed 109-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
 
 | Edition | Platform | Connector in release |
 | --- | --- | --- |

@@ -1,20 +1,23 @@
 # GoldenAge Retro 1.33.0.0 · build 27
 
-Local candidate; the published download remains build 26.
+This update adds the official GBA DS Android emulator to GoldenAge's Game Boy Advance choices. Install the signed APK over your existing production copy to keep your library, settings and themes. RetroArch remains optional.
 
 ## What changed
 
-- Add the standalone GBA DS Android emulator for Game Boy Advance games through its public launcher and `rom` device-path extra.
-- Preserve the emulator’s own warm-task handling and adjacent ROM save/patch location.
+- **Choose GBA DS in Play with.** The selected GBA game is sent through the emulator's public launcher and native `rom` path interface.
+- **Keep the emulator's own task handling.** A running GBA DS can accept another selected game; GoldenAge does not clear its task. Saves and adjacent patches keep their native ROM location.
+- **Keep coverage clear.** The consolidated list now records 80 qualified standalone editions. The complete connector catalog contains 100 distinct Android app packages; a registered connector alone is not a runtime qualification.
 
-GBA DS needs its normal Android storage permission. It uses two displays for GBA content; it is not a Nintendo DS emulator. The [project’s frontend contract](https://github.com/kyannon/gba-ds/wiki/Launching-from-Android-frontends) documents the interface.
+Open GBA DS once, allow its normal Android All files access and finish its language selection. Then choose **Play with… → GBA DS**, select the game or platform scope and confirm. Use **Close GBA DS** in its native menu to return. GBA DS uses two displays for supported GBA content; it is not a Nintendo DS emulator. The [official frontend contract](https://github.com/kyannon/gba-ds/wiki/Launching-from-Android-frontends) documents its interface.
 
 ## Qualification
 
-The missing-route regression failed before the connector was added. The local host suite and Android lint passed, as did 23 on-device launch-route checks.
+The production-signed APK was built from commit `8664da601ebcc2567efc7a99c90fabfe7697bfb3`. Its production certificate, package, build number, alignment and embedded Git revision were checked. Thor's installed APK matched the signed download byte for byte, and About showed Version 1.33.0.0 · build 27.
 
-The isolated AUDIT candidate detected official GBA DS 1.8 (944), cold-launched two copied Game Boy Advance games, switched to a different selected game while the emulator was running, and reopened the same game in its existing process. Native Close GBA DS returned to GoldenAge with the same query and selected card. Injected controller events operated the return notice and moved focus afterward. Both physical displays showed the emulator's game and companion content.
+On Thor, Android 13, official GBA DS 1.8 (944) appeared in Play with. A copied Super Mario Advance cold-launched, and a warm request replaced it with the selected Mario Kart Super Circuit copy. Native Close GBA DS returned to the same Library query and card. Injected controller A and D-pad input worked after return. Both physical displays showed the emulator's game and companion content.
 
-Temporarily disabling the emulator produced the unavailable-choice message; restoring its original enabled state made it appear again with its saved choice, without restarting GoldenAge. This checks availability refresh, not an actual installation while GoldenAge is running. First-use language selection needed manual input before the native menu test continued.
+The host suite recorded 3,645 test executions, zero failures/errors and 32 skips. Android lint and release manifest/package/SBOM checks passed. All 23 affected Android launch-route checks passed in the isolated AUDIT app. The missing-route regression failed before the connector was added. Independent review found no blockers in the change.
 
-These are debug AUDIT handoff results, not a signed production-build qualification, a physical-controller certification or an emulator-performance claim. No production APK or publication is claimed.
+The earlier AUDIT check additionally verified same-game warm-task reuse and availability refresh by disabling and restoring the emulator without restarting GoldenAge. That is not an actual installation-while-running test. Controller observations used injected events. Qualification covers GoldenAge's changed handoff and return; emulator performance, rendering and compatibility remain the emulator's responsibility. Inherited qualified editions were not all retested on this APK.
+
+Only copied games were used. The temporary test root was removed from GoldenAge afterward, the original roots and Library counts were restored, and the emulator was closed. Original game files, saves and platform defaults were retained.

@@ -1,6 +1,6 @@
 # Emulator setup and compatibility
 
-Build 26 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build26.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions. The [connector status review](EMULATOR-CONNECTORS.md) accounts for all 108 inventory entries, including native-library workflows and exact-edition limits.
+Build 27 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build27.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions. The [connector status review](EMULATOR-CONNECTORS.md) accounts for all 109 inventory entries, including native-library workflows and exact-edition limits.
 
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
@@ -18,6 +18,12 @@ emulator, game, BIOS or firmware, and it does not change another app's settings.
 One compatible installed emulator can be used automatically. Several choices require a platform default. Existing
 choices remain yours. On dual-screen devices, Play with stays on the display showing game details; the chooser scrolls
 and its Close action remains accessible.
+
+## GBA DS setup
+
+GBA DS is a Game Boy Advance emulator that can use a second display for supported games. It is separate from Nintendo DS emulators.
+
+Install the official Android edition, open it once, allow its Android All files access and complete its language selection. In GoldenAge, open a Game Boy Advance game, choose **Play with… → GBA DS**, then confirm the game or platform scope. Its native-path interface keeps saves and patches beside the selected ROM. Use the emulator’s **Close GBA DS** command to return. GBA DS controls its own second-screen content and layout.
 
 ## An installed emulator is missing
 
@@ -45,7 +51,7 @@ exact name/version, GoldenAge's About build number, platform and game-file exten
 
 ## Built-in standalone contracts
 
-The table describes the build 26 source catalog. An entry appears in Play with only when its exact installed activity
+The table describes the build 27 source catalog. An entry appears in Play with only when its exact installed activity
 passes availability checks and the game's format is eligible. A catalog entry is not a claim that every historical or
 future version, game or device has been physically tested. Emulator gameplay and performance remain the emulator's
 responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and release notes identify the actual hardware qualification.
@@ -66,7 +72,7 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | NES / Famicom Disk System | NES.emu; iNES author edition and Nesoid for NES; ClassicBoy free for NES with native core confirmation |
 | Super Nintendo | Snes9x EX+; Snes9x EX legacy; EmuBox SNES activity |
 | Game Boy / Game Boy Color | GBC.emu; VGB author edition; My OldBoy! Free; Pizza Boy C Basic |
-| Game Boy Advance | GBA.emu; My Boy! Free; Pizza Boy A Basic; SkyEmu |
+| Game Boy Advance | GBA DS; GBA.emu; My Boy! Free; Pizza Boy A Basic; SkyEmu |
 | Mega Drive / Master System / Game Gear / Sega CD | MD.emu |
 | Atari 2600 | 2600.emu |
 | MSX | MSX.emu; fMSX |

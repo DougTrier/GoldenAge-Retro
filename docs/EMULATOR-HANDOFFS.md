@@ -1,8 +1,8 @@
 # Standalone emulator handoff contracts
 
-The published adapters ship in build 26; the GBA DS row is a local build 27 candidate. Catalog registration is distinct
+These adapters ship in build 27. Catalog registration is distinct
 from qualification of the final signed APK. No all-game, all-device or physical-controller pass is implied by this
-table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build26.md).
+table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build27.md).
 
 GoldenAge checks the installed public activity for the current Android profile and hands off the selected game
 through that edition’s interface: a readable document, local path or explicit native game identifier. Existing route IDs and saved preferences retain their meaning. Games, BIOS files, saves
@@ -10,7 +10,7 @@ and emulator configuration are not bundled or rewritten.
 
 | Edition | Package | Selected-game interface | Prerequisite or boundary |
 | --- | --- | --- | --- |
-| GBA DS, official Android v1.8 | `io.github.kyannon.gbads` | Public `LauncherActivity`, ACTION_VIEW and `rom` device-path extra | Local build 27 candidate. Allow Android All files access; saves and patches stay beside the selected ROM. The emulator handles its warm task and dual-screen layout. |
+| GBA DS, official Android v1.8 | `io.github.kyannon.gbads` | Public `LauncherActivity`, ACTION_VIEW and `rom` device-path extra | Allow Android All files access; saves and patches stay beside the selected ROM. The emulator handles its warm task and dual-screen layout. |
 | C64.emu | `com.explusalpha.C64Emu` | Read-granted document | Native setup/system files. |
 | Lynx.emu | `com.explusalpha.LynxEmu` | Read-granted document | Native setup. |
 | Swan.emu | `com.explusalpha.SwanEmu` | Read-granted document | Native setup. |
@@ -153,7 +153,7 @@ Play matches full original bytes, verifies the selected native resources, and re
 A filename, displayed title, file size or first directory match never selects the native game. A changed index or
 emulator installation invalidates rendered confirmations. Link again after importing or reconverting native games.
 **Forget** removes only GoldenAge’s index; it does not revoke a shared folder permission used elsewhere in the app.
-Save and exit the current native game before switching. Signed build 26 passed the original-JAR and linked converted-folder routes at the scopes recorded in the versioned results.
+Save and exit the current native game before switching. Recorded original-JAR and linked converted-folder results retain their exact scope in the versioned results.
 
 ## Conditional and guided editions
 

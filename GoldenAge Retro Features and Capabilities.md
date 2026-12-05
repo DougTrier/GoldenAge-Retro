@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 26**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.0.0 · build 27**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.0.0 · build 27.** See the [local candidate notes](docs/releases/build27.md) for the GBA DS connector and its qualification status. The published build's [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.0.0 · build 27.** See the [build notes](docs/releases/build27.md) for the GBA DS connector and qualification. The published build's [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
@@ -491,7 +491,7 @@ information.
 
 ## Device and release verification
 
-Published build 26 was verified on AYN Thor, Android 13. iNES, Panda3DS, J2ME Loader and JL-Mod handoffs and native return passed with copied test games. Repeated Java ME Play, restored injected D-pad focus and Java ME picker restoration were checked. The production signature, embedded source revision and About build number were verified. [Current qualification](docs/releases/build26.md#qualification) · [Current emulator versions](docs/EMULATOR-VERSIONS.md)
+Published build 27 was verified on AYN Thor, Android 13. GBA DS detection, copied selected-game cold/warm delivery and native return passed. The query and selected card were restored, injected controller navigation worked afterward, and both physical displays were observed. The [current qualification](docs/releases/build27.md#qualification) states the exact scope; the consolidated list retains earlier qualified editions without implying they were all retested on this APK.
 
 ## Open-source foundations
 

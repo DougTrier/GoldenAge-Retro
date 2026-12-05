@@ -1,15 +1,16 @@
 # Qualified Android emulators
 
-Reviewed December 4, 2026. This is the consolidated list of **79 standalone emulator editions** with successful Android selected-game handoff and return tests and corresponding connectors included in GoldenAge Retro build 26. RetroArch and the native-library workflows are listed separately below.
+Reviewed December 4, 2026. This is the consolidated list of **80 standalone emulator editions** with successful Android selected-game handoff and return tests and corresponding connectors included in GoldenAge Retro build 27. RetroArch and the native-library workflows are listed separately below.
 
 Tests used GoldenAge’s own UI or a private ordinary Android test caller to exercise the emulator’s public handoff and return interface. The matching connectors are included in the release catalog. Qualification covers the named editions, platforms and stated workflows; it does not imply that every edition was retested through the final signed APK. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
 
-[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Current release qualification](releases/build26.md#qualification)
+[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Current release qualification](releases/build27.md#qualification)
 
 ## Nintendo
 
 | Tested platform | Emulator edition | Recorded version | Setup / return note |
 | --- | --- | --- | --- |
+| Game Boy Advance | GBA DS, official Android | 1.8 (944) | All files access; complete native first-use setup. Game and companion display; native Close GBA DS returns. |
 | Game Boy Advance | GBA.emu | 1.5.85 | — |
 | Game Boy Advance | My Boy! Free | 1.8.0.1 | — |
 | Game Boy Advance | Pizza Boy A Basic | 2.3.28 | — |

@@ -1,5 +1,7 @@
 # GoldenAge Retro 1.33.0.0 · build 26
 
+Historical build 26 record. The current release is [build 27](build27.md); observations below retain their original build scope.
+
 This update expands standalone-emulator handoffs and improves permission prompts and native-library setup. Install the signed APK over your existing production copy to keep your GoldenAge library, settings and themes. RetroArch is optional.
 
 ## What changed
