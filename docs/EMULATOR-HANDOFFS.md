@@ -1,6 +1,6 @@
 # Standalone emulator handoff contracts
 
-These adapters ship in build 26. Catalog registration is distinct
+The published adapters ship in build 26; the GBA DS row is a local build 27 candidate. Catalog registration is distinct
 from qualification of the final signed APK. No all-game, all-device or physical-controller pass is implied by this
 table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build26.md).
 
@@ -10,6 +10,7 @@ and emulator configuration are not bundled or rewritten.
 
 | Edition | Package | Selected-game interface | Prerequisite or boundary |
 | --- | --- | --- | --- |
+| GBA DS, official Android v1.8 | `io.github.kyannon.gbads` | Public `LauncherActivity`, ACTION_VIEW and `rom` device-path extra | Local build 27 candidate. Allow Android All files access; saves and patches stay beside the selected ROM. The emulator handles its warm task and dual-screen layout. |
 | C64.emu | `com.explusalpha.C64Emu` | Read-granted document | Native setup/system files. |
 | Lynx.emu | `com.explusalpha.LynxEmu` | Read-granted document | Native setup. |
 | Swan.emu | `com.explusalpha.SwanEmu` | Read-granted document | Native setup. |

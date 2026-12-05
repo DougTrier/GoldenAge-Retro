@@ -19,6 +19,7 @@ The table records the exact editions used to review public launch interfaces. Cu
 
 | Edition | Package | Recorded version | Evidence scope |
 | --- | --- | --- | --- |
+| GBA DS, official Android | `io.github.kyannon.gbads` | `1.8 (944)` | Local build 27 AUDIT: detection, copied-game cold/warm handoff, game switching, native exit/return, query/card restoration and injected controller focus passed; both displays observed. See the build 27 notes for scope. Not in the published build 26 catalog. |
 | C64.emu | `com.explusalpha.C64Emu` | `1.5.85` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Lynx.emu | `com.explusalpha.LynxEmu` | `1.5.85` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
 | Swan.emu | `com.explusalpha.SwanEmu` | `1.5.85` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |

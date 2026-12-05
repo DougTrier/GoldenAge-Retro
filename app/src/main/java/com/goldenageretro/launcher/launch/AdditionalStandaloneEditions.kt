@@ -34,6 +34,10 @@ internal object AdditionalStandaloneEditions {
         Handoff.ExtraLink(Intent.ACTION_VIEW, "rom_uri", clearTask = true), RouteFormats(formats))
 
     val routes = listOf(
+        // The v1.8 public launcher accepts a native ROM path and forwards warm requests to its game task.
+        EmulatorRoute("gbads.rom", "io.github.kyannon.gbads", "io.github.kyannon.gbads.LauncherActivity",
+            setOf("gameboy-advance"), Handoff.ExtraLink(Intent.ACTION_VIEW, "rom", path = true),
+            RouteFormats(setOf("gba", "zip", "7z"))),
         imagine("c64-emu.view", "com.explusalpha.C64Emu", setOf("c64"), setOf("d64")),
         imagine("lynx-emu.view", "com.explusalpha.LynxEmu", setOf("atari-lynx"), setOf("lnx")),
         imagine("swan-emu.view", "com.explusalpha.SwanEmu", setOf("wonderswan", "wonderswan-color"),

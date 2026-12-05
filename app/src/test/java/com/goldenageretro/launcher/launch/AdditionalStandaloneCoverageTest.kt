@@ -53,6 +53,21 @@ class AdditionalStandaloneCoverageTest {
         }
     }
 
+    @Test fun gbaDsUsesItsPublicRomEntryWithoutReplacingTheWarmGameTask() {
+        val pkg = "io.github.kyannon.gbads"
+        val route = EmulatorRoutes.forSystem("gameboy-advance").single { it.packageName == pkg }
+        assertEquals("gbads.rom", route.id)
+        assertEquals("io.github.kyannon.gbads.LauncherActivity", route.activity)
+        val handoff = route.handoff as Handoff.ExtraLink
+        assertEquals("android.intent.action.VIEW", handoff.action)
+        assertEquals("rom", handoff.extra)
+        assertEquals(true, handoff.path)
+        assertEquals(false, handoff.clearTask)
+        assertEquals(FormatAnswer.Supported, route.formats.answer("gba"))
+        assertTrue("GBA DS uses two screens for GBA; it is not a Nintendo DS emulator",
+            EmulatorRoutes.forSystem("nintendo-ds").none { it.packageName == pkg })
+    }
+
     @Test fun eka2l1TakesItsNativeLaunchFileAndNeverTreatsAnInstallerAsAPlayableGame() {
         val route = EmulatorRoutes.forSystem("symbian").single { it.packageName == "com.github.eka2l1" }
         assertEquals("eka2l1.file", route.id)

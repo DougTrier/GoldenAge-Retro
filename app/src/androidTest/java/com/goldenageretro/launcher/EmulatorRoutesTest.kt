@@ -27,6 +27,27 @@ import org.junit.runner.RunWith
 /** The exact request each form of hand-off builds (IMPLEMENTATION-BASELINE-52 slice B; baseline 280 cores and routes). */
 @RunWith(AndroidJUnit4::class)
 class EmulatorRoutesTest {
+    @Test fun gbaDsGetsTheExactLocalRomPathWithoutChangingItsWarmTask() {
+        val route = EmulatorRoutes.forSystem("gameboy-advance").single { it.id == "gbads.rom" }
+        val id = "1234-ABCD:Roms/GBA/Mario Kart - Super Circuit (USA).gba"
+        val selected = DocumentsContract.buildDocumentUriUsingTree(tree.toUri(), id)
+        val intent = EmulatorRoutes.intent(route, tree, id, selected)!!
+        assertEquals("io.github.kyannon.gbads", intent.component?.packageName)
+        assertEquals("io.github.kyannon.gbads.LauncherActivity", intent.component?.className)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("/storage/1234-ABCD/Roms/GBA/Mario Kart - Super Circuit (USA).gba",
+            intent.getStringExtra("rom"))
+        assertNull("the path contract does not relocate saves through a provider copy", intent.clipData)
+        assertEquals(0, intent.flags and (Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        assertNull("a remote source cannot be converted to a local ROM path", EmulatorRoutes.intent(route,
+            "content://com.example.cloud/tree/x", "primary:Roms/Game.gba", document))
+        val primaryId = "primary:Download/GBA DS Test/Mario Kart.gba"
+        val primaryTree = "content://com.android.externalstorage.documents/tree/primary%3ADownload"
+        val primaryDocument = DocumentsContract.buildDocumentUriUsingTree(primaryTree.toUri(), primaryId)
+        assertEquals("$primaryRoot/Download/GBA DS Test/Mario Kart.gba",
+            EmulatorRoutes.intent(route, primaryTree, primaryId, primaryDocument)!!.getStringExtra("rom"))
+    }
+
     // Independent oracle: the app's actual external files directory belongs to the process's Android user.
     private val primaryRoot = requireNotNull(
         InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
