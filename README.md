@@ -90,7 +90,7 @@ The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cov
 
 For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING.md), then run `./gradlew assembleDebug` (in Windows PowerShell, `.\gradlew.bat assembleDebug`).
 
-- **Develop** · [Architecture](ARCHITECTURE.md) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
+- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
 - **Get help** · [Player support and bug reports](SUPPORT.md) · [Report a security issue privately](SECURITY.md)
 
 ## License and credits
