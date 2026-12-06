@@ -25,7 +25,7 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | NES / Famicom | ClassicBoy free / Lite | 7.0.4 (142) | Choose NES/FDS in the native prompt; exit the game before switching. |
 | NES / Famicom | iNES, author edition | 6.1.4 (6104) | — |
 | NES / Famicom | NES.emu | 1.5.85 | — |
-| NES / Famicom | Zaxnes | 0.6.1 (601) | Single-instance activity handles warm intents; supports `.nes`, `.zip` and `.7z`. |
+| NES / Famicom | Zaxnes | 0.6.1 (601) | Single-instance activity (cold launch verified; active warm switching not hardware-tested); supports `.nes`, `.zip` and `.7z`. |
 | Nintendo 3DS | +AzaharPlus+, coexist edition | 75ed75d23-vanilla (33992729) | Complete native setup, then use Play with. |
 | Nintendo 3DS | Azahar (former Lime3DS package) | 2127.1-googleplay (34437200) | One selected title and normal return verified; rendering remains emulator-owned. |
 | Nintendo 3DS | Azahar, official package | 2126.1.1-vanilla (33755511) | Complete native setup; save and exit before changing games. |

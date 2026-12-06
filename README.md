@@ -12,7 +12,7 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Published download: Version 1.33.0.0 · build 27** · Android 11 or later (API 30+) · Signed APK, 18.3 MB
 
-**Current source: Version 1.33.0.0 · build 29.** The [build notes](docs/releases/build29.md) cover 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` folder recognition and honest boundaries for blocked or non-routable editions. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries). The published download above remains build 27 until build 29 is signed and released.
+**Current source: Version 1.33.0.0 · build 29.** The [build notes](docs/releases/build29.md) cover 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` folder recognition, Library metadata/save/cache filtering, and honest boundaries for blocked or non-routable editions. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries). The published download above remains build 27 until build 29 is signed and released.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.

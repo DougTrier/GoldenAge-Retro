@@ -181,4 +181,13 @@ class AdditionalStandaloneCoverageTest {
         assertTrue("PSX2 has no public launch route",
             EmulatorRoutes.ALL.none { it.packageName == "com.izzy2lost.psx2" })
     }
+    @Test fun uae4armRequiresAConfigurationInsteadOfOfferingRawDisksOrArchives() {
+        val route = EmulatorRoutes.forSystem("amiga").single { it.id == "uae4arm.uae" }
+        assertEquals(FormatAnswer.Supported, route.formats.answer("uae"))
+        for (extension in setOf("adf", "adz", "dms", "hdz", "ipf", "hdf", "lha", "rp9", "fdi") +
+            RouteFormats.ARCHIVES) {
+            assertEquals(extension, FormatAnswer.Unsupported, route.formats.answer(extension))
+        }
+    }
+
 }

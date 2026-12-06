@@ -242,6 +242,10 @@ class PlatformEvidenceScanTest {
     }
 
     /** Non-game files beside games on one volume (IMPLEMENTATION-BASELINE-19). */
+    private val sdSave = "n3ds/sdmc/Nintendo 3DS/${"0".repeat(32)}/${"0".repeat(32)}" +
+        "/title/00040000/00030700/data"
+    private val nandSave = "n3ds/nand/data/${"0".repeat(32)}/extdata/00048000/F000000B"
+
     private fun nonGames(f: LibraryScanFixture) {
         f.treeFiles = mapOf("root-0" to linkedMapOf(
             "Downloads/README.md" to "# notes".toByteArray(),
@@ -252,6 +256,13 @@ class PlatformEvidenceScanTest {
             "pico8/cart.png" to ByteArray(64),
             "snes/Kart.sfc" to snes(),
             "Downloads/Game C.iso" to ByteArray(64),
+            "$sdSave/00000001.metadata" to ByteArray(32),
+            "$sdSave/00000001/system2.dat" to ByteArray(32),
+            "$nandSave/metadata" to ByteArray(32),
+            "n3ds/shaders/opengl/transferable/0004000000030700.bin" to ByteArray(32),
+            "n3ds/sysdata/play_time.bin" to ByteArray(32),
+            "n3ds/0004000000030700.bin" to ByteArray(32),
+            "${sdSave.substringBeforeLast('/')}/content/00000000.app" to ByteArray(32),
         ))
     }
 
@@ -261,7 +272,9 @@ class PlatformEvidenceScanTest {
             val action = prepare(f)
             val built = publish(f, action, version)
             val entries = entries(f, built)
-            val ignored = setOf("Downloads/README.md", "snes/.nomedia", "snes/Game.srm", "snes/._Game.sfc", "Photos/cover.png")
+            val ignored = setOf("Downloads/README.md", "snes/.nomedia", "snes/Game.srm", "snes/._Game.sfc",
+                "Photos/cover.png", "$sdSave/00000001.metadata", "$sdSave/00000001/system2.dat", "$nandSave/metadata",
+                "n3ds/shaders/opengl/transferable/0004000000030700.bin", "n3ds/sysdata/play_time.bin")
             for (path in ignored) {
                 val e = file(entries, "root-0", path)
                 assertEquals("$version $path", "NonGameFile", e.classification); assertEquals("$version $path", "ignored", e.disposition)
@@ -283,7 +296,9 @@ class PlatformEvidenceScanTest {
             val prefix = "root-0-file-"
             assertEquals(ignored, listed.map { it.base.documentId.removePrefix(prefix) }.toSet())
             assertTrue(cards.none { it.entry.base.documentId.removePrefix(prefix) in ignored })
-            assertEquals(3L, page.snapshot.all.entryCount)
+            assertEquals(5L, page.snapshot.all.entryCount)
+            assertTrue(cards.any { it.entry.base.documentId.endsWith("n3ds/0004000000030700.bin") })
+            assertTrue(cards.any { it.entry.base.documentId.endsWith("content/00000000.app") })
         }
     }
 

@@ -37,7 +37,8 @@ internal object NonGameFiles {
     /** 3: Android media markers (baseline407). 4: console game data folders and PS3 markers (INV-611). Each version
      *  invalidates previous list-derived classification on rescan. */
     /** 5: CloneCD companions (INV-807). 6: reserved pending names are not published games (INV-101, baseline1201). */
-    const val LIST_VERSION: Int = 6
+    /** 7: emulator save metadata, structured 3DS state and title shader caches are non-game files. */
+    const val LIST_VERSION: Int = 7
 
     /** Android's own pending leaf syntax; unrelated dotted or similarly named files are unchanged. */
     private val PENDING_NAME = Regex("(?i)^\\.pending-[0-9]+-[^/]+$")
@@ -110,8 +111,8 @@ internal object NonGameFiles {
         group(NonGameGroup.Installer, ".apk .xapk .ipa .obb")
         group(NonGameGroup.Playlist, ".m3u8 .pls")
         group(NonGameGroup.Shortcut, ".lnk .url")
-        // PS3 game metadata, icon animation, sound, disc marker, system update and trophies: never a game on their own.
-        group(NonGameGroup.GameData, ".sfo .sfb .pam .at3 .pup .trp")
+        // Console game metadata, emulator save sidecars, icon animation, sound, disc markers, updates and trophies.
+        group(NonGameGroup.GameData, ".sfo .sfb .pam .at3 .pup .trp .metadata")
     }
 
     /**

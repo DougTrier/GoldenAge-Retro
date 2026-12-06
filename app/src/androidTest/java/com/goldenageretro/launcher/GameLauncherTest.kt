@@ -75,6 +75,23 @@ class GameLauncherTest {
 
     @After fun dispose() = runBlocking { journal.delete() }
 
+
+    @Test fun uae4armRefusalsDescribeTheSelectedFileInsteadOfAnotherEmulatorsPackage() = runBlocking {
+        val target = LaunchTarget(UUID.randomUUID().toString(), "amiga")
+        var started = 0
+        for ((extension, reason) in listOf("uae" to LaunchOutcome.Reason.NeedsDeviceStorage,
+            "adf" to LaunchOutcome.Reason.UnsupportedFormat, "unknown" to LaunchOutcome.Reason.UnsupportedFormat)) {
+            val source = LaunchSource.Ready("content://fixture.cloud/tree/games", "games/Amiga.$extension",
+                "Amiga", "amiga")
+            val outcome = launcher(installed = { if (it == "atua.anddev.uae4arm") "1.0" else null },
+                source = { source }, choice = "uae4arm.uae", target = target, start = { started++ })
+                .launch(target, RETURN_VOICE, null)
+            assertEquals(extension, reason, (outcome as LaunchOutcome.Refused).reason)
+            assertEquals("nothing sent", 0, started)
+            assertNull("nothing prepared", launches.latest())
+        }
+    }
+
     /** A RetroArch core read as present: its own cores directory and a full-bytes digest, never a real device's core. */
     private fun verifiedCore(route: EmulatorRoute): CorePresence = (route.handoff as? Handoff.RetroArchCore)?.let {
         CorePresence.Verified("/data/user/0/${route.packageName}/cores/${it.fileName}", "a".repeat(64))
@@ -402,7 +419,8 @@ class GameLauncherTest {
     @Test fun playWithListsInstalledEmulatorsAndMarksTheCurrentOne() = runBlocking {
         val options = launcher(choice = "retroarch.aarch64.psp").options(psp)
         assertEquals(listOf("ppsspp.view", "retroarch.aarch64.psp", "retroarch.ra32.psp",
-            "ppsspp-gold.view", "ppsspp-legacy.view"), options.map { it.routeId })
+            "ppsspp-gold.view", "ppsspp-legacy.view", "phobos.uri", "emucorea.view",
+            "emucorea-parallel023.view"), options.map { it.routeId })
         assertEquals(listOf("retroarch.aarch64.psp"), options.filter { it.current }.map { it.routeId })
     }
 

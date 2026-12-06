@@ -70,7 +70,7 @@ and emulator configuration are not bundled or rewritten.
 | EmuCoreX (v064) | `com.sbro.emucorex.v064` | `ACTION_MAIN` with `com.sbro.emucorex.extra.GAME_PATH` SAF extra to `MainActivityDefault`; task replacement | Separate parallel package using the same PlayStation 2 interface as `com.sbro.emucorex`; complete native BIOS/folder setup first. |
 | Ruffle Android | `rs.ruffle` | Read-granted `.swf` (`application/x-shockwave-flash`) and clipData to `PlayerActivity`; task replacement | Plays Adobe Flash `.swf` files directly. |
 | Uae4arm | `atua.anddev.uae4arm` | `file://` URI for `.uae` configuration to `MainActivity`; task replacement | Requires Android All files access and a valid `.uae` configuration referencing Kickstart/floppy images. |
-| Zaxnes | `io.github.nixxou.zaxnes` | Read-granted document and clipData to `ZaxnesActivity` | Supports `.nes`, `.zip` and `.7z`; singleInstance activity handles warm intents without task clearing. |
+| Zaxnes | `io.github.nixxou.zaxnes` | Read-granted document and clipData to `ZaxnesActivity` | Supports `.nes`, `.zip` and `.7z`; singleInstance activity; cold launch verified, active warm switching not hardware-tested. |
 
 Task replacement is used only for reviewed interfaces that require it. It does not force-stop the emulator process
 or change its settings. Save and exit through the emulator before switching when its current session cannot accept

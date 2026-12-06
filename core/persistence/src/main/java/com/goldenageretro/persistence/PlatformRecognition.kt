@@ -125,7 +125,7 @@ internal object PlatformRecognition {
         if (ancestorFolders.asSequence().take(MAX_ANCESTOR_DEPTH).any { it.equals(BIOS_FOLDER, ignoreCase = true) }) return NonGameGroup.Bios
         // Everything inside a PS3 or PSP game's data folder belongs to that game, never a game of its own (INV-611).
         if (ancestorFolders.asSequence().take(MAX_ANCESTOR_DEPTH).any { it.lowercase(Locale.ROOT) in NonGameFiles.GAME_DATA_FOLDERS }) return NonGameGroup.GameData
-        val group = NonGameFiles.group(fileName) ?: return null
+        val group = NonGameFiles.group(fileName) ?: return EmulatorDataFiles.group(fileName, ancestorFolders)
         if (group == NonGameGroup.SystemFile || group == NonGameGroup.Bios) return group
         val ext = extensionOf(fileName) ?: return null
         val folder = ancestorFolders.asSequence().take(MAX_ANCESTOR_DEPTH).mapNotNull(::folderPlatform).firstOrNull()

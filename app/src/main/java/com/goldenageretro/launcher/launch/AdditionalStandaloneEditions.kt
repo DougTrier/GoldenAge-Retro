@@ -186,7 +186,8 @@ internal object AdditionalStandaloneEditions {
         // Uae4arm boots an Amiga configuration (.uae) passed as a file:// URI with shared-storage access.
         EmulatorRoute("uae4arm.uae", "atua.anddev.uae4arm", "atua.anddev.uae4arm.MainActivity", setOf("amiga"),
             Handoff.ViewData(path = true, bare = false, clearTask = true, requiredExtension = "uae"),
-            RouteFormats(setOf("uae"))),
+            RouteFormats(setOf("uae"),
+                setOf("adf", "adz", "dms", "hdz", "ipf", "hdf", "lha", "rp9", "fdi") + RouteFormats.ARCHIVES)),
         view("zaxnes.view", "io.github.nixxou.zaxnes", "io.github.nixxou.zaxnes.ZaxnesActivity", setOf("nes"),
             setOf("nes", "zip", "7z"), clipData = true),
     )

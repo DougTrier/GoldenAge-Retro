@@ -247,8 +247,8 @@ class EmulatorRoutesTest {
         assertEquals(listOf("duckstation.boot", "retroarch.aarch64.playstation", "retroarch.ra32.playstation"),
             playstation.take(3))
         assertEquals(listOf("duckstation.boot", "retroarch.aarch64.playstation", "retroarch.ra32.playstation",
-            "retroarch.aarch64.playstation.pcsx_rearmed", "retroarch.ra32.playstation.pcsx_rearmed", "emubox.psx"),
-            playstation)
+            "retroarch.aarch64.playstation.pcsx_rearmed", "retroarch.ra32.playstation.pcsx_rearmed", "emubox.psx",
+            "armsx1.view", "phobos.uri", "omnidroid.view", "emucorer.view", "emucorer-parallel022.view"), playstation)
         assertEquals("the original NES record keeps its order", "retroarch.aarch64.nes",
             EmulatorRoutes.forSystem("nes").first().id)
     }

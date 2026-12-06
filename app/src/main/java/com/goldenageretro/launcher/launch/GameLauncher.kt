@@ -608,8 +608,10 @@ internal class GameLauncher(
                     route.id == "eka2l1.file" -> LaunchOutcome.Reason.NeedsSymbianLaunchFile
                     (route.handoff as? Handoff.ViewData)?.requiredExtension == "jar" ->
                         LaunchOutcome.Reason.NeedsJavaJar
-                    (route.handoff as? Handoff.ViewData)?.requiredExtension != null ->
+                    (route.handoff as? Handoff.ViewData)?.requiredExtension == "8bw" ->
                         LaunchOutcome.Reason.NeedsEmulatorPackage
+                    (route.handoff as? Handoff.ViewData)?.requiredExtension == "uae" &&
+                        RouteFormats.extension(handDocument) != "uae" -> LaunchOutcome.Reason.UnsupportedFormat
                     route.handoff == Handoff.ScummVmTarget -> LaunchOutcome.Reason.NeedsNativeTarget
                     route.handoff == Handoff.ConvertedJavaDirectory -> LaunchOutcome.Reason.NeedsConvertedJava
                     else -> LaunchOutcome.Reason.NeedsDeviceStorage
