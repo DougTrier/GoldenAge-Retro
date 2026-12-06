@@ -33,6 +33,23 @@ class PlatformRecognitionTest {
         assertTrue("Recognition table revision must include the new system", PlatformTable.TABLE_VERSION > 7)
     }
 
+    @Test fun `Peanuts Native packages belong only to explicit Switch folders`() {
+        for (folder in listOf("switch", "Nintendo Switch", "peanutsnative")) {
+            for (file in listOf("Title [0100000000010000].nup", "Title [0100000000010000].nutshell")) {
+                assertEquals("$folder/$file", recognised("switch", PlatformEvidenceTier.FolderAndExtension),
+                    PlatformRecognition.decide(file, listOf(folder, "Games")))
+                assertNull("$folder/$file", PlatformRecognition.nonGame(file, listOf(folder, "Games")))
+            }
+        }
+        for (unrelated in listOf("Downloads", "nes", "misc")) {
+            for (file in listOf("Title.nup", "Title.nutshell")) {
+                assertTrue("$unrelated/$file must not guess Switch",
+                    PlatformRecognition.decide(file, listOf(unrelated)) !is PlatformRecognitionResult.Recognised)
+            }
+        }
+        assertTrue("Recognition table revision must include Peanuts Native extensions", PlatformTable.TABLE_VERSION > 8)
+    }
+
     private fun recognised(id: String, tier: PlatformEvidenceTier, mismatch: String? = null) =
         PlatformRecognitionResult.Recognised(id, tier, mismatch)
 

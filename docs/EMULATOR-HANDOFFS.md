@@ -1,8 +1,8 @@
 # Standalone emulator handoff contracts
 
-These adapters ship in build 27. Catalog registration is distinct
+These adapters ship in build 29. Catalog registration is distinct
 from qualification of the final signed APK. No all-game, all-device or physical-controller pass is implied by this
-table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build27.md).
+table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build29.md).
 
 GoldenAge checks the installed public activity for the current Android profile and hands off the selected game
 through that edition’s interface: a readable document, local path or explicit native game identifier. Existing route IDs and saved preferences retain their meaning. Games, BIOS files, saves
@@ -55,6 +55,22 @@ and emulator configuration are not bundled or rewritten.
 | EKA2L1 | `com.github.eka2l1` | Read-granted exported JSON launch file to public `emu.EmulatorActivity`, `application/json`, exact read attachment | Install firmware and the game in EKA2L1, save its native game profile and export its launch file first. SIS/SISX/BLZ installers are refused. Integrated Thor one-game enrollment, launch and native return passed; final signed qualification remains separate. |
 | Panda3DS | `com.panda3ds.pandroid` | Native `pandroid-game://UUID` to public `app.game.GameLauncher` | Actual file-picker import linked two games, and GoldenAge sent the selected game's exact UUID to the public native entry. The native engine then aborted in the secondary profile; GoldenAge survived with its query/selection and installed-emulator entry intact. This is handoff/crash-containment evidence, not a gameplay pass. Signed qualification remains separate. |
 | Unreal Speccy Portable | `app.usp` | Read-granted named document to `app.usp.Main`; task replacement | The tested 0.0.86.29 build requires an ordinary final filename. GoldenAge forwards the selected local Android document through its non-exported read-only bridge. Native tape setup remains emulator-owned. |
+| X360 Mobile | `emu.x360mobile.com` | Read-granted document and clipData to `jp.xenia.emulator.FrontendLaunchActivity` | Uses `FrontendLaunchActivity` rather than `MainActivity`/`SplashActivity`. Supports `.xex`, `.iso` and `.zar`; gameplay and shader compilation remain emulator-owned. |
+| XenDroid+ | `xendroid.compose.fork` | Read-granted document and clipData to `xendroid.compose.EmulatorHostActivity`; task replacement | Requires Android All files access and native setup; supports `.xex`, `.iso` and `.zar`. |
+| ARMSX1 | `com.nanodata.armsx` | Read-granted document and clipData to `com.armsx2.MainActivity`; task replacement | Complete native PS1 BIOS setup first. Uses `MainActivity` (`EmulatorActivity` only filters `armsx://`). |
+| Phobos | `com.phobos.emulator` | `ACTION_MAIN` with `uri` SAF extra to `MainActivity`; task replacement | Explicit `ACTION_MAIN` matches Android 15/16 intent-filter checks. Covers NES, SNES, N64, GBA, Mega Drive, PlayStation and PSP; complete any per-system BIOS setup inside Phobos. |
+| Omnidroid | `com.omnidroid` | Read-granted document and clipData to `ExternalGameLauncherActivity`; task replacement | Covers NES, SNES, N64 and PlayStation; complete any per-system BIOS/core setup inside Omnidroid. |
+| Keisho | `io.github.keisho_emu.keisho` | `file://` URI to `KeishoActivity`; task replacement | Requires Android All files access and matching Sega Model 2 or Model 3 `.zip`/`.7z` ROM sets. |
+| Eden Duo | `dev.igawa6.edenduo` | `TECH_DISCOVERED` read-granted document and clipData to `EmulationActivity` | Dual-screen Switch fork. Encrypted `.nsp` titles require imported native keys; unencrypted `.nro` runs directly. Archives are unsupported. |
+| EmuCoreA | `com.sbro.emucorea` | Read-granted document and clipData to `MainActivity`; task replacement | PSP standalone route; supports `.iso`, `.cso`, `.chd`, `.pbp`, `.elf` and `.prx`. |
+| EmuCoreA (parallel023) | `com.sbro.emucorea.parallel023` | Read-granted document and clipData to `MainActivity`; task replacement | Separate parallel package using the same PSP interface as `com.sbro.emucorea`. |
+| EmuCoreR | `com.sbro.emucorer` | Read-granted document and clipData to `MainActivity`; task replacement | Complete native PS1 BIOS and folder setup first. |
+| EmuCoreR (parallel022) | `com.sbro.emucorer.parallel022` | Read-granted document and clipData to `MainActivity`; task replacement | Separate parallel package using the same PlayStation interface as `com.sbro.emucorer`; complete native BIOS/folder setup first. |
+| EmuCoreX | `com.sbro.emucorex` | `ACTION_MAIN` with `com.sbro.emucorex.extra.GAME_PATH` SAF extra to `MainActivityDefault`; task replacement | Complete native PS2 BIOS and folder setup first. Explicit `ACTION_MAIN` on `MainActivityDefault` avoids the custom-scheme filter; archives are unsupported. |
+| EmuCoreX (v064) | `com.sbro.emucorex.v064` | `ACTION_MAIN` with `com.sbro.emucorex.extra.GAME_PATH` SAF extra to `MainActivityDefault`; task replacement | Separate parallel package using the same PlayStation 2 interface as `com.sbro.emucorex`; complete native BIOS/folder setup first. |
+| Ruffle Android | `rs.ruffle` | Read-granted `.swf` (`application/x-shockwave-flash`) and clipData to `PlayerActivity`; task replacement | Plays Adobe Flash `.swf` files directly. |
+| Uae4arm | `atua.anddev.uae4arm` | `file://` URI for `.uae` configuration to `MainActivity`; task replacement | Requires Android All files access and a valid `.uae` configuration referencing Kickstart/floppy images. |
+| Zaxnes | `io.github.nixxou.zaxnes` | Read-granted document and clipData to `ZaxnesActivity` | Supports `.nes`, `.zip` and `.7z`; singleInstance activity handles warm intents without task clearing. |
 
 Task replacement is used only for reviewed interfaces that require it. It does not force-stop the emulator process
 or change its settings. Save and exit through the emulator before switching when its current session cannot accept

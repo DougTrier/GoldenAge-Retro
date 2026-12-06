@@ -25,7 +25,7 @@ internal object InstalledEditionNotes {
     // These are presence diagnostics, not launch routes. Do not infer a working protocol from a package or label.
     private val additional = mapOf(
         "nintendo-3ds" to setOf("org.gamerytb.citra_emu"),
-        "playstation-2" to setOf("xyz.aethersx2.android", "xyz.aethersx2.custom"),
+        "playstation-2" to setOf("xyz.aethersx2.android", "xyz.aethersx2.custom", "com.izzy2lost.psx2"),
     )
 
     fun read(context: Context, system: String): Read = try {

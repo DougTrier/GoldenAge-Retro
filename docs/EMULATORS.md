@@ -1,6 +1,6 @@
 # Emulator setup and compatibility
 
-Build 27 includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups recorded handoff and return results by platform and edition. See the [release qualification](releases/build27.md#qualification) for current build checks and the [version record](EMULATOR-VERSIONS.md) for exact editions. The [connector status review](EMULATOR-CONNECTORS.md) accounts for all 109 inventory entries, including native-library workflows and exact-edition limits.
+Build 29 source includes [reviewed standalone interfaces](EMULATOR-HANDOFFS.md). The [qualified Android emulator list](QUALIFIED-EMULATORS.md) groups 96 recorded handoff and return results by platform and edition. See the [build 29 source notes](releases/build29.md) and [version record](EMULATOR-VERSIONS.md) for exact editions. The [connector status review](EMULATOR-CONNECTORS.md) accounts for all 134 inventory entries, including native-library workflows, blocked setups and exact-edition limits.
 
 **RetroArch is optional.** GoldenAge Retro launches games in separately installed emulators. It does not include an
 emulator, game, BIOS or firmware, and it does not change another app's settings.
@@ -51,37 +51,40 @@ exact name/version, GoldenAge's About build number, platform and game-file exten
 
 ## Built-in standalone contracts
 
-The table describes the build 27 source catalog. An entry appears in Play with only when its exact installed activity
+The table describes the build 29 source catalog. An entry appears in Play with only when its exact installed activity
 passes availability checks and the game's format is eligible. A catalog entry is not a claim that every historical or
 future version, game or device has been physically tested. Emulator gameplay and performance remain the emulator's
 responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and release notes identify the actual hardware qualification.
 
 | Platform | Cataloged standalone apps and editions |
 | --- | --- |
-| Nintendo 64 / 64DD | Joey64 (including standalone 64DD); M64Plus FZ standard, Pro, Amazon and AE Alpha; Gopher64; Super64 Plus for N64 |
+| Nintendo 64 / 64DD | Joey64 (including standalone 64DD); M64Plus FZ standard, Pro, Amazon and AE Alpha; Gopher64; Super64 Plus, Phobos and Omnidroid for N64 |
 | GameCube / Wii | Dolphin official and Handheld; MMJR, MMJR3, MMJR2 (`org.mm.jr`), MMJ and Ishiiruka Dark |
 | Nintendo DS | DraStic; melonDS stable, nightly and dual-screen development edition; WatermelonDS; SeedlessDS; NooDS |
 | Nintendo 3DS | Azahar; +AzaharPlus+; Citra MMJ, its reviewed Storage Access Antutu variant, Nightly and Canary; Lime3DS; Borked3DS; Mandarine; Panda3DS with one native-library import |
 | Wii U | Cemu Android, Cemu debug edition and Cidemu |
-| PlayStation 2 | ARMSX2 current, legacy and nightly; Play!; the shared AetherSX2/NetherSX2 boot interface with the version and initialization limits below |
-| PlayStation | DuckStation; EmuBox PlayStation activity |
+| PlayStation 2 | ARMSX2 current, legacy and nightly; Play!; EmuCoreX (`com.sbro.emucorex` and `v064`); the shared AetherSX2/NetherSX2 boot interface with the version and initialization limits below |
+| PlayStation | DuckStation; ARMSX1; EmuCoreR (`com.sbro.emucorer` and `parallel022`); EmuBox PlayStation activity; Phobos; Omnidroid |
 | PlayStation 3 | ARMSX3 with a local EBOOT path; aPS3e with its complete unpacked title directory |
-| PSP | PPSSPP standard, Gold and Legacy |
+| PSP | PPSSPP standard, Gold and Legacy; EmuCoreA (`com.sbro.emucorea` and `parallel023`); Phobos |
 | Dreamcast | Redream; Flycast with the reviewed read-granted document and task-replacement handoff |
 | Saturn | Yaba Sanshiro 2 Pro / Z Pro; Yaba Sanshiro 2 free; Saturn.emu |
-| NES / Famicom Disk System | NES.emu; iNES author edition and Nesoid for NES; ClassicBoy free for NES with native core confirmation |
-| Super Nintendo | Snes9x EX+; Snes9x EX legacy; EmuBox SNES activity |
+| Sega Model 2 / Model 3 | Keisho (requires Android All files access and `.zip`/`.7z` ROM sets) |
+| NES / Famicom Disk System | NES.emu; iNES author edition, Nesoid, Zaxnes, Phobos and Omnidroid for NES; ClassicBoy free for NES with native core confirmation |
+| Super Nintendo | Snes9x EX+; Snes9x EX legacy; EmuBox SNES activity; Phobos; Omnidroid |
 | Game Boy / Game Boy Color | GBC.emu; VGB author edition; My OldBoy! Free; Pizza Boy C Basic |
-| Game Boy Advance | GBA DS; GBA.emu; My Boy! Free; Pizza Boy A Basic; SkyEmu |
-| Mega Drive / Master System / Game Gear / Sega CD | MD.emu |
+| Game Boy Advance | GBA DS; GBA.emu; My Boy! Free; Pizza Boy A Basic; SkyEmu; Phobos |
+| Mega Drive / Master System / Game Gear / Sega CD | MD.emu; Phobos for Mega Drive |
 | Atari 2600 | 2600.emu |
 | MSX | MSX.emu; fMSX |
 | Neo Geo Pocket / Color | NGP.emu |
 | Neo Geo arcade | NEO.emu |
 | PlayStation Vita | Vita3K, using an installed game's title ID |
-| Nintendo Switch | Eden and the existing yuzu route |
+| Nintendo Switch | Eden, Eden Duo and the existing yuzu route |
 | Xbox | X1 Box; hakuX |
-| Xbox 360 | XenDroid, selected XEX |
+| Xbox 360 | X360 Mobile (`FrontendLaunchActivity`); XenDroid; XenDroid+ |
+| Amiga | Uae4arm (requires `.uae` configuration file and Android All files access) |
+| Adobe Flash | Ruffle Android (`.swf`) |
 | C64 | C64.emu |
 | Atari Lynx | Lynx.emu |
 | WonderSwan / Color | Swan.emu |

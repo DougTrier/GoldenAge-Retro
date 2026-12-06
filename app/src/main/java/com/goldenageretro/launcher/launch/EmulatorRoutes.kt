@@ -387,9 +387,8 @@ internal object EmulatorRoutes {
             setOf("switch"), Handoff.ViewData(action = "android.nfc.action.TECH_DISCOVERED", clipData = true), YUZU),
         // X1 Box (xemu for Android): its launcher activity declares "view this file" for any content (baseline 1049).
         EmulatorRoute("x1box.view", "com.izzy2lost.x1box", "com.izzy2lost.x1box.LauncherActivity", setOf("xbox"), formats = RouteFormats(setOf("iso"))),
-        // X360 Mobile has no route (baseline 1049): on the Thor its main activity did not recognise a content link ("External
-        // intent did not contain recognized Xbox 360 games") and a file path only opened the game's page, adding a linked
-        // disc each time. Its own per-game Home shortcuts start the game, and Goldenage keeps and starts those (INV-627).
+        // X360 Mobile's verified FrontendLaunchActivity route is appended in AdditionalStandaloneEditions.kt
+        // (MainActivity and SplashActivity rejected external URIs in baseline 1049).
     ) +
         // IMP-32.23: the systems that had none, after every earlier route (INV-378).
         retroArchPackages.flatMap { pkg ->

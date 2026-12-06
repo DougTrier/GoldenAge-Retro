@@ -1,8 +1,8 @@
 # Emulator connector and compatibility status
 
-Reviewed December 4, 2026 against GoldenAge Retro **1.33.0.0 · build 27**. This review accounts for **109 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
+Reviewed December 5, 2026 against GoldenAge Retro **1.33.0.0 · build 29** source. This review accounts for **134 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
 
-The full release catalog includes connectors for **100 distinct Android app packages**, including RetroArch variants and GameNative. **85** of those packages are in the 109-entry review inventory; **24 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
+The full release catalog includes connectors for **116 distinct Android app packages**, including RetroArch variants and GameNative. **101** of those packages are in the 134-entry review inventory; **33 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
 
 A connector is the included code that hands the selected game to an emulator. Android must still expose the required public activity, and the emulator may require native folder, firmware, game or permission setup. A connector’s presence alone is not a successful launch test.
 
@@ -10,13 +10,13 @@ A connector is the included code that hands the selected game to an emulator. An
 
 | Recorded scope | Packages |
 | --- | --- |
-| Successful Android handoff/return tests with matching connectors in the release catalog | 80 |
+| Successful Android handoff/return tests with matching connectors in the release catalog | 96 |
 | RetroArch variants, handled separately from the standalone count | 2 |
 | Connectors present with unresolved exact-edition setup, availability or startup conditions | 3 |
-| No built-in selected-game connector in this release | 24 |
-| **Total reviewed inventory** | **109** |
+| No built-in selected-game connector in this release | 33 |
+| **Total reviewed inventory** | **134** |
 
-The [80 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in the release. The [current signed-build qualification](releases/build27.md#qualification) identifies the checks repeated on the published APK.
+The [96 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in build 29 source. The [build 29 source notes](releases/build29.md) and [build 27 release qualification](releases/build27.md#qualification) distinguish source lab checks from published-APK verification.
 
 ## Other included connectors
 
@@ -39,7 +39,7 @@ Emulator startup and rendering failures remain emulator-owned. These rows preser
 
 ## No built-in selected-game connector
 
-These 24 entries are not offered as automatic built-in selected-game handoffs in this release. The native-library and shortcut workflows below are kept distinct from direct game selection.
+These 33 entries are not offered as automatic built-in selected-game handoffs in this release. The native-library and shortcut workflows below are kept distinct from direct game selection.
 
 ### Working native-library workflows
 
@@ -75,6 +75,20 @@ These 24 entries are not offered as automatic built-in selected-game handoffs in
 | RPCSX | 20250425 (1) | No ordinary public selected-game interface established in this edition. |
 | EasyRPG Player | 0.8.1.1 (9777) | Native test game worked; external request opened the browser. Game activity was private. |
 | Citra Enhanced | No version name; code 19785031 | Reviewed game activity was private; opening the public library did not select a game. |
+| PSX2 (`com.izzy2lost.psx2`) | 1.3.2 | Declares only `MAIN`/`LAUNCHER` with no external launch intent reading; shown as an installed-edition diagnostic only. |
+| SUPER3 (`com.izzy2lost.super3`) | 1.2.2 (23) | Accepted SAF URI and started `Super3Activity`, then aborted in native `libsuper3.so` on a hardcoded `/storage/emulated/0/super3/Games.xml` path in a secondary Android profile. |
+
+### Blocked pending prerequisite firmware, titles or compiled test packages
+
+| Edition | Recorded version | Blocker in lab |
+| --- | --- | --- |
+| Peanuts Native (`dev.nxnative.android.peanuts`) | 0.1.11 (101100) | Explicit-folder `.nup`/`.nutshell` Switch scanner recognition added; runtime launch blocked without a compiled `.nup`/`.nutshell` Switch build. |
+| Vita3K+ (`org.vita3kplus.emulator`) | 1.4 (140) | Blocked without PS Vita firmware and an installed title ID in the isolated profile. |
+| EmuCoreV (`com.sbro.emucorev`) | 0.3.1 (109) | Blocked without PS Vita firmware and an installed title ID in the isolated profile. |
+| EmuCoreV (`com.sbro.emucorev.v031`) | 0.3.1 (109) | Parallel package; blocked without PS Vita firmware and an installed title ID in the isolated profile. |
+| EmuCoreC (`com.sbro.emucorec`) | 0.0.6 (17) | PS3 emulator; blocked without PS3 firmware (`PS3UPDAT.PUP`) setup in the isolated profile. |
+| EmuCoreC (`com.sbro.emucorec.v006`) | 0.0.6 (17) | Parallel PS3 package; blocked without PS3 firmware (`PS3UPDAT.PUP`) setup in the isolated profile. |
+| Xenra (`Mohammed.Xanite.android`) | 0.5.0 (52) | Original Xbox emulator; blocked without completing its 3-file MCPX/BIOS/HDD first-run wizard. |
 
 ### Additional game engines and ports
 
@@ -87,7 +101,7 @@ These 24 entries are not offered as automatic built-in selected-game handoffs in
 
 ## Additional included connectors
 
-These 15 package interfaces are included in build 27 but are outside the completed 109-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
+These 15 package interfaces are included in build 29 source but are outside the completed 134-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
 
 | Edition | Platform | Connector in release |
 | --- | --- | --- |

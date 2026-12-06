@@ -101,7 +101,13 @@ class EmulatorFormatsTest {
             "org.mupen64plusae.super64bit.free", "com.portableandroid.classicboyLite", "org.scummvm.scummvm",
             "aenu.aps3e", "app.usp", "com.panda3ds.pandroid",
             "ru.playsoftware.j2meloader", "ru.woesss.j2meloader", "com.antutu.ABenchMark",
-            "de.rainerhock.eightbitwonders"),
+            "de.rainerhock.eightbitwonders",
+            "emu.x360mobile.com", "xendroid.compose.fork", "com.nanodata.armsx", "com.phobos.emulator",
+            "com.omnidroid", "io.github.keisho_emu.keisho", "dev.igawa6.edenduo",
+            "com.sbro.emucorea", "com.sbro.emucorea.parallel023",
+            "com.sbro.emucorer", "com.sbro.emucorer.parallel022",
+            "com.sbro.emucorex", "com.sbro.emucorex.v064",
+            "rs.ruffle", "atua.anddev.uae4arm", "io.github.nixxou.zaxnes"),
             standalone.map { it.packageName }.toSet())
         val choices = standalone.flatMap { route -> route.systems.map { system -> system to route.packageName } }
         assertEquals("one standalone choice per package and platform", choices.size, choices.distinct().size)

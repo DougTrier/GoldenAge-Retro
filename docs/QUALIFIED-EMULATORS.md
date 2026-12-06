@@ -1,10 +1,10 @@
 # Qualified Android emulators
 
-Reviewed December 4, 2026. This is the consolidated list of **80 standalone emulator editions** with successful Android selected-game handoff and return tests and corresponding connectors included in GoldenAge Retro build 27. RetroArch and the native-library workflows are listed separately below.
+Reviewed December 5, 2026. This is the consolidated list of **96 standalone emulator editions** with successful Android selected-game handoff tests and corresponding connectors included in GoldenAge Retro build 29 source. RetroArch and the native-library workflows are listed separately below.
 
 Tests used GoldenAge’s own UI or a private ordinary Android test caller to exercise the emulator’s public handoff and return interface. The matching connectors are included in the release catalog. Qualification covers the named editions, platforms and stated workflows; it does not imply that every edition was retested through the final signed APK. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
 
-[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Current release qualification](releases/build27.md#qualification)
+[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Build 29 source notes](releases/build29.md)
 
 ## Nintendo
 
@@ -25,6 +25,7 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | NES / Famicom | ClassicBoy free / Lite | 7.0.4 (142) | Choose NES/FDS in the native prompt; exit the game before switching. |
 | NES / Famicom | iNES, author edition | 6.1.4 (6104) | — |
 | NES / Famicom | NES.emu | 1.5.85 | — |
+| NES / Famicom | Zaxnes | 0.6.1 (601) | Single-instance activity handles warm intents; supports `.nes`, `.zip` and `.7z`. |
 | Nintendo 3DS | +AzaharPlus+, coexist edition | 75ed75d23-vanilla (33992729) | Complete native setup, then use Play with. |
 | Nintendo 3DS | Azahar (former Lime3DS package) | 2127.1-googleplay (34437200) | One selected title and normal return verified; rendering remains emulator-owned. |
 | Nintendo 3DS | Azahar, official package | 2126.1.1-vanilla (33755511) | Complete native setup; save and exit before changing games. |
@@ -42,6 +43,7 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | Nintendo DS | SeedlessDS | 1.0.3 | — |
 | Nintendo DS | WatermelonDS | 0.8.0 | — |
 | Nintendo Switch | Eden | 1f6734c | — |
+| Nintendo Switch | Eden Duo | 1.4.1 (34419784) | Dual-screen Switch fork; `.nsp` titles require imported keys, unencrypted `.nro` runs directly. |
 | Nintendo Switch | yuzu | d590cfb9d (25082497) | One-game cold handoff and return passed; exit before changing games. Active switching was not established. |
 | Super Nintendo | Snes9x EX | 1.5.85 | — |
 | Super Nintendo | Snes9x EX+ | 1.5.85 | — |
@@ -59,13 +61,19 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | Saturn | Saturn.emu | 1.5.85 | — |
 | Saturn | Yaba Sanshiro 2 | 1.13.0 | — |
 | Saturn | Yaba Sanshiro Z Pro | 3.1.3-PRO (3008) | — |
+| Sega Model 2, Sega Model 3 | Keisho | 0.9.63 (2) | Allow Android All files access; uses `.zip`/`.7z` ROM sets. |
 
 ## Sony
 
 | Tested platform | Emulator edition | Recorded version | Setup / return note |
 | --- | --- | --- | --- |
 | PlayStation | DuckStation | 0.1-8974-g1efe969f7 | — |
+| PlayStation | ARMSX1 | 0.3.6 (92183350) | Complete native PS1 BIOS setup first. |
+| PlayStation | EmuCoreR | 0.2.2 (63) | Complete native PS1 BIOS and folder setup first. |
+| PlayStation | EmuCoreR (parallel022) | 0.2.2 (63) | Separate parallel package; complete native PS1 BIOS and folder setup first. |
 | PlayStation 2 | ARMSX2, current package | 2.7.1 (1647) | — |
+| PlayStation 2 | EmuCoreX | 0.6.4 (261) | Complete native PS2 BIOS and folder setup first; archives unsupported. |
+| PlayStation 2 | EmuCoreX (v064) | 0.6.4 (261) | Separate parallel package; complete native PS2 BIOS and folder setup first. |
 | PlayStation 2 | NetherSX2, regular 4248 edition | v2.1-4248 | Initialize the emulator first; confirm its BIOS and game setup. |
 | PlayStation 2 | Play! | 0.72 | — |
 | PlayStation 3 | aPS3e | 2.43 (43) | Keep the complete unpacked title directory; GoldenAge derives it from the selected EBOOT. |
@@ -73,6 +81,8 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | PS Vita | Vita3K | 0.2.1 (21); in-app build 4187 | Install the game in Vita3K first; the GoldenAge entry must identify its title ID. |
 | PSP | PPSSPP | v1.20.4 (120040000) | — |
 | PSP | PPSSPP Legacy | v1.20.4-5530-HEAD | — |
+| PSP | EmuCoreA | 0.2.3 (62) | Supports `.iso`, `.cso`, `.chd`, `.pbp`, `.elf` and `.prx`. |
+| PSP | EmuCoreA (parallel023) | 0.2.3 (62) | Separate parallel package using the same PSP interface. |
 
 ## Other consoles and handhelds
 
@@ -88,13 +98,17 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | WonderSwan, WonderSwan Color | Swan.emu | 1.5.85 | — |
 | Xbox | hakuX | 0.3.1 | Selected-file identity and return verified; gameplay is emulator-owned. |
 | Xbox | X1 BOX | 1.2.7 (28) | Complete native firmware and disk setup first. |
+| Xbox 360 | X360 Mobile | 0.6.6+1c45825e5.11658 (60611658) | Uses `FrontendLaunchActivity`; supports `.xex`, `.iso` and `.zar`. |
 | Xbox 360 | XenDroid | 0b11201 | — |
+| Xbox 360 | XenDroid+ | 0.4.0 (183) | Allow Android All files access; supports `.xex`, `.iso` and `.zar`. |
 
 ## Arcade, computers and multi-system apps
 
 | Tested platform | Emulator edition | Recorded version | Setup / return note |
 | --- | --- | --- | --- |
 | 8-bit systems (selected-file handler) | 8-Bit Wonders | 0.8.11 | Reviewed exported selected-file handler; no claim for every bundled system. |
+| Adobe Flash | Ruffle Android | 0.261123 (2611232) | Plays `.swf` files directly. |
+| Amiga | Uae4arm | 1.0.11.0 (10479) | Allow Android All files access; requires a `.uae` configuration file. |
 | Arcade | MAME4droid (Current) | 1.41.2 / MAME0.289 | Add the installed file handler; use a matching ROM set and exit before switching. |
 | Arcade | MAME4droid 0.139u1 | 1.16.8-arm64 (60) | Use a matching ROM set and native Exit before launching another game. |
 | Atari ST | Hataroid | 1.866 | — |
@@ -103,6 +117,8 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | Java ME | JL-Mod | 0.87.1 | Original JAR or linked shared converted folder; native Start on first use. |
 | MSX | fMSX | 6.0.15 | Selected-file identity and return verified; complete native setup first. |
 | MSX | MSX.emu | 1.5.85 | — |
+| NES, SNES, N64, PlayStation | Omnidroid | 3.5.5 (3550) | NES rendered and SNES/N64/PS1 entered `GameActivity` in Thor Lab; complete any per-system BIOS setup. |
+| NES, SNES, N64, GBA, Mega Drive, PlayStation, PSP | Phobos | 2.4.0 (215711) | NES and Mega Drive rendered and remaining listed systems entered core in Thor Lab; complete any per-system BIOS setup. |
 | PC Engine / TurboGrafx-16, SuperGrafx | PCE.emu | 1.5.85 | PC Engine and SuperGrafx recorded; CD route is not included. |
 | ScummVM adventure games | ScummVM | 2026.4.1 (26041002) | Register the game in ScummVM first; use a .scummvm/.svm target descriptor. |
 | Super Nintendo, PlayStation | EmuBox / EmulatorBox | 3.6.0 | — |

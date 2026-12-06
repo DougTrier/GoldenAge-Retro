@@ -24,11 +24,15 @@ class AdditionalStandaloneCoverageTest {
             "colecovision" to setOf("com.fms.colem"),
             "msx" to setOf("com.fms.fmsx"),
             "zx-spectrum" to setOf("com.fms.speccy", "app.usp", "de.rainerhock.eightbitwonders"),
-            "nintendo-64" to setOf("io.github.gopher64.gopher64", "org.mupen64plusae.super64bit.free"),
+            "nintendo-64" to setOf("io.github.gopher64.gopher64", "org.mupen64plusae.super64bit.free",
+                "com.phobos.emulator", "com.omnidroid"),
             "arcade" to setOf("com.seleuco.mame4d2024", "com.seleuco.mame4droid"),
-            "nes" to setOf("com.fms.ines", "com.portableandroid.classicboyLite", "com.androidemu.nes"),
+            "nes" to setOf("com.fms.ines", "com.portableandroid.classicboyLite", "com.androidemu.nes",
+                "com.phobos.emulator", "com.omnidroid", "io.github.nixxou.zaxnes"),
             "gameboy" to setOf("com.fms.vgb", "com.fastemulator.gbcfree", "it.dbtecno.pizzaboy"),
-            "gameboy-advance" to setOf("com.fastemulator.gbafree", "it.dbtecno.pizzaboygba", "com.sky.SkyEmu"),
+            "gameboy-advance" to setOf("com.fastemulator.gbafree", "it.dbtecno.pizzaboygba", "com.sky.SkyEmu",
+                "com.phobos.emulator"),
+            "mega-drive" to setOf("com.phobos.emulator"),
             "v-smile" to setOf("com.dsmile.emulator"),
             "xbox" to setOf("com.rfandango.haku_x"),
             "virtual-boy" to setOf("com.simongellis.vvb"),
@@ -38,11 +42,19 @@ class AdditionalStandaloneCoverageTest {
             "atari-st" to setOf("com.RetroSoft.Hataroid"),
             "saturn" to setOf("org.devmiyax.yabasanshioro2"),
             "tic-80" to setOf("com.nesbox.tic"),
-            "playstation-2" to setOf("xyz.aethersx2.android"),
-            "super-nintendo" to setOf("com.emulator.box.aio", "com.explusalpha.Snes9x"),
-            "playstation" to setOf("com.emulator.box.aio"),
+            "playstation-2" to setOf("xyz.aethersx2.android", "com.sbro.emucorex", "com.sbro.emucorex.v064"),
+            "super-nintendo" to setOf("com.emulator.box.aio", "com.explusalpha.Snes9x",
+                "com.phobos.emulator", "com.omnidroid"),
+            "playstation" to setOf("com.emulator.box.aio", "com.nanodata.armsx", "com.phobos.emulator",
+                "com.omnidroid", "com.sbro.emucorer", "com.sbro.emucorer.parallel022"),
+            "psp" to setOf("com.phobos.emulator", "com.sbro.emucorea", "com.sbro.emucorea.parallel023"),
             "playstation-3" to setOf("com.armsx3", "aenu.aps3e"),
-            "xbox-360" to setOf("xendroid.compose"),
+            "xbox-360" to setOf("xendroid.compose", "emu.x360mobile.com", "xendroid.compose.fork"),
+            "switch" to setOf("dev.igawa6.edenduo"),
+            "sega-model-2" to setOf("io.github.keisho_emu.keisho"),
+            "sega-model-3" to setOf("io.github.keisho_emu.keisho"),
+            "amiga" to setOf("atua.anddev.uae4arm"),
+            "flash" to setOf("rs.ruffle"),
             "scummvm" to setOf("org.scummvm.scummvm"),
             "j2me" to setOf("ru.playsoftware.j2meloader", "ru.woesss.j2meloader"),
             "symbian" to setOf("com.github.eka2l1"),
@@ -118,5 +130,55 @@ class AdditionalStandaloneCoverageTest {
             assertEquals(false, handoff.path)
             assertEquals(false, handoff.clearTask)
         }
+    }
+
+    @Test fun build28VerifiedEditionsKeepExactPublicContractsAndExcludeUnroutablePsx2() {
+        val x360 = EmulatorRoutes.forSystem("xbox-360").single { it.packageName == "emu.x360mobile.com" }
+        assertEquals("x360-mobile.view", x360.id)
+        assertEquals("jp.xenia.emulator.FrontendLaunchActivity", x360.activity)
+        val x360Handoff = x360.handoff as Handoff.ViewData
+        assertEquals(false, x360Handoff.path)
+        assertEquals(true, x360Handoff.clipData)
+        assertEquals(FormatAnswer.Supported, x360.formats.answer("xex"))
+
+        val phobos = EmulatorRoutes.forSystem("nes").single { it.packageName == "com.phobos.emulator" }
+        assertEquals("phobos.uri", phobos.id)
+        val phobosHandoff = phobos.handoff as Handoff.ExtraLink
+        assertEquals("android.intent.action.MAIN", phobosHandoff.action)
+        assertEquals("uri", phobosHandoff.extra)
+        assertEquals(false, phobosHandoff.path)
+
+        val keisho = EmulatorRoutes.forSystem("sega-model-2").single { it.packageName == "io.github.keisho_emu.keisho" }
+        assertEquals("keisho.view", keisho.id)
+        assertEquals(setOf("sega-model-2", "sega-model-3"), keisho.systems)
+        val keishoHandoff = keisho.handoff as Handoff.ViewData
+        assertEquals(true, keishoHandoff.path)
+        assertEquals(false, keishoHandoff.bare)
+
+        val uae = EmulatorRoutes.forSystem("amiga").single { it.packageName == "atua.anddev.uae4arm" }
+        assertEquals("uae4arm.uae", uae.id)
+        val uaeHandoff = uae.handoff as Handoff.ViewData
+        assertEquals("uae", uaeHandoff.requiredExtension)
+        assertEquals(true, uaeHandoff.path)
+        assertEquals(false, uaeHandoff.bare)
+
+        val ruffle = EmulatorRoutes.forSystem("flash").single { it.packageName == "rs.ruffle" }
+        assertEquals("ruffle.view", ruffle.id)
+        assertEquals("application/x-shockwave-flash", (ruffle.handoff as Handoff.ViewData).mimeType)
+
+        for (pkg in listOf("com.sbro.emucorex", "com.sbro.emucorex.v064")) {
+            val emucorex = EmulatorRoutes.forSystem("playstation-2").single { it.packageName == pkg }
+            assertEquals("com.sbro.emucorex.MainActivityDefault", emucorex.activity)
+            val handoff = emucorex.handoff as Handoff.ExtraLink
+            assertEquals("android.intent.action.MAIN", handoff.action)
+            assertEquals("com.sbro.emucorex.extra.GAME_PATH", handoff.extra)
+            assertEquals(false, handoff.path)
+        }
+
+        val edenDuo = EmulatorRoutes.forSystem("switch").single { it.packageName == "dev.igawa6.edenduo" }
+        assertEquals("android.nfc.action.TECH_DISCOVERED", (edenDuo.handoff as Handoff.ViewData).action)
+
+        assertTrue("PSX2 has no public launch route",
+            EmulatorRoutes.ALL.none { it.packageName == "com.izzy2lost.psx2" })
     }
 }

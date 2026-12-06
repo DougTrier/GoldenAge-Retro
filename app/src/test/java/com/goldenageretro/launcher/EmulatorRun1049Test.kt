@@ -69,17 +69,20 @@ class EmulatorRun1049Test {
     }
 
     /**
-     * INV-624: the Xbox emulator installed on the Thor has a route; X360 Mobile, which its main activity could not start a
-     * game through, has none and is reached through its own kept shortcuts (INV-627).
+     * INV-624: the Xbox emulator installed on the Thor has a route; X360 Mobile uses its verified
+     * FrontendLaunchActivity contract (never its MainActivity or SplashActivity, which rejected external URIs in
+     * baseline 1049).
      */
-    @Test fun theXboxEmulatorHasARouteAndX360MobileNone() {
+    @Test fun theXboxEmulatorAndX360MobileUseTheirVerifiedActivities() {
         val x1 = EmulatorRoutes.ALL.single { it.id == "x1box.view" }
         assertEquals("com.izzy2lost.x1box", x1.packageName)
         assertEquals("com.izzy2lost.x1box.LauncherActivity", x1.activity)
         assertEquals(setOf("xbox"), x1.systems)
         assertTrue("on-device Xbox handoff is available in release", EmulatorRoutes.RELEASE_ROUTES.any { it.id == "x1box.view" })
-        assertTrue("no route sends X360 Mobile a game it cannot start",
-            EmulatorRoutes.ALL.none { it.packageName == "emu.x360mobile.com" })
+        val x360 = EmulatorRoutes.ALL.single { it.packageName == "emu.x360mobile.com" }
+        assertEquals("x360-mobile.view", x360.id)
+        assertEquals("jp.xenia.emulator.FrontendLaunchActivity", x360.activity)
+        assertEquals(setOf("xbox-360"), x360.systems)
     }
 
     /** INV-625: a double extension's inner part ("Game (USA).xiso.iso") is never shown as part of the region. */

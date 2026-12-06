@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 27**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.0.0 · build 27.** See the [build notes](docs/releases/build27.md) for the GBA DS connector and qualification. The published build's [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.0.0 · build 29.** See the [build notes](docs/releases/build29.md) for the 16 newly verified standalone emulator connectors and Switch `.nup`/`.nutshell` recognition. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 

@@ -215,6 +215,23 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="com.hydra.noods" />
         <package android:name="com.RetroSoft.Hataroid" />
         <package android:name="org.devmiyax.yabasanshioro2" />
+        <package android:name="emu.x360mobile.com" />
+        <package android:name="xendroid.compose.fork" />
+        <package android:name="com.nanodata.armsx" />
+        <package android:name="com.izzy2lost.psx2" />
+        <package android:name="com.phobos.emulator" />
+        <package android:name="com.omnidroid" />
+        <package android:name="io.github.keisho_emu.keisho" />
+        <package android:name="dev.igawa6.edenduo" />
+        <package android:name="com.sbro.emucorea" />
+        <package android:name="com.sbro.emucorea.parallel023" />
+        <package android:name="com.sbro.emucorer" />
+        <package android:name="com.sbro.emucorer.parallel022" />
+        <package android:name="com.sbro.emucorex" />
+        <package android:name="com.sbro.emucorex.v064" />
+        <package android:name="rs.ruffle" />
+        <package android:name="atua.anddev.uae4arm" />
+        <package android:name="io.github.nixxou.zaxnes" />
     </queries>
     <application
         android:allowBackup="false"

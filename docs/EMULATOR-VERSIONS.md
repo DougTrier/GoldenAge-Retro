@@ -1,6 +1,6 @@
 # Emulator editions and versioned results
 
-Current release **1.33.0.0 · build 27**, verified December 4, 2026. GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Connector status review](EMULATOR-CONNECTORS.md) · [Setup and catalog](EMULATORS.md) · [Release qualification](releases/build27.md#qualification)
+Current source **1.33.0.0 · build 29** (published download remains **1.33.0.0 · build 27**, verified December 4, 2026). GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Connector status review](EMULATOR-CONNECTORS.md) · [Setup and catalog](EMULATORS.md) · [Build 29 source notes](releases/build29.md)
 
 ## Current signed-build checks
 
@@ -60,6 +60,22 @@ The table records the exact editions used to review public launch interfaces. Cu
 | J2ME Loader | `ru.playsoftware.j2meloader` | `1.8.2-open` | Build 26: original JAR and linked converted game passed at the [recorded build 26 scopes](releases/build26.md#qualification). |
 | JL-Mod | `ru.woesss.j2meloader` | `0.87.1 (48)` | Build 26: original JAR, linked converted game and picker restoration passed in Thor's isolated profile. |
 | EKA2L1, official continuous Android release | `com.github.eka2l1` | `0.1.0 (12)` | Selected-game handoff and return recorded; see the qualified list for platform and setup scope. |
+| X360 Mobile | `emu.x360mobile.com` | `0.6.6+1c45825e5.11658 (60611658)` | Build 29 lab: selected `.xex` handoff to `FrontendLaunchActivity` rendered on Thor (Android 13); signed-APK qualification separate. |
+| XenDroid+ | `xendroid.compose.fork` | `0.4.0 (183)` | Build 29 lab: selected `.xex` handoff rendered on Thor after Android All files access; signed-APK qualification separate. |
+| ARMSX1 | `com.nanodata.armsx` | `0.3.6 (92183350)` | Build 29 lab: selected PS1 `.chd` handoff booted after native BIOS setup on Thor; signed-APK qualification separate. |
+| Phobos | `com.phobos.emulator` | `2.4.0 (215711)` | Build 29 lab: NES and Mega Drive rendered and SNES/N64/GBA/PS1/PSP entered core via `ACTION_MAIN` + `uri` on Thor; signed-APK qualification separate. |
+| Omnidroid | `com.omnidroid` | `3.5.5 (3550)` | Build 29 lab: NES rendered and SNES/N64/PS1 entered `GameActivity` on Thor; signed-APK qualification separate. |
+| Keisho | `io.github.keisho_emu.keisho` | `0.9.63 (2)` | Build 29 lab (release tag v0.9.64): Sega Model 2 and Model 3 `.zip` handoffs rendered on Thor after Android All files access; signed-APK qualification separate. |
+| Eden Duo | `dev.igawa6.edenduo` | `1.4.1 (34419784)` | Build 29 lab: Switch `.nro` rendered across both Thor displays via `TECH_DISCOVERED`; `.nsp` needs imported keys; signed-APK qualification separate. |
+| EmuCoreA | `com.sbro.emucorea` | `0.2.3 (62)` | Build 29 lab: PSP selected-game handoff rendered on Thor; signed-APK qualification separate. |
+| EmuCoreA (parallel023) | `com.sbro.emucorea.parallel023` | `0.2.3 (62)` | Build 29 lab: PSP selected-game handoff rendered on Thor; signed-APK qualification separate. |
+| EmuCoreR | `com.sbro.emucorer` | `0.2.2 (63)` | Build 29 lab: PlayStation selected-game handoff entered live emulation after native BIOS/folder setup on Thor; signed-APK qualification separate. |
+| EmuCoreR (parallel022) | `com.sbro.emucorer.parallel022` | `0.2.2 (63)` | Build 29 lab: PlayStation selected-game handoff entered live emulation after native BIOS/folder setup on Thor; signed-APK qualification separate. |
+| EmuCoreX | `com.sbro.emucorex` | `0.6.4 (261)` | Build 29 lab: PlayStation 2 selected-game handoff entered live emulation via `MainActivityDefault` after native BIOS/folder setup on Thor; signed-APK qualification separate. |
+| EmuCoreX (v064) | `com.sbro.emucorex.v064` | `0.6.4 (261)` | Build 29 lab: PlayStation 2 selected-game handoff entered live emulation via `MainActivityDefault` after native BIOS/folder setup on Thor; signed-APK qualification separate. |
+| Ruffle Android | `rs.ruffle` | `0.261123 (2611232)` | Build 29 lab: Flash `.swf` handoff rendered on Thor; signed-APK qualification separate. |
+| Uae4arm | `atua.anddev.uae4arm` | `1.0.11.0 (10479)` | Build 29 lab: Amiga `.uae` configuration handoff booted Kickstart POST on Thor after Android All files access; signed-APK qualification separate. |
+| Zaxnes | `io.github.nixxou.zaxnes` | `0.6.1 (601)` | Build 29 lab: NES selected-game handoff rendered on Thor; signed-APK qualification separate. |
 
 ## Verify your installed edition
 

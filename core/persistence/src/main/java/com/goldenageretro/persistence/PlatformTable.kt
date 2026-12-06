@@ -35,8 +35,9 @@ internal object PlatformTable {
      * folder's frontend files, Winlator's .desktop shortcuts and GameNative's store ID files (baseline 1082). 7: a
      * GameCube multi-disc playlist (.m3u), launched by Dolphin 2606a on the Thor (INV-792, baseline 1122).
      * 8: EKA2L1 launch JSON belongs to an explicit Symbian folder; ordinary JSON never decides alone.
+     * 9: Peanuts Native .nup/.nutshell packages belong to an explicit Switch or Peanuts Native folder.
      */
-    const val TABLE_VERSION: Int = 8
+    const val TABLE_VERSION: Int = 9
 
     val ENTRIES: List<PlatformEntry> = listOf(
         PlatformEntry("nes", "NES / Famicom", "8-bit", "Nintendo", listOf("nes", "famicom", "nescolor", "Nintendo Entertainment System", "Family Computer"), listOf(".nes", ".nez", ".unf", ".unif"), listOf()),
@@ -49,7 +50,10 @@ internal object PlatformTable {
         PlatformEntry("gamecube", "GameCube", "128-bit", "Nintendo", listOf("gc", "gamecube", "ngc"), listOf(), listOf(".gcm", ".iso", ".rvz", ".ciso", ".gcz", ".wia", ".dol", ".elf", ".tgc", ".m3u")),
         PlatformEntry("wii", "Wii", "HD era", "Nintendo", listOf("wii"), listOf(".wbfs"), listOf(".wad", ".iso", ".rvz", ".ciso", ".gcz", ".wia", ".dol", ".elf")),
         PlatformEntry("wii-u", "Wii U", "HD era", "Nintendo", listOf("wiiu"), listOf(".wud", ".wux", ".wua", ".rpx", ".wuhb"), listOf()),
-        PlatformEntry("switch", "Nintendo Switch", "HD era", "Nintendo", listOf("switch", "Nintendo Switch"), listOf(".xci", ".nsp", ".nca", ".dnsp", ".dxci", ".nro", ".nso"), listOf()),
+        PlatformEntry("switch", "Nintendo Switch", "HD era", "Nintendo",
+            listOf("switch", "Nintendo Switch", "peanutsnative"),
+            listOf(".xci", ".nsp", ".nca", ".dnsp", ".dxci", ".nro", ".nso"),
+            listOf(".nup", ".nutshell")),
         PlatformEntry("gameboy", "Game Boy", "8-bit", "Nintendo", listOf("gb", "Game Boy", "sgb", "Super Game Boy"), listOf(".gb"), listOf(".dmg", ".bin")),
         PlatformEntry("gameboy-color", "Game Boy Color", "8-bit", "Nintendo", listOf("gbc", "Game Boy Color", "Game Boy Colour"), listOf(".gbc", ".cgb"), listOf()),
         PlatformEntry("gameboy-advance", "Game Boy Advance", "32/64-bit", "Nintendo", listOf("gba", "Game Boy Advance", "Game Boy Advanced"), listOf(".gba", ".agb"), listOf(".srl", ".bin")),

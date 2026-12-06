@@ -26,7 +26,9 @@ Era labels: 8-bit, 16-bit, 32/64-bit, 128-bit, HD era, Arcade, Computer, Handhel
 
 Recognition revision 8 adds EKA2L1's exported JSON launch files under an explicit Symbian/N-Gage folder.
 Ordinary JSON elsewhere remains a non-game file. SIS/SISX installers are not playable launch descriptors.
-This recognition addition does not install native games, firmware or profiles, or change a saved platform choice.
+Recognition revision 9 adds Peanuts Native's `.nup` and `.nutshell` package extensions under an explicit
+Switch or `peanutsnative` folder; outside those folders they never guess Switch.
+These recognition additions do not install native games, firmware or profiles, or change a saved platform choice.
 
 | Platform ID | Name | Era | Maker | Recognised folder names | Single-system extensions | Shared / container extensions |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -40,7 +42,7 @@ This recognition addition does not install native games, firmware or profiles, o
 | `gamecube` | GameCube | 128-bit | Nintendo | gc, gamecube, ngc | — | .gcm .iso .rvz .ciso .gcz .wia .dol .elf .tgc .m3u |
 | `wii` | Wii | HD era | Nintendo | wii | .wbfs | .wad .iso .rvz .ciso .gcz .wia .dol .elf |
 | `wii-u` | Wii U | HD era | Nintendo | wiiu | .wud .wux .wua .rpx .wuhb | — |
-| `switch` | Nintendo Switch | HD era | Nintendo | switch, Nintendo Switch | .xci .nsp .nca .dnsp .dxci .nro .nso | — |
+| `switch` | Nintendo Switch | HD era | Nintendo | switch, Nintendo Switch, peanutsnative | .xci .nsp .nca .dnsp .dxci .nro .nso | .nup .nutshell |
 | `gameboy` | Game Boy | 8-bit | Nintendo | gb, Game Boy, sgb, Super Game Boy | .gb | .dmg .bin |
 | `gameboy-color` | Game Boy Color | 8-bit | Nintendo | gbc, Game Boy Color, Game Boy Colour | .gbc .cgb | — |
 | `gameboy-advance` | Game Boy Advance | 32/64-bit | Nintendo | gba, Game Boy Advance, Game Boy Advanced | .gba .agb | .srl .bin |
