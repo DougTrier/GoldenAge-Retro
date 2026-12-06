@@ -557,8 +557,9 @@ internal interface LibraryIdentityDao {
     UnifiedLibraryKindRow::class, UnifiedLibraryHeadRow::class,
     HistorySessionRow::class, HistoryMarkRow::class, HistoryMetaRow::class,
     GameScreenOrderRow::class, GameScreenOrderReceiptRow::class, GameContentHashRow::class, GameAliasRow::class,
-    GameLibraryArrivalRow::class, LibraryAliasEpochRow::class],
-    version = 73,
+    GameLibraryArrivalRow::class, LibraryAliasEpochRow::class,
+    ScanPlatformPartitionRow::class, ScanPartitionGameRow::class, ScanPartitionDescriptorEdgeRow::class],
+    version = 74,
     exportSchema = true,
 )
 internal abstract class StoreDatabase : RoomDatabase() {

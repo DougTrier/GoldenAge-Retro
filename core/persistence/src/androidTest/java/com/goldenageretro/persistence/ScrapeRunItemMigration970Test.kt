@@ -48,7 +48,7 @@ class ScrapeRunItemMigration970Test {
                     assertNotEquals(source, active)
                     assertArrayEquals(bytes, source.readBytes())
                     assertEquals(72, DatabaseGenerations.version(source))
-                    assertEquals(73, DatabaseGenerations.version(active))
+                    assertEquals(DatabaseGenerations.VERSION, DatabaseGenerations.version(active))
                     assertEquals(fingerprint, DatabaseGenerations.fingerprint(active, 72))
                     assertEquals(listOf(listOf("0")),
                         providerUpgradeRows(active, "SELECT COUNT(*) FROM library_scrape_item"))
@@ -72,6 +72,9 @@ class ScrapeRunItemMigration970Test {
             .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
         BundledSQLiteDriver().open(source.path).use { db ->
             db.execSQL("PRAGMA foreign_keys=ON")
+            db.execSQL("DROP TABLE IF EXISTS scan_partition_descriptor_edge")
+            db.execSQL("DROP TABLE IF EXISTS scan_partition_game")
+            db.execSQL("DROP TABLE IF EXISTS scan_platform_partition")
             db.execSQL("DROP TABLE library_scrape_item")
             db.prepare("UPDATE room_master_table SET identity_hash=? WHERE id=42").use {
                 it.bindText(1, schema.getString("identityHash")); it.step()

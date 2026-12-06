@@ -76,7 +76,8 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     allPlatforms: Boolean = false, onView: ((com.goldenageretro.theme.LibraryView?) -> Unit)? = null,
     hasOverlay: Boolean = false, onOverlay: ((android.net.Uri?) -> Unit)? = null,
     hasIntro: Boolean = false, onIntro: ((android.net.Uri?) -> Unit)? = null, customSystem: String? = null,
-    arrange: PlatformArrange? = null, screenScraperReady: Boolean = rememberScreenScraperArtworkReady()) {
+    arrange: PlatformArrange? = null, screenScraperReady: Boolean = rememberScreenScraperArtworkReady(),
+    onRescan: (() -> Unit)? = null) {
     val context = LocalContext.current
     val numbers = remember { NumberFormat.getIntegerInstance() }
     var withoutArt by remember { mutableStateOf<Int?>(null) }
@@ -112,13 +113,21 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     val perGame = remember { 1 + ScrapeChoice(context.applicationContext).read().kinds.count { it in com.goldenageretro.launcher.SCRAPE_ORDER } }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val scanRunning by com.goldenageretro.launcher.ScanSession.running.collectAsState()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MenuCard(theme, onDismiss) {
             MenuHeader(theme, name, games, withoutArt, numbers)
-            // Where this platform sits in the list, or off it, first: the everyday choice (INV-826; Doug, 2026-11-05).
-            if (arrange != null) ArrangeRows(theme, arrange)
-            if (screenScraperReady) {
+            // 1. Rescan this platform (Project Warp Speed): first and fastest everyday action when games change.
+            if (onRescan != null) {
                 Box(Modifier.focusRequester(first)) {
+                    RescanPlatformRow(theme, allPlatforms, scanRunning) {
+                        if (!scanRunning) onRescan()
+                    }
+                }
+            }
+            // 2. Artwork: most common task right after adding or rescanning games.
+            if (screenScraperReady) {
+                Box(if (onRescan == null) Modifier.focusRequester(first) else Modifier) {
                     ScrapeAllRow(theme, withoutArt, dailyLimit, perGame, numbers) {
                         if (games != null && withoutArt != 0) onScrape()
                     }
@@ -126,25 +135,54 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
                 RoomLine(theme, withoutArt)
             }
             // Free box art is the first artwork action when no ScreenScraper account is available.
-            Box(if (screenScraperReady) Modifier else Modifier.focusRequester(first)) {
+            Box(if (onRescan == null && !screenScraperReady) Modifier.focusRequester(first) else Modifier) {
                 FreeArtRow(theme, withoutBoxArt, name, games) {
                     games?.let { com.goldenageretro.launcher.art.FreeArtBatch.start(context, it, name) }
                 }
             }
             if (!screenScraperReady) RoomLine(theme, withoutBoxArt)
-            // One platform's downloaded art, removed by its games' own folders (IMP-32.01, INV-644).
-            RemoveArtRow(theme, name, games) { removedRevision++ }
-            if (onHide != null) HideRow(theme, if (games == null) null else onHide)
-            // How this platform's games are laid out (IMP-32.05), kept in the look; after the menu's own actions, so
-            // Scrape all and Hide stay where they were (found by LibraryBrowserTest: rows above pushed Hide out of view).
+            // 3. Layout view (List / Grid / Carousel) for this platform.
             if (view != null && onView != null) ViewRow(theme, view, ownsView, allPlatforms, onView)
-            // A cartridge or case picture drawn over this platform's covers (IMP-32.09), kept in the look.
-            if (onOverlay != null) OverlayRow(theme, hasOverlay, onOverlay)
-            // A video of the person's own, played when this platform is opened (IMP-32.08, baseline 1085).
-            if (onIntro != null) IntroRow(theme, hasIntro, onIntro)
-            // The person's own apps and RetroArch cores for this platform (IMP-32.10, baseline 1090).
+            // 4. Sidebar order / visibility (everyday arrangement, INV-826).
+            if (arrange != null) ArrangeRows(theme, arrange)
+            // 5. Hide platform (keeps files untouched; games move to Hidden).
+            if (onHide != null) HideRow(theme, if (games == null) null else onHide)
+            // 6. Custom apps & RetroArch cores for this platform (IMP-32.10).
             if (customSystem != null) com.goldenageretro.launcher.launch.CustomRoutesRow(theme, customSystem)
+            // 7. Cover overlay & intro video customization (IMP-32.09 / IMP-32.08).
+            if (onOverlay != null) OverlayRow(theme, hasOverlay, onOverlay)
+            if (onIntro != null) IntroRow(theme, hasIntro, onIntro)
+            // 8. Destructive art cleanup safely at the end (IMP-32.01, INV-644).
+            RemoveArtRow(theme, name, games) { removedRevision++ }
             Copy(stringResource(R.string.batch_menu_keys), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        }
+    }
+}
+
+/** Rescan only this platform's partition (or all platforms from the All Platforms row). */
+@Composable
+private fun RescanPlatformRow(theme: Theme, allPlatforms: Boolean, running: Boolean, onClick: () -> Unit) {
+    InsetRow(theme, onClick = onClick) {
+        Copy("↻", theme, color = if (running) ColorRole.MUTED else ColorRole.ACCENT, maxLines = 1)
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Copy(
+                stringResource(if (allPlatforms) R.string.batch_rescan_all else R.string.batch_rescan_platform),
+                theme,
+                color = if (running) ColorRole.MUTED else ColorRole.TEXT,
+                weight = 600,
+            )
+            Copy(
+                stringResource(
+                    when {
+                        running -> R.string.batch_rescan_running
+                        allPlatforms -> R.string.batch_rescan_all_line
+                        else -> R.string.batch_rescan_platform_line
+                    }
+                ),
+                theme,
+                MetricRole.CAPTION,
+                ColorRole.MUTED,
+            )
         }
     }
 }

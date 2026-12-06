@@ -153,6 +153,7 @@ internal object GenerationFingerprintQueries {
             queries[LibraryAliasEpoch.TRIGGER_TABLE] = listOf("name", "sql") to "name"
         }
         scrapeRuns(queries, sourceVersion)
+        partitionedScans(queries, sourceVersion)
         val snapshot = LinkedHashMap<String, FingerprintQuery>(queries.size)
         for ((table, definition) in queries) {
             snapshot[table] = Collections.unmodifiableList(ArrayList(definition.first)) to definition.second

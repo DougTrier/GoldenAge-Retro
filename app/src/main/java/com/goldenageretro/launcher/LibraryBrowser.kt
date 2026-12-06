@@ -2755,7 +2755,13 @@ internal fun LibraryBrowser(theme: Theme,
                         it.before?.gameState != it.after?.gameState) }?.let { ownChange(it, starting) }
                 }
             }),
-            onDismiss = { platformMenu = null }, screenScraperReady = screenScraperReady)
+            onDismiss = { platformMenu = null }, screenScraperReady = screenScraperReady,
+            onRescan = {
+                platformMenu = null
+                message = resources.getString(R.string.batch_rescan_started, name)
+                if (viewPlatform != null) ScanSession.startPlatform(context, viewPlatform)
+                else ScanSession.start(context, fresh = false)
+            })
     }
     batchOffer?.takeIf { screenScraperReady }?.let { (label, offered, count) ->
         ScrapeChooser(theme, if (count) label + " · " + pluralStringResource(R.plurals.batch_games, offered.size,

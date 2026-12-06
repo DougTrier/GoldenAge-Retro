@@ -115,6 +115,8 @@ class LibraryScanController private constructor(
     private val coverage: (suspend () -> Unit)? = null,
     private val rates: (suspend (UUID, Map<String, Long>) -> Unit)? = null,
     private val retirement: (suspend (stop: () -> Boolean) -> ScanRetirement.Run)? = null,
+    private val warpScannerFactory: (() -> PartitionedLibraryScanner)? = null,
+    private val headerEnrichmentFactory: (() -> BackgroundHeaderEnrichment)? = null,
 ) {
     private val sourceMutex = Mutex()
     private val metadataMutex = Mutex()
@@ -127,6 +129,13 @@ class LibraryScanController private constructor(
     private val preparationWork = AtomicReference<LibraryPreparationWork?>(null)
     private val publicationWork = AtomicReference<LibraryPublicationWork?>(null)
     private val formatEvidenceWork = AtomicReference<FormatEvidenceWork?>(null)
+    private val activeWarpScanner = AtomicReference<PartitionedLibraryScanner?>(null)
+    private val activeHeaderEnrichment = AtomicReference<BackgroundHeaderEnrichment?>(null)
+    /** Telemetry from the most recent Project Warp Speed scan, or null if none has run yet. */
+    @Volatile internal var lastWarpMetrics: WarpScanMetrics? = null
+        private set
+    @Volatile internal var lastError: Throwable? = null
+        private set
     private var source: LibraryScanEventSource? = null
     private var actions: LibraryScanActions? = null
     private var currentAction: ScanActionSnapshot? = null
@@ -172,6 +181,23 @@ class LibraryScanController private constructor(
         coverage?.invoke()
         ScanTrace.detailStart()
         try {
+            val warpFactory = warpScannerFactory
+            if (warpFactory != null) {
+                activeHeaderEnrichment.get()?.stop()
+                val scanner = warpFactory()
+                activeWarpScanner.set(scanner)
+                return@exclusiveAction try {
+                    if (stopRequested.get()) scanner.stop()
+                    val outcome = scanner.scanAll(fresh = fresh)
+                    lastWarpMetrics = outcome.metrics
+                    if (outcome.status is LibraryScanStatus.Published || outcome.status is LibraryScanStatus.UpToDate) {
+                        retireOldScans()
+                    }
+                    outcome.status
+                } finally {
+                    activeWarpScanner.compareAndSet(scanner, null)
+                }
+            }
             val result = scanSelectedRoots()
             if (result in setOf(LibraryScanStatus.NotStarted, LibraryScanStatus.AccessUnavailable,
                     LibraryScanStatus.Stopped, LibraryScanStatus.Failed, LibraryScanStatus.BackgroundBusy,
@@ -189,6 +215,44 @@ class LibraryScanController private constructor(
             } finally {
                 ScanTrace.detailEnd()
             }
+        }
+    }
+
+    /**
+     * Dedicated single-platform rescan (Project Warp Speed).
+     * Walks and commits ONLY the SQLite partition(s) belonging to [platformId], skipping every other
+     * platform without touching them. Falls back to [scanGames] when no partitioned scanner is attached.
+     */
+    suspend fun scanPlatform(platformId: String): LibraryScanStatus = exclusiveAction {
+        val warpFactory = warpScannerFactory ?: return@exclusiveAction scanSelectedRoots()
+        stopRequested.set(false)
+        stopPressed.set(false)
+        freshRequested = false
+        activeHeaderEnrichment.get()?.stop()
+        val scanner = warpFactory()
+        activeWarpScanner.set(scanner)
+        try {
+            if (stopRequested.get()) scanner.stop()
+            val outcome = scanner.scanPlatform(platformId)
+            lastWarpMetrics = outcome.metrics
+            outcome.status
+        } finally {
+            activeWarpScanner.compareAndSet(scanner, null)
+        }
+    }
+
+    /**
+     * Non-blocking background cartridge header verification for games published with deferred headers.
+     * Yields cooperatively and stops immediately if [stop] or a new foreground scan begins.
+     */
+    suspend fun enrichDeferredHeaders(maxGames: Int = Int.MAX_VALUE): Int {
+        val factory = headerEnrichmentFactory ?: return 0
+        val worker = factory()
+        activeHeaderEnrichment.set(worker)
+        return try {
+            worker.runOnce(maxGames).inspected
+        } finally {
+            activeHeaderEnrichment.compareAndSet(worker, null)
         }
     }
 
@@ -497,6 +561,7 @@ class LibraryScanController private constructor(
         } catch (failure: Exception) {
             // This public presentation boundary contains store failures, never translates them
             // to completed/empty state, and fences any work admitted before the failure.
+            lastError = failure
             ScanTrace.ended("exception", failure.javaClass.simpleName + ": " + failure.message?.take(300))
             endAction()
             LibraryScanStatus.Failed
@@ -514,6 +579,8 @@ class LibraryScanController private constructor(
     /** Ends the current action; [stop] is the person's Stop, this also the controller's own ending of an action. */
     private suspend fun endAction(): LibraryScanStatus = withContext(NonCancellable) {
         stopRequested.set(true)
+        activeWarpScanner.get()?.stop()
+        activeHeaderEnrichment.get()?.stop()
         descriptorWork.get()?.close()
         formatEvidenceWork.get()?.close()
         preparationWork.get()?.close()
@@ -702,8 +769,48 @@ class LibraryScanController private constructor(
                     rootReadAccess(appContext.contentResolver, it)
                 }.refreshCoverage()
             }, rates = { action, times -> store.assetTransaction { ScanRates.record(this, action.toString(), times) } },
-                retirement = { stop -> ScanRetirement.run(store, stop = stop) })
+                retirement = { stop -> ScanRetirement.run(store, stop = stop) },
+                warpScannerFactory = {
+                    PartitionedLibraryScanner(
+                        store = store,
+                        grants = AndroidPersistedSafGrants(appContext.contentResolver),
+                        reader = SafChildReader(appContext.contentResolver, OwnedGameStorage.authority(appContext)),
+                        bytesReader = ContentResolverPartitionBytesReader(appContext.contentResolver),
+                        leftOut = leftOut,
+                    )
+                },
+                headerEnrichmentFactory = {
+                    BackgroundHeaderEnrichment(store, ContentResolverPartitionBytesReader(appContext.contentResolver))
+                })
         }
+
+        internal fun forWarpTesting(
+            store: DurableStore,
+            grants: PersistedSafGrants,
+            reader: SafChildReader,
+            bytesReader: PartitionBytesReader?,
+            localeTag: String = java.util.Locale.getDefault().toLanguageTag(),
+            leftOut: UnifiedLibraryLeftOut = UnifiedLibraryLeftOut.NONE,
+        ): LibraryScanController = LibraryScanController(
+            actionMutex = store.scanForegroundGate,
+            actionsFactory = { StoreLibraryScanActions.open(store) },
+            descriptorFactory = null,
+            preparationFactory = null,
+            publicationFactory = null,
+            formatEvidenceFactory = null,
+            sourceFactory = { ScanSessionEventCoordinator.open(store, grants, reader) },
+            warpScannerFactory = {
+                PartitionedLibraryScanner(
+                    store = store,
+                    grants = grants,
+                    reader = reader,
+                    bytesReader = bytesReader,
+                    localeTag = localeTag,
+                    leftOut = leftOut,
+                )
+            },
+            headerEnrichmentFactory = bytesReader?.let { BackgroundHeaderEnrichment(store, it) }?.let { worker -> { worker } },
+        )
 
         internal fun forTesting(store: DurableStore,
             actionsFactory: suspend () -> LibraryScanActions = { StoreLibraryScanActions.open(store) },

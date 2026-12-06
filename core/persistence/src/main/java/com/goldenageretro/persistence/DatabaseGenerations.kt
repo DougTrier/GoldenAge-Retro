@@ -39,7 +39,7 @@ internal enum class UpgradeStep { AfterSnapshot, AfterMigration, BeforeManifest,
 
 /** Called with the logical store's writer excluded. Never migrates the active source in place. */
 internal object DatabaseGenerations {
-    const val VERSION = 73
+    const val VERSION = 74
     internal data class Manifest(val active: UUID, val previous: UUID?, val fence: UUID? = UUID.randomUUID())
 
     fun directory(context: Context, name: String): File {
@@ -77,7 +77,7 @@ internal object DatabaseGenerations {
                 SchemaFiftyEightToFiftyNine, SchemaFiftyNineToSixty, SchemaSixtyToSixtyOne, SchemaSixtyOneToSixtyTwo, SchemaSixtyTwoToSixtyThree, SchemaSixtyThreeToSixtyFour, SchemaSixtyFourToSixtyFive,
                 SchemaSixtyFiveToSixtySix, SchemaSixtySixToSixtySeven, SchemaSixtySevenToSixtyEight,
                 SchemaSixtyEightToSixtyNine, SchemaSixtyNineToSeventy, SchemaSeventyToSeventyOne,
-                SchemaSeventyOneToSeventyTwo, SchemaSeventyTwoToSeventyThree)
+                SchemaSeventyOneToSeventyTwo, SchemaSeventyTwoToSeventyThree, SchemaSeventyThreeToSeventyFour)
             return builder.build().also { it.ownConnections(driver); attached = true }
         } finally { if (!attached) driver.close() }
     }

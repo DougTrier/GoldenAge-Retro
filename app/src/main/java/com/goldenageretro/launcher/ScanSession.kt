@@ -70,6 +70,15 @@ internal object ScanSession {
 
     /** Starts one scan with its foreground service; a second start while one runs does nothing. */
     fun start(context: Context, fresh: Boolean) {
+        launchScan(context) { app -> controller(app).scanGames(fresh) }
+    }
+
+    /** Dedicated single-platform rescan (Project Warp Speed); skips every other platform partition. */
+    fun startPlatform(context: Context, platformId: String) {
+        launchScan(context) { app -> controller(app).scanPlatform(platformId) }
+    }
+
+    private fun launchScan(context: Context, run: suspend (Context) -> LibraryScanStatus) {
         val app = context.applicationContext
         if (!runningState.compareAndSet(expect = false, update = true)) return
         try {
@@ -83,7 +92,7 @@ internal object ScanSession {
         scope.launch {
             peak.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
             try {
-                val status = controller(app).scanGames(fresh)
+                val status = run(app)
                 val successful = status is LibraryScanStatus.Published || status is LibraryScanStatus.UpToDate
                 val files = if (successful) finishRead { ScanProgressReader.open(app).lastScanFiles() } else null
                 // Capture BEFORE the finish/reset event, independently of UI search scope. This is a reset checkpoint,
@@ -94,7 +103,13 @@ internal object ScanSession {
                 finishedState.value = Finished(status, files, (finishedState.value?.sequence ?: 0) + 1, checkpoint)
                 // The pass after a scan, on its own job; in 1.33.0.0 it only signals the finish (Games stored twice is
                 // off, Doug, 2026-11-25), and gathers no proofs.
-                if (successful) com.goldenageretro.launcher.storage.ContentHashWork.start(app)
+                if (successful) {
+                    com.goldenageretro.launcher.storage.ContentHashWork.start(app)
+                    // Non-blocking background cartridge header verification after the user is already browsing
+                    scope.launch(Dispatchers.IO) {
+                        try { controller(app).enrichDeferredHeaders() } catch (_: CancellationException) {} catch (_: Exception) {}
+                    }
+                }
             } finally {
                 inFlight.decrementAndGet()
                 runningState.value = false

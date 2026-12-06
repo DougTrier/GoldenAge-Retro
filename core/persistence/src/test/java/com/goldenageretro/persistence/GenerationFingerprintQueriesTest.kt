@@ -179,6 +179,32 @@ class GenerationFingerprintQueriesTest {
             GenerationFingerprintQueries.forVersion(Int.MAX_VALUE))
     }
 
+    @Test fun schema74AppendsOnlyPartitionedScanTablesAfterEverySchema73Entry() {
+        val old = GenerationFingerprintQueries.forVersion(73).entries.toList()
+        val current = GenerationFingerprintQueries.forVersion(74).entries.toList()
+        assertEquals(old, current.take(old.size))
+        val expected = linkedMapOf(
+            "scan_platform_partition" to (listOf(
+                "rootId", "partitionKey", "folderDocumentId", "folderDisplayName", "detectedPlatformId",
+                "folderMtimeMillis", "fileCount", "fingerprint", "descriptorCount", "rulesVersion",
+                "status", "lastScannedMillis",
+            ) to "rootId,partitionKey"),
+            "scan_partition_game" to (listOf(
+                "rootId", "partitionKey", "documentId", "parentDocumentId", "gameId", "displayName",
+                "mimeType", "sizeBytes", "lastModifiedMillis", "flags", "platformId", "classification",
+                "disposition", "reason", "mappingId", "mappingRevision", "suppressedByDocumentId",
+                "headerState", "headerPlatformId", "headerTitle",
+            ) to "rootId,partitionKey,documentId"),
+            "scan_partition_descriptor_edge" to (listOf(
+                "rootId", "partitionKey", "parentDocumentId", "ordinal", "targetDocumentId", "role", "qualified",
+            ) to "rootId,partitionKey,parentDocumentId,ordinal"),
+        )
+        assertEquals(expected.entries.toList(), current.drop(old.size))
+        assertEquals(74, PARTITION_SCAN_TO)
+        assertEquals(GenerationFingerprintQueries.forVersion(DatabaseGenerations.VERSION),
+            GenerationFingerprintQueries.forVersion(Int.MAX_VALUE))
+    }
+
     @Test fun `a returned inventory cannot be changed and never reaches a later answer`() {
         val first = GenerationFingerprintQueries.forVersion(55)
         val changes = listOf<() -> Unit>(

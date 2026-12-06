@@ -383,6 +383,12 @@ SPDX-License-Identifier: Apache-2.0
     </plurals>
     <string name="batch_menu_counting">%1$s · counting games without art…</string>
     <string name="batch_menu_counts">%1$s · %2$s without art</string>
+    <string name="batch_rescan_platform">Rescan this platform</string>
+    <string name="batch_rescan_platform_line">Checks only this platform\'s folder for new or removed games.</string>
+    <string name="batch_rescan_all">Rescan all platforms</string>
+    <string name="batch_rescan_all_line">Checks all game folders for new or removed games.</string>
+    <string name="batch_rescan_running">A scan is already running.</string>
+    <string name="batch_rescan_started">Rescanning %1$s…</string>
     <string name="batch_scrape_all">ScreenScraper for all titles</string>
     <string name="batch_scrape_all_line">The %1$s without art, about %2$s requests of your %3$s today</string>
     <string name="batch_scrape_all_line_open">The %1$s without art, about %2$s requests</string>

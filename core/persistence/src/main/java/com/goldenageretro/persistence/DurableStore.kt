@@ -970,6 +970,42 @@ internal class DurableStore private constructor(private val context: Context, pr
         return db ?: DatabaseGenerations.room(context, DatabaseGenerations.prepare(context, name)).also { db = it }
     }
 
+    /**
+     * Single atomic bulk scan transaction (Project Warp Speed).
+     * Runs inside the same serialized writer admission with `PRAGMA synchronous = NORMAL` during the
+     * single `IMMEDIATE` transaction, then immediately restores `PRAGMA synchronous = FULL` and runs
+     * `PRAGMA wal_checkpoint(PASSIVE)` as a full crash-safety barrier before releasing the writer.
+     */
+    internal suspend fun <T> bulkScanTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
+        withContext(NonCancellable + Dispatchers.IO) {
+            admission.withLock {
+                check(!closed)
+                if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
+                val database = database()
+                val outcome = database.useWriterConnection { writer ->
+                    check(!writer.inTransaction())
+                    writer.execSQL("PRAGMA foreign_keys = ON")
+                    writer.execSQL("PRAGMA busy_timeout = 250")
+                    writer.execSQL("PRAGMA wal_autocheckpoint = 1000")
+                    writer.execSQL("PRAGMA synchronous = NORMAL")
+                    try {
+                        val result = writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
+                            initialize(this)
+                            block(this, metadata(this))
+                        }
+                        writer.execSQL("PRAGMA synchronous = FULL")
+                        writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { it.step() }
+                        result
+                    } catch (t: Throwable) {
+                        try { writer.execSQL("PRAGMA synchronous = FULL") } catch (_: Throwable) {}
+                        throw t
+                    }
+                }
+                database.invalidationTracker.refreshAsync()
+                outcome
+            }
+        }
+
     private suspend fun qualify(writer: Transactor): WriterPolicy {
         check(!writer.inTransaction())
         writer.execSQL("PRAGMA synchronous = FULL")
