@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 27**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.0.0 · build 29**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.0.0 · build 29.** See the [build notes](docs/releases/build29.md) for the 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` recognition and Library metadata/save/cache filtering. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
@@ -491,7 +491,7 @@ information.
 
 ## Device and release verification
 
-Published build 27 was verified on AYN Thor, Android 13. GBA DS detection, copied selected-game cold/warm delivery and native return passed. The query and selected card were restored, injected controller navigation worked afterward, and both physical displays were observed. The [current qualification](docs/releases/build27.md#qualification) states the exact scope; the consolidated list retains earlier qualified editions without implying they were all retested on this APK.
+Signed build 29 was verified on AYN Thor, Android 13. The installed APK checksum and About version matched. A normal rescan removed metadata/save/cache cards without changing source files or checked saves; hidden-game choices remained intact and injected controller navigation responded. The [current qualification](docs/releases/build29.md#qualification) gives the exact scope. The consolidated emulator list retains earlier verified results without implying every edition was retested on this APK.
 
 ## Open-source foundations
 

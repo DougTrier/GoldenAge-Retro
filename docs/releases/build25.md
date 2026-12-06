@@ -1,6 +1,6 @@
 # GoldenAge Retro 1.33.0.0 · build 25
 
-Historical build 25 integration record. These changes remain in [build 27](build27.md), whose notes identify the current published APK and targeted checks. Results below retain their original build and test scope.
+Historical build 25 integration record. These changes remain in [build 29](build29.md), whose notes identify the current published APK and targeted checks. Results below retain their original build and test scope.
 
 ## Changes
 

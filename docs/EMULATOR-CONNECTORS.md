@@ -1,6 +1,6 @@
 # Emulator connector and compatibility status
 
-Reviewed December 5, 2026 against GoldenAge Retro **1.33.0.0 · build 29** source. This review accounts for **134 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
+Reviewed December 6, 2026 against GoldenAge Retro **1.33.0.0 · build 29** source. This review accounts for **134 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
 
 The full release catalog includes connectors for **116 distinct Android app packages**, including RetroArch variants and GameNative. **101** of those packages are in the 134-entry review inventory; **33 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
 
@@ -16,7 +16,7 @@ A connector is the included code that hands the selected game to an emulator. An
 | No built-in selected-game connector in this release | 33 |
 | **Total reviewed inventory** | **134** |
 
-The [96 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in build 29 source. The [build 29 source notes](releases/build29.md) and [build 27 release qualification](releases/build27.md#qualification) distinguish source lab checks from published-APK verification.
+The [96 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in build 29 source. The [build 29 notes](releases/build29.md) and [build 29 release qualification](releases/build29.md#qualification) distinguish source lab checks from published-APK verification.
 
 ## Other included connectors
 

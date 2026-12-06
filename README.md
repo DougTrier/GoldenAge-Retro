@@ -10,9 +10,9 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 ## Install
 
-**Published download: Version 1.33.0.0 · build 27** · Android 11 or later (API 30+) · Signed APK, 18.3 MB
+**Published download: Version 1.33.0.0 · build 29** · Android 11 or later (API 30+) · Signed APK, 18.3 MB
 
-**Current source: Version 1.33.0.0 · build 29.** The [build notes](docs/releases/build29.md) cover 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` folder recognition, Library metadata/save/cache filtering, and honest boundaries for blocked or non-routable editions. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries). The published download above remains build 27 until build 29 is signed and released.
+**Current source: Version 1.33.0.0 · build 29.** The [build notes](docs/releases/build29.md) cover 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` folder recognition, Library metadata/save/cache filtering, and honest boundaries for blocked or non-routable editions. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries). After updating, run **Scan games** once to remove old metadata/cache cards; your files are preserved.
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -25,17 +25,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 27), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 29), the signed APK has this SHA-256.
 
 ```text
-622a8a8bb3ea5ba121120afd94ed6bfe1b0cb12c3a69eb5d88f255259e4146e3
+6467e5a7f6a190c30ac717c3d4da623b8344157c68c7eb067d0005674609706a
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build27.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build27.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build27.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build29.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build29.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build29.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -69,7 +69,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-Build 27 was verified on **AYN Thor · Android 13**. The GBA DS handoff detected the installed emulator, delivered copied games through cold and warm launches, and returned through native Close to the same query and card with injected controller navigation working. Both physical displays were observed. See the [exact signed-build qualification](docs/releases/build27.md#qualification); inherited editions were not all retested on this APK.
+The signed build 29 APK was verified on **AYN Thor · Android 13**. About and the installed APK checksum matched the release. A normal rescan removed metadata/save/cache cards while preserving source files, checked saves and hidden-game choices; injected controller navigation responded afterward. See the [exact qualification scope](docs/releases/build29.md#qualification). The emulator list retains earlier verified results; inherited editions were not all retested on this APK.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -97,6 +97,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B27/GoldenAge-Retro-1.33.0.0-build27.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B27/GoldenAge-Retro-1.33.0.0-build27.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B27
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B29/GoldenAge-Retro-1.33.0.0-build29.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B29/GoldenAge-Retro-1.33.0.0-build29.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B29

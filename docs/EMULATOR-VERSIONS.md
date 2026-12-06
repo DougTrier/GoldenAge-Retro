@@ -1,6 +1,6 @@
 # Emulator editions and versioned results
 
-Current source **1.33.0.0 · build 29** (published download remains **1.33.0.0 · build 27**, verified December 4, 2026). GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Connector status review](EMULATOR-CONNECTORS.md) · [Setup and catalog](EMULATORS.md) · [Build 29 source notes](releases/build29.md)
+Current release **1.33.0.0 · build 29**, verified December 6, 2026. GoldenAge discovers the installed public launch interface, hands off the selected game and restores the Library on return. Emulators handle their own setup, saves and gameplay. [Qualified Android emulators](QUALIFIED-EMULATORS.md) · [Connector status review](EMULATOR-CONNECTORS.md) · [Setup and catalog](EMULATORS.md) · [Build 29 source notes](releases/build29.md)
 
 ## Current signed-build checks
 

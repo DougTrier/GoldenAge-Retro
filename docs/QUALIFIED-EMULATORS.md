@@ -1,6 +1,6 @@
 # Qualified Android emulators
 
-Reviewed December 5, 2026. This is the consolidated list of **96 standalone emulator editions** with successful Android selected-game handoff tests and corresponding connectors included in GoldenAge Retro build 29 source. RetroArch and the native-library workflows are listed separately below.
+Reviewed December 6, 2026. This is the consolidated list of **96 standalone emulator editions** with successful Android selected-game handoff tests and corresponding connectors included in GoldenAge Retro build 29 source. RetroArch and the native-library workflows are listed separately below.
 
 Tests used GoldenAge’s own UI or a private ordinary Android test caller to exercise the emulator’s public handoff and return interface. The matching connectors are included in the release catalog. Qualification covers the named editions, platforms and stated workflows; it does not imply that every edition was retested through the final signed APK. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
 
