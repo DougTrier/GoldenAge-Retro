@@ -1,5 +1,7 @@
 # GoldenAge Retro 1.33.0.0 · build 27
 
+Historical build 27 record. The current release is [build 29](build29.md); observations below retain their original build scope.
+
 This update adds the official GBA DS Android emulator to GoldenAge's Game Boy Advance choices. Install the signed APK over your existing production copy to keep your library, settings and themes. RetroArch remains optional.
 
 ## What changed

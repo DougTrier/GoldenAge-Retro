@@ -45,7 +45,7 @@ Dependencies point inward: `:app` uses the `core` modules and `:bbs:android`; `c
 | `transfer` | File Transfer: the local HTTPS receiver and its browser page |
 | `capture` | Recording and streaming |
 | `backup`, `recovery` | Backup and restore; safe mode and start-up recovery |
-| `update` | The manual update check against this repository's releases |
+| `update` | Manual update checks and optional foreground-only hourly availability notices against this repository's releases |
 | `apps`, `shortcuts` | The Apps page, Moonlight/GameNative/Steam Link/Xbox shortcuts |
 | `keys`, `share`, `bios`, `graphics`, `catalog` | Key entry, sharing the app, BIOS detection, graphics guidance, Discover |
 

@@ -4,11 +4,12 @@ Current release **1.33.0.0 · build 29**, verified December 6, 2026. GoldenAge d
 
 ## Current signed-build checks
 
-Build 27 used copied Game Boy Advance games on Thor, Android 13. Inherited editions retain their recorded versions and scopes below; they were not all retested on this APK.
+Build 29 signed production APK (`d7a67d547a7041d93d75193f831508c5ddb9d2c7`) was verified on **AYN Thor · Android 13** (Owner profile). Installed APK checksum and About (`1.33.0.0 · build 29`) matched the signed release. A normal **Scan games** removed metadata, structured 3DS save/system and shader-cache cards while all 32,260 game-root file records, 17 captured save/state hashes and 53 hidden-game choices remained intact; injected controller navigation responded afterward. The 16 newly added build 29 standalone connectors were verified in Thor's isolated Lab profile using the same connector code. Inherited editions retain their recorded versions and scopes below; they were not all retested on this APK.
 
-| Edition | Reported version | Build 27 result |
+| Scope | Build / version | Recorded signed-APK result |
 | --- | --- | --- |
-| GBA DS, official Android | 1.8 (944) | Detection, cold selected-game delivery, warm game switching, native exit/return, query/card restoration and injected controller navigation passed; both physical displays observed. |
+| Signed build 29 installation, scanning and preservation | GoldenAge Retro `1.33.0.0 · build 29` | Production signature, 16 KiB alignment, source commit provenance, installed checksum, About build 29, normal rescan metadata-card removal, file/save/hidden-game preservation and injected controller navigation passed on Thor (Android 13). |
+| GBA DS, official Android *(previous signed emulator check)* | `1.8 (944)` on signed build 27 | Detection, cold selected-game delivery, warm game switching, native exit/return, query/card restoration and injected controller navigation passed on Thor; both physical displays observed. |
 
 ## Reviewed emulator editions
 
