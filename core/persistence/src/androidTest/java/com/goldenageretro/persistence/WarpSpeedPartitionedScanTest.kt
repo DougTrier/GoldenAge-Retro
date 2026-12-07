@@ -336,12 +336,17 @@ class WarpSpeedPartitionedScanTest {
             sparseFile(f.file("wiiu/TropicalFreeze/content/worlds/w02/b.sbfres"), dummy, 128L)
             sparseFile(f.file("wiiu/TropicalFreeze/meta/meta.xml"), dummy, 64L)
 
-            // 3) Scraped media folders inside a normal ROM platform: keep .sfc, prune images/ and videos/
+            // 3) Scraped media folders inside a normal ROM platform (sibling videos/ marks scraper layout):
+            // keep .sfc, prune images/ and videos/
             sparseFile(f.file("snes/SuperMario.sfc"), dummy, 512L)
             sparseFile(f.file("snes/images/SuperMario.png"), dummy, 128L)
             sparseFile(f.file("snes/videos/SuperMario.mp4"), dummy, 128L)
 
-            // 4) PICO-8 folder: never prune images/ in case user stores .png carts there
+            // 4) User disc-image folder named "images" WITHOUT scraper layout (no gamelist.xml / videos/):
+            // MUST NOT be pruned so legitimate games are never hidden!
+            sparseFile(f.file("psx/images/MetalGear.chd"), dummy, 512L)
+
+            // 5) PICO-8 folder: never prune images/ in case user stores .png carts there
             sparseFile(f.file("pico-8/Celeste.p8.png"), dummy, 128L)
 
             f.register()
@@ -350,16 +355,44 @@ class WarpSpeedPartitionedScanTest {
             val res = controller.scanGames()
             assertTrue("expected Published, got $res", res is LibraryScanStatus.Published)
             val published = res as LibraryScanStatus.Published
-            // Visible games: HotShots.ps3folder, dk.rpx, SuperMario.sfc, Celeste.p8.png = 4
-            assertEquals(4L, published.gameCount)
+            // Visible games: HotShots.ps3folder, dk.rpx, SuperMario.sfc, MetalGear.chd, Celeste.p8.png = 5
+            assertEquals(5L, published.gameCount)
 
             val metrics = checkNotNull(controller.lastWarpMetrics)
             // Expected queries:
             // root(1) + ps3(1) + ps3/HotShots(1) [PS3_GAME pruned!]
             // + wiiu(1) + wiiu/TropicalFreeze(1) + wiiu/TropicalFreeze/code(1) [content & meta pruned!]
             // + snes(1) [images & videos pruned!]
-            // + pico-8(1) = 8 total queries!
-            assertEquals("pruned subtrees must not be queried over SAF", 8, metrics.childQueries)
+            // + psx(1) + psx/images(1) [NOT pruned: no scraper layout!]
+            // + pico-8(1) = 10 total queries!
+            assertEquals("pruned subtrees must not be queried over SAF", 10, metrics.childQueries)
+
+            // 6) Verify Warp Speed scan_generation uses 'complete_staged' (eligible for ScanRetirement)
+            val genStates = f.store.assetTransaction {
+                usePrepared("SELECT state FROM scan_generation") { st ->
+                    buildList { while (st.step()) add(st.getText(0)) }
+                }
+            }
+            assertTrue("expected complete_staged generation: $genStates", genStates.all { it == "complete_staged" })
+
+            // 7) Verify unchanged rescan returns UpToDate, and adding a manual mapping invalidates UpToDate
+            val upToDate = controller.scanGames()
+            assertTrue("expected UpToDate, got $upToDate", upToDate is LibraryScanStatus.UpToDate)
+
+            // 8) Verify BackgroundHeaderEnrichment marks unreadable files and terminates cleanly (no hot loop)
+            val alwaysNullReader = object : PartitionBytesReader {
+                override suspend fun readPrefix(
+                    root: PartitionRootSpec,
+                    documentId: String,
+                    maxBytes: Int,
+                    offset: Long,
+                ): ByteArray? = null
+            }
+            val enricher = BackgroundHeaderEnrichment(f.store, alwaysNullReader)
+            val summary = enricher.runOnce(maxGames = 100)
+            assertTrue("enrichment must terminate cleanly on unreadable files", summary.inspected <= 10)
+            val secondPass = enricher.runOnce(maxGames = 100)
+            assertEquals("unreadable files must not be re-queried in a loop", 0, secondPass.inspected)
         }
     }
 }

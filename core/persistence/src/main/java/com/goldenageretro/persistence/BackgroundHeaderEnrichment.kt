@@ -137,6 +137,13 @@ internal class BackgroundHeaderEnrichment(
                 }
                 val prefix = bytesReader.readPrefix(item.root, item.documentId, reader.prefixBytes, 0L)
                 if (prefix == null) {
+                    updates += EnrichmentUpdate(
+                        rootId = item.root.rootId,
+                        partitionKey = item.partitionKey,
+                        documentId = item.documentId,
+                        headerState = "Unreadable",
+                        headerPlatformId = null,
+                    )
                     skipped++
                     inspected++
                     continue
@@ -171,29 +178,28 @@ internal class BackgroundHeaderEnrichment(
                 inspected++
             }
 
-            if (updates.isNotEmpty()) {
-                try {
-                    store.assetTransaction {
-                        for (u in updates) {
-                            usePrepared(
-                                "UPDATE scan_partition_game SET headerState = ?, headerPlatformId = ? " +
-                                    "WHERE rootId = ? AND partitionKey = ? AND documentId = ? AND headerState = " +
-                                    "'Deferred'"
-                            ) { st ->
-                                st.bindText(1, u.headerState)
-                                if (u.headerPlatformId == null) st.bindNull(2) else st.bindText(2, u.headerPlatformId)
-                                st.bindText(3, u.rootId)
-                                st.bindText(4, u.partitionKey)
-                                st.bindText(5, u.documentId)
-                                st.step()
-                            }
+            if (updates.isEmpty()) break
+            try {
+                store.assetTransaction {
+                    for (u in updates) {
+                        usePrepared(
+                            "UPDATE scan_partition_game SET headerState = ?, headerPlatformId = ? " +
+                                "WHERE rootId = ? AND partitionKey = ? AND documentId = ? AND headerState = " +
+                                "'Deferred'"
+                        ) { st ->
+                            st.bindText(1, u.headerState)
+                            if (u.headerPlatformId == null) st.bindNull(2) else st.bindText(2, u.headerPlatformId)
+                            st.bindText(3, u.rootId)
+                            st.bindText(4, u.partitionKey)
+                            st.bindText(5, u.documentId)
+                            st.step()
                         }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    break
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                break
             }
             yield()
         }

@@ -13,7 +13,9 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,6 +90,7 @@ internal data class ActiveManualMapping(
 /** Preloaded manual mapping index for one root. Matches [ReconciledManualMappings] precedence exactly. */
 internal class PartitionManualMappingIndex(records: List<ActiveManualMapping>) {
     val mappedDocumentIds: Set<String> = records.mapNotNullTo(HashSet()) { it.ancestorDocumentId }
+    val digest: String = computeDigest(records)
 
     private val bySource: Map<String, List<ActiveManualMapping>> =
         records.filter { it.scopeKind == ManualMappingScope.Source.name && it.ancestorDocumentId != null }
@@ -137,6 +140,26 @@ internal class PartitionManualMappingIndex(records: List<ActiveManualMapping>) {
 
     companion object {
         val EMPTY = PartitionManualMappingIndex(emptyList())
+
+        private fun computeDigest(records: List<ActiveManualMapping>): String {
+            if (records.isEmpty()) return ""
+            val md = MessageDigest.getInstance("SHA-256")
+            for (r in records.sortedBy { it.mappingId }) {
+                md.update(r.mappingId.toByteArray(Charsets.UTF_8))
+                md.update(0)
+                md.update(r.mappingRevision.toString().toByteArray(Charsets.UTF_8))
+                md.update(0)
+                md.update(r.scopeKind.toByteArray(Charsets.UTF_8))
+                md.update(0)
+                md.update((r.ancestorDocumentId ?: "").toByteArray(Charsets.UTF_8))
+                md.update(0)
+                md.update((r.extension ?: "").toByteArray(Charsets.UTF_8))
+                md.update(0)
+                md.update(r.selectedPlatformId.toByteArray(Charsets.UTF_8))
+                md.update(0)
+            }
+            return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        }
     }
 }
 
@@ -180,6 +203,7 @@ internal object PartitionClassifier {
         manualMappings: PartitionManualMappingIndex,
         bytesReader: PartitionBytesReader?,
         deferUnambiguousHeaders: Boolean = true,
+        isStopped: () -> Boolean = { false },
     ): ClassifiedPartition {
         var opens = 0
 
@@ -253,14 +277,19 @@ internal object PartitionClassifier {
                 DescriptorEligibility.grammarForDisplayName(it.displayName) != null
             }
             for (desc in descriptorFiles) {
+                if (isStopped()) throw CancellationException("Stopped")
                 if (desc.sizeBytes > MAX_DESCRIPTOR_BYTES) {
                     descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
                     continue
                 }
                 opens++
-                val bytes = bytesReader.readPrefix(root, desc.documentId, MAX_DESCRIPTOR_BYTES)
+                val bytes = bytesReader.readPrefix(root, desc.documentId, MAX_DESCRIPTOR_BYTES + 1)
                 if (bytes == null) {
                     descriptorReason[desc.documentId] = DescriptorUnresolvedReason.ReadUnavailable.name
+                    continue
+                }
+                if (bytes.size > MAX_DESCRIPTOR_BYTES) {
+                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
                     continue
                 }
                 when (val parsed = DescriptorSyntaxReader.read(desc.displayName, bytes)) {
@@ -327,6 +356,7 @@ internal object PartitionClassifier {
         // Step 2: Classify every file inside this partition
         val classified = ArrayList<ClassifiedPartitionFile>(walked.files.size)
         for (file in walked.files) {
+            if (isStopped()) throw CancellationException("Stopped")
             val name = file.displayName
             val descReason = descriptorReason[file.documentId]
             val isDescriptor = DescriptorEligibility.grammarForDisplayName(name) != null

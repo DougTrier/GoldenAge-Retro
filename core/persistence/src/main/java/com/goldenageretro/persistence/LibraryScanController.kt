@@ -131,6 +131,7 @@ class LibraryScanController private constructor(
     private val formatEvidenceWork = AtomicReference<FormatEvidenceWork?>(null)
     private val activeWarpScanner = AtomicReference<PartitionedLibraryScanner?>(null)
     private val activeHeaderEnrichment = AtomicReference<BackgroundHeaderEnrichment?>(null)
+    private val maintenanceStopped = AtomicBoolean(false)
     /** Telemetry from the most recent Project Warp Speed scan, or null if none has run yet. */
     @Volatile internal var lastWarpMetrics: WarpScanMetrics? = null
         private set
@@ -183,7 +184,7 @@ class LibraryScanController private constructor(
         try {
             val warpFactory = warpScannerFactory
             if (warpFactory != null) {
-                activeHeaderEnrichment.get()?.stop()
+                stopBackgroundMaintenance()
                 val scanner = warpFactory()
                 activeWarpScanner.set(scanner)
                 return@exclusiveAction try {
@@ -193,6 +194,7 @@ class LibraryScanController private constructor(
                     outcome.status
                 } finally {
                     activeWarpScanner.compareAndSet(scanner, null)
+                    if (!stopRequested.get()) maintenanceStopped.set(false)
                 }
             }
             val result = scanSelectedRoots()
@@ -225,7 +227,8 @@ class LibraryScanController private constructor(
         stopRequested.set(false)
         stopPressed.set(false)
         freshRequested = false
-        activeHeaderEnrichment.get()?.stop()
+        coverage?.invoke()
+        stopBackgroundMaintenance()
         val scanner = warpFactory()
         activeWarpScanner.set(scanner)
         try {
@@ -235,7 +238,37 @@ class LibraryScanController private constructor(
             outcome.status
         } finally {
             activeWarpScanner.compareAndSet(scanner, null)
+            if (!stopRequested.get()) maintenanceStopped.set(false)
         }
+    }
+
+    /** Stops any in-flight background retirement or deferred header enrichment before a foreground scan or Stop. */
+    fun stopBackgroundMaintenance() {
+        maintenanceStopped.set(true)
+        activeHeaderEnrichment.getAndSet(null)?.stop()
+    }
+
+    /**
+     * Non-blocking background maintenance (old-generation retirement + deferred cartridge header verification).
+     * Stops cooperatively if [stop], [stopBackgroundMaintenance], or a new foreground scan begins.
+     */
+    suspend fun runBackgroundMaintenance(maxHeaderGames: Int = Int.MAX_VALUE) {
+        if (activeWarpScanner.get() != null) return
+        maintenanceStopped.set(false)
+        val retire = retirement
+        if (retire != null && !maintenanceStopped.get()) {
+            ScanTrace.began("retirement")
+            lastRetirement = try {
+                Result.success(retire { maintenanceStopped.get() || stopPressed.get() })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            ScanTrace.ended("retirement", lastRetirement.toString())
+        }
+        if (maintenanceStopped.get() || activeWarpScanner.get() != null) return
+        enrichDeferredHeaders(maxHeaderGames)
     }
 
     /**
@@ -243,9 +276,15 @@ class LibraryScanController private constructor(
      * Yields cooperatively and stops immediately if [stop] or a new foreground scan begins.
      */
     suspend fun enrichDeferredHeaders(maxGames: Int = Int.MAX_VALUE): Int {
+        if (maintenanceStopped.get() || activeWarpScanner.get() != null) return 0
         val factory = headerEnrichmentFactory ?: return 0
         val worker = factory()
-        activeHeaderEnrichment.set(worker)
+        activeHeaderEnrichment.getAndSet(worker)?.stop()
+        if (maintenanceStopped.get() || activeWarpScanner.get() != null) {
+            worker.stop()
+            activeHeaderEnrichment.compareAndSet(worker, null)
+            return 0
+        }
         return try {
             worker.runOnce(maxGames).inspected
         } finally {
@@ -360,11 +399,6 @@ class LibraryScanController private constructor(
      */
     @Volatile internal var lastRetirement: Result<ScanRetirement.Run>? = null
         private set
-
-    /** Runs post-scan old-generation retirement off the UI scan path so users browse immediately. */
-    suspend fun retireOldScansInBackground() {
-        retireOldScans()
-    }
 
     /** Old scans nothing uses are retired after a scan that published or found the library up to date (baseline 76). */
     private suspend fun retireOldScans() {
@@ -581,8 +615,8 @@ class LibraryScanController private constructor(
     /** Ends the current action; [stop] is the person's Stop, this also the controller's own ending of an action. */
     private suspend fun endAction(): LibraryScanStatus = withContext(NonCancellable) {
         stopRequested.set(true)
+        stopBackgroundMaintenance()
         activeWarpScanner.get()?.stop()
-        activeHeaderEnrichment.get()?.stop()
         descriptorWork.get()?.close()
         formatEvidenceWork.get()?.close()
         preparationWork.get()?.close()

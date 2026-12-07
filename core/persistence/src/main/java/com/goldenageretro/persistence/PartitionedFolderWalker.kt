@@ -11,6 +11,7 @@ package com.goldenageretro.persistence
 
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import android.provider.DocumentsContract
 import java.security.MessageDigest
 import java.util.Locale
@@ -75,6 +76,7 @@ internal data class PartitionRootSpec(
 internal sealed interface PartitionRootWalkOutcome {
     data class Complete(
         val root: PartitionRootSpec,
+        val resolvedRootDisplayName: String?,
         val dirtyPartitions: List<WalkedPartition>,
         val unchangedPartitionKeys: Set<String>,
         val removedPartitionKeys: Set<String>,
@@ -120,16 +122,25 @@ internal class PartitionedFolderWalker(
             NonGameFiles.GAME_DATA_FOLDERS + setOf("licdir")
 
         /**
-         * Scraper and frontend media/overlay subfolders commonly placed inside platform ROM directories.
+         * Unambiguous scraper and frontend media/overlay subfolders inside platform ROM directories.
          * Never pruned at the picked root level, never pruned inside PICO-8 folders (`.png` carts),
          * and never pruned when targeted by an active user manual mapping.
          */
         internal val PRUNED_MEDIA_DIRS: Set<String> = setOf(
-            "images", "videos", "media", "downloaded_media", "manuals",
-            "marquees", "wheel", "wheels", "screenshots", "boxart",
-            "boxart2d", "boxart3d", "3dboxes", "miximages", "titlescreens",
-            "fanart", "covers", "bezels", "overlays", "shaders",
-            "backcovers", "physicalmedia", "snaps", "snap",
+            "videos", "downloaded_media", "marquees", "wheel", "wheels",
+            "screenshots", "boxart", "boxart2d", "boxart3d", "3dboxes",
+            "miximages", "titlescreens", "fanart", "covers", "bezels",
+            "overlays", "shaders", "backcovers", "physicalmedia",
+        )
+
+        /**
+         * Ambiguous folder names (`images`, `media`, `manuals`, `snaps`, `snap`) that are ONLY pruned
+         * when the same folder shows an EmulationStation / scraper layout (`gamelist.xml` or a sibling
+         * directory in [PRUNED_MEDIA_DIRS]), so user disc/floppy folders like `PS1/images/game.iso` or
+         * `ZX Spectrum/snaps/game.sna` are never hidden.
+         */
+        internal val PRUNED_CONTEXTUAL_MEDIA_DIRS: Set<String> = setOf(
+            "images", "media", "manuals", "snaps", "snap",
         )
 
         /** OS/filesystem metadata and trash folders that never hold games. */
@@ -138,11 +149,12 @@ internal class PartitionedFolderWalker(
             "\$recycle.bin", "system volume information", ".trashed", ".trash",
         )
 
-        /** Deterministic SHA-256 over a partition's sorted file and folder metadata. */
+        /** Deterministic SHA-256 over a partition's sorted file, folder, and active manual-mapping metadata. */
         internal fun computeFingerprint(
             folderDisplayName: String,
             files: List<PartitionObservedFile>,
             directories: List<PartitionObservedDir>,
+            manualMappingsDigest: String = "",
         ): String {
             val md = MessageDigest.getInstance("SHA-256")
             val longBuf = ByteArray(8)
@@ -156,7 +168,8 @@ internal class PartitionedFolderWalker(
                 }
                 md.update(longBuf)
             }
-            feed("v2")
+            feed("v3")
+            feed(manualMappingsDigest)
             feed(folderDisplayName)
             for (d in directories.sortedBy { it.documentId }) {
                 md.update('D'.code.toByte())
@@ -184,6 +197,13 @@ internal class PartitionedFolderWalker(
 
         private fun isPico8Context(ancestors: List<String>): Boolean =
             ancestors.any { PlatformRecognition.folderPlatform(it) == "pico-8" }
+
+        private fun isProtectedDir(docId: String, protectedDirDocIds: Set<String>): Boolean {
+            if (protectedDirDocIds.isEmpty()) return false
+            if (docId in protectedDirDocIds) return true
+            val prefix = "$docId/"
+            return protectedDirDocIds.any { it.startsWith(prefix) }
+        }
     }
 
     /**
@@ -191,19 +211,20 @@ internal class PartitionedFolderWalker(
      *
      * When [targetPartitionKeys] is non-null (single-platform rescan), ONLY those partitions are
      * walked and all other partitions in [existingPartitions] remain untouched without querying them.
-     * When [fastMtimeSkip] is true and a partition's top-level directory `lastModifiedMillis` matches
-     * its persisted `folderMtimeMillis` (> 0) with matching rules version, the subtree walk is skipped
-     * entirely. Standard global scans default to `fastMtimeSkip = false` so nested subfolder changes
-     * are always detected while still running in sub-second parallel time.
+     * When [includedTopDocIds] is non-null (Folder Checklist), only ticked top-level folders (and
+     * loose root files if [root.treeDocumentId] is ticked) are walked.
      */
     suspend fun walkRoot(
         root: PartitionRootSpec,
         existingPartitions: Map<String, ScanPlatformPartitionRow>,
         fresh: Boolean,
         targetPartitionKeys: Set<String>? = null,
+        includedTopDocIds: Set<String>? = null,
         fastMtimeSkip: Boolean = false,
         sharedPermits: Semaphore? = null,
         protectedDirDocIds: Set<String> = emptySet(),
+        manualMappingsDigest: String = "",
+        externalSignal: CancellationSignal? = null,
         isStopped: () -> Boolean = { false },
     ): PartitionRootWalkOutcome {
         if (isStopped()) return PartitionRootWalkOutcome.Stopped
@@ -211,21 +232,29 @@ internal class PartitionedFolderWalker(
             return PartitionRootWalkOutcome.AccessUnavailable(root)
         }
 
-        val signal = CancellationSignal()
+        val signal = externalSignal ?: CancellationSignal()
         val queries = AtomicInteger(0)
         val permits = sharedPermits ?: Semaphore(parallelWorkers.coerceAtLeast(1))
-        val rootAncestors = listOfNotNull(root.rootDisplayName?.takeIf { it.isNotBlank() })
 
         return try {
             coroutineScope {
+                val resolvedRootName = root.rootDisplayName ?: permits.withPermit {
+                    if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                    reader.rootName(root.grantUri, root.treeDocumentId, signal)
+                }
+                val rootAncestors = listOfNotNull(resolvedRootName?.takeIf { it.isNotBlank() })
+
                 if (targetPartitionKeys != null) {
                     walkTargetedPartitions(
                         root = root,
+                        resolvedRootName = resolvedRootName,
                         existingPartitions = existingPartitions,
                         targetPartitionKeys = targetPartitionKeys,
+                        includedTopDocIds = includedTopDocIds,
                         rootAncestors = rootAncestors,
                         permits = permits,
                         protectedDirDocIds = protectedDirDocIds,
+                        manualMappingsDigest = manualMappingsDigest,
                         signal = signal,
                         queries = queries,
                         isStopped = isStopped,
@@ -233,12 +262,15 @@ internal class PartitionedFolderWalker(
                 } else {
                     walkAllPartitions(
                         root = root,
+                        resolvedRootName = resolvedRootName,
                         existingPartitions = existingPartitions,
                         fresh = fresh,
+                        includedTopDocIds = includedTopDocIds,
                         fastMtimeSkip = fastMtimeSkip,
                         rootAncestors = rootAncestors,
                         permits = permits,
                         protectedDirDocIds = protectedDirDocIds,
+                        manualMappingsDigest = manualMappingsDigest,
                         signal = signal,
                         queries = queries,
                         isStopped = isStopped,
@@ -246,13 +278,19 @@ internal class PartitionedFolderWalker(
                 }
             }
         } catch (entry: OwnedEntryFailure) {
+            signal.cancel()
             PartitionRootWalkOutcome.EntryUnavailable(root, entry.entryLabel)
         } catch (_: SecurityException) {
+            signal.cancel()
             PartitionRootWalkOutcome.AccessUnavailable(root)
         } catch (cancelled: CancellationException) {
             signal.cancel()
             if (isStopped()) PartitionRootWalkOutcome.Stopped else throw cancelled
+        } catch (cancelled: OperationCanceledException) {
+            signal.cancel()
+            if (isStopped()) PartitionRootWalkOutcome.Stopped else throw CancellationException("Cancelled", cancelled)
         } catch (_: Exception) {
+            signal.cancel()
             if (isStopped()) PartitionRootWalkOutcome.Stopped
             else PartitionRootWalkOutcome.ProviderUnavailable(root)
         }
@@ -260,18 +298,22 @@ internal class PartitionedFolderWalker(
 
     private suspend fun walkAllPartitions(
         root: PartitionRootSpec,
+        resolvedRootName: String?,
         existingPartitions: Map<String, ScanPlatformPartitionRow>,
         fresh: Boolean,
+        includedTopDocIds: Set<String>?,
         fastMtimeSkip: Boolean,
         rootAncestors: List<String>,
         permits: Semaphore,
         protectedDirDocIds: Set<String>,
+        manualMappingsDigest: String,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
     ): PartitionRootWalkOutcome = coroutineScope {
         val topDirs = mutableListOf<ScanObservation>()
         val rootFiles = mutableListOf<PartitionObservedFile>()
+        val includeLooseRootFiles = includedTopDocIds == null || root.treeDocumentId in includedTopDocIds
 
         queries.incrementAndGet()
         val topResult = permits.withPermit {
@@ -280,14 +322,17 @@ internal class PartitionedFolderWalker(
                     if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
                     val name = obs.displayName ?: continue
                     if (obs.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (includedTopDocIds != null && obs.documentId !in includedTopDocIds) {
+                            continue
+                        }
                         val lower = name.lowercase(Locale.ROOT)
-                        if (obs.documentId !in protectedDirDocIds &&
+                        if (!isProtectedDir(obs.documentId, protectedDirDocIds) &&
                             (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS)
                         ) {
                             continue
                         }
                         topDirs += obs
-                    } else {
+                    } else if (includeLooseRootFiles) {
                         rootFiles += PartitionObservedFile(
                             documentId = obs.documentId,
                             parentDocumentId = obs.parentDocumentId,
@@ -310,13 +355,13 @@ internal class PartitionedFolderWalker(
         if (rootFiles.isNotEmpty()) activeKeys += ROOT_PARTITION_KEY
         for (dir in topDirs) activeKeys += dir.documentId
 
-        val removedKeys = existingPartitions.keys - activeKeys
+        val removedKeys = LinkedHashSet<String>(existingPartitions.keys - activeKeys)
         val dirty = mutableListOf<WalkedPartition>()
         val unchanged = LinkedHashSet<String>()
 
         // Handle loose files directly in the root folder (__root__ partition)
         if (rootFiles.isNotEmpty()) {
-            val rootFp = computeFingerprint("", rootFiles, emptyList())
+            val rootFp = computeFingerprint("", rootFiles, emptyList(), manualMappingsDigest)
             val prior = existingPartitions[ROOT_PARTITION_KEY]
             if (!fresh && prior != null && prior.status == "ready" &&
                 prior.fingerprint == rootFp && prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
@@ -331,7 +376,7 @@ internal class PartitionedFolderWalker(
                     partitionKey = ROOT_PARTITION_KEY,
                     folderDocumentId = root.treeDocumentId,
                     folderDisplayName = "",
-                    detectedPlatformId = root.rootDisplayName?.let(PlatformRecognition::folderPlatform),
+                    detectedPlatformId = resolvedRootName?.let(PlatformRecognition::folderPlatform),
                     folderMtimeMillis = 0L,
                     files = rootFiles,
                     directories = emptyList(),
@@ -370,6 +415,7 @@ internal class PartitionedFolderWalker(
                     rootAncestors = rootAncestors,
                     permits = permits,
                     protectedDirDocIds = protectedDirDocIds,
+                    manualMappingsDigest = manualMappingsDigest,
                     signal = signal,
                     queries = queries,
                     isStopped = isStopped,
@@ -391,7 +437,7 @@ internal class PartitionedFolderWalker(
             when (outcome) {
                 is FolderOutcome.Dirty -> dirty += outcome.partition
                 is FolderOutcome.Unchanged -> unchanged += outcome.partitionKey
-                is FolderOutcome.Removed -> removedKeys + outcome.partitionKey
+                is FolderOutcome.Removed -> removedKeys += outcome.partitionKey
                 FolderOutcome.ProviderUnavailable ->
                     return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
             }
@@ -399,6 +445,7 @@ internal class PartitionedFolderWalker(
 
         PartitionRootWalkOutcome.Complete(
             root = root,
+            resolvedRootDisplayName = resolvedRootName,
             dirtyPartitions = dirty,
             unchangedPartitionKeys = unchanged,
             removedPartitionKeys = removedKeys,
@@ -409,11 +456,14 @@ internal class PartitionedFolderWalker(
 
     private suspend fun walkTargetedPartitions(
         root: PartitionRootSpec,
+        resolvedRootName: String?,
         existingPartitions: Map<String, ScanPlatformPartitionRow>,
         targetPartitionKeys: Set<String>,
+        includedTopDocIds: Set<String>?,
         rootAncestors: List<String>,
         permits: Semaphore,
         protectedDirDocIds: Set<String>,
+        manualMappingsDigest: String,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
@@ -421,6 +471,7 @@ internal class PartitionedFolderWalker(
         val dirty = mutableListOf<WalkedPartition>()
         val unchanged = LinkedHashSet<String>()
         val removed = LinkedHashSet<String>()
+        val includeLooseRootFiles = includedTopDocIds == null || root.treeDocumentId in includedTopDocIds
 
         // All non-targeted existing partitions remain completely untouched (0 SAF calls!)
         for (key in existingPartitions.keys) {
@@ -429,56 +480,60 @@ internal class PartitionedFolderWalker(
 
         // If __root__ is targeted, list only root's direct non-directory children
         if (ROOT_PARTITION_KEY in targetPartitionKeys) {
-            val rootFiles = mutableListOf<PartitionObservedFile>()
-            queries.incrementAndGet()
-            val topResult = permits.withPermit {
-                reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
-                    for (obs in batch) {
-                        if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-                        val name = obs.displayName ?: continue
-                        if (obs.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
-                            rootFiles += PartitionObservedFile(
-                                documentId = obs.documentId,
-                                parentDocumentId = obs.parentDocumentId,
-                                displayName = name,
-                                mimeType = obs.mimeType,
-                                sizeBytes = obs.sizeBytes ?: 0L,
-                                lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
-                                flags = obs.flags ?: 0L,
-                                ancestors = rootAncestors,
-                            )
+            if (!includeLooseRootFiles) {
+                if (ROOT_PARTITION_KEY in existingPartitions) removed += ROOT_PARTITION_KEY
+            } else {
+                val rootFiles = mutableListOf<PartitionObservedFile>()
+                queries.incrementAndGet()
+                val topResult = permits.withPermit {
+                    reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
+                        for (obs in batch) {
+                            if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                            val name = obs.displayName ?: continue
+                            if (obs.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
+                                rootFiles += PartitionObservedFile(
+                                    documentId = obs.documentId,
+                                    parentDocumentId = obs.parentDocumentId,
+                                    displayName = name,
+                                    mimeType = obs.mimeType,
+                                    sizeBytes = obs.sizeBytes ?: 0L,
+                                    lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
+                                    flags = obs.flags ?: 0L,
+                                    ancestors = rootAncestors,
+                                )
+                            }
                         }
                     }
                 }
-            }
-            if (topResult != SafChildReadResult.Complete) {
-                return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
-            }
-            if (rootFiles.isEmpty()) {
-                if (ROOT_PARTITION_KEY in existingPartitions) removed += ROOT_PARTITION_KEY
-            } else {
-                val fp = computeFingerprint("", rootFiles, emptyList())
-                val prior = existingPartitions[ROOT_PARTITION_KEY]
-                if (prior != null && prior.status == "ready" &&
-                    prior.fingerprint == fp && prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
-                ) {
-                    unchanged += ROOT_PARTITION_KEY
+                if (topResult != SafChildReadResult.Complete) {
+                    return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
+                }
+                if (rootFiles.isEmpty()) {
+                    if (ROOT_PARTITION_KEY in existingPartitions) removed += ROOT_PARTITION_KEY
                 } else {
-                    val descriptors = rootFiles.count {
-                        DescriptorEligibility.grammarForDisplayName(it.displayName) != null
-                    }.toLong()
-                    dirty += WalkedPartition(
-                        rootId = root.rootId,
-                        partitionKey = ROOT_PARTITION_KEY,
-                        folderDocumentId = root.treeDocumentId,
-                        folderDisplayName = "",
-                        detectedPlatformId = root.rootDisplayName?.let(PlatformRecognition::folderPlatform),
-                        folderMtimeMillis = 0L,
-                        files = rootFiles,
-                        directories = emptyList(),
-                        fingerprint = fp,
-                        descriptorCount = descriptors,
-                    )
+                    val fp = computeFingerprint("", rootFiles, emptyList(), manualMappingsDigest)
+                    val prior = existingPartitions[ROOT_PARTITION_KEY]
+                    if (prior != null && prior.status == "ready" &&
+                        prior.fingerprint == fp && prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                    ) {
+                        unchanged += ROOT_PARTITION_KEY
+                    } else {
+                        val descriptors = rootFiles.count {
+                            DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+                        }.toLong()
+                        dirty += WalkedPartition(
+                            rootId = root.rootId,
+                            partitionKey = ROOT_PARTITION_KEY,
+                            folderDocumentId = root.treeDocumentId,
+                            folderDisplayName = "",
+                            detectedPlatformId = resolvedRootName?.let(PlatformRecognition::folderPlatform),
+                            folderMtimeMillis = 0L,
+                            files = rootFiles,
+                            directories = emptyList(),
+                            fingerprint = fp,
+                            descriptorCount = descriptors,
+                        )
+                    }
                 }
             }
         }
@@ -486,6 +541,10 @@ internal class PartitionedFolderWalker(
         val folderTargets = targetPartitionKeys.filter { it != ROOT_PARTITION_KEY }
         val results = folderTargets.mapNotNull { key ->
             val prior = existingPartitions[key] ?: return@mapNotNull null
+            if (includedTopDocIds != null && prior.folderDocumentId !in includedTopDocIds) {
+                removed += key
+                return@mapNotNull null
+            }
             async(Dispatchers.IO) {
                 coroutineContext.ensureActive()
                 if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
@@ -500,12 +559,15 @@ internal class PartitionedFolderWalker(
                     rootAncestors = rootAncestors,
                     permits = permits,
                     protectedDirDocIds = protectedDirDocIds,
+                    manualMappingsDigest = manualMappingsDigest,
                     signal = signal,
                     queries = queries,
                     isStopped = isStopped,
                 )
                 if (subtree == null) {
-                    FolderOutcome.Removed(key)
+                    // Never delete a platform partition on a transient SAF/ejected-SD failure; report unavailable so
+                    // existing library entries are safely retained.
+                    FolderOutcome.ProviderUnavailable
                 } else if (prior.status == "ready" && prior.fingerprint == subtree.fingerprint &&
                     prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
                 ) {
@@ -528,6 +590,7 @@ internal class PartitionedFolderWalker(
 
         PartitionRootWalkOutcome.Complete(
             root = root,
+            resolvedRootDisplayName = resolvedRootName,
             dirtyPartitions = dirty,
             unchangedPartitionKeys = unchanged,
             removedPartitionKeys = removed,
@@ -556,6 +619,7 @@ internal class PartitionedFolderWalker(
         rootAncestors: List<String>,
         permits: Semaphore,
         protectedDirDocIds: Set<String>,
+        manualMappingsDigest: String,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
@@ -597,23 +661,29 @@ internal class PartitionedFolderWalker(
                 var hasCode = false
                 var hasContent = false
                 var hasMeta = false
+                var hasUnambiguousMediaDir = false
                 for (sub in res.subDirs) {
-                    when (sub.displayName?.lowercase(Locale.ROOT)) {
+                    val lowerSub = sub.displayName?.lowercase(Locale.ROOT) ?: continue
+                    when (lowerSub) {
                         "code" -> hasCode = true
                         "content" -> hasContent = true
                         "meta" -> hasMeta = true
                     }
+                    if (lowerSub in PRUNED_MEDIA_DIRS) hasUnambiguousMediaDir = true
                 }
                 val isWiiULoadiineRoot = hasCode && hasContent && hasMeta
+                val hasScraperLayout = hasUnambiguousMediaDir ||
+                    res.files.any { it.displayName.equals("gamelist.xml", ignoreCase = true) }
                 val pico8Context = isPico8Context(res.ancestors)
 
                 for (obs in res.subDirs) {
                     val name = obs.displayName ?: continue
                     val lower = name.lowercase(Locale.ROOT)
-                    if (obs.documentId !in protectedDirDocIds) {
+                    if (!isProtectedDir(obs.documentId, protectedDirDocIds)) {
                         if (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS) continue
                         if (isWiiULoadiineRoot && (lower == "content" || lower == "meta")) continue
                         if (!pico8Context && lower in PRUNED_MEDIA_DIRS) continue
+                        if (!pico8Context && hasScraperLayout && lower in PRUNED_CONTEXTUAL_MEDIA_DIRS) continue
                     }
                     if (visitedDirs.size < MAX_DIRECTORIES_PER_PARTITION && visitedDirs.add(obs.documentId)) {
                         directories += PartitionObservedDir(
@@ -631,7 +701,7 @@ internal class PartitionedFolderWalker(
             frontier = nextFrontier
         }
 
-        val fp = computeFingerprint(folderName, files, directories)
+        val fp = computeFingerprint(folderName, files, directories, manualMappingsDigest)
         val descriptors = files.count { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }.toLong()
         WalkedPartition(
             rootId = root.rootId,

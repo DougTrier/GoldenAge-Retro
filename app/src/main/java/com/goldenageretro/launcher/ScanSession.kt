@@ -21,6 +21,7 @@ import com.goldenageretro.persistence.ScanProgressReader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,7 @@ internal object ScanSession {
             com.goldenageretro.launcher.apps.AndroidGameList.unifiedLeftOut(context)).also { controller = it }
 
     private val again = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val maintenanceJob = java.util.concurrent.atomic.AtomicReference<Job?>(null)
 
     /**
      * A scan for a choice just made (INV-797): starts one, or, while one runs, exactly one more right after it, so a
@@ -82,6 +84,8 @@ internal object ScanSession {
     private fun launchScan(context: Context, run: suspend (Context) -> LibraryScanStatus) {
         val app = context.applicationContext
         if (!runningState.compareAndSet(expect = false, update = true)) return
+        maintenanceJob.getAndSet(null)?.cancel()
+        controller?.stopBackgroundMaintenance()
         try {
             ScanService.start(app)
         } catch (failure: Throwable) {
@@ -106,20 +110,16 @@ internal object ScanSession {
                 // off, Doug, 2026-11-25), and gathers no proofs.
                 if (successful) {
                     ContentHashWork.start(app)
-                    // Non-blocking background maintenance after the user is already browsing
-                    scope.launch(Dispatchers.IO) {
+                    // Non-blocking background maintenance after the user is already browsing (cancelled if a new scan
+                    // or Stop starts)
+                    val job = scope.launch(Dispatchers.IO) {
                         try {
-                            controller(app).retireOldScansInBackground()
-                        } catch (_: CancellationException) {
-                            return@launch
-                        } catch (_: Exception) {
-                        }
-                        try {
-                            controller(app).enrichDeferredHeaders()
+                            controller(app).runBackgroundMaintenance()
                         } catch (_: CancellationException) {
                         } catch (_: Exception) {
                         }
                     }
+                    maintenanceJob.getAndSet(job)?.cancel()
                 }
             } finally {
                 inFlight.decrementAndGet()
@@ -171,6 +171,8 @@ internal object ScanSession {
     /** Stop keeps what the scan finished (baseline 35); the result arrives through [finished]. */
     fun stop(context: Context) {
         val app = context.applicationContext
+        maintenanceJob.getAndSet(null)?.cancel()
+        controller?.stopBackgroundMaintenance()
         scope.launch { controller(app).stop() }
     }
 }
