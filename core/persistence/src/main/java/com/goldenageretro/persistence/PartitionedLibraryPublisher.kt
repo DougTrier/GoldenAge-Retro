@@ -136,6 +136,9 @@ internal class PartitionedLibraryScanner(
             else -> null
         }
 
+        // If the published library was cleared (no published browse head), treat as fresh so all partitions rebuild cleanly.
+        val effectiveFresh = fresh || pre.upToDateCounts == null
+
         // Phase 2: Parallel per-platform SAF walk
         val walkStart = SystemClock.elapsedRealtime()
         val rootWalks = ArrayList<PartitionRootWalkOutcome>(pre.roots.size)
@@ -161,7 +164,7 @@ internal class PartitionedLibraryScanner(
             val outcome = walker.walkRoot(
                 root = root,
                 existingPartitions = existingForRoot,
-                fresh = fresh,
+                fresh = effectiveFresh,
                 targetPartitionKeys = rootTargets,
                 fastMtimeSkip = fastMtimeSkip,
                 isStopped = stopped::get,
@@ -203,12 +206,13 @@ internal class PartitionedLibraryScanner(
         val totalRemoved = completedRoots.sumOf { it.removedPartitionKeys.size }
 
         // Fast UpToDate short-circuit: 0 dirty/new/removed partitions + existing matching published browse head!
-        if (!fresh && unavailableRoots.isEmpty() && totalDirty == 0 && totalRemoved == 0 && pre.upToDateCounts != null) {
+        if (!effectiveFresh && unavailableRoots.isEmpty() && totalDirty == 0 && totalRemoved == 0) {
+            val counts = requireNotNull(pre.upToDateCounts)
             return WarpScanOutcome(
                 LibraryScanStatus.UpToDate(
-                    gameCount = pre.upToDateCounts.gameCount,
-                    unavailableCount = pre.upToDateCounts.unavailableCount,
-                    reviewCount = pre.upToDateCounts.reviewCount,
+                    gameCount = counts.gameCount,
+                    unavailableCount = counts.unavailableCount,
+                    reviewCount = counts.reviewCount,
                 ),
                 WarpScanMetrics(
                     totalMs = SystemClock.elapsedRealtime() - totalStart,
@@ -801,6 +805,25 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
 
+            val rootLabel = root.rootDisplayName?.takeIf { it.isNotEmpty() && it.length <= ScanRootLabels.MAX_LENGTH }
+            if (rootLabel != null) {
+                ScanRootLabels.record(db, genId, rootLabel)
+            }
+
+            // Record partition folder observations so NeedsReviewService folder names and ignored-file ancestors resolve cleanly
+            db.usePrepared(
+                "INSERT OR IGNORE INTO scan_observation(" +
+                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                    ") SELECT ?, folderDocumentId, ?, 'vnd.android.document/directory', folderDisplayName, 0, 0, 0, NULL, '' " +
+                    "FROM scan_platform_partition WHERE rootId = ? AND folderDocumentId != ? AND partitionKey != '__root__'"
+            ) { st ->
+                st.bindText(1, genId)
+                st.bindText(2, root.treeDocumentId)
+                st.bindText(3, root.rootId)
+                st.bindText(4, root.treeDocumentId)
+                st.step()
+            }
+
             // Pure SQL bulk copy of all partition games for this root into scan_observation (< 10 ms for 5,000 rows!)
             db.usePrepared(
                 "INSERT OR IGNORE INTO scan_observation(" +
@@ -868,12 +891,12 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
 
-            // Bulk SQL: scan_partition_game -> library_projection_input
+            // Bulk SQL: scan_partition_game -> library_projection_input (excluding suppressed disc tracks owned by Warp Speed partitions)
             db.usePrepared(
                 "INSERT OR IGNORE INTO library_projection_input(" +
                     "buildId, rootId, documentId, generationId, rootAvailabilityRevision, receiptRevision, kind, reason, gameId, ownerRootId" +
                     ") SELECT ?, rootId, documentId, ?, ?, ?, 'bound', NULL, gameId, rootId " +
-                    "FROM scan_partition_game WHERE rootId = ?"
+                    "FROM scan_partition_game WHERE rootId = ? AND disposition != 'suppressed'"
             ) { st ->
                 st.bindText(1, buildId)
                 st.bindText(2, genId)
@@ -890,7 +913,7 @@ internal class PartitionedLibraryScanner(
                     "classification, platformId, mappingId, mappingRevision, unavailable, reason" +
                     ") SELECT ?, gameId, rootId, documentId, ?, NULL, disposition, classification, platformId, " +
                     "mappingId, mappingRevision, 0, reason " +
-                    "FROM scan_partition_game WHERE rootId = ?"
+                    "FROM scan_partition_game WHERE rootId = ? AND disposition != 'suppressed'"
             ) { st ->
                 st.bindText(1, buildId)
                 st.bindText(2, genId)
@@ -931,6 +954,7 @@ internal class PartitionedLibraryScanner(
         // Compute exact projection totals in ONE SQL query
         val inputCount = queryLong(db, "SELECT COUNT(*) FROM library_projection_input WHERE buildId = ?", buildId)
         val entryCount = queryLong(db, "SELECT COUNT(*) FROM library_projection_selection WHERE buildId = ?", buildId)
+        val coverageCount = 0L
 
         // Bulk SQL: library_projection_count ('all', 'review', and one 'platform' row per platformId)
         val visibleAll = db.usePrepared(
@@ -985,13 +1009,14 @@ internal class PartitionedLibraryScanner(
         val projClockBeforePublish = LibraryProjectionEpoch.current(db) ?: 0L
         db.usePrepared(
             "UPDATE library_projection_build SET phase = 'published', activeSlot = NULL, buildRevision = 2, " +
-                "outputRevision = ?, inputCount = ?, entryCount = ?, processedCount = ? WHERE buildId = ?"
+                "outputRevision = ?, inputCount = ?, entryCount = ?, coverageCount = ?, processedCount = ? WHERE buildId = ?"
         ) { st ->
             st.bindLong(1, projClockBeforePublish + 2L)
             st.bindLong(2, inputCount)
             st.bindLong(3, entryCount)
-            st.bindLong(4, entryCount)
-            st.bindText(5, buildId)
+            st.bindLong(4, coverageCount)
+            st.bindLong(5, entryCount)
+            st.bindText(6, buildId)
             st.step()
         }
         if (priorProjectionHead == null) {
