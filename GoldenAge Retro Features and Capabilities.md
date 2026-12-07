@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.2.0 · build 31**. The [release notes](docs/releases/v1.33.2.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.2.0 · build 31.** See the [build notes](docs/releases/build31.md) for expanded standalone backup emulator coverage (`2+` standalone routes: `25 → 47`; `1+` standalone route: `54 → 72`), 6 new standalone connectors (`Amiberry`, `Swiff`, `EKA2L1-DualStick`, `VSmileEmu-Android`, `Pizza Boy SC Basic`, `SWF Player Free`), multi-system disambiguation for `Phobos` and `Omnidroid`, Switch firmware `.nca`/key library filtering, and live non-blocking Search & Play during bulk art scraping. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.3.0 · build 32.** See the [build notes](docs/releases/build32.md) for dedicated dual-screen Lower Decks (`Command Deck`, `Jackpot Console`, `Modem Deck`, `Apps`, `Collections`, `Discover`, `Manual`, and `Settings`), global Hold-**Y** voice search across screens and overlays, fast post-reboot cold search via a rebuildable SQLite display-title cache and single-snapshot WAL queries, sub-second Slot Machine loading with offline `gamelist.xml` `<genre>` + franchise genre detection and a universal championship trophy Sports icon, and an Android 13 legacy-signature fallback in `ApkInspector`. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 

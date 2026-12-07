@@ -158,7 +158,7 @@ internal data class ThorAppsDeckState(
     val onOpenSources: () -> Unit,
 )
 
-/** Read-only snapshot + callbacks owned by BbsPage for the Lower Midnight-CRT Modem Deck. */
+/** Read-only snapshot + callbacks for the Lower Midnight-CRT Modem Deck. */
 internal data class ThorBbsDeckState(
     val online: Boolean,
     val boardName: String,
@@ -305,7 +305,7 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
                 bus.activePage == Page.SETTINGS && bus.settings != null -> SettingsLowerDeck(theme, bus.settings!!)
                 bus.activePage == Page.MANUAL && bus.manual != null -> ManualLowerDeck(theme, bus.manual!!)
                 bus.activePage == Page.APPS && bus.apps != null -> AppsLowerDeck(theme, bus.apps!!)
-                bus.activePage == Page.BBS && bus.bbs != null -> BbsLowerDeck(theme, bus.bbs!!)
+                bus.activePage == Page.BBS && bus.bbs != null -> ModemLowerDeck(theme, bus.bbs!!)
                 bus.activePage == Page.LIBRARY && bus.library != null -> LibraryLowerDeck(theme, bus.library!!)
                 else -> IdleBrandDeck(theme)
             }
@@ -684,7 +684,7 @@ private fun ColumnScope.AppsLowerDeck(theme: Theme, state: ThorAppsDeckState) {
 }
 
 @Composable
-private fun BbsLowerDeck(theme: Theme, state: ThorBbsDeckState) {
+private fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState) {
     val statusColor = if (state.online) ColorRole.TERMINAL_GREEN else ColorRole.MUTED
     DeckHeader(theme, "MODEM DECK", state.boardName) {
         val statusText = if (state.online) "● ONLINE" else "○ STANDBY"

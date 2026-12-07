@@ -87,8 +87,8 @@ android {
         applicationId = "com.goldenageretro.launcher"
         minSdk = 30
         targetSdk = 37
-        versionCode = 31
-        versionName = "1.33.2.0"
+        versionCode = 32
+        versionName = "1.33.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ScreenScraper's developer credentials (IMP-09.06, INV-199): read from the git-ignored local.properties, never
         // from source. Absent keys build an app whose ScreenScraper page says it is not in this build.
