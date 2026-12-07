@@ -316,4 +316,50 @@ class WarpSpeedPartitionedScanTest {
             assertEquals(1, newPlatM.dirtyPartitions)
         }
     }
+
+    @Test
+    fun warpSpeedPrunesUnpackedAssetsAndMediaWhilePreservingGames() = runBlocking {
+        withOwnedFolderScanFixture { f ->
+            val dummy = "ROMDATA".toByteArray()
+
+            // 1) PS3 unpacked JB folder: keep .ps3folder stub, prune PS3_GAME/USRDIR/TROPDIR/LICDIR
+            sparseFile(f.file("ps3/HotShots.ps3folder"), dummy, 64L)
+            sparseFile(f.file("ps3/HotShots/PS3_DISC.SFB"), dummy, 64L)
+            sparseFile(f.file("ps3/HotShots/PS3_GAME/PARAM.SFO"), dummy, 64L)
+            sparseFile(f.file("ps3/HotShots/PS3_GAME/USRDIR/assets/big.pak"), dummy, 128L)
+            sparseFile(f.file("ps3/HotShots/PS3_GAME/TROPDIR/trophy.trp"), dummy, 64L)
+            sparseFile(f.file("ps3/HotShots/PS3_GAME/LICDIR/lic.dat"), dummy, 64L)
+
+            // 2) Wii U Loadiine unpacked folder: keep code/*.rpx, prune content/ and meta/
+            sparseFile(f.file("wiiu/TropicalFreeze/code/dk.rpx"), dummy, 128L)
+            sparseFile(f.file("wiiu/TropicalFreeze/content/worlds/w01/a.bfstm"), dummy, 128L)
+            sparseFile(f.file("wiiu/TropicalFreeze/content/worlds/w02/b.sbfres"), dummy, 128L)
+            sparseFile(f.file("wiiu/TropicalFreeze/meta/meta.xml"), dummy, 64L)
+
+            // 3) Scraped media folders inside a normal ROM platform: keep .sfc, prune images/ and videos/
+            sparseFile(f.file("snes/SuperMario.sfc"), dummy, 512L)
+            sparseFile(f.file("snes/images/SuperMario.png"), dummy, 128L)
+            sparseFile(f.file("snes/videos/SuperMario.mp4"), dummy, 128L)
+
+            // 4) PICO-8 folder: never prune images/ in case user stores .png carts there
+            sparseFile(f.file("pico-8/Celeste.p8.png"), dummy, 128L)
+
+            f.register()
+            val controller = makeWarpController(f)
+
+            val res = controller.scanGames()
+            assertTrue("expected Published, got $res", res is LibraryScanStatus.Published)
+            val published = res as LibraryScanStatus.Published
+            // Visible games: HotShots.ps3folder, dk.rpx, SuperMario.sfc, Celeste.p8.png = 4
+            assertEquals(4L, published.gameCount)
+
+            val metrics = checkNotNull(controller.lastWarpMetrics)
+            // Expected queries:
+            // root(1) + ps3(1) + ps3/HotShots(1) [PS3_GAME pruned!]
+            // + wiiu(1) + wiiu/TropicalFreeze(1) + wiiu/TropicalFreeze/code(1) [content & meta pruned!]
+            // + snes(1) [images & videos pruned!]
+            // + pico-8(1) = 8 total queries!
+            assertEquals("pruned subtrees must not be queried over SAF", 8, metrics.childQueries)
+        }
+    }
 }

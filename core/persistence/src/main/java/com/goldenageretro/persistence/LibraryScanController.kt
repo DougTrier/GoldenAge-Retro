@@ -190,9 +190,6 @@ class LibraryScanController private constructor(
                     if (stopRequested.get()) scanner.stop()
                     val outcome = scanner.scanAll(fresh = fresh)
                     lastWarpMetrics = outcome.metrics
-                    if (outcome.status is LibraryScanStatus.Published || outcome.status is LibraryScanStatus.UpToDate) {
-                        retireOldScans()
-                    }
                     outcome.status
                 } finally {
                     activeWarpScanner.compareAndSet(scanner, null)
@@ -363,6 +360,11 @@ class LibraryScanController private constructor(
      */
     @Volatile internal var lastRetirement: Result<ScanRetirement.Run>? = null
         private set
+
+    /** Runs post-scan old-generation retirement off the UI scan path so users browse immediately. */
+    suspend fun retireOldScansInBackground() {
+        retireOldScans()
+    }
 
     /** Old scans nothing uses are retired after a scan that published or found the library up to date (baseline 76). */
     private suspend fun retireOldScans() {

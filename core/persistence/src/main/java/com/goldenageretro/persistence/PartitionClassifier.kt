@@ -87,6 +87,8 @@ internal data class ActiveManualMapping(
 
 /** Preloaded manual mapping index for one root. Matches [ReconciledManualMappings] precedence exactly. */
 internal class PartitionManualMappingIndex(records: List<ActiveManualMapping>) {
+    val mappedDocumentIds: Set<String> = records.mapNotNullTo(HashSet()) { it.ancestorDocumentId }
+
     private val bySource: Map<String, List<ActiveManualMapping>> =
         records.filter { it.scopeKind == ManualMappingScope.Source.name && it.ancestorDocumentId != null }
             .groupBy { requireNotNull(it.ancestorDocumentId) }

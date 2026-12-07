@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -103,11 +104,39 @@ internal class PartitionedFolderWalker(
 ) {
     companion object {
         const val ROOT_PARTITION_KEY = "__root__"
-        const val DEFAULT_PARALLEL_WORKERS = 8
+        const val DEFAULT_PARALLEL_WORKERS = 12
         const val MAX_SUBTREE_DEPTH = 32
         const val MAX_DIRECTORIES_PER_PARTITION = 16_384
         const val PARTITION_ENGINE_RULES_VERSION =
-            1_000L + PlatformRecognition.FOLDER_RULES_VERSION.toLong()
+            2_000L + PlatformRecognition.FOLDER_RULES_VERSION.toLong()
+
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+        /**
+         * Unpacked console game data directories whose contents are 100% ignored as [NonGameGroup.GameData]
+         * by [PlatformRecognition.nonGame]. Skipping them avoids crawling tens of thousands of non-ROM assets.
+         */
+        internal val PRUNED_GAME_DATA_DIRS: Set<String> =
+            NonGameFiles.GAME_DATA_FOLDERS + setOf("licdir")
+
+        /**
+         * Scraper and frontend media/overlay subfolders commonly placed inside platform ROM directories.
+         * Never pruned at the picked root level, never pruned inside PICO-8 folders (`.png` carts),
+         * and never pruned when targeted by an active user manual mapping.
+         */
+        internal val PRUNED_MEDIA_DIRS: Set<String> = setOf(
+            "images", "videos", "media", "downloaded_media", "manuals",
+            "marquees", "wheel", "wheels", "screenshots", "boxart",
+            "boxart2d", "boxart3d", "3dboxes", "miximages", "titlescreens",
+            "fanart", "covers", "bezels", "overlays", "shaders",
+            "backcovers", "physicalmedia", "snaps", "snap",
+        )
+
+        /** OS/filesystem metadata and trash folders that never hold games. */
+        internal val PRUNED_OS_DIRS: Set<String> = setOf(
+            ".git", ".thumbs", ".thumbnails", "lost.dir",
+            "\$recycle.bin", "system volume information", ".trashed", ".trash",
+        )
 
         /** Deterministic SHA-256 over a partition's sorted file and folder metadata. */
         internal fun computeFingerprint(
@@ -116,29 +145,45 @@ internal class PartitionedFolderWalker(
             directories: List<PartitionObservedDir>,
         ): String {
             val md = MessageDigest.getInstance("SHA-256")
+            val longBuf = ByteArray(8)
             fun feed(s: String) {
-                val b = s.toByteArray(Charsets.UTF_8)
-                md.update(b)
+                md.update(s.toByteArray(Charsets.UTF_8))
                 md.update(0)
             }
-            feed("v1")
+            fun feedLong(v: Long) {
+                for (i in 7 downTo 0) {
+                    longBuf[7 - i] = ((v ushr (i * 8)) and 0xFFL).toByte()
+                }
+                md.update(longBuf)
+            }
+            feed("v2")
             feed(folderDisplayName)
             for (d in directories.sortedBy { it.documentId }) {
-                feed("D")
+                md.update('D'.code.toByte())
                 feed(d.documentId)
                 feed(d.displayName)
                 feed(d.parentDocumentId ?: "")
             }
             for (f in files.sortedBy { it.documentId }) {
-                feed("F")
+                md.update('F'.code.toByte())
                 feed(f.documentId)
                 feed(f.displayName)
-                feed(f.sizeBytes.toString())
-                feed(f.lastModifiedMillis.toString())
+                feedLong(f.sizeBytes)
+                feedLong(f.lastModifiedMillis)
                 feed(f.parentDocumentId ?: "")
             }
-            return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            val digest = md.digest()
+            val out = CharArray(digest.size * 2)
+            for (i in digest.indices) {
+                val v = digest[i].toInt() and 0xFF
+                out[i * 2] = HEX_CHARS[v ushr 4]
+                out[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+            }
+            return String(out)
         }
+
+        private fun isPico8Context(ancestors: List<String>): Boolean =
+            ancestors.any { PlatformRecognition.folderPlatform(it) == "pico-8" }
     }
 
     /**
@@ -157,6 +202,8 @@ internal class PartitionedFolderWalker(
         fresh: Boolean,
         targetPartitionKeys: Set<String>? = null,
         fastMtimeSkip: Boolean = false,
+        sharedPermits: Semaphore? = null,
+        protectedDirDocIds: Set<String> = emptySet(),
         isStopped: () -> Boolean = { false },
     ): PartitionRootWalkOutcome {
         if (isStopped()) return PartitionRootWalkOutcome.Stopped
@@ -166,6 +213,7 @@ internal class PartitionedFolderWalker(
 
         val signal = CancellationSignal()
         val queries = AtomicInteger(0)
+        val permits = sharedPermits ?: Semaphore(parallelWorkers.coerceAtLeast(1))
         val rootAncestors = listOfNotNull(root.rootDisplayName?.takeIf { it.isNotBlank() })
 
         return try {
@@ -176,6 +224,8 @@ internal class PartitionedFolderWalker(
                         existingPartitions = existingPartitions,
                         targetPartitionKeys = targetPartitionKeys,
                         rootAncestors = rootAncestors,
+                        permits = permits,
+                        protectedDirDocIds = protectedDirDocIds,
                         signal = signal,
                         queries = queries,
                         isStopped = isStopped,
@@ -187,6 +237,8 @@ internal class PartitionedFolderWalker(
                         fresh = fresh,
                         fastMtimeSkip = fastMtimeSkip,
                         rootAncestors = rootAncestors,
+                        permits = permits,
+                        protectedDirDocIds = protectedDirDocIds,
                         signal = signal,
                         queries = queries,
                         isStopped = isStopped,
@@ -212,6 +264,8 @@ internal class PartitionedFolderWalker(
         fresh: Boolean,
         fastMtimeSkip: Boolean,
         rootAncestors: List<String>,
+        permits: Semaphore,
+        protectedDirDocIds: Set<String>,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
@@ -220,23 +274,31 @@ internal class PartitionedFolderWalker(
         val rootFiles = mutableListOf<PartitionObservedFile>()
 
         queries.incrementAndGet()
-        val topResult = reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
-            for (obs in batch) {
-                if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-                val name = obs.displayName ?: continue
-                if (obs.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    topDirs += obs
-                } else {
-                    rootFiles += PartitionObservedFile(
-                        documentId = obs.documentId,
-                        parentDocumentId = obs.parentDocumentId,
-                        displayName = name,
-                        mimeType = obs.mimeType,
-                        sizeBytes = obs.sizeBytes ?: 0L,
-                        lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
-                        flags = obs.flags ?: 0L,
-                        ancestors = rootAncestors,
-                    )
+        val topResult = permits.withPermit {
+            reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
+                for (obs in batch) {
+                    if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                    val name = obs.displayName ?: continue
+                    if (obs.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        val lower = name.lowercase(Locale.ROOT)
+                        if (obs.documentId !in protectedDirDocIds &&
+                            (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS)
+                        ) {
+                            continue
+                        }
+                        topDirs += obs
+                    } else {
+                        rootFiles += PartitionObservedFile(
+                            documentId = obs.documentId,
+                            parentDocumentId = obs.parentDocumentId,
+                            displayName = name,
+                            mimeType = obs.mimeType,
+                            sizeBytes = obs.sizeBytes ?: 0L,
+                            lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
+                            flags = obs.flags ?: 0L,
+                            ancestors = rootAncestors,
+                        )
+                    }
                 }
             }
         }
@@ -279,49 +341,48 @@ internal class PartitionedFolderWalker(
             }
         }
 
-        // Walk every top-level platform folder concurrently with bounded SAF permits
-        val permits = Semaphore(parallelWorkers.coerceAtLeast(1))
+        // Walk every top-level platform folder concurrently; subdirectories also share [permits]
         val folderOutcomes = topDirs.map { dirObs ->
             async(Dispatchers.IO) {
-                permits.withPermit {
-                    coroutineContext.ensureActive()
-                    if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-                    val partitionKey = dirObs.documentId
-                    val folderName = dirObs.displayName ?: partitionKey
-                    val folderMtime = dirObs.lastModifiedMillis ?: 0L
-                    val prior = existingPartitions[partitionKey]
+                coroutineContext.ensureActive()
+                if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                val partitionKey = dirObs.documentId
+                val folderName = dirObs.displayName ?: partitionKey
+                val folderMtime = dirObs.lastModifiedMillis ?: 0L
+                val prior = existingPartitions[partitionKey]
 
-                    if (!fresh && fastMtimeSkip && prior != null && prior.status == "ready" &&
-                        prior.folderMtimeMillis == folderMtime && folderMtime > 0L &&
-                        prior.folderDisplayName == folderName &&
-                        prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
-                    ) {
-                        return@withPermit FolderOutcome.Unchanged(partitionKey)
-                    }
+                if (!fresh && fastMtimeSkip && prior != null && prior.status == "ready" &&
+                    prior.folderMtimeMillis == folderMtime && folderMtime > 0L &&
+                    prior.folderDisplayName == folderName &&
+                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                ) {
+                    return@async FolderOutcome.Unchanged(partitionKey)
+                }
 
-                    val subtree = walkPartitionSubtree(
-                        root = root,
-                        partitionKey = partitionKey,
-                        folderDocId = dirObs.documentId,
-                        folderName = folderName,
-                        folderMtime = folderMtime,
-                        folderParentDocId = dirObs.parentDocumentId,
-                        folderFlags = dirObs.flags ?: 0L,
-                        rootAncestors = rootAncestors,
-                        signal = signal,
-                        queries = queries,
-                        isStopped = isStopped,
-                    ) ?: return@withPermit FolderOutcome.ProviderUnavailable
+                val subtree = walkPartitionSubtree(
+                    root = root,
+                    partitionKey = partitionKey,
+                    folderDocId = dirObs.documentId,
+                    folderName = folderName,
+                    folderMtime = folderMtime,
+                    folderParentDocId = dirObs.parentDocumentId,
+                    folderFlags = dirObs.flags ?: 0L,
+                    rootAncestors = rootAncestors,
+                    permits = permits,
+                    protectedDirDocIds = protectedDirDocIds,
+                    signal = signal,
+                    queries = queries,
+                    isStopped = isStopped,
+                ) ?: return@async FolderOutcome.ProviderUnavailable
 
-                    if (!fresh && prior != null && prior.status == "ready" &&
-                        prior.fingerprint == subtree.fingerprint &&
-                        prior.folderDisplayName == subtree.folderDisplayName &&
-                        prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
-                    ) {
-                        FolderOutcome.Unchanged(partitionKey)
-                    } else {
-                        FolderOutcome.Dirty(subtree)
-                    }
+                if (!fresh && prior != null && prior.status == "ready" &&
+                    prior.fingerprint == subtree.fingerprint &&
+                    prior.folderDisplayName == subtree.folderDisplayName &&
+                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                ) {
+                    FolderOutcome.Unchanged(partitionKey)
+                } else {
+                    FolderOutcome.Dirty(subtree)
                 }
             }
         }.awaitAll()
@@ -351,6 +412,8 @@ internal class PartitionedFolderWalker(
         existingPartitions: Map<String, ScanPlatformPartitionRow>,
         targetPartitionKeys: Set<String>,
         rootAncestors: List<String>,
+        permits: Semaphore,
+        protectedDirDocIds: Set<String>,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
@@ -368,21 +431,23 @@ internal class PartitionedFolderWalker(
         if (ROOT_PARTITION_KEY in targetPartitionKeys) {
             val rootFiles = mutableListOf<PartitionObservedFile>()
             queries.incrementAndGet()
-            val topResult = reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
-                for (obs in batch) {
-                    if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-                    val name = obs.displayName ?: continue
-                    if (obs.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
-                        rootFiles += PartitionObservedFile(
-                            documentId = obs.documentId,
-                            parentDocumentId = obs.parentDocumentId,
-                            displayName = name,
-                            mimeType = obs.mimeType,
-                            sizeBytes = obs.sizeBytes ?: 0L,
-                            lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
-                            flags = obs.flags ?: 0L,
-                            ancestors = rootAncestors,
-                        )
+            val topResult = permits.withPermit {
+                reader.read(root.grantUri, root.treeDocumentId, signal) { batch ->
+                    for (obs in batch) {
+                        if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                        val name = obs.displayName ?: continue
+                        if (obs.mimeType != DocumentsContract.Document.MIME_TYPE_DIR) {
+                            rootFiles += PartitionObservedFile(
+                                documentId = obs.documentId,
+                                parentDocumentId = obs.parentDocumentId,
+                                displayName = name,
+                                mimeType = obs.mimeType,
+                                sizeBytes = obs.sizeBytes ?: 0L,
+                                lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
+                                flags = obs.flags ?: 0L,
+                                ancestors = rootAncestors,
+                            )
+                        }
                     }
                 }
             }
@@ -400,8 +465,8 @@ internal class PartitionedFolderWalker(
                     unchanged += ROOT_PARTITION_KEY
                 } else {
                     val descriptors = rootFiles.count {
-                    DescriptorEligibility.grammarForDisplayName(it.displayName) != null
-                }.toLong()
+                        DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+                    }.toLong()
                     dirty += WalkedPartition(
                         rootId = root.rootId,
                         partitionKey = ROOT_PARTITION_KEY,
@@ -419,35 +484,34 @@ internal class PartitionedFolderWalker(
         }
 
         val folderTargets = targetPartitionKeys.filter { it != ROOT_PARTITION_KEY }
-        val permits = Semaphore(parallelWorkers.coerceAtLeast(1))
         val results = folderTargets.mapNotNull { key ->
             val prior = existingPartitions[key] ?: return@mapNotNull null
             async(Dispatchers.IO) {
-                permits.withPermit {
-                    coroutineContext.ensureActive()
-                    if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-                    val subtree = walkPartitionSubtree(
-                        root = root,
-                        partitionKey = key,
-                        folderDocId = prior.folderDocumentId,
-                        folderName = prior.folderDisplayName,
-                        folderMtime = prior.folderMtimeMillis,
-                        folderParentDocId = root.treeDocumentId,
-                        folderFlags = 0L,
-                        rootAncestors = rootAncestors,
-                        signal = signal,
-                        queries = queries,
-                        isStopped = isStopped,
-                    )
-                    if (subtree == null) {
-                        FolderOutcome.Removed(key)
-                    } else if (prior.status == "ready" && prior.fingerprint == subtree.fingerprint &&
-                        prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
-                    ) {
-                        FolderOutcome.Unchanged(key)
-                    } else {
-                        FolderOutcome.Dirty(subtree)
-                    }
+                coroutineContext.ensureActive()
+                if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+                val subtree = walkPartitionSubtree(
+                    root = root,
+                    partitionKey = key,
+                    folderDocId = prior.folderDocumentId,
+                    folderName = prior.folderDisplayName,
+                    folderMtime = prior.folderMtimeMillis,
+                    folderParentDocId = root.treeDocumentId,
+                    folderFlags = 0L,
+                    rootAncestors = rootAncestors,
+                    permits = permits,
+                    protectedDirDocIds = protectedDirDocIds,
+                    signal = signal,
+                    queries = queries,
+                    isStopped = isStopped,
+                )
+                if (subtree == null) {
+                    FolderOutcome.Removed(key)
+                } else if (prior.status == "ready" && prior.fingerprint == subtree.fingerprint &&
+                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                ) {
+                    FolderOutcome.Unchanged(key)
+                } else {
+                    FolderOutcome.Dirty(subtree)
                 }
             }
         }.awaitAll()
@@ -472,6 +536,15 @@ internal class PartitionedFolderWalker(
         )
     }
 
+    private data class DirReadResult(
+        val parentId: String,
+        val ancestors: List<String>,
+        val depth: Int,
+        val files: List<PartitionObservedFile>,
+        val subDirs: List<ScanObservation>,
+        val complete: Boolean,
+    )
+
     private suspend fun walkPartitionSubtree(
         root: PartitionRootSpec,
         partitionKey: String,
@@ -481,10 +554,12 @@ internal class PartitionedFolderWalker(
         folderParentDocId: String?,
         folderFlags: Long,
         rootAncestors: List<String>,
+        permits: Semaphore,
+        protectedDirDocIds: Set<String>,
         signal: CancellationSignal,
         queries: AtomicInteger,
         isStopped: () -> Boolean,
-    ): WalkedPartition? {
+    ): WalkedPartition? = coroutineScope {
         val files = mutableListOf<PartitionObservedFile>()
         val directories = mutableListOf<PartitionObservedDir>()
         directories += PartitionObservedDir(
@@ -496,35 +571,105 @@ internal class PartitionedFolderWalker(
         )
 
         val visitedDirs = HashSet<String>().apply { add(folderDocId) }
-        val stack = ArrayDeque<Triple<String, List<String>, Int>>()
         val baseAncestors = (listOf(folderName) + rootAncestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
-        stack.addLast(Triple(folderDocId, baseAncestors, 0))
+        var frontier: List<Triple<String, List<String>, Int>> = listOf(Triple(folderDocId, baseAncestors, 0))
 
-        while (stack.isNotEmpty()) {
+        while (frontier.isNotEmpty()) {
             if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
-            val (parentId, ancestors, depth) = stack.removeLast()
-            queries.incrementAndGet()
-            val status = reader.read(root.grantUri, parentId, signal) { batch ->
+            val waveResults = if (frontier.size == 1) {
+                val (parentId, ancestors, depth) = frontier[0]
+                listOf(readSingleDir(root, parentId, ancestors, depth, permits, signal, queries, isStopped))
+            } else {
+                frontier.map { (parentId, ancestors, depth) ->
+                    async(Dispatchers.IO) {
+                        readSingleDir(root, parentId, ancestors, depth, permits, signal, queries, isStopped)
+                    }
+                }.awaitAll()
+            }
+
+            val nextFrontier = mutableListOf<Triple<String, List<String>, Int>>()
+            for (res in waveResults) {
+                if (!res.complete) return@coroutineScope null
+                files.addAll(res.files)
+                if (res.subDirs.isEmpty() || res.depth >= MAX_SUBTREE_DEPTH) continue
+
+                // Detect unpacked Wii U Loadiine game folder signature: sibling `code` + `content` + `meta`
+                var hasCode = false
+                var hasContent = false
+                var hasMeta = false
+                for (sub in res.subDirs) {
+                    when (sub.displayName?.lowercase(Locale.ROOT)) {
+                        "code" -> hasCode = true
+                        "content" -> hasContent = true
+                        "meta" -> hasMeta = true
+                    }
+                }
+                val isWiiULoadiineRoot = hasCode && hasContent && hasMeta
+                val pico8Context = isPico8Context(res.ancestors)
+
+                for (obs in res.subDirs) {
+                    val name = obs.displayName ?: continue
+                    val lower = name.lowercase(Locale.ROOT)
+                    if (obs.documentId !in protectedDirDocIds) {
+                        if (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS) continue
+                        if (isWiiULoadiineRoot && (lower == "content" || lower == "meta")) continue
+                        if (!pico8Context && lower in PRUNED_MEDIA_DIRS) continue
+                    }
+                    if (visitedDirs.size < MAX_DIRECTORIES_PER_PARTITION && visitedDirs.add(obs.documentId)) {
+                        directories += PartitionObservedDir(
+                            documentId = obs.documentId,
+                            parentDocumentId = obs.parentDocumentId ?: res.parentId,
+                            displayName = name,
+                            lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
+                            flags = obs.flags ?: 0L,
+                        )
+                        val nextAncestors = (listOf(name) + res.ancestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
+                        nextFrontier += Triple(obs.documentId, nextAncestors, res.depth + 1)
+                    }
+                }
+            }
+            frontier = nextFrontier
+        }
+
+        val fp = computeFingerprint(folderName, files, directories)
+        val descriptors = files.count { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }.toLong()
+        WalkedPartition(
+            rootId = root.rootId,
+            partitionKey = partitionKey,
+            folderDocumentId = folderDocId,
+            folderDisplayName = folderName,
+            detectedPlatformId = PlatformRecognition.folderPlatform(folderName),
+            folderMtimeMillis = folderMtime,
+            files = files,
+            directories = directories,
+            fingerprint = fp,
+            descriptorCount = descriptors,
+        )
+    }
+
+    private suspend fun readSingleDir(
+        root: PartitionRootSpec,
+        parentId: String,
+        ancestors: List<String>,
+        depth: Int,
+        permits: Semaphore,
+        signal: CancellationSignal,
+        queries: AtomicInteger,
+        isStopped: () -> Boolean,
+    ): DirReadResult {
+        val dirFiles = mutableListOf<PartitionObservedFile>()
+        val subDirs = mutableListOf<ScanObservation>()
+        queries.incrementAndGet()
+        val status = permits.withPermit {
+            if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
+            reader.read(root.grantUri, parentId, signal) { batch ->
                 for (obs in batch) {
                     if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
                     val name = obs.displayName ?: continue
                     if (obs.mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (depth < MAX_SUBTREE_DEPTH &&
-                            visitedDirs.size < MAX_DIRECTORIES_PER_PARTITION &&
-                            visitedDirs.add(obs.documentId)
-                        ) {
-                            directories += PartitionObservedDir(
-                                documentId = obs.documentId,
-                                parentDocumentId = obs.parentDocumentId ?: parentId,
-                                displayName = name,
-                                lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
-                                flags = obs.flags ?: 0L,
-                            )
-                            val nextAncestors = (listOf(name) + ancestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
-                            stack.addLast(Triple(obs.documentId, nextAncestors, depth + 1))
-                        }
+                        subDirs += obs
                     } else {
-                        files += PartitionObservedFile(
+                        dirFiles += PartitionObservedFile(
                             documentId = obs.documentId,
                             parentDocumentId = obs.parentDocumentId ?: parentId,
                             displayName = name,
@@ -537,22 +682,14 @@ internal class PartitionedFolderWalker(
                     }
                 }
             }
-            if (status != SafChildReadResult.Complete) return null
         }
-
-        val fp = computeFingerprint(folderName, files, directories)
-        val descriptors = files.count { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }.toLong()
-        return WalkedPartition(
-            rootId = root.rootId,
-            partitionKey = partitionKey,
-            folderDocumentId = folderDocId,
-            folderDisplayName = folderName,
-            detectedPlatformId = PlatformRecognition.folderPlatform(folderName),
-            folderMtimeMillis = folderMtime,
-            files = files,
-            directories = directories,
-            fingerprint = fp,
-            descriptorCount = descriptors,
+        return DirReadResult(
+            parentId = parentId,
+            ancestors = ancestors,
+            depth = depth,
+            files = dirFiles,
+            subDirs = subDirs,
+            complete = status == SafChildReadResult.Complete,
         )
     }
 

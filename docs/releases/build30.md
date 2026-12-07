@@ -5,10 +5,15 @@ This source update introduces **Project Warp Speed**: dynamic per-platform parti
 ## What changed
 
 - **Dynamic per-platform partitioned scanner (Schema v74):** Replaces the single-pass multi-stage scanner with independent per-platform partitions (`scan_platform_partition`, `scan_partition_game`, `scan_partition_descriptor_edge`) backed by an idempotent Room migration (`SchemaSeventyThreeToSeventyFour`). Existing Favorites, Collections, Custom Genres, Manual Mappings, Launch History, Artwork, and Aliases stay bound via stable `gameId`s in `local_library_source_identity`.
+- **Parallel multi-root & nested subtree walker with smart pruning:** Walks all registered roots and nested platform subdirectories across a shared 12-worker SAF permit pool while automatically pruning unpacked PS3/PSP game data folders (`PS3_GAME`, `PSP_GAME`, `USRDIR`, `TROPDIR`, `LICDIR`, `PS3_UPDATE`), unpacked Wii U Loadiine `content/` and `meta/` asset trees (keeping `code/*.rpx` launchable), and scraped `images/`/`videos/` media folders (preserving PICO-8 and user manual mappings).
 - **Automatic platform discovery and unchanged-partition skipping:** Adding a new platform folder later registers a new partition automatically on the next scan without re-scanning unchanged platforms; unchanged libraries short-circuit cleanly to **Up to date**.
 - **Single-platform rescan menu:** Long-pressing any platform in the Library sidebar now lists **Rescan this platform** (or **Rescan all platforms** on **All platforms**) as the first option, followed by everyday artwork, view, arrangement, hiding, emulator/core, overlay, intro video, and art cleanup actions. Status banners transition cleanly on completion and auto-clear after 3 seconds.
 - **Atomic WAL bulk publication with durability barrier:** Publishes live `library_projection_*`, `library_browse_*`, and `unified_library_*` heads in one atomic SQLite WAL transaction with pure-SQL sort-key reuse for unchanged games and a post-commit `PRAGMA synchronous = FULL` + `wal_checkpoint(PASSIVE)` durability barrier, while keeping 100% Google Play SAF compliance.
-- **Background cartridge header verification:** Unambiguous cartridge extensions publish immediately for instant browsing and verify headers asynchronously in the background without blocking the UI.
+- **Non-blocking background maintenance:** Unambiguous cartridge extensions publish immediately for instant browsing, while deferred header verification and old-scan retirement run asynchronously in the background without blocking the UI.
+
+## Upgrading from Build 29
+
+- **One-time safe recovery copy on first launch:** When upgrading an existing library from Build 29 (`1.33.0.0`), GoldenAge Retro automatically creates a safety recovery copy of your library database before applying the Schema v74 upgrade (`Checking your library…` → `Making a recovery copy…`). On large libraries with cached artwork this one-time step can take **1–2 minutes** — please keep the app open until your Library appears. Your games, artwork, Favorites, Collections, and play history are preserved untouched.
 
 ## Qualification
 

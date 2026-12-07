@@ -106,8 +106,14 @@ internal object ScanSession {
                 // off, Doug, 2026-11-25), and gathers no proofs.
                 if (successful) {
                     ContentHashWork.start(app)
-                    // Non-blocking background cartridge header verification after the user is already browsing
+                    // Non-blocking background maintenance after the user is already browsing
                     scope.launch(Dispatchers.IO) {
+                        try {
+                            controller(app).retireOldScansInBackground()
+                        } catch (_: CancellationException) {
+                            return@launch
+                        } catch (_: Exception) {
+                        }
                         try {
                             controller(app).enrichDeferredHeaders()
                         } catch (_: CancellationException) {

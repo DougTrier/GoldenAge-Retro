@@ -12,6 +12,7 @@ package com.goldenageretro.persistence
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.util.Log
 import androidx.room.PooledConnection
 import java.security.MessageDigest
 import java.util.Locale
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
 
 /** Telemetry captured for each Project Warp Speed partitioned scan. */
 internal data class WarpScanMetrics(
@@ -140,36 +142,44 @@ internal class PartitionedLibraryScanner(
         // cleanly.
         val effectiveFresh = fresh || pre.upToDateCounts == null
 
-        // Phase 2: Parallel per-platform SAF walk
+        // Phase 2: Parallel multi-root & per-platform SAF walk sharing one global permit pool
         val walkStart = SystemClock.elapsedRealtime()
-        val rootWalks = ArrayList<PartitionRootWalkOutcome>(pre.roots.size)
-        for (root in pre.roots) {
-            if (stopped.get()) return stoppedOutcome(totalStart, targeted)
-            val existingForRoot = pre.existingPartitions[root.rootId].orEmpty()
-            val rootTargets = effectiveTargets?.let { map ->
-                val keys = map[root.rootId]
-                if (keys.isNullOrEmpty()) {
-                    // This root has no partitions for the target platform -> skip with 0 SAF queries
-                    rootWalks += PartitionRootWalkOutcome.Complete(
+        val sharedPermits = Semaphore(parallelWorkers.coerceAtLeast(1))
+        val rawWalks = coroutineScope {
+            pre.roots.map { root ->
+                async(Dispatchers.IO) {
+                    if (stopped.get()) return@async PartitionRootWalkOutcome.Stopped
+                    val existingForRoot = pre.existingPartitions[root.rootId].orEmpty()
+                    val rootTargets = effectiveTargets?.let { map ->
+                        val keys = map[root.rootId]
+                        if (keys.isNullOrEmpty()) {
+                            return@async PartitionRootWalkOutcome.Complete(
+                                root = root,
+                                dirtyPartitions = emptyList(),
+                                unchangedPartitionKeys = existingForRoot.keys,
+                                removedPartitionKeys = emptySet(),
+                                childQueries = 0,
+                                targeted = true,
+                            )
+                        }
+                        keys
+                    }
+                    val protectedDirs = pre.manualMappingsByRoot[root.rootId]?.mappedDocumentIds.orEmpty()
+                    walker.walkRoot(
                         root = root,
-                        dirtyPartitions = emptyList(),
-                        unchangedPartitionKeys = existingForRoot.keys,
-                        removedPartitionKeys = emptySet(),
-                        childQueries = 0,
-                        targeted = true,
+                        existingPartitions = existingForRoot,
+                        fresh = effectiveFresh,
+                        targetPartitionKeys = rootTargets,
+                        fastMtimeSkip = fastMtimeSkip,
+                        sharedPermits = sharedPermits,
+                        protectedDirDocIds = protectedDirs,
+                        isStopped = stopped::get,
                     )
-                    continue
                 }
-                keys
-            }
-            val outcome = walker.walkRoot(
-                root = root,
-                existingPartitions = existingForRoot,
-                fresh = effectiveFresh,
-                targetPartitionKeys = rootTargets,
-                fastMtimeSkip = fastMtimeSkip,
-                isStopped = stopped::get,
-            )
+            }.awaitAll()
+        }
+        val rootWalks = ArrayList<PartitionRootWalkOutcome>(rawWalks.size)
+        for (outcome in rawWalks) {
             when (outcome) {
                 is PartitionRootWalkOutcome.EntryUnavailable -> {
                     return WarpScanOutcome(
@@ -209,24 +219,26 @@ internal class PartitionedLibraryScanner(
         // Fast UpToDate short-circuit: 0 dirty/new/removed partitions + existing matching published browse head!
         if (!effectiveFresh && unavailableRoots.isEmpty() && totalDirty == 0 && totalRemoved == 0) {
             val counts = requireNotNull(pre.upToDateCounts)
+            val metrics = WarpScanMetrics(
+                totalMs = SystemClock.elapsedRealtime() - totalStart,
+                walkMs = walkMs,
+                classifyMs = 0L,
+                publishMs = 0L,
+                dirtyPartitions = 0,
+                unchangedPartitions = totalUnchanged,
+                removedPartitions = 0,
+                childQueries = totalQueries,
+                eagerFileOpens = 0,
+                targeted = targeted,
+            )
+            logMetrics("up_to_date", metrics)
             return WarpScanOutcome(
                 LibraryScanStatus.UpToDate(
                     gameCount = counts.gameCount,
                     unavailableCount = counts.unavailableCount,
                     reviewCount = counts.reviewCount,
                 ),
-                WarpScanMetrics(
-                    totalMs = SystemClock.elapsedRealtime() - totalStart,
-                    walkMs = walkMs,
-                    classifyMs = 0L,
-                    publishMs = 0L,
-                    dirtyPartitions = 0,
-                    unchangedPartitions = totalUnchanged,
-                    removedPartitions = 0,
-                    childQueries = totalQueries,
-                    eagerFileOpens = 0,
-                    targeted = targeted,
-                ),
+                metrics,
             )
         }
 
@@ -288,21 +300,37 @@ internal class PartitionedLibraryScanner(
         }
         val publishMs = SystemClock.elapsedRealtime() - publishStart
 
+        val metrics = WarpScanMetrics(
+            totalMs = SystemClock.elapsedRealtime() - totalStart,
+            walkMs = walkMs,
+            classifyMs = classifyMs,
+            publishMs = publishMs,
+            dirtyPartitions = totalDirty,
+            unchangedPartitions = totalUnchanged,
+            removedPartitions = totalRemoved,
+            childQueries = totalQueries,
+            eagerFileOpens = totalOpens,
+            targeted = targeted,
+        )
+        logMetrics("published", metrics)
         return WarpScanOutcome(
             status = commitOutcome.published,
-            metrics = WarpScanMetrics(
-                totalMs = SystemClock.elapsedRealtime() - totalStart,
-                walkMs = walkMs,
-                classifyMs = classifyMs,
-                publishMs = publishMs,
-                dirtyPartitions = totalDirty,
-                unchangedPartitions = totalUnchanged,
-                removedPartitions = totalRemoved,
-                childQueries = totalQueries,
-                eagerFileOpens = totalOpens,
-                targeted = targeted,
-            ),
+            metrics = metrics,
         )
+    }
+
+    private fun logMetrics(outcome: String, m: WarpScanMetrics) {
+        try {
+            Log.i(
+                "GoldenageScan",
+                "warp=$outcome totalMs=${m.totalMs} walkMs=${m.walkMs} classifyMs=${m.classifyMs} " +
+                    "publishMs=${m.publishMs} dirty=${m.dirtyPartitions} unchanged=${m.unchangedPartitions} " +
+                    "removed=${m.removedPartitions} queries=${m.childQueries} opens=${m.eagerFileOpens} " +
+                    "targeted=${m.targeted}",
+            )
+        } catch (_: RuntimeException) {
+            // Unit tests without Android Log mock
+        }
     }
 
     private fun stoppedOutcome(totalStart: Long, targeted: Boolean) = WarpScanOutcome(
