@@ -65,6 +65,17 @@ internal class GameEdits(context: Context) {
         } catch (_: IOException) { false to null } catch (_: org.json.JSONException) { false to null }
     }
 
+    /** Folder names under `edited` that exist right now, to skip per-game `stat()` calls during bulk title search. */
+    fun editedFolderSet(): Set<String> = root.list()?.toHashSet().orEmpty()
+
+    /** The person's edited title for [gameId] alone, without stat'ing the cover file. */
+    fun readTitle(gameId: String): String? {
+        val folder = folder(gameId).takeIf { it.isDirectory } ?: return null
+        val file = File(folder, DETAILS)
+        if (!file.exists()) return null
+        return details(gameId).second?.optString(TITLE)?.takeIf { it.isNotBlank() }?.let(::cleanTitle)
+    }
+
     /** The person's own details for [gameId] as media to show above all others; null when there are none. */
     fun media(gameId: String): GameMedia? {
         val folder = folder(gameId).takeIf { it.isDirectory } ?: return null

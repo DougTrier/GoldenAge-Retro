@@ -58,6 +58,44 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
     private val folders = object : LinkedHashMap<FolderKey, Folder>(FOLDER_CACHE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FolderKey, Folder>?) = size > FOLDER_CACHE
     }
+    private val titleFolders = object : LinkedHashMap<FolderKey, FolderTitles>(TITLE_FOLDER_CACHE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FolderKey, FolderTitles>?) = size > TITLE_FOLDER_CACHE
+    }
+
+    /** Result of a title-only lookup; [cacheable] is false on transient SAF read failure so misses are never sticky. */
+    internal data class TitleLookup(val title: String?, val cacheable: Boolean)
+
+    /**
+     * Reads only the game's display title from `.dat` / `gamelist.xml` in its parent folder, without listing media
+     * subfolders (`images/`, `videos/`, `boxes/`, etc.). Matches [find]'s title precedence exactly.
+     */
+    fun findTitle(treeUri: Uri, documentId: String): TitleLookup {
+        val slash = documentId.lastIndexOf('/')
+        if (slash <= 0) return TitleLookup(null, cacheable = true)
+        val parent = documentId.substring(0, slash)
+        val fileName = documentId.substring(slash + 1)
+        val key = FolderKey(treeUri, parent)
+        val revision: Long
+        val cachedFull: Folder?
+        val cachedTitles: FolderTitles?
+        synchronized(folders) {
+            revision = folderRevision
+            cachedFull = folders[key]
+            cachedTitles = if (cachedFull == null) titleFolders[key] else null
+        }
+        if (cachedFull != null) {
+            val details = cachedFull.details[fileName] ?: cachedFull.detailsByTitle[titleKey(fileName)]
+            return TitleLookup(details?.title, cacheable = true)
+        }
+        val ft = cachedTitles ?: readTitles(treeUri, parent)?.also { found ->
+            synchronized(folders) {
+                if (folderRevision != revision) throw kotlinx.coroutines.CancellationException("Media folders changed")
+                titleFolders[key] = found
+            }
+        } ?: return TitleLookup(null, cacheable = false)
+        val entry = ft.entries[fileName] ?: ft.byTitle[titleKey(fileName)]
+        return TitleLookup(entry?.title, cacheable = true)
+    }
 
     /** The media for the game at [documentId] in the granted [treeUri], or null when there is none. */
     fun find(treeUri: Uri, documentId: String): GameMedia? {
@@ -99,6 +137,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         check(folderRevision < Long.MAX_VALUE)
         folderRevision++
         folders.clear()
+        titleFolders.clear()
     }
 
     internal class Details(val title: String?, val description: String?, val year: String?, val publisher: String?,
@@ -119,6 +158,25 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         fun path(path: String, list: (String) -> List<Child>?): String? = synchronized(listings) {
             follow(id, path) { folder -> listings.getOrPut(folder) { list(folder) } }
         }
+    }
+
+    private class TitleEntry(val title: String?)
+
+    private class FolderTitles(val entries: Map<String, TitleEntry>) {
+        val byTitle: Map<String, TitleEntry> = byTitle(entries)
+    }
+
+    private fun readTitles(treeUri: Uri, parent: String): FolderTitles? {
+        val children = list(treeUri, parent) ?: return null
+        val details = HashMap<String, Details>()
+        children.filter { !it.directory && it.name.endsWith(".dat", ignoreCase = true) && it.size in 1..MAX_LIST_BYTES }
+            .forEach { open(treeUri, it.id)?.use { input -> readDat(input, details) } }
+        children.firstOrNull { !it.directory && it.name.equals("gamelist.xml", ignoreCase = true) && it.size in 1..MAX_LIST_BYTES }
+            ?.let { open(treeUri, it.id)?.use { input -> readGamelist(input, details) } }
+        if (details.isEmpty()) return FolderTitles(emptyMap())
+        val map = HashMap<String, TitleEntry>(details.size)
+        for ((k, v) in details) map[k] = TitleEntry(v.title)
+        return FolderTitles(map)
     }
 
     private fun read(treeUri: Uri, parent: String): Folder {
@@ -179,7 +237,8 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         const val MAX_ENTRIES: Int = 50_000
         const val MAX_TEXT: Int = 4_000
         private const val MAX_CHILDREN = 100_000
-        private const val FOLDER_CACHE = 16
+        private const val FOLDER_CACHE = 64
+        private const val TITLE_FOLDER_CACHE = 256
         private val IMAGE = listOf(".png", ".jpg", ".jpeg", ".webp")
         private val COLUMNS = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)

@@ -33,6 +33,16 @@ import org.json.JSONObject
 internal class ScrapedMedia internal constructor(private val root: File) {
     constructor(context: Context) : this(File(context.filesDir, "scraped"))
 
+    /** Folder names under `scraped` that exist right now, to skip per-game `stat()` calls during bulk title search. */
+    fun scrapedFolderSet(): Set<String> = root.list()?.toHashSet().orEmpty()
+
+    /** Only the scraped or identified title for [gameId], without stat'ing media asset files. */
+    fun readTitle(gameId: String): String? {
+        val folder = File(root, safe(gameId)).takeIf { it.isDirectory } ?: return null
+        val details = File(folder, DETAILS).takeIf { it.isFile }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
+        return details?.optString("title")?.takeIf { it.isNotBlank() } ?: identified(folder)
+    }
+
     /** What was scraped for [gameId], as media the game view can show; null when nothing was. */
     fun read(gameId: String): GameMedia? {
         val folder = File(root, safe(gameId)).takeIf { it.isDirectory } ?: return null
