@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.0.0 · build 29**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.0.0 · build 29.** See the [build notes](docs/releases/build29.md) for the 16 newly verified standalone emulator connectors, Switch `.nup`/`.nutshell` recognition and Library metadata/save/cache filtering. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.1.0 · build 30.** See the [build notes](docs/releases/build30.md) for Project Warp Speed (dynamic per-platform partitioned SQLite WAL scanning over standard SAF, automatic new-platform partition discovery, dedicated single-platform rescan from the sidebar popup, and background cartridge header verification). The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
