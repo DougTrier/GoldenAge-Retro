@@ -24,6 +24,9 @@ import com.goldenageretro.theme.Theme
 @Composable
 internal fun ManualBookSection(theme: Theme, resources: Boolean, onSection: (Boolean) -> Unit,
     active: Boolean, onActive: () -> Unit, onInputActive: () -> Unit, showHeader: Boolean,
+    embedded: Boolean = false, categoryRequest: HelpResourceCategoryRequest? = null,
+    onCategoriesLoaded: (List<ManualDeckEntry>) -> Unit = {},
+    onActiveCategoryChanged: (String?, String?) -> Unit = { _, _ -> },
     instructions: @Composable () -> Unit) {
     val sections = rememberSaveableStateHolder()
     ManualViewport945(theme, "book-section", resources, header = {
@@ -39,7 +42,9 @@ internal fun ManualBookSection(theme: Theme, resources: Boolean, onSection: (Boo
         }
     }) {
         if (resources) sections.SaveableStateProvider("resources") {
-            HelpResourcesPane(theme, active, onActive, onInputActive) { onSection(false) }
+            HelpResourcesPane(theme, active, onActive, onInputActive, embedded = embedded,
+                categoryRequest = categoryRequest, onCategoriesLoaded = onCategoriesLoaded,
+                onActiveCategoryChanged = onActiveCategoryChanged) { onSection(false) }
         } else sections.SaveableStateProvider("instructions") { instructions() }
     }
 }

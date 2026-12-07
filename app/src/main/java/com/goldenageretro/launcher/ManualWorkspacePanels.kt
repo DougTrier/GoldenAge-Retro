@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,7 +52,7 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
     // The pane with the controller (IMP-13.02): wide, it takes focus; compact, it is the one shown. Null keeps the
     // panels' own switch, as before.
     active: WorkspacePane? = null, onActive: (WorkspacePane) -> Unit = {},
-    dualScreen: Boolean = false) {
+    dualScreen: Boolean = false, showSettingsPane: Boolean = true) {
     // The pane that already holds the controller's place, kept across recreation and across the narrow and wide
     // layouts (October 14, INV-547): a rotation or recreation that keeps the same active pane asks for no focus. A
     // focus request there focused the search field at the Manual's top, and the page's own bring-into-view scrolled
@@ -75,13 +77,22 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
                     WorkspacePane.SETTINGS -> runCatching { settingsFocus.requestFocus() }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
-                // Land on the visible viewport; focusing its first child would reveal Search and lose the reading place.
-                // On dual-screen Thor, give Manual Reader wider width while lower deck hosts chapter navigation.
-                val manualWeight = if (dualScreen) 1.35f else 1f
-                val settingsWeight = if (dualScreen) 0.85f else 1f
-                Box(Modifier.weight(manualWeight).focusRequester(manualFocus).focusable()) { manual(::inputActive) }
-                Box(Modifier.weight(settingsWeight).focusRequester(settingsFocus).focusGroup()) { settings() }
+            if (dualScreen && !showSettingsPane) {
+                // Full-bleed Option A Editorial Reader on dual-screen when Settings split is collapsed.
+                Box(Modifier.fillMaxSize().focusRequester(manualFocus).focusable()) { manual(::inputActive) }
+            } else {
+                Row(Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
+                    // Land on the visible viewport; focusing its first child would reveal Search and lose the place.
+                    val manualWeight = if (dualScreen) 1.55f else 1.35f
+                    val settingsWeight = if (dualScreen) 0.85f else 0.95f
+                    Box(Modifier.weight(manualWeight).fillMaxHeight().focusRequester(manualFocus).focusable()) {
+                        manual(::inputActive)
+                    }
+                    Box(Modifier.weight(settingsWeight).fillMaxHeight().focusRequester(settingsFocus).focusGroup()) {
+                        settings()
+                    }
+                }
             }
         } else {
             var ownSettings by rememberSaveable { mutableStateOf(false) }

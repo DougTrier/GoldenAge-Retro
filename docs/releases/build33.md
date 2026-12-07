@@ -1,0 +1,28 @@
+# GoldenAge Retro 1.33.4.0 · build 33
+
+This source update delivers the **Hybrid A + C Midnight Glass Manual Overhaul** across dual-screen and single-screen handhelds, eliminating redundant top-screen chrome on dual-screen devices, unifying Manual Reader and Companion Settings cards with the Lower Manual Deck's translucent glass aesthetic, fixing Follow Settings synchronization and Help & Resources navigation on the Lower Manual Deck, and reclaiming vertical and horizontal reading space across both Guide and Help & Resources modes.
+
+## What changed
+
+- **Dual-Screen Full-Bleed Editorial Reader (Option A behavior on AYN Thor / dual-screen handhelds):**
+  - Removed the redundant 5-pill top toolbar (`Switch pane`, `Follow settings`, `Instructions`, `Help & Resources`, `Close`) whenever the Lower `MANUAL DECK` is active, keeping `ManualFollowStatus` visible only when a save error or retry notice requires attention.
+  - Collapsed the idle side-by-side Settings pane by default on dual-screen so the Manual Reader expands to full width inside a single translucent Midnight Glass card with a slim integrated header (`GUIDE`/`RESOURCES` badge, live breadcrumb, contextual `⚙ Open <Setting>` chip when a topic links to an in-place setting, and a `⇄ Split Settings` toggle).
+  - Pressing `R1`, tapping `⇄ Split Settings` (on either screen), or tapping `⚙ Open <Setting>` smoothly opens the top-aligned 65/35 glass split with live Settings; tapping `⇄ Hide Settings` returns immediately to full-width reading.
+- **Global Midnight Glass Harmonization (Option C behavior across all devices):**
+  - Introduced `ManualGlassSurface.kt` (`ManualGlassCard`, `ManualGlassStrip`, `ManualGlassBadge`, `ManualGlassChip`, `ManualGlassSettingsTile`) to match the Lower Deck's translucent surface and cyan-rim styling while respecting custom theme fills and opacities.
+  - Fixed top-edge card misalignment and square-clipped scroll corners by wrapping both the Manual Reader viewport and `ManualSettingsViewport` in clipped, height-matched `ManualGlassCard` containers with bottom safe-area breathing room.
+  - Eliminated the double-boxed `Panel` around Search in `HelpResourcesPane` and `ManualSearchPane` (when embedded in the workspace glass card), recovering ~120 px of vertical reading height while preserving `ManualAboveReader` (Baseline 546), `ManualAnchors`, `ManualViewport945`, and `INV-307` keyboard-on-request invariants.
+  - Styled the Manual workspace's Settings companion overview (`ManualWorkspaceSettingsPanel`) with dark-glass action tiles (`Role.Button`, full `MetricRole.ACTION` touch/focus height, exact string labels for `INV-437` / `ManualWideSettingsTest`) and wrapped single-screen `ManualWorkspaceBar` in a matching Midnight Glass command strip.
+- **Context-Aware Lower `MANUAL DECK` & Bug Fixes (`ThorDualDeck.kt`, `MainActivity.kt`, `HelpResourcePlace.kt`):**
+  - Fixed `ThorManualDeckState.followSettings` wiring so the Lower Deck's `Follow: On/Off` chip reads and toggles real `ManualFollowSelection` state independently from `⇄ Split Settings` (`settingsPaneOpen`).
+  - Expanded the Lower Deck Guide chapter navigator from 8 hardcoded chapters to 16 curated chapters covering everyday workflows (Getting Started, Library, Search & A–Z, Launching, Emulators, Artwork & Scraping, Folders & SD, Cover Styles, Favorites, Voice Search, Slot Machine, Collections, Record & Broadcast, RetroAchievements, Steam & PC, Arrange Screens).
+  - Made the Lower Deck context-aware in **Help & Resources** mode: switching to `🌐 Resources` automatically replaces Guide chapters with live Help & Resources categories loaded from `HelpResourcesCatalog` (plus an **All Help & Resource Categories** overview tile), navigating directly within Resources without jumping back to Instructions.
+  - Added a contextual `⚙ Open <Setting> Settings →` banner chip on the Lower Deck whenever the active Guide topic maps to an in-place setting (`ManualSettingLinks`).
+
+## Qualification
+
+- **Host verification:** All 6 repository verification scripts (`verify_source`, `check_style`, `check_secrets`, `check_build_docs`, `check_personal_info`, `check_help_resources`), all 8 module JVM test suites (`:bbs:test`, `:bbs:android:testDebugUnitTest`, `:core:theme:test`, `:core:hardware:test`, `:core:peer:test`, `:core:security:testDebugUnitTest`, `:core:persistence:testDebugUnitTest`, `:app:testDebugUnitTest` — 1,250 tests), Android Lint (`lintDebug` with `warningsAsErrors = true`), release build & surface gates (`assembleRelease`, `lintVitalRelease`, `verifyCheckManifestSurface`, `verifyCheckPackageSurface`, `verifyCheckSbom`, `verifyReleaseSurface`) passed.
+- **On-device hardware verification:**
+  - **Retroid Pocket 5 (single-screen · Android 13):** All 13 targeted Manual instrumentation tests passed (`ManualWideSettingsTest` 3/3, `ManualViewport945Test` 3/3, `ManualTextStaysStillTest` 4/4, `ManualBar871Test` 3/3), and live visual review confirmed Option C Midnight Glass Command Strip, pixel-aligned Reader & Settings cards, and dark-glass Settings tiles.
+  - **Retroid Pocket Duo (dual-screen):** Live visual verification confirmed Option A Full-Bleed Editorial Reader, on-demand `⇄ Split Settings` / `⇄ Hide Settings` glass split, instant `● Follow: On` chip hydration on the Lower `MANUAL DECK`, 16 curated Guide chapters, and live context-aware switching to all 7 Help & Resources categories with immediate Top/Bottom synchronization.
+- **Inherited qualification:** Builds directly on Build 32 (`1.33.3.0`) dual-screen Lower Decks, global Hold-**Y** voice search, fast post-reboot cold search, Slot Machine genre detection, and Android 13 updater signature fallback.

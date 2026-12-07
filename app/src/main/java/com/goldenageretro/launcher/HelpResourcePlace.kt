@@ -72,6 +72,9 @@ internal class HelpResourcePlace(
         change(ManualPlace(reading = ManualAnchor("help.category.$category", 0)))
     }
 
+    /** Returns to the top-level Help & Resources category overview. */
+    fun resetHome() = change(ManualPlace())
+
     fun chooseDevice(device: HelpResourceDevice) {
         if (catalog.devices.none { it === device }) return
         change(ManualPlace(reading = ManualAnchor(device.navigationId, 0)))

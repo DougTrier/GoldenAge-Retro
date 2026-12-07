@@ -32,27 +32,33 @@ import com.goldenageretro.theme.Theme
  * each topic's two lines keep the panel's own gap, so nothing moves.
  */
 @Composable
-internal fun ManualTopicsPanel(theme: Theme, measured: (Int, LayoutCoordinates) -> Unit = { _, _ -> }) = Panel(theme) {
-    Topic(theme, 0, measured) {
-        Copy(stringResource(R.string.manual_title), theme, MetricRole.TITLE)
-        Copy(stringResource(R.string.manual_message), theme)
-    }
-    Topic(theme, 1, measured) {
-        Copy(stringResource(R.string.manual_leaving_title), theme, MetricRole.TITLE)
-        Copy(stringResource(R.string.manual_leaving), theme)
-    }
-    TOPICS.forEachIndexed { index, (title, body) ->
-        Topic(theme, index + 2, measured) {
-            Copy(stringResource(title), theme, MetricRole.HEAD, ColorRole.ACCENT)
-            Copy(stringResource(body), theme)
+internal fun ManualTopicsPanel(theme: Theme, embedded: Boolean = false,
+    measured: (Int, LayoutCoordinates) -> Unit = { _, _ -> }) {
+    val body: @Composable ColumnScope.() -> Unit = {
+        Topic(theme, 0, measured) {
+            Copy(stringResource(R.string.manual_title), theme, MetricRole.TITLE)
+            Copy(stringResource(R.string.manual_message), theme)
+        }
+        Topic(theme, 1, measured) {
+            Copy(stringResource(R.string.manual_leaving_title), theme, MetricRole.TITLE)
+            Copy(stringResource(R.string.manual_leaving), theme)
+        }
+        TOPICS.forEachIndexed { index, (title, bodyRes) ->
+            Topic(theme, index + 2, measured) {
+                Copy(stringResource(title), theme, MetricRole.HEAD, ColorRole.ACCENT)
+                Copy(stringResource(bodyRes), theme)
+            }
+        }
+        ManualAdditionalTopics.ALL.forEachIndexed { index, topic ->
+            Topic(theme, TOPICS.size + 2 + index, measured) {
+                Copy(stringResource(topic.title), theme, MetricRole.HEAD, ColorRole.ACCENT)
+                Copy(stringResource(topic.body), theme)
+            }
         }
     }
-    ManualAdditionalTopics.ALL.forEachIndexed { index, topic ->
-        Topic(theme, TOPICS.size + 2 + index, measured) {
-            Copy(stringResource(topic.title), theme, MetricRole.HEAD, ColorRole.ACCENT)
-            Copy(stringResource(topic.body), theme)
-        }
-    }
+    if (embedded) {
+        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp), content = body)
+    } else Panel(theme, content = body)
 }
 
 /** One topic's title and text, the panel's gap apart, reporting where it is placed. */

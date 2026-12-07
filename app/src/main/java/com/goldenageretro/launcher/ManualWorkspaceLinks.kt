@@ -9,10 +9,15 @@
 
 package com.goldenageretro.launcher
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -23,9 +28,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 
 /**
  * Which Manual topic explains which Settings section (IMP-13.02, MANUAL.md "Go to setting"): a topic with a section
@@ -175,7 +184,8 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
 
 @Composable
 internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, followSaved: (Boolean) -> Boolean,
-    showTopicActions: Boolean, bookActions: @Composable () -> Unit = {}, onClose: () -> Unit) {
+    showTopicActions: Boolean, bookActions: @Composable () -> Unit = {}, onClose: () -> Unit,
+    dualScreen: Boolean = false, glassStrip: Boolean = false) {
     val context = LocalContext.current
     val selection = remember(context.applicationContext) { ManualFollowSelection.open(context) }
     val view by selection.state.collectAsState()
@@ -184,25 +194,51 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
     LaunchedEffect(state, view.effective, view.loaded) {
         if (view.loaded) state.followLoaded(view.effective)
     }
-    Column {
-    ManualToolbar871(theme, state, view, showTopicActions = showTopicActions,
-        toggle = { id -> selection.toggle(id, followSaved)?.let(state::followChanged) }, onClose = onClose,
-        compactExtras = bookActions) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight()),
-        verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-        Action(stringResource(R.string.workspace_switch_pane), theme, compact = true) { state.switchPane() }
-        ManualSettingLinks.section(state.openTopic)?.takeIf { showTopicActions }?.let { section ->
-            Action(stringResource(R.string.workspace_go_to, stringResource(ManualSettingLinks.label(section))), theme,
-                compact = true, primary = true) { state.goTo(section) }
+    if (dualScreen) {
+        val showStatus = view.failed || view.unreadable || view.clearFailed || view.recovered ||
+            view.unretainedFailure || view.pending
+        if (showStatus) {
+            ManualGlassStrip(theme) {
+                Column(Modifier.fillMaxWidth()) {
+                    ManualFollowStatus(theme, view, selection, followSaved, state::followChanged)
+                }
+            }
         }
-        if (showTopicActions && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
-            Action(stringResource(R.string.workspace_return), theme, compact = true) { state.returnToInstructions() }
+        return
+    }
+    val inner: @Composable () -> Unit = {
+        Column {
+            ManualToolbar871(theme, state, view, showTopicActions = showTopicActions,
+                toggle = { id -> selection.toggle(id, followSaved)?.let(state::followChanged) }, onClose = onClose,
+                compactExtras = bookActions) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight()),
+                    verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                    Action(stringResource(R.string.workspace_switch_pane), theme, compact = true) { state.switchPane() }
+                    ManualSettingLinks.section(state.openTopic)?.takeIf { showTopicActions }?.let { section ->
+                        Action(stringResource(R.string.workspace_go_to,
+                            stringResource(ManualSettingLinks.label(section))), theme,
+                            compact = true, primary = true) { state.goTo(section) }
+                    }
+                    if (showTopicActions && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
+                        Action(stringResource(R.string.workspace_return), theme, compact = true) {
+                            state.returnToInstructions()
+                        }
+                    }
+                    ManualFollowToggle(theme, view, selection, followSaved, state::followChanged)
+                    bookActions()
+                    Action(stringResource(R.string.workspace_close), theme, compact = true, action = onClose)
+                }
+            }
+            ManualFollowStatus(theme, view, selection, followSaved, state::followChanged)
         }
-        ManualFollowToggle(theme, view, selection, followSaved, state::followChanged)
-        bookActions()
-        Action(stringResource(R.string.workspace_close), theme, compact = true, action = onClose)
     }
-    }
-    ManualFollowStatus(theme, view, selection, followSaved, state::followChanged)
-    }
+    if (glassStrip) {
+        val style = theme.element(ThemeElement.PANEL)
+        val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
+        val shape = RoundedCornerShape(14.dp)
+        val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.36f)
+        Box(Modifier.fillMaxWidth()
+            .background(baseFill.copy(alpha = (style.opacity ?: 0.78f).coerceAtMost(0.82f)), shape)
+            .border(1.dp, rim, shape).padding(horizontal = 10.dp, vertical = 6.dp)) { inner() }
+    } else inner()
 }

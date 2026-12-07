@@ -175,11 +175,19 @@ internal data class ThorBbsDeckState(
 internal data class ThorManualDeckState(
     val showingResources: Boolean,
     val followSettings: Boolean,
+    val followLoaded: Boolean,
+    val settingsPaneOpen: Boolean,
     val activeTopicId: String?,
-    val chapters: List<Pair<String, String>>,
+    val activeResourceCategory: String?,
+    val linkedSettingLabel: String?,
+    val chapters: List<ManualDeckEntry>,
+    val resourceCategories: List<ManualDeckEntry>,
     val onSelectBook: (Boolean) -> Unit,
     val onToggleFollow: () -> Unit,
+    val onToggleSettingsPane: () -> Unit,
+    val onGoToLinkedSetting: (() -> Unit)?,
     val onJumpChapter: (String) -> Unit,
+    val onSelectResourceCategory: (String?) -> Unit,
     val onClose: () -> Unit,
 )
 
@@ -726,8 +734,19 @@ private fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState) {
 
 @Composable
 private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState) {
-    DeckHeader(theme, "MANUAL DECK", "Chapter Navigator") {
-        DeckChip(theme, "✕ Close") { state.onClose() }
+    val subtitle = if (state.showingResources) "Resource Categories" else "Chapter Navigator"
+    DeckHeader(theme, "MANUAL DECK", subtitle) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val followLabel = when {
+                !state.followLoaded -> "Follow…"
+                state.followSettings -> "● Follow: On"
+                else -> "○ Follow: Off"
+            }
+            DeckChip(theme, followLabel, selected = state.followLoaded && state.followSettings) {
+                if (state.followLoaded) state.onToggleFollow()
+            }
+            DeckChip(theme, "✕ Close") { state.onClose() }
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DeckChip(theme, "📖 Guide", selected = !state.showingResources, modifier = Modifier.weight(1f)) {
@@ -736,18 +755,43 @@ private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState
         DeckChip(theme, "🌐 Resources", selected = state.showingResources, modifier = Modifier.weight(1f)) {
             state.onSelectBook(true)
         }
-        DeckChip(theme, if (state.followSettings) "⇄ Settings Pane" else "⇄ Guide Pane",
-            selected = state.followSettings, modifier = Modifier.weight(1f)) { state.onToggleFollow() }
+        DeckChip(theme, if (state.settingsPaneOpen) "⇄ Hide Settings" else "⇄ Split Settings",
+            selected = state.settingsPaneOpen, modifier = Modifier.weight(1f)) { state.onToggleSettingsPane() }
+    }
+    val linkedLabel = state.linkedSettingLabel
+    val goLinked = state.onGoToLinkedSetting
+    if (!state.showingResources && linkedLabel != null && goLinked != null) {
+        DeckChip(theme, "⚙ Open $linkedLabel Settings →", accent = true,
+            modifier = Modifier.fillMaxWidth()) { goLinked() }
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        state.chapters.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (id, label) ->
-                    DeckTile(theme, "§", label, selected = state.activeTopicId == id,
-                        modifier = Modifier.weight(1f)) { state.onJumpChapter(id) }
+        if (state.showingResources) {
+            val allSelected = state.activeResourceCategory == null
+            DeckTile(theme, "◈", "All Help & Resource Categories",
+                subtitle = "Browse every guide, device & emulator category",
+                selected = allSelected, modifier = Modifier.fillMaxWidth()) {
+                state.onSelectResourceCategory(null)
+            }
+            state.resourceCategories.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { entry ->
+                        DeckTile(theme, "◈", entry.label,
+                            selected = state.activeResourceCategory == entry.id,
+                            modifier = Modifier.weight(1f)) { state.onSelectResourceCategory(entry.id) }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        } else {
+            state.chapters.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { entry ->
+                        DeckTile(theme, "§", entry.label, selected = state.activeTopicId == entry.id,
+                            modifier = Modifier.weight(1f)) { state.onJumpChapter(entry.id) }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
     }

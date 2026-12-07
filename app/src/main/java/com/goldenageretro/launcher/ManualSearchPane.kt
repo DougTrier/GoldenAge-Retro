@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +94,8 @@ internal fun ManualSearchPane(theme: Theme, reading: ManualReading,
     // A topic local navigation asked to open (baseline 248): taken once through [onRequestTaken], then opened by the
     // reader's own ordinary open only if it is still wanted. None by default: the pane behaves exactly as before.
     request: ManualTopicRequest? = null, onRequestTaken: (ManualTopicRequest) -> Unit = {},
+    embedded: Boolean = false,
+    onOpenTopicTitle: (String?) -> Unit = {},
     // The topic shown, or null, for the workspace's Go to setting (IMP-13.02). Reporting only; it changes nothing.
     onOpenTopic: (String?) -> Unit = {}) {
     val resources = LocalResources.current
@@ -102,9 +106,13 @@ internal fun ManualSearchPane(theme: Theme, reading: ManualReading,
             // Never an empty search standing in for a broken one: say so and keep every topic readable. A navigation
             // request is still taken, so it cannot open anything later.
             request?.let { asked -> LaunchedEffect(asked) { onRequestTaken(asked) } }
-            Panel(theme) { Copy(stringResource(R.string.manual_search_unavailable), theme, color = ColorRole.ACCENT) }
-            ManualTopicsPanel(theme)
-        } else SearchablePane(theme, reading, literal.index.topics, search.search, request, onRequestTaken, onOpenTopic)
+            if (embedded) Copy(stringResource(R.string.manual_search_unavailable), theme, color = ColorRole.ACCENT)
+            else Panel(theme) {
+                Copy(stringResource(R.string.manual_search_unavailable), theme, color = ColorRole.ACCENT)
+            }
+            ManualTopicsPanel(theme, embedded = embedded)
+        } else SearchablePane(theme, reading, literal.index.topics, search.search, request, onRequestTaken,
+            embedded, onOpenTopicTitle, onOpenTopic)
     }
 }
 
@@ -132,6 +140,7 @@ internal val PlaceSaver = listSaver<ManualPlace, Any?>(
 @Composable
 private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<ManualTopic>,
     search: ManualSynonymSearch, request: ManualTopicRequest?, onRequestTaken: (ManualTopicRequest) -> Unit,
+    embedded: Boolean = false, onOpenTopicTitle: (String?) -> Unit = {},
     onOpenTopic: (String?) -> Unit = {}) {
     val context = LocalContext.current
     val provided = LocalManualPlaceKeeper.current
@@ -148,7 +157,11 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
     val showsList = view == ManualView.Results || view == ManualView.NoResults
     val listed = if (showsList) found.ifEmpty { topics } else emptyList()
     SideEffect { pane.anchors.listed = listed.map { it.id } }
-    SideEffect { onOpenTopic(place.open.takeIf { view == ManualView.Article }) }
+    SideEffect {
+        val openId = place.open.takeIf { view == ManualView.Article }
+        onOpenTopic(openId)
+        onOpenTopicTitle(openId?.let { id -> topics.firstOrNull { it.id == id }?.title })
+    }
     // The reader's own press, wheel, key or scroll makes a remembered place still being read obsolete, synchronously.
     DisposableEffect(pane, reading) {
         val listener = pane::readerActed
@@ -175,7 +188,7 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
 
     val status by keeper.keep.collectAsState()
     val notice by keeper.notice.collectAsState()
-    Panel(theme) {
+    val searchBody: @Composable () -> Unit = {
         // The band with the place's captions under it, spaced as the panel spaces them (baseline 546).
         Column {
             SearchBand(theme, place.query, status.status, reading, onQuery = pane::type, onClear = pane::clear)
@@ -183,7 +196,10 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
                 notice.takeIf { pane.noticeShown } ?: ManualRestoreNotice.None)
         }
         when (view) {
-            ManualView.Reading -> Unit
+            ManualView.Reading -> if (embedded) {
+                Box(Modifier.fillMaxWidth().height(1.dp)
+                    .background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.18f)))
+            }
             ManualView.TooLong -> Copy(stringResource(R.string.manual_too_long), theme, color = ColorRole.ACCENT)
             ManualView.InvalidQuery -> Copy(stringResource(R.string.manual_invalid), theme, color = ColorRole.ACCENT)
             ManualView.Results, ManualView.NoResults ->
@@ -193,9 +209,15 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
             }
         }
     }
+    if (embedded) {
+        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) { searchBody() }
+    } else Panel(theme) { searchBody() }
     if (view == ManualView.Reading) {
-        ManualTopicsPanel(theme) { position, coordinates -> pane.anchors.topic(position, coordinates) }
+        ManualTopicsPanel(theme, embedded = embedded) { position, coordinates ->
+            pane.anchors.topic(position, coordinates)
+        }
     }
+    if (embedded) Spacer(Modifier.height(12.dp))
 }
 
 /**

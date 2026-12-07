@@ -10,15 +10,20 @@
 package com.goldenageretro.launcher
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,6 +40,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.persistence.ManualPlace
 import com.goldenageretro.theme.ColorRole
@@ -44,23 +50,38 @@ import com.goldenageretro.theme.Theme
 /** Resources are mounted only in their own book section; no index or store opens during ordinary startup. */
 @Composable
 internal fun HelpResourcesPane(theme: Theme, active: Boolean, onActive: () -> Unit, onInputActive: () -> Unit,
+    embedded: Boolean = false, categoryRequest: HelpResourceCategoryRequest? = null,
+    onCategoriesLoaded: (List<ManualDeckEntry>) -> Unit = {},
+    onActiveCategoryChanged: (String?, String?) -> Unit = { _, _ -> },
     onInstructions: () -> Unit) {
     val assets = LocalContext.current.assets
     var loaded by remember(assets) { mutableStateOf<HelpResourcesLoad?>(null) }
     val reading = rememberManualReading()
     LaunchedEffect(assets) { loaded = HelpResourcesJson.load(assets) }
+    LaunchedEffect(loaded) {
+        val ready = loaded as? HelpResourcesLoad.Ready ?: return@LaunchedEffect
+        onCategoriesLoaded(ready.catalog.categories.map { ManualDeckEntry(it.id, it.title) })
+    }
     // Loading and recovery are not measurements of the saved article.
     val viewport = if (loaded is HelpResourcesLoad.Ready) Modifier.manualReading(reading)
         else Modifier.verticalScroll(rememberScrollState())
-    Box(Modifier.fillMaxSize().then(viewport)) {
+    val paddingModifier = if (embedded) Modifier.padding(horizontal = 20.dp, vertical = 10.dp) else Modifier
+    Box(Modifier.fillMaxSize().then(viewport).then(paddingModifier)) {
         when (val found = loaded) {
-            null -> Panel(theme) { Copy(stringResource(R.string.help_resources_loading), theme) }
-            HelpResourcesLoad.Unavailable -> Panel(theme) {
-                Copy(stringResource(R.string.help_resources_unavailable), theme)
-                Action(stringResource(R.string.help_instructions), theme, action = onInstructions)
+            null -> if (embedded) Copy(stringResource(R.string.help_resources_loading), theme)
+                else Panel(theme) { Copy(stringResource(R.string.help_resources_loading), theme) }
+            HelpResourcesLoad.Unavailable -> {
+                val unavailableBody: @Composable () -> Unit = {
+                    Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
+                        Copy(stringResource(R.string.help_resources_unavailable), theme)
+                        Action(stringResource(R.string.help_instructions), theme, action = onInstructions)
+                    }
+                }
+                if (embedded) unavailableBody() else Panel(theme) { unavailableBody() }
             }
             is HelpResourcesLoad.Ready ->
-                ReadyResources(theme, found.catalog, reading, active, onActive, onInputActive, onInstructions)
+                ReadyResources(theme, found.catalog, reading, active, embedded, categoryRequest,
+                    onActive, onInputActive, onActiveCategoryChanged, onInstructions)
         }
     }
 }
@@ -75,7 +96,9 @@ private class HelpResourceContent(val model: HelpResourcePlace, val view: HelpRe
 
 @Composable
 private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading: ManualReading, active: Boolean,
-    onActive: () -> Unit, onInputActive: () -> Unit, onInstructions: () -> Unit) {
+    embedded: Boolean, categoryRequest: HelpResourceCategoryRequest?,
+    onActive: () -> Unit, onInputActive: () -> Unit,
+    onActiveCategoryChanged: (String?, String?) -> Unit, onInstructions: () -> Unit) {
     val context = LocalContext.current
     val host = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -88,6 +111,13 @@ private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading:
     val place = model.place
     val answer = remember(place.query, catalog) { catalog.search(place.query) }
     val view = HelpResourceView(catalog, place, model.category, model.device, answer)
+    SideEffect { onActiveCategoryChanged(view.category, view.title) }
+    LaunchedEffect(categoryRequest?.nonce) {
+        val req = categoryRequest ?: return@LaunchedEffect
+        keyboard?.hide()
+        focus.clearFocus()
+        if (req.categoryId == null) model.resetHome() else model.choose(req.categoryId)
+    }
     val viewKey = remember(catalog, model.category, model.device, place.query, place.open) { Any() }
     val frame = remember(theme, viewKey, active) { HelpResourceFrame(viewKey, active) }
     val current = rememberUpdatedState(frame)
@@ -113,7 +143,7 @@ private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading:
     }
     val modifier = Modifier.helpResourceBackModifier(frame, active, typing, actions) { typing }
     val content = HelpResourceContent(model, view, reading, frame, rows, actions)
-    HelpResourceContents(theme, content, status.status, notice, modifier) {
+    HelpResourceContents(theme, content, status.status, notice, modifier, embedded) {
         val began = it && !typing
         typing = it
         if (began) onInputActive()
@@ -137,7 +167,7 @@ private fun Modifier.helpResourceBackModifier(frame: HelpResourceFrame, active: 
 
 @Composable
 private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, status: ManualKeepStatus,
-    notice: ManualRestoreNotice, modifier: Modifier, onTyping: (Boolean) -> Unit) {
+    notice: ManualRestoreNotice, modifier: Modifier, embedded: Boolean, onTyping: (Boolean) -> Unit) {
     val model = content.model
     val view = content.view
     val reading = content.reading
@@ -145,10 +175,18 @@ private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, sta
     val rows = content.rows
     val actions = content.actions
     Column(modifier, verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-        if (view.resource == null) Panel(theme) {
-            SearchBand(theme, view.place.query, status, reading, model::type, model::clear,
-                R.string.help_resources_search, R.string.help_resources_search_hint, onTyping = onTyping)
-            PlaceCaption(theme, reading, status, notice)
+        if (view.resource == null) {
+            if (embedded) {
+                SearchBand(theme, view.place.query, status, reading, model::type, model::clear,
+                    R.string.help_resources_search, R.string.help_resources_search_hint, onTyping = onTyping)
+                PlaceCaption(theme, reading, status, notice)
+                Box(Modifier.fillMaxWidth().height(1.dp)
+                    .background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.18f)))
+            } else Panel(theme) {
+                SearchBand(theme, view.place.query, status, reading, model::type, model::clear,
+                    R.string.help_resources_search, R.string.help_resources_search_hint, onTyping = onTyping)
+                PlaceCaption(theme, reading, status, notice)
+            }
         }
         if (view.resource != null) PlaceCaption(theme, reading, status, notice)
         key(frame.viewKey) {
@@ -160,18 +198,19 @@ private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, sta
                     rows.articlePlaced = true
                 }
             } else Modifier
-            Box(measured) { HelpResourceBody(theme, model, view, frame, rows, actions) }
+            Box(measured) { HelpResourceBody(theme, model, view, frame, rows, actions, embedded) }
         }
         Copy(stringResource(R.string.help_resources_external), theme, MetricRole.CAPTION, ColorRole.MUTED)
         Copy(stringResource(R.string.help_resources_notice), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        if (embedded) Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
 private fun HelpResourceBody(theme: Theme, model: HelpResourcePlace, view: HelpResourceView,
-    frame: HelpResourceFrame, rows: HelpResourceRows, actions: HelpResourceActions) {
-    Panel(theme) {
-        Copy(view.title ?: stringResource(R.string.help_resources), theme, MetricRole.HEAD)
+    frame: HelpResourceFrame, rows: HelpResourceRows, actions: HelpResourceActions, embedded: Boolean) {
+    val inner: @Composable () -> Unit = {
+        Copy(view.title ?: stringResource(R.string.help_resources), theme, MetricRole.HEAD, ColorRole.ACCENT)
         if (!view.home) OwnedAction(stringResource(R.string.help_resources_back), theme, frame) {
             actions.owned(it, actions.back)
         }
@@ -193,6 +232,10 @@ private fun HelpResourceBody(theme: Theme, model: HelpResourcePlace, view: HelpR
             }
         }
     }
+    if (embedded) {
+        Column(Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(theme.tight())) { inner() }
+    } else Panel(theme) { inner() }
 }
 
 @Composable
