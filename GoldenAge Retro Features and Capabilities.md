@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.1.0 · build 30**. The [release notes](docs/releases/v1.33.1.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.1.0 · build 30.** See the [build notes](docs/releases/build30.md) for Project Warp Speed (dynamic per-platform partitioned SQLite WAL scanning over standard SAF with parallel multi-root walking, smart asset/media pruning, automatic new-platform discovery, and single-platform rescan from the sidebar popup), Project Warp Search (bulk set-based genre queries, verified RAM search cache, and lightweight title-only alias loading), and full-screen `◀` / `▶` game media asset navigation. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.2.0 · build 31.** See the [build notes](docs/releases/build31.md) for expanded standalone backup emulator coverage (`2+` standalone routes: `25 → 47`; `1+` standalone route: `54 → 72`), 6 new standalone connectors (`Amiberry`, `Swiff`, `EKA2L1-DualStick`, `VSmileEmu-Android`, `Pizza Boy SC Basic`, `SWF Player Free`), multi-system disambiguation for `Phobos` and `Omnidroid`, Switch firmware `.nca`/key library filtering, and live non-blocking Search & Play during bulk art scraping. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
