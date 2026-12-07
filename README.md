@@ -6,11 +6,11 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. The work follows 900+ documented engineering invariants and includes engineering reviews, automated release gates and live testing on physical devices. Doug directs the product and release decisions.
 
-**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.2.0.md) · [Get help](SUPPORT.md)
+**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.4.0.md) · [Get help](SUPPORT.md)
 
 ## Install
 
-**Published download: Version 1.33.2.0 · build 31** · Android 11 or later (API 30+) · Signed APK, 17.8 MB
+**Published download: Version 1.33.4.0 · build 33** · Android 11 or later (API 30+) · Signed APK, 18.0 MB
 
 **Current source: Version 1.33.4.0 · build 33.** The [build notes](docs/releases/build33.md) overhaul the Manual workspace with a Midnight Glass Hybrid A+C layout (full-bleed Editorial Reader with on-demand Split Settings on dual-screen handhelds, aligned translucent glass cards and dark-glass Settings tiles across all devices, single-panel Help & Resources search, and a context-aware Lower Manual Deck with fixed Follow Settings sync and live Resource categories) on top of Build 32's dual-screen Lower Decks, global Hold-**Y** voice search, instant cold post-reboot search, and Slot Machine genre detection. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
 
@@ -25,17 +25,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.2.0 (build 31), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.4.0 (build 33), the signed APK has this SHA-256.
 
 ```text
-0a4c65afe000b291a140658b789c96bc30bece92beb872b56bea900c2210cb37
+2cb9f082f7076dd6ba4c1adb788dc70a28d68586e70d1640dfc091cfad631936
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.2.0-build31.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.2.0-build31.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.2.0-build31.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.4.0-build33.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.4.0-build33.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.4.0-build33.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -69,7 +69,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 31 APK passed production signature, 16 KiB alignment, source provenance, and checksum verification, building on the full **Retroid Pocket Flip 2 · Android 13** hardware test pass (`118 / 118` instrumented tests, live read-only SAF launches & clean returns for `Pizza Boy SC Basic 1.2.19` and `SWF Player Free 1.90`, and live concurrent Search + Play during active bulk box art scraping across 2,543 games). See the [exact qualification scope](docs/releases/build31.md#qualification). Earlier Build 30 Project Warp Speed/Search device checks and qualified emulator results are retained; inherited editions were not all retested on this APK.
+The signed build 33 APK passed production signature, 16 KiB alignment, source provenance, and checksum verification, validated across **AYN Thor · Android 13** (dual-screen Lower Decks, Hybrid A+C Midnight Glass Manual, fast post-reboot cold Search/Voice, and Slot Machine genres across 7,092 games), **Retroid Pocket 5 · Android 13** (13/13 on-device Manual instrumentation tests + single-screen Midnight Glass Manual verification), and **Retroid Pocket Duo · Android 16** (dual-screen Editorial Reader, Split Settings, and live 7-category Help & Resources deck sync). See the [exact qualification scope](docs/releases/build33.md#qualification). Earlier Build 31 emulator/concurrent-search checks and Build 30 Project Warp Speed/Search device checks are retained; inherited editions were not all retested on this APK.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -97,6 +97,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.2.0%2B31/GoldenAge-Retro-1.33.2.0-build31.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.2.0%2B31/GoldenAge-Retro-1.33.2.0-build31.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.2.0%2B31
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.4.0%2B33/GoldenAge-Retro-1.33.4.0-build33.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.4.0%2B33/GoldenAge-Retro-1.33.4.0-build33.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.4.0%2B33
