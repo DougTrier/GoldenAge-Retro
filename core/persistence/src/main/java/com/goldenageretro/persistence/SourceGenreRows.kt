@@ -176,6 +176,98 @@ internal object SourceGenreRows {
             mapped.canonicalIds, row.genreRevision, row.observedAtMillis)
     }
 
+    /** Batch read of stored source-genre headers for up to [EffectiveGenreSearch.MAX_GAMES] IDs in one SQL query. */
+    suspend fun currentBatch(
+        db: PooledConnection,
+        gameIds: List<String>,
+        marker: Long,
+    ): Map<String, SourceGameGenreRow> {
+        if (gameIds.isEmpty()) return emptyMap()
+        require(gameIds.size <= EffectiveGenreSearch.MAX_GAMES)
+        val marks = gameIds.joinToString(",") { "?" }
+        return db.usePrepared(
+            "SELECT gameId,sourceEpoch,genreRevision,identityLinkRevision,catalogVersion,mappingVersion," +
+                "observedAtMillis,typeof(sourceEpoch)='integer' AND typeof(genreRevision)='integer' " +
+                "AND typeof(identityLinkRevision)='integer' AND typeof(catalogVersion)='integer' " +
+                "AND typeof(mappingVersion)='integer' AND typeof(observedAtMillis)='integer' " +
+                "FROM source_game_genre WHERE providerId=? AND gameId IN ($marks)",
+        ) { sql ->
+            sql.bindText(1, provider)
+            gameIds.forEachIndexed { idx, id -> sql.bindText(idx + 2, id) }
+            buildMap {
+                while (sql.step()) {
+                    val gid = sql.getText(0)
+                    valid(
+                        sql.getLong(7) == 1L && sql.getLong(1) > 0 && sql.getLong(2) in 1..marker &&
+                            sql.getLong(3) > 0 && sql.getLong(4) == GenreWords.VERSION.toLong() &&
+                            sql.getLong(5) == ScreenScraperGenreMap.VERSION.toLong() && sql.getLong(6) >= 0,
+                    )
+                    put(
+                        gid,
+                        SourceGameGenreRow(
+                            provider, gid, sql.getLong(1), sql.getLong(2), sql.getLong(3),
+                            GenreWords.VERSION, ScreenScraperGenreMap.VERSION, sql.getLong(6),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Batch read and exact validation of source-genre observations for [rows] in one SQL query. */
+    suspend fun observationsBatch(
+        db: PooledConnection,
+        rows: Collection<SourceGameGenreRow>,
+    ): Map<String, GenreProvenance.SourceGenres> {
+        if (rows.isEmpty()) return emptyMap()
+        val byId = rows.associateBy { it.gameId }
+        val ids = byId.keys.toList()
+        require(ids.size <= EffectiveGenreSearch.MAX_GAMES)
+        val marks = ids.joinToString(",") { "?" }
+        val maxRows = ids.size.toLong() * (ScreenScraperGenreMap.MAX_ENTRIES + 1L) + 1L
+        val pairsById = HashMap<String, MutableList<Pair<Int, String>>>(ids.size)
+        db.usePrepared(
+            "SELECT gameId,sourceGenreId,substr(genreId,1,65)," +
+                "typeof(sourceGenreId)='integer' AND typeof(genreId)='text' AND length(genreId)<=64 " +
+                "FROM source_game_genre_member WHERE providerId=? AND gameId IN ($marks) " +
+                "ORDER BY gameId,sourceGenreId LIMIT ?",
+        ) { sql ->
+            sql.bindText(1, provider)
+            ids.forEachIndexed { idx, id -> sql.bindText(idx + 2, id) }
+            sql.bindLong(ids.size + 2, maxRows)
+            while (sql.step()) {
+                val gid = sql.getText(0)
+                valid(sql.getLong(3) == 1L && sql.getLong(1) in 1..Int.MAX_VALUE.toLong())
+                val list = pairsById.getOrPut(gid) { mutableListOf() }
+                valid(list.size < ScreenScraperGenreMap.MAX_ENTRIES)
+                list.add(sql.getLong(1).toInt() to sql.getText(2))
+            }
+        }
+        return buildMap(rows.size) {
+            for ((gid, row) in byId) {
+                val pairs = pairsById[gid].orEmpty()
+                valid(pairs.size <= ScreenScraperGenreMap.MAX_ENTRIES)
+                val mapped = ScreenScraperGenreMap.map(pairs.map { it.first })
+                    as? ScreenScraperGenreMap.Observation.Complete
+                    ?: throw SourceGenreCorrupt()
+                valid(
+                    mapped.unmappedSourceIds.isEmpty() && pairs.all { (id, genre) ->
+                        val one = ScreenScraperGenreMap.map(listOf(id))
+                            as? ScreenScraperGenreMap.Observation.Complete
+                        one != null && one.unmappedSourceIds.isEmpty() && one.canonicalIds == setOf(genre)
+                    },
+                )
+                put(
+                    gid,
+                    GenreProvenance.SourceGenres(
+                        SOURCE, row.sourceEpoch, row.gameId, row.catalogVersion,
+                        mapped.canonicalIds, row.genreRevision, row.observedAtMillis,
+                    ),
+                )
+            }
+        }
+    }
+
     suspend fun canRevoke(db: PooledConnection, id: UUID): Boolean {
         if (id != SourceGameGenres.PROVIDER) return true
         val revision = marker(db)

@@ -16,6 +16,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,37 +41,82 @@ internal object LibraryIndexedSearch {
         val summary: UnifiedLibrarySummary,
         val stamp: EffectiveGenreStamp,
         val key: String,
+        val hasProviders: Boolean = false,
     )
+
+    private data class RamEntry(
+        val dbPath: String,
+        val key: String,
+        val ready: LibraryEffectiveGenreSearchInput.UnifiedReady,
+    )
+
+    private val ramCache = AtomicReference<RamEntry?>(null)
+
+    private fun canonicalDbPath(context: Context): String = try {
+        context.applicationContext.getDatabasePath("goldenage-retro.db").canonicalPath
+    } catch (_: Exception) {
+        context.applicationContext.getDatabasePath("goldenage-retro.db").absolutePath
+    }
 
     suspend fun read(context: Context, strict: suspend () -> LibraryEffectiveGenreSearchInput.UnifiedReady?):
         LibraryEffectiveGenreSearchInput.UnifiedReady? = OdinSearchProfile.run("search-input") { withContext(Dispatchers.IO) {
         owner.withLock {
             val store = optional { DurableStore.open(context.applicationContext, "goldenage-retro.db") }
                 ?: return@withLock strict()
-            val before = OdinSearchProfile.time("index.admission.before") { admission(store) } ?: return@withLock strict()
-            val count = before.summary.totals.games.toInt()
-            val entries = OdinSearchProfile.time("index.sqlite-cache-read") { optional { LibrarySearchIndex.read(context, before.key, count) } }
-            if (entries != null && sameAdmission(before, OdinSearchProfile.time("index.admission.after-hit") { admission(store) })) {
-                return@withLock ready(before, entries)
+            val dbPath = canonicalDbPath(context)
+            val before = OdinSearchProfile.time("index.admission.before") { admission(store, allowProviders = true) }
+                ?: return@withLock strict()
+            val cached = ramCache.get()
+            if (cached != null && cached.dbPath == dbPath && cached.key == before.key &&
+                sameAdmission(before, admission(store, allowProviders = true))
+            ) {
+                return@withLock cached.ready
             }
-            val seed = OdinSearchProfile.time("index.seed") {
-                optional {
-                    val options = OdinSearchProfile.seedOptions(context)
-                    seed(store, before, options.shareSource, options.setBased, options.proveNoTargets)
+            if (!before.hasProviders) {
+                val count = before.summary.totals.games.toInt()
+                val entries = OdinSearchProfile.time("index.sqlite-cache-read") {
+                    optional { LibrarySearchIndex.read(context, before.key, count) }
                 }
-            }
-            if (seed != null && sameAdmission(before, OdinSearchProfile.time("index.admission.after-seed") { admission(store) })) {
-                currentCoroutineContext().ensureActive()
-                OdinSearchProfile.time("index.sqlite-cache-write") { optional { LibrarySearchIndex.write(context, before.key, seed) } }
-                return@withLock OdinSearchProfile.time("index.ready-mapping") { ready(before, seed) }
+                if (entries != null && sameAdmission(before, OdinSearchProfile.time("index.admission.after-hit") {
+                        admission(store, allowProviders = false)
+                    })
+                ) {
+                    val result = ready(before, entries)
+                    ramCache.set(RamEntry(dbPath, before.key, result))
+                    return@withLock result
+                }
+                val seed = OdinSearchProfile.time("index.seed") {
+                    optional {
+                        val options = OdinSearchProfile.seedOptions(context)
+                        seed(store, before, options.shareSource, options.setBased, options.proveNoTargets)
+                    }
+                }
+                if (seed != null && sameAdmission(before, OdinSearchProfile.time("index.admission.after-seed") {
+                        admission(store, allowProviders = false)
+                    })
+                ) {
+                    currentCoroutineContext().ensureActive()
+                    OdinSearchProfile.time("index.sqlite-cache-write") {
+                        optional { LibrarySearchIndex.write(context, before.key, seed) }
+                    }
+                    val result = OdinSearchProfile.time("index.ready-mapping") { ready(before, seed) }
+                    ramCache.set(RamEntry(dbPath, before.key, result))
+                    return@withLock result
+                }
             }
             val prepared = OdinSearchProfile.time("index.legacy-fallback") { strict() } ?: return@withLock null
             if (prepared.summary.stamp.sameView(before.summary.stamp) &&
                 prepared.summary.totals == before.summary.totals && prepared.authority == before.stamp.authority &&
-                sameAdmission(before, admission(store))) {
-                val snapshot = prepared.games.map { LibrarySearchIndex.Entry(it, prepared.resolutions.getValue(it.gameId)) }
-                currentCoroutineContext().ensureActive()
-                optional { LibrarySearchIndex.write(context, before.key, snapshot) }
+                sameAdmission(before, admission(store, allowProviders = true))
+            ) {
+                ramCache.set(RamEntry(dbPath, before.key, prepared))
+                if (!before.hasProviders) {
+                    val snapshot = prepared.games.map {
+                        LibrarySearchIndex.Entry(it, prepared.resolutions.getValue(it.gameId))
+                    }
+                    currentCoroutineContext().ensureActive()
+                    optional { LibrarySearchIndex.write(context, before.key, snapshot) }
+                }
             }
             prepared
         }
@@ -113,34 +159,45 @@ internal object LibraryIndexedSearch {
 
     // Read-only WAL snapshot (DSH-AUDIT-N1): avoids holding SQLite's IMMEDIATE writer lock while hashing up to
     // 250,000 genre rows / 16 MiB SHA-256, keeping writer transactions unblocked during admission checks.
-    private suspend fun admission(store: DurableStore): Admission? = optional {
+    private suspend fun admission(store: DurableStore, allowProviders: Boolean = false): Admission? = optional {
         store.librarySearchRead { meta, live ->
             live()
             val titles = LibraryBrowseTitles(Locale.getDefault().toLanguageTag())
             OdinSearchProfile.sqlite(this)
             val pin = OdinSearchProfile.time("admission.authority") { UnifiedLibraryViewAuthority.read(this, meta, titles) } ?: return@librarySearchRead null
-            // Provider targets have additional addressed validators. They continue through the full reader.
-            if (pin.build.providerKindCount != 0L || pin.build.providerOnlyCount != 0L) {
+            val hasTargets = pin.build.providerKindCount != 0L || pin.build.providerOnlyCount != 0L ||
+                UnifiedLibraryBrowseReader.hasPinnedProviderTargets(this, pin)
+            // Provider targets skip the SQLite seed fast-path (their addressed validators run through strict()),
+            // while still participating in the Admission-verified RAM cache once strict() succeeds.
+            if (hasTargets && !allowProviders) {
                 return@librarySearchRead null
             }
-            // A target added since publication may not be present in the head's kind counts yet.
-            val hasTargets = UnifiedLibraryBrowseReader.hasPinnedProviderTargets(this, pin)
-            if (hasTargets) return@librarySearchRead null
             val evidence = ProjectionEvidenceEpoch.current(this) ?: return@librarySearchRead null
             val effective = LibraryEffectiveGenreAuthorities.read(this, meta) ?: return@librarySearchRead null
             val stamp = EffectiveGenreStamp(UserGenreStamp(meta.generation, meta.revision), effective)
-            val totals = OdinSearchProfile.time("admission.global-totals") { UnifiedLibraryBrowseReader.searchIndexTotals(this, pin, live) }
-                ?: return@librarySearchRead null
+            val totals = if (!hasTargets) {
+                OdinSearchProfile.time("admission.global-totals") {
+                    UnifiedLibraryBrowseReader.searchIndexTotals(this, pin, live)
+                } ?: return@librarySearchRead null
+            } else {
+                // Provider-backed views verify totals against prepared.summary.totals on cache fill.
+                UnifiedLibraryBrowseTotals(pin.build.gameCount, 0L, 0L)
+            }
             if (totals.games !in 1..LibrarySearchIndex.MAX_ENTRIES.toLong()) return@librarySearchRead null
             val digest = MessageDigest.getInstance("SHA-256")
-            val prefix = "$pin\n$stamp\n$totals\n$evidence\n${GenreWords.VERSION}\n"
+            val prefix = "$pin\n$stamp\n$totals\n$evidence\n${GenreWords.VERSION}\n$hasTargets\n"
             digest.update(prefix.toByteArray(Charsets.UTF_8))
             if (!OdinSearchProfile.time("admission.genre-witness") { genreWitness(digest, live) }) return@librarySearchRead null
             live()
             val summary = UnifiedLibrarySummary(UnifiedLibraryStamp(pin), UnifiedLibrarySelection.All,
                 UnifiedLibraryScope.LIBRARY_VISIBLE,
                 UnifiedLibraryTotals(totals.games, totals.unavailable, totals.unresolvedLocal))
-            Admission(summary, stamp, digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) })
+            Admission(
+                summary = summary,
+                stamp = stamp,
+                key = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) },
+                hasProviders = hasTargets,
+            )
         }
     }
 

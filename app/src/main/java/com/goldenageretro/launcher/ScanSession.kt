@@ -10,10 +10,13 @@
 package com.goldenageretro.launcher
 
 import android.content.Context
+import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.storage.ContentHashWork
+import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryChange
 import com.goldenageretro.persistence.LibraryChangeRead
 import com.goldenageretro.persistence.LibraryChangeStamp
+import com.goldenageretro.persistence.LibraryEffectiveGenreSearchInput
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.LibraryScanController
 import com.goldenageretro.persistence.LibraryScanStatus
@@ -23,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -109,17 +113,32 @@ internal object ScanSession {
                 // The pass after a scan, on its own job; in 1.33.0.0 it only signals the finish (Games stored twice is
                 // off, Doug, 2026-11-25), and gathers no proofs.
                 if (successful) {
+                    if (status is LibraryScanStatus.Published) {
+                        GameArt.shared(app).onLibraryChanged()
+                    }
                     ContentHashWork.start(app)
                     // Non-blocking background maintenance after the user is already browsing (cancelled if a new scan
                     // or Stop starts)
-                    val job = scope.launch(Dispatchers.IO) {
-                        try {
-                            controller(app).runBackgroundMaintenance()
-                        } catch (_: CancellationException) {
-                        } catch (_: Exception) {
+                    if (!again.get()) {
+                        val job = scope.launch(Dispatchers.IO) {
+                            try {
+                                ensureActive()
+                                controller(app).runBackgroundMaintenance()
+                                ensureActive()
+                                // Pre-warm typed search index & artwork titles (no live ROM hashing!)
+                                val warmed = LibraryEffectiveGenreSearchInput.readUnified(
+                                    app, LibraryBrowseScope.LIBRARY_VISIBLE, includeOffline = false,
+                                )
+                                ensureActive()
+                                if (warmed != null) {
+                                    GameArt.shared(app).searchTitles(warmed.games.map { it.gameId.toString() })
+                                }
+                            } catch (_: CancellationException) {
+                            } catch (_: Exception) {
+                            }
                         }
+                        maintenanceJob.getAndSet(job)?.cancel()
                     }
-                    maintenanceJob.getAndSet(job)?.cancel()
                 }
             } finally {
                 inFlight.decrementAndGet()

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -480,18 +481,55 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
     var playWithAt by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val manual = media?.kinds?.get(MediaKind.MANUAL)
+    fun switchFullScreenKind(nextKind: MediaKind) {
+        if (liveOccurrence !== viewOccurrence) return
+        val nextIndex = tabs.indexOf(nextKind)
+        if (nextIndex >= 0) tab = nextIndex
+        if (nextKind == MediaKind.MANUAL) {
+            expanded = null
+            reading = 0
+        } else {
+            reading = null
+            expanded = nextKind
+        }
+    }
+    fun stepFullScreen(currentKind: MediaKind, delta: Int) {
+        if (tabs.size <= 1) return
+        val cur = tabs.indexOf(currentKind).takeIf { it >= 0 } ?: 0
+        val next = (cur + delta + tabs.size) % tabs.size
+        switchFullScreenKind(tabs[next])
+    }
     // The manual reader is its own window and owns its own controls and Back (260 C4); its exits act only for this view's
     // occurrence, so a reader left from a replaced game changes nothing of the new one.
     reading?.let { page ->
-        if (manual != null) ManualReader(theme, art, manual, title, page,
+        if (manual != null) ManualReader(
+            theme = theme,
+            art = art,
+            uri = manual,
+            title = title,
+            start = page,
+            hasOtherAssets = tabs.size > 1,
+            onPrevAsset = { stepFullScreen(MediaKind.MANUAL, -1) },
+            onNextAsset = { stepFullScreen(MediaKind.MANUAL, 1) },
             onBackToGame = { if (liveOccurrence === viewOccurrence) reading = null },
-            onBackToList = { if (liveOccurrence === viewOccurrence) onClose() })
+            onBackToList = { if (liveOccurrence === viewOccurrence) onClose() },
+        )
     }
     expanded?.let { selected ->
         media?.kinds?.get(selected)?.let { uri ->
-            FullScreenMedia(theme, art, uri, title, selected) {
-                if (liveOccurrence === viewOccurrence) expanded = null
-            }
+            FullScreenMedia(
+                theme = theme,
+                art = art,
+                uri = uri,
+                title = title,
+                kind = selected,
+                tabs = tabs,
+                gameFileName = game.title,
+                revision = pictureRevision,
+                viewOccurrence = viewOccurrence,
+                onStep = { delta -> stepFullScreen(selected, delta) },
+                onBackToGame = { if (liveOccurrence === viewOccurrence) expanded = null },
+            )
         }
     }
     // Back closes the view only while the view itself owns input (no chooser, manual or Genres window over it).
@@ -1217,33 +1255,133 @@ private fun BigPicture(theme: Theme, art: GameArt, uri: android.net.Uri, modifie
 
 /** Library401: one same-display modal; Back restores the exact game/tab, never dispatching or closing Library. */
 @Composable
-private fun FullScreenMedia(theme: Theme, art: GameArt, uri: android.net.Uri, title: String, kind: MediaKind,
-    onBackToGame: () -> Unit) {
-    val occurrence = remember(uri, kind) { Any() }
+private fun FullScreenMedia(
+    theme: Theme,
+    art: GameArt,
+    uri: android.net.Uri,
+    title: String,
+    kind: MediaKind,
+    tabs: List<MediaKind>,
+    gameFileName: String?,
+    revision: Int,
+    viewOccurrence: Any,
+    onStep: (Int) -> Unit,
+    onBackToGame: () -> Unit,
+) {
+    val occurrence = remember(viewOccurrence) { Any() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var host by remember { mutableStateOf<View?>(null) }
     val focus = remember { FocusRequester() }
     fun admitted(pressed: Any) = pressed === occurrence && host?.hasWindowFocus() == true && liveStarted(lifecycle)
-    LaunchedEffect(occurrence) { runCatching { focus.requestFocus() } }
+    val canStep = tabs.size > 1
+    val currentIndex = tabs.indexOf(kind).takeIf { it >= 0 } ?: 0
+    val kindLabel = tabLabel(kind, gameFileName)
+    val heading = if (canStep) {
+        stringResource(R.string.view401_asset_heading, title, kindLabel, currentIndex + 1, tabs.size)
+    } else {
+        title
+    }
+    val prevLabel = stringResource(R.string.view401_prev_asset)
+    val nextLabel = stringResource(R.string.view401_next_asset)
     CompanionDialog(onDismissRequest = { if (admitted(occurrence)) onBackToGame() }) {
         val view = LocalView.current
+        val window = LocalWindowInfo.current
         DisposableEffect(view) { host = view; onDispose { if (host === view) host = null } }
-        Column(Modifier.fillMaxSize().testTag("media401-fullscreen").background(theme.ink(ColorRole.BACKGROUND)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().focusRequester(focus), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LaunchedEffect(occurrence, view, window.isWindowFocused) {
+            if (window.isWindowFocused) runCatching { focus.requestFocus() }
+        }
+        Column(
+            Modifier.fillMaxSize()
+                .testTag("media401-fullscreen")
+                .background(theme.ink(ColorRole.BACKGROUND))
+                .onPreviewKeyEvent {
+                    if (!canStep || !admitted(occurrence)) return@onPreviewKeyEvent false
+                    val delta = when (it.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                        KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onStep(delta)
+                    true
+                }
+                .focusRequester(focus)
+                .focusable()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 ViewTab(theme, stringResource(R.string.view_back_to_game), false, occurrence) {
                     if (admitted(it)) onBackToGame()
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Copy(title, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+                    Copy(heading, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (kind == MediaKind.VIDEO) VideoPreview(theme, uri, occurrence, ::admitted)
-                else BigPicture(theme, art, uri)
+                if (kind == MediaKind.VIDEO) {
+                    androidx.compose.runtime.key(uri) {
+                        VideoPreview(theme, uri, occurrence, ::admitted)
+                    }
+                } else {
+                    BigPicture(
+                        theme,
+                        art,
+                        uri,
+                        revision = revision,
+                        turns = kind == MediaKind.PHYSICAL && GameFormat.isDisc(gameFileName ?: ""),
+                    )
+                }
+                if (canStep) {
+                    FullScreenStepArrow(
+                        theme = theme,
+                        symbol = "◀",
+                        label = prevLabel,
+                        tag = "media401-prev",
+                        occurrence = occurrence,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 6.dp),
+                    ) { if (admitted(it)) onStep(-1) }
+                    FullScreenStepArrow(
+                        theme = theme,
+                        symbol = "▶",
+                        label = nextLabel,
+                        tag = "media401-next",
+                        occurrence = occurrence,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = 6.dp),
+                    ) { if (admitted(it)) onStep(1) }
+                }
             }
         }
+    }
+}
+
+/** Touch arrow overlay for stepping through a game's assets in full screen (controller uses D-pad/L1/R1). */
+@Composable
+private fun FullScreenStepArrow(
+    theme: Theme,
+    symbol: String,
+    label: String,
+    tag: String,
+    occurrence: Any,
+    modifier: Modifier = Modifier,
+    onClick: (Any) -> Unit,
+) {
+    val border = theme.ink(ColorRole.ACCENT).copy(alpha = 0.72f)
+    val fill = theme.ink(ColorRole.SURFACE).copy(alpha = 0.86f)
+    Box(
+        modifier = modifier
+            .testTag(tag)
+            .size(width = 48.dp, height = 64.dp)
+            .background(fill, RoundedCornerShape(12.dp))
+            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button) { onClick(occurrence) }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Copy(symbol, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
     }
 }
 
@@ -1391,8 +1529,18 @@ private fun ManualPages(theme: Theme, art: GameArt, uri: android.net.Uri, occurr
  * returns to the game view; Back to games closes both. L1/R1 or the D-pad's left and right turn pages; B is Back to game.
  */
 @Composable
-private fun ManualReader(theme: Theme, art: GameArt, uri: android.net.Uri, title: String, start: Int, onBackToGame: () -> Unit,
-    onBackToList: () -> Unit) {
+private fun ManualReader(
+    theme: Theme,
+    art: GameArt,
+    uri: android.net.Uri,
+    title: String,
+    start: Int,
+    hasOtherAssets: Boolean = false,
+    onPrevAsset: (() -> Unit)? = null,
+    onNextAsset: (() -> Unit)? = null,
+    onBackToGame: () -> Unit,
+    onBackToList: () -> Unit,
+) {
     // The page asked for, from the one the view was on, and whether it could be read (INV-869).
     val pages = remember(uri) { ManualPageCursor(start) }
     val index by pages::index
@@ -1412,8 +1560,9 @@ private fun ManualReader(theme: Theme, art: GameArt, uri: android.net.Uri, title
     fun zoomBy(factor: Float) = pageZoom.zoomBy(factor, box, size())
     // The reader itself takes focus when it opens, so the controller's keys reach it before any button is chosen.
     val reader = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { reader.requestFocus() } }
     fun turn(by: Int) = pages.turn(by, page?.count)
+    val prevAssetLabel = stringResource(R.string.view401_prev_asset)
+    val nextAssetLabel = stringResource(R.string.view401_next_asset)
     // The reader owns its own window and controls (260 C4): one occurrence per opening, and its own window in front with
     // the page started, never the game view's window it covers.
     val occurrence = remember { Any() }
@@ -1423,9 +1572,13 @@ private fun ManualReader(theme: Theme, art: GameArt, uri: android.net.Uri, title
     CompanionDialog(onDismissRequest = { if (admitted(occurrence)) onBackToGame() },
         dismissOnClickOutside = true) {
         val view = LocalView.current
+        val window = LocalWindowInfo.current
         DisposableEffect(view) {
             host = view
             onDispose { if (host === view) host = null }
+        }
+        LaunchedEffect(occurrence, view, window.isWindowFocused) {
+            if (window.isWindowFocused) runCatching { reader.requestFocus() }
         }
         Column(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND))
             .onPreviewKeyEvent {
@@ -1436,9 +1589,12 @@ private fun ManualReader(theme: Theme, art: GameArt, uri: android.net.Uri, title
                     }
                     KeyEvent.KEYCODE_BUTTON_R2 -> { if (down) zoomBy(ManualZoom.STEP); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        // When zoomed out, allow DPAD_UP to reach the top bar (Back / Prev / Next asset buttons).
+                        if (pageZoom.zoom <= 1.001f) return@onPreviewKeyEvent false
                         if (down) pageZoom.scroll(up = true, box, size()); return@onPreviewKeyEvent true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (pageZoom.zoom <= 1.001f) return@onPreviewKeyEvent false
                         if (down) pageZoom.scroll(up = false, box, size()); return@onPreviewKeyEvent true
                     }
                 }
@@ -1454,9 +1610,19 @@ private fun ManualReader(theme: Theme, art: GameArt, uri: android.net.Uri, title
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ViewTab(theme, stringResource(R.string.view_back_to_game), false, occurrence) { if (admitted(it)) onBackToGame() }
+                if (hasOtherAssets && onPrevAsset != null) {
+                    Box(Modifier.testTag("media401-manual-prev").semantics { contentDescription = prevAssetLabel }) {
+                        ViewTab(theme, "◀", false, occurrence) { if (admitted(it)) onPrevAsset() }
+                    }
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Copy(page?.let { stringResource(R.string.view_manual_page, title, it.index + 1, it.count) } ?: title, theme,
                         MetricRole.CAPTION, ColorRole.ACCENT, weight = 600, maxLines = 1)
+                }
+                if (hasOtherAssets && onNextAsset != null) {
+                    Box(Modifier.testTag("media401-manual-next").semantics { contentDescription = nextAssetLabel }) {
+                        ViewTab(theme, "▶", false, occurrence) { if (admitted(it)) onNextAsset() }
+                    }
                 }
                 ViewTab(theme, stringResource(R.string.view_back_to_list), false, occurrence) { if (admitted(it)) onBackToList() }
             }

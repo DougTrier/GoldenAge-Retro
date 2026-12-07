@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.storage
 
 import android.content.Context
+import com.goldenageretro.launcher.art.GameArt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -73,6 +74,7 @@ internal object StoredTwice {
         outcome(GameAliases.open(context).confirmShownOnce(pair))?.let { return it }
         // The copy's scraped art fills in for the kept game when it has none of its own; neither file is a game file.
         com.goldenageretro.launcher.scrape.ScrapedMedia(context).adopt(pair.copy.gameId.toString(), pair.kept.gameId.toString())
+        GameArt.shared(context).changed(pair.kept.gameId.toString())
         return StoredTwiceOutcome.DONE
     }
 

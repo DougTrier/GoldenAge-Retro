@@ -800,6 +800,9 @@ SPDX-License-Identifier: Apache-2.0
 
     <string name="folder_location_unknown">Saved location unavailable</string>
     <string name="view401_full_screen">Full screen</string>
+    <string name="view401_prev_asset">Previous asset</string>
+    <string name="view401_next_asset">Next asset</string>
+    <string name="view401_asset_heading">%1$s · %2$s (%3$d / %4$d)</string>
     <string name="view401_video_unreadable">This video could not be played.</string>
     <string name="view401_picture_unreadable">This picture could not be opened.</string>
     <string name="scrape_jobs_title">Artwork jobs</string>

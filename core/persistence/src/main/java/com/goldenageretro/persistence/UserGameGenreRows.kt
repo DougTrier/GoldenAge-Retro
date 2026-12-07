@@ -93,6 +93,63 @@ internal object UserGameGenreStored {
         buildList { while (sql.step()) add(if (sql.getLong(1) == 1L) sql.getText(0) else NOT_TEXT) }
     }
 
+    /** Batch read of stored user-genre headers for up to [EffectiveGenreSearch.MAX_GAMES] IDs in one SQL query. */
+    suspend fun currentBatch(db: PooledConnection, gameIds: List<String>): Map<String, StoredUserGenres> {
+        if (gameIds.isEmpty()) return emptyMap()
+        require(gameIds.size <= EffectiveGenreSearch.MAX_GAMES)
+        val marks = gameIds.joinToString(",") { "?" }
+        return db.usePrepared(
+            "SELECT gameId,present,catalogVersion,identityLinkRevision,genreRevision,committedAtMillis," +
+                "typeof(present)='integer' AND present IN (0,1) AND typeof(catalogVersion)='integer' " +
+                "AND typeof(identityLinkRevision)='integer' AND identityLinkRevision>0 " +
+                "AND typeof(genreRevision)='integer' AND genreRevision>0 " +
+                "AND typeof(committedAtMillis)='integer' AND committedAtMillis>0 " +
+                "FROM user_game_genre WHERE gameId IN ($marks)",
+        ) { sql ->
+            gameIds.forEachIndexed { idx, id -> sql.bindText(idx + 1, id) }
+            buildMap {
+                while (sql.step()) {
+                    put(
+                        sql.getText(0),
+                        StoredUserGenres(
+                            sql.getLong(1) == 1L,
+                            sql.getLong(2),
+                            sql.getLong(3),
+                            sql.getLong(4),
+                            sql.getLong(5),
+                            sql.getLong(6) == 1L,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Batch read of sorted user-genre members for [gameIds], enforcing the exact per-game cap and TEXT guard. */
+    suspend fun membersBatch(db: PooledConnection, gameIds: List<String>): Map<String, List<String>> {
+        if (gameIds.isEmpty()) return emptyMap()
+        require(gameIds.size <= EffectiveGenreSearch.MAX_GAMES)
+        val marks = gameIds.joinToString(",") { "?" }
+        val limitPerGame = UserGameGenreCommands.MAX_GENRES + 1
+        val maxRows = gameIds.size.toLong() * limitPerGame + 1L
+        return db.usePrepared(
+            "SELECT gameId,genreId,typeof(genreId)='text' FROM user_game_genre_member " +
+                "WHERE gameId IN ($marks) ORDER BY gameId,genreId LIMIT ?",
+        ) { sql ->
+            gameIds.forEachIndexed { idx, id -> sql.bindText(idx + 1, id) }
+            sql.bindLong(gameIds.size + 1, maxRows)
+            val result = HashMap<String, MutableList<String>>(gameIds.size)
+            while (sql.step()) {
+                val id = sql.getText(0)
+                val list = result.getOrPut(id) { mutableListOf() }
+                if (list.size < limitPerGame) {
+                    list.add(if (sql.getLong(2) == 1L) sql.getText(1) else NOT_TEXT)
+                }
+            }
+            result
+        }
+    }
+
     /** Stands for a member ID not stored as TEXT: it has a space, which no canonical genre ID has. */
     private const val NOT_TEXT = " not text"
 

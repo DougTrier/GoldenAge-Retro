@@ -264,7 +264,10 @@ internal object FreeBoxArt {
             null -> null
         }
         // The name a sure identification gives becomes the game's shown title where none was set (INV-683), art or not.
-        GameIdentify.shownTitle(identified)?.let { media.saveIdentified(gameId, it) }
+        GameIdentify.shownTitle(identified)?.let {
+            media.saveIdentified(gameId, it)
+            GameArt.shared(context).changed(gameId)
+        }
         // The library's own picture names for this game's title and region come first (INV-653); then the release name
         // and its other releases (INV-652), then the file's name, as before.
         val artIndex = platformId?.let {

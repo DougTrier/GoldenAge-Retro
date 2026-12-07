@@ -81,9 +81,9 @@ internal object LibrarySearchIndex {
     data class Entry(val game: LibraryGamePreview, val resolution: GenreProvenance.Resolution)
 
     private const val FILE = "library-search-index-v1.sqlite"
-    const val MAX_ENTRIES = 25_000
+    const val MAX_ENTRIES = 50_000
     private const val MAX_KEY_LENGTH = 4_096
-    private const val MAX_PAYLOAD_BYTES = 24 * 1024 * 1024
+    private const val MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
     internal const val MAX_FILE_BYTES = 64L * 1024 * 1024
     private const val DIGEST_BYTES = 32
     private val driver = BundledSQLiteDriver()

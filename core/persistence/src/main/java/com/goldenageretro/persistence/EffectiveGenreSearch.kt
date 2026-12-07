@@ -130,42 +130,55 @@ internal object EffectiveGenreSearch {
             if (offline.isNotEmpty()) add(GenreProvenance.SourceAuthorization(VerifiedGenrePack.SOURCE_ID, VerifiedGenrePack.RELEASE))
             if (state.authorized) add(GenreProvenance.SourceAuthorization(ScreenScraperGenreAdmission.SOURCE_ID, state.sourceEpoch))
         }
+        val ids = frozen.map { it.gameId.toString() }
+        val storedById = UserGameGenreStored.currentBatch(db, ids)
+        val membersById = if (storedById.isEmpty()) emptyMap()
+        else UserGameGenreStored.membersBatch(db, storedById.keys.toList())
+        val sourceRowsById = try {
+            SourceGenreRows.currentBatch(db, ids, state.sourceRevision)
+        } catch (_: SourceGenreCorrupt) {
+            return EffectiveGenreBatch.Malformed
+        }
+        val observedById = try {
+            SourceGenreRows.observationsBatch(db, sourceRowsById.values)
+        } catch (_: SourceGenreCorrupt) {
+            return EffectiveGenreBatch.Malformed
+        }
         val resolved = LinkedHashMap<UUID, GenreProvenance.Resolution>(frozen.size)
         // Baseline449: one non-querying admission context per read call, owned by this transaction and dropped with it.
         val admission = if (browseLiveness == null) UnifiedLibraryGameAdmission.Batch(db, meta) else null
         for (lookup in frozen) {
             if (browseLiveness == null) currentCoroutineContext().ensureActive() else browseLiveness()
-            val one = try { resolve(db, state, authorizations, lookup, admission, offline[lookup.gameId]) } catch (_: SourceGenreCorrupt) { null }
-            if (one == null || one is GenreProvenance.Resolution.Unavailable) return EffectiveGenreBatch.Malformed
+            val id = lookup.gameId.toString()
+            val stored = storedById[id]
+            val members = if (stored == null) emptyList() else membersById[id].orEmpty()
+            if (stored != null && !UserGameGenreStored.wellFormed(stored, members)) {
+                return EffectiveGenreBatch.Malformed
+            }
+            val row = sourceRowsById[id]
+            val observed = observedById[id]
+            val link = lookup.identityLinkRevision
+            val one = if (admission != null && (UnifiedLibraryGameAdmission.canonicalLink(db, lookup.gameId) != link ||
+                    !admission.published(lookup.gameId))
+            ) {
+                GenreProvenance.Resolution.None
+            } else {
+                val user = stored?.takeIf { it.present && it.link == link }?.let {
+                    GenreProvenance.UserGenres(id, GenreWords.VERSION, members, it.revision, it.committedAtMillis)
+                }
+                val sources = buildList {
+                    offline[lookup.gameId]?.let { add(it) }
+                    if (row != null && observed != null && row.identityLinkRevision == link &&
+                        row.sourceEpoch == state.sourceEpoch
+                    ) {
+                        add(observed)
+                    }
+                }
+                GenreProvenance.resolve(id, user, sources, authorizations)
+            }
+            if (one is GenreProvenance.Resolution.Unavailable) return EffectiveGenreBatch.Malformed
             resolved[lookup.gameId] = one
         }
         return EffectiveGenreBatch.Ready(Collections.unmodifiableMap(resolved))
-    }
-
-    /**
-     * One game: every stored row it has is validated first, then identity and publication decide whether any
-     * observation is current. Null is malformed user data; source corruption throws [SourceGenreCorrupt].
-     */
-    private suspend fun resolve(db: PooledConnection, state: SourceGenreState,
-        authorizations: List<GenreProvenance.SourceAuthorization>, lookup: UserGenreLookup,
-        admission: UnifiedLibraryGameAdmission.Batch?, offline: GenreProvenance.SourceGenres?): GenreProvenance.Resolution? {
-        val id = lookup.gameId.toString()
-        val stored = UserGameGenreStored.current(db, id)
-        val members = if (stored == null) emptyList() else UserGameGenreStored.members(db, id)
-        if (stored != null && !UserGameGenreStored.wellFormed(stored, members)) return null
-        val row = SourceGenreRows.current(db, lookup.gameId, state.sourceRevision)
-        val observed = row?.let { SourceGenreRows.observation(db, it) }
-        val link = lookup.identityLinkRevision
-        if (admission != null && (UnifiedLibraryGameAdmission.canonicalLink(db, lookup.gameId) != link ||
-                !admission.published(lookup.gameId))) return GenreProvenance.Resolution.None
-        val user = stored?.takeIf { it.present && it.link == link }?.let {
-            GenreProvenance.UserGenres(id, GenreWords.VERSION, members, it.revision, it.committedAtMillis)
-        }
-        val sources = buildList {
-            if (offline != null) add(offline)
-            if (row != null && observed != null && row.identityLinkRevision == link &&
-                row.sourceEpoch == state.sourceEpoch) add(observed)
-        }
-        return GenreProvenance.resolve(id, user, sources, authorizations)
     }
 }
