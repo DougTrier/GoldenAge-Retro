@@ -107,7 +107,10 @@ class EmulatorFormatsTest {
             "com.sbro.emucorea", "com.sbro.emucorea.parallel023",
             "com.sbro.emucorer", "com.sbro.emucorer.parallel022",
             "com.sbro.emucorex", "com.sbro.emucorex.v064",
-            "rs.ruffle", "atua.anddev.uae4arm", "io.github.nixxou.zaxnes"),
+            "rs.ruffle", "atua.anddev.uae4arm", "io.github.nixxou.zaxnes",
+            "com.blitterstudio.amiberry", "io.navivani.swiff",
+            "com.github.eka2l1.dualstick", "com.vsmileemu.android",
+            "it.dbtecno.pizzaboyscbasic", "com.issess.flashplayer"),
             standalone.map { it.packageName }.toSet())
         val choices = standalone.flatMap { route -> route.systems.map { system -> system to route.packageName } }
         assertEquals("one standalone choice per package and platform", choices.size, choices.distinct().size)

@@ -37,7 +37,7 @@ internal object PublicGameEntryPoint {
         handlers: () -> List<Pair<String, String>>): EmulatorRoute {
         val handoff = route.handoff
         if (handoff !is Handoff.ViewData || handoff.path || handoff.titleDirectory || handoff.namedDocument ||
-            handoff.requiredExtension != null ||
+            handoff.requiredExtension != null || handoff.systemExtra != null ||
             handoff.action != Intent.ACTION_VIEW || usable(route)) {
             return route
         }

@@ -33,7 +33,8 @@ class EmulatorNotes1125Test {
             "seedlessds.view", "cemu.view", "cemu-debug.view", "cidemu.view", "nethersx2.boot", "classicboy.nes",
             "noods.path", "hataroid.floppy", "mame-current.view", "mame-0139.view", "gopher64.view", "emubox.psx",
             "scummvm.target", "aps3e.directory", "panda3ds.library", "j2me-loader.converted", "jl-mod.converted",
-            "citra-antutu.gamepath", "eightbitwonders.import", "nesoid.path", "eka2l1.file"),
+            "citra-antutu.gamepath", "eightbitwonders.import", "nesoid.path", "eka2l1.file",
+            "eka2l1-dualstick.file"),
             noted)
         for (id in noted) assertTrue("$id has readable instructions",
             context.getString(requireNotNull(EmulatorNotes.forRoute(id))).length in 20..300)

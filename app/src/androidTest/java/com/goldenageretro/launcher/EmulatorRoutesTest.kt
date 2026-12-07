@@ -355,7 +355,7 @@ class EmulatorRoutesTest {
         systems.forEach { system -> assertTrue(EmulatorRoutes.forSystem(system).all { system in it.systems }) }
         assertTrue(EmulatorRoutes.forSystem("nes").none { (it.handoff as? Handoff.RetroArchCore)?.core in
             setOf("pcsx_rearmed", "swanstation", "stella2014", "stella2023") })
-        assertTrue(EmulatorRoutes.forSystem("playstation").none { "atari-2600" in it.systems })
+        assertTrue(EmulatorRoutes.forSystem("playstation").none { "virtual-boy" in it.systems })
         assertTrue(EmulatorRoutes.forSystem("no-such-platform").isEmpty())
     }
 

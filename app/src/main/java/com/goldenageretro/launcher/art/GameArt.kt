@@ -17,6 +17,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import com.goldenageretro.launcher.scrape.ScrapedMedia
 import com.goldenageretro.persistence.CoverStyle
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -49,16 +50,19 @@ internal data class GameCardArt(val media: GameMedia?, val picture: ImageBitmap?
  * moving back and forth through results does not read the card again. Anything that fails leaves the default card.
  */
 internal class GameArt(private val context: Context) {
-    var revision by mutableLongStateOf(0L)
+    /** Advances only on title/library changes that require rebuilding search pools, never bulk art downloads. */
+    var searchRevision by mutableLongStateOf(0L)
         private set
     private val media = FrontEndMedia(context.contentResolver)
-    @Volatile private var titleRevision = 0L
+    @Volatile private var libraryRevision = 0L
+    private var searchTitlesActive = false
+    private val mutatedDuringSearch = HashSet<String>()
     private val titleCache = ConcurrentHashMap<String, String>()
     private val searchTitlesMutex = Mutex()
-    private val maxCachedTitles = 25_000
+    private val maxCachedTitles = 100_000
     private val launches by lazy { GameLaunches.open(context.applicationContext) }
     private val cards = CoverCardCache(::loadMedia) { uri, width -> decode(uri, width) }
-    private val scraped = com.goldenageretro.launcher.scrape.ScrapedMedia(context)
+    private val scraped = ScrapedMedia(context)
     private val edits = GameEdits(context)
 
     /** One complete media observation; inaccessible game folders never establish a negative cached result. */
@@ -113,11 +117,17 @@ internal class GameArt(private val context: Context) {
 
     /** Forgets [gameId]'s card and tells every card showing it to read it again (after a scrape). */
     @Synchronized
-    fun changed(gameId: String) {
+    fun changed(gameId: String, refreshSearch: Boolean = true) {
         cards.changed(gameId)
         titleCache.remove(gameId)
-        titleRevision++
-        revision++
+        if (searchTitlesActive) mutatedDuringSearch.add(gameId)
+        if (refreshSearch) searchRevision++
+    }
+
+    /** Publishes accumulated bulk-scrape title updates to search pools once a batch finishes or pauses. */
+    @Synchronized
+    fun refreshSearch() {
+        searchRevision++
     }
 
     /** Clears cached titles and folder listings after a scan publishes or library folders change. */
@@ -125,104 +135,131 @@ internal class GameArt(private val context: Context) {
     fun onLibraryChanged() {
         titleCache.clear()
         media.forget()
-        titleRevision++
-        revision++
+        mutatedDuringSearch.clear()
+        libraryRevision++
+        searchRevision++
     }
 
     /** Same title precedence as the card, without decoding pictures or listing media subfolders. */
     suspend fun searchTitles(ids: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
         searchTitlesMutex.withLock {
-            val before = synchronized(this@GameArt) { titleRevision }
-            val titles = HashMap<String, String>(ids.size)
-            val missing = ArrayList<String>()
-            for (id in ids) {
-                val cached = titleCache[id]
-                if (cached != null) {
-                    if (cached.isNotEmpty()) titles[id] = cached
-                } else {
-                    missing.add(id)
-                }
-            }
-            if (missing.isEmpty()) {
-                synchronized(this@GameArt) {
-                    check(before == titleRevision) { "Card titles changed while preparing search" }
-                }
-                return@withLock titles
-            }
-            val editedFolders = edits.editedFolderSet()
-            val scrapedFolders = scraped.scrapedFolderSet()
-            fun editTitle(id: String): String? =
-                if (GameEdits.folderName(id) in editedFolders) edits.readTitle(id) else null
-            fun scrapedTitle(id: String): String? =
-                if (com.goldenageretro.launcher.scrape.ScrapedMedia.folderName(id) in scrapedFolders) scraped.readTitle(id) else null
-
-            val sources = LinkedHashMap<String, LaunchSource.Ready>()
-            val cacheableUnbacked = HashSet<String>()
-            for (page in missing.chunked(48)) {
-                currentCoroutineContext().ensureActive()
-                val found = launches.sources(page.map(UUID::fromString))
-                for ((uuid, source) in found) {
-                    val key = uuid.toString()
-                    when (source) {
-                        is LaunchSource.Ready -> sources[key] = source
-                        LaunchSource.NotInLibrary -> cacheableUnbacked.add(key)
-                        else -> Unit // Transient/unavailable source: never negative-cache.
-                    }
-                }
-            }
-            val folders = sources.entries.groupBy { (_, source) ->
-                source.treeUri to source.documentId.substringBeforeLast('/', "")
-            }
-            val permits = Semaphore(8)
-            // Triple(id, resolvedTitle, cacheable)
-            val resolved = coroutineScope {
-                val folderJobs = folders.values.map { folder ->
-                    async(Dispatchers.IO) {
-                        permits.withPermit {
-                            buildList<Triple<String, String?, Boolean>>(folder.size) {
-                                for ((id, source) in folder) {
-                                    currentCoroutineContext().ensureActive()
-                                    val edited = editTitle(id)
-                                    if (edited != null) {
-                                        add(Triple(id, edited, true))
-                                        continue
-                                    }
-                                    val front = media.findTitle(source.treeUri.toUri(), source.documentId)
-                                    val title = front.title ?: scrapedTitle(id)
-                                    add(Triple(id, title, front.cacheable))
-                                }
-                            }
+            for (attempt in 0..1) {
+                val titles = HashMap<String, String>(ids.size)
+                val missing = ArrayList<String>()
+                val beforeLibrary = synchronized(this@GameArt) {
+                    searchTitlesActive = true
+                    mutatedDuringSearch.clear()
+                    for (id in ids) {
+                        val cached = titleCache[id]
+                        if (cached != null) {
+                            if (cached.isNotEmpty()) titles[id] = cached
+                        } else {
+                            missing.add(id)
                         }
                     }
+                    libraryRevision
                 }
-                val unbacked = missing.filter { it !in sources }
-                val unbackedJobs = unbacked.chunked(128).map { chunk ->
-                    async(Dispatchers.IO) {
-                        permits.withPermit {
-                            chunk.map { id ->
+                try {
+                    if (missing.isEmpty()) return@withLock titles
+                    val resolved = resolveMissingTitles(missing)
+                    val (recheckLibrary, mutated) = synchronized(this@GameArt) {
+                        val cacheValid = beforeLibrary == libraryRevision
+                        val changedIds = if (mutatedDuringSearch.isEmpty()) emptySet()
+                        else HashSet(mutatedDuringSearch)
+                        if (cacheValid && titleCache.size + resolved.size > maxCachedTitles) titleCache.clear()
+                        for ((id, resolvedTitle, cacheable) in resolved) {
+                            val canCache = cacheValid && cacheable && id !in changedIds
+                            if (resolvedTitle != null) {
+                                if (canCache) titleCache[id] = resolvedTitle
+                                if (id !in changedIds) titles[id] = resolvedTitle
+                            } else if (canCache) {
+                                titleCache[id] = NO_TITLE
+                            }
+                        }
+                        (!cacheValid) to changedIds
+                    }
+                    if (recheckLibrary && attempt == 0) continue
+                    if (mutated.isNotEmpty()) {
+                        val affected = ids.filter { it in mutated }
+                        for ((id, freshTitle, _) in resolveMissingTitles(affected)) {
+                            if (freshTitle != null) titles[id] = freshTitle else titles.remove(id)
+                        }
+                    }
+                    return@withLock titles
+                } finally {
+                    synchronized(this@GameArt) {
+                        searchTitlesActive = false
+                        mutatedDuringSearch.clear()
+                    }
+                }
+            }
+            emptyMap()
+        }
+    }
+
+    private suspend fun resolveMissingTitles(missing: List<String>): List<Triple<String, String?, Boolean>> {
+        val editedFolders = edits.editedFolderSet()
+        val scrapedFolders = scraped.scrapedFolderSet()
+        fun editTitle(id: String): String? =
+            if (GameEdits.folderName(id) in editedFolders) edits.readTitle(id) else null
+        fun scrapedTitle(id: String): String? =
+            if (ScrapedMedia.folderName(id) in scrapedFolders) {
+                scraped.readTitle(id)
+            } else null
+
+        val sources = LinkedHashMap<String, LaunchSource.Ready>()
+        val cacheableUnbacked = HashSet<String>()
+        for (page in missing.chunked(48)) {
+            currentCoroutineContext().ensureActive()
+            val found = launches.sources(page.map(UUID::fromString))
+            for ((uuid, source) in found) {
+                val key = uuid.toString()
+                when (source) {
+                    is LaunchSource.Ready -> sources[key] = source
+                    LaunchSource.NotInLibrary -> cacheableUnbacked.add(key)
+                    else -> Unit // Transient/unavailable source: never negative-cache.
+                }
+            }
+        }
+        val folders = sources.entries.groupBy { (_, source) ->
+            source.treeUri to source.documentId.substringBeforeLast('/', "")
+        }
+        val permits = Semaphore(8)
+        // Triple(id, resolvedTitle, cacheable)
+        return coroutineScope {
+            val folderJobs = folders.values.map { folder ->
+                async(Dispatchers.IO) {
+                    permits.withPermit {
+                        buildList<Triple<String, String?, Boolean>>(folder.size) {
+                            for ((id, source) in folder) {
                                 currentCoroutineContext().ensureActive()
                                 val edited = editTitle(id)
-                                val title = edited ?: scrapedTitle(id)
-                                Triple(id, title, edited != null || id in cacheableUnbacked)
+                                if (edited != null) {
+                                    add(Triple(id, edited, true))
+                                    continue
+                                }
+                                val front = media.findTitle(source.treeUri.toUri(), source.documentId)
+                                val title = front.title ?: scrapedTitle(id)
+                                add(Triple(id, title, front.cacheable))
                             }
                         }
                     }
                 }
-                (folderJobs + unbackedJobs).awaitAll().flatten()
             }
-            synchronized(this@GameArt) {
-                check(before == titleRevision) { "Card titles changed while preparing search" }
-                if (titleCache.size + resolved.size > maxCachedTitles) titleCache.clear()
-                for ((id, resolvedTitle, cacheable) in resolved) {
-                    if (resolvedTitle != null) {
-                        if (cacheable) titleCache[id] = resolvedTitle
-                        titles[id] = resolvedTitle
-                    } else if (cacheable) {
-                        titleCache[id] = NO_TITLE
+            val unbacked = missing.filter { it !in sources }
+            val unbackedJobs = unbacked.chunked(128).map { chunk ->
+                async(Dispatchers.IO) {
+                    permits.withPermit {
+                        chunk.map { id ->
+                            currentCoroutineContext().ensureActive()
+                            val edited = editTitle(id)
+                            val title = edited ?: scrapedTitle(id)
+                            Triple(id, title, edited != null || id in cacheableUnbacked)
+                        }
                     }
                 }
             }
-            titles
+            (folderJobs + unbackedJobs).awaitAll().flatten()
         }
     }
 

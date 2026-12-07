@@ -21,6 +21,8 @@ import com.goldenageretro.security.http.HttpsResult
 import com.goldenageretro.security.http.HttpsTarget
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.net.URLEncoder
 
 /** What one request for free box art came to. */
@@ -239,7 +242,8 @@ internal object FreeBoxArt {
 
     /** Asks for the kinds [gameId] lacks and keeps those found. Blocking; call it off the main thread. */
     suspend fun fetch(context: Context, gameId: String, platformId: String?, title: String?,
-        https: BoundedHttps = BoundedHttps(), run: Run? = null, onRequest: () -> Unit = {}): FreeArtOutcome {
+        https: BoundedHttps = BoundedHttps(), run: Run? = null, onRequest: () -> Unit = {},
+        art: GameArt = GameArt.shared(context)): FreeArtOutcome {
         // A Windows game with its Steam ID gets Steam's own pictures, no key (baseline 1145, INV-834).
         if (usesSteam(platformId)) {
             return SteamStoreArt.fetch(context, gameId, https, onRequest)
@@ -266,7 +270,7 @@ internal object FreeBoxArt {
         // The name a sure identification gives becomes the game's shown title where none was set (INV-683), art or not.
         GameIdentify.shownTitle(identified)?.let {
             media.saveIdentified(gameId, it)
-            GameArt.shared(context).changed(gameId)
+            withContext(Dispatchers.Main) { art.changed(gameId, refreshSearch = run == null) }
         }
         // The library's own picture names for this game's title and region come first (INV-653); then the release name
         // and its other releases (INV-652), then the file's name, as before.
@@ -360,7 +364,8 @@ internal object FreeArtBatch {
     internal var fetchGame:
         suspend (Context, LibraryGamePreview, BoundedHttps, FreeBoxArt.Run, () -> Unit) -> FreeArtOutcome =
         { context, game, https, run, requested ->
-            FreeBoxArt.fetch(context, game.gameId.toString(), game.platformId, game.title, https, run, requested)
+            FreeBoxArt.fetch(context, game.gameId.toString(), game.platformId, game.title, https, run, requested,
+                art = artFactory(context))
         }
 
     fun start(context: Context, games: List<com.goldenageretro.persistence.LibraryGamePreview>, label: String? = null): Boolean =
@@ -443,8 +448,10 @@ internal object FreeArtBatch {
         val failuresInARow = mutableMapOf<Mutex, Int>()
         // Two providers can work independently. Admit a title only after its provider's slot is available, so a paused
         // provider leaves later targets pending and contributes no extra intent or request to the checkpoint.
-        coroutineScope {
-            repeat(2) {
+        val anySaved = java.util.concurrent.atomic.AtomicBoolean(false)
+        try {
+            coroutineScope {
+                repeat(2) {
                 launch {
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -502,11 +509,21 @@ internal object FreeArtBatch {
                                     checkpoint.finish(item, disposition(outcome, requested.attempts), requested.attempts)
                                     publish(checkpoint.record)
                                 }
-                                if (outcome is FreeArtOutcome.Saved && outcome.kept > 0) art.changed(game.gameId.toString())
+                                if (outcome is FreeArtOutcome.Saved && outcome.kept > 0) {
+                                    anySaved.set(true)
+                                    withContext(Dispatchers.Main) {
+                                        art.changed(game.gameId.toString(), refreshSearch = false)
+                                    }
+                                }
                             } finally { allowance?.close() }
                         } finally { slot?.unlock() }
                     }
                 }
+            }
+        }
+        } finally {
+            if (anySaved.get()) {
+                withContext(NonCancellable + Dispatchers.Main) { art.refreshSearch() }
             }
         }
     }

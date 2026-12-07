@@ -45,6 +45,7 @@ internal object EmulatorNotes {
         "eightbitwonders.import" to R.string.note25_eightbit,
         "nesoid.path" to R.string.note25_nesoid,
         "eka2l1.file" to R.string.note25_eka,
+        "eka2l1-dualstick.file" to R.string.note25_eka,
     )
 
     @StringRes fun forRoute(routeId: String): Int? = NOTES[routeId]

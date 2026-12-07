@@ -17,47 +17,87 @@ import org.junit.Test
 class AdditionalStandaloneCoverageTest {
     @Test fun reviewedEditionsAreAvailableForTheirTestedPlatforms() {
         val expected = mapOf(
-            "c64" to setOf("com.explusalpha.C64Emu"),
-            "atari-lynx" to setOf("com.explusalpha.LynxEmu"),
-            "wonderswan" to setOf("com.explusalpha.SwanEmu"),
-            "pc-engine" to setOf("com.PceEmu"),
-            "colecovision" to setOf("com.fms.colem"),
-            "msx" to setOf("com.fms.fmsx"),
-            "zx-spectrum" to setOf("com.fms.speccy", "app.usp", "de.rainerhock.eightbitwonders"),
+            "c64" to setOf("com.explusalpha.C64Emu", "de.rainerhock.eightbitwonders", "com.omnidroid"),
+            "vic-20" to setOf("de.rainerhock.eightbitwonders"),
+            "commodore-pet" to setOf("de.rainerhock.eightbitwonders"),
+            "atari-lynx" to setOf("com.explusalpha.LynxEmu", "com.omnidroid"),
+            "atari-2600" to setOf("com.explusalpha.A2600Emu", "com.phobos.emulator", "com.omnidroid"),
+            "atari-5200" to setOf("com.omnidroid"),
+            "atari-7800" to setOf("com.omnidroid"),
+            "atari-8bit" to setOf("com.omnidroid"),
+            "atari-jaguar" to setOf("com.omnidroid"),
+            "wonderswan" to setOf("com.explusalpha.SwanEmu", "com.phobos.emulator", "com.omnidroid"),
+            "wonderswan-color" to setOf("com.explusalpha.SwanEmu", "com.phobos.emulator", "com.omnidroid"),
+            "pc-engine" to setOf("com.PceEmu", "com.phobos.emulator", "com.omnidroid"),
+            "pc-engine-cd" to setOf("com.PceEmu", "com.phobos.emulator", "com.omnidroid"),
+            "supergrafx" to setOf("com.PceEmu", "com.phobos.emulator"),
+            "colecovision" to setOf("com.fms.colem", "com.explusalpha.MsxEmu", "com.phobos.emulator",
+                "com.omnidroid"),
+            "msx" to setOf("com.fms.fmsx", "com.explusalpha.MsxEmu", "com.phobos.emulator", "com.omnidroid"),
+            "zx-spectrum" to setOf("com.fms.speccy", "app.usp", "de.rainerhock.eightbitwonders",
+                "com.phobos.emulator"),
             "nintendo-64" to setOf("io.github.gopher64.gopher64", "org.mupen64plusae.super64bit.free",
                 "com.phobos.emulator", "com.omnidroid"),
-            "arcade" to setOf("com.seleuco.mame4d2024", "com.seleuco.mame4droid"),
+            "nintendo-64dd" to setOf("com.joeysretro.joey64", "com.phobos.emulator"),
+            "arcade" to setOf("com.seleuco.mame4d2024", "com.seleuco.mame4droid", "com.omnidroid"),
             "nes" to setOf("com.fms.ines", "com.portableandroid.classicboyLite", "com.androidemu.nes",
                 "com.phobos.emulator", "com.omnidroid", "io.github.nixxou.zaxnes"),
-            "gameboy" to setOf("com.fms.vgb", "com.fastemulator.gbcfree", "it.dbtecno.pizzaboy"),
+            "famicom-disk" to setOf("com.explusalpha.NesEmu", "com.fms.ines", "com.phobos.emulator"),
+            "gameboy" to setOf("com.fms.vgb", "com.fastemulator.gbcfree", "it.dbtecno.pizzaboy",
+                "com.sky.SkyEmu", "com.phobos.emulator", "com.omnidroid"),
+            "gameboy-color" to setOf("com.fms.vgb", "com.fastemulator.gbcfree", "it.dbtecno.pizzaboy",
+                "com.sky.SkyEmu", "com.phobos.emulator", "com.omnidroid"),
             "gameboy-advance" to setOf("com.fastemulator.gbafree", "it.dbtecno.pizzaboygba", "com.sky.SkyEmu",
-                "com.phobos.emulator"),
-            "mega-drive" to setOf("com.phobos.emulator"),
-            "v-smile" to setOf("com.dsmile.emulator"),
+                "com.hydra.noods", "com.phobos.emulator", "com.omnidroid"),
+            "sg-1000" to setOf("com.explusalpha.MdEmu", "com.explusalpha.MsxEmu", "com.phobos.emulator",
+                "com.omnidroid"),
+            "master-system" to setOf("com.explusalpha.MdEmu", "com.phobos.emulator", "com.omnidroid",
+                "it.dbtecno.pizzaboyscbasic"),
+            "game-gear" to setOf("com.explusalpha.MdEmu", "com.phobos.emulator", "com.omnidroid",
+                "it.dbtecno.pizzaboyscbasic"),
+            "mega-drive" to setOf("com.explusalpha.MdEmu", "com.phobos.emulator", "com.omnidroid",
+                "it.dbtecno.pizzaboyscbasic"),
+            "sega-cd" to setOf("com.explusalpha.MdEmu", "com.phobos.emulator", "com.omnidroid"),
+            "sega-32x" to setOf("com.phobos.emulator", "com.omnidroid"),
+            "naomi" to setOf("com.flycast.emulator"),
+            "atomiswave" to setOf("com.flycast.emulator"),
+            "neo-geo-cd" to setOf("com.phobos.emulator"),
+            "neo-geo-pocket" to setOf("com.explusalpha.NgpEmu", "com.phobos.emulator", "com.omnidroid"),
+            "neo-geo-pocket-color" to setOf("com.explusalpha.NgpEmu", "com.phobos.emulator", "com.omnidroid"),
+            "3do" to setOf("com.omnidroid"),
+            "cd-i" to setOf("com.omnidroid"),
+            "apple-ii" to setOf("com.omnidroid"),
+            "dos" to setOf("com.omnidroid"),
+            "v-smile" to setOf("com.dsmile.emulator", "com.vsmileemu.android"),
             "xbox" to setOf("com.rfandango.haku_x"),
             "virtual-boy" to setOf("com.simongellis.vvb"),
             "arcadia-2001" to setOf("com.amigan.droidarcadia"),
-            "nintendo-3ds" to setOf("io.github.azaharplus.android", "com.panda3ds.pandroid", "com.antutu.ABenchMark"),
-            "nintendo-ds" to setOf("com.hydra.noods"),
+            "nintendo-3ds" to setOf("io.github.azaharplus.android", "com.panda3ds.pandroid",
+                "com.antutu.ABenchMark", "com.omnidroid"),
+            "nintendo-ds" to setOf("com.hydra.noods", "com.sky.SkyEmu", "com.omnidroid"),
             "atari-st" to setOf("com.RetroSoft.Hataroid"),
-            "saturn" to setOf("org.devmiyax.yabasanshioro2"),
+            "saturn" to setOf("org.devmiyax.yabasanshioro2", "com.omnidroid"),
             "tic-80" to setOf("com.nesbox.tic"),
-            "playstation-2" to setOf("xyz.aethersx2.android", "com.sbro.emucorex", "com.sbro.emucorex.v064"),
+            "playstation-2" to setOf("xyz.aethersx2.android", "com.sbro.emucorex", "com.sbro.emucorex.v064",
+                "com.omnidroid"),
             "super-nintendo" to setOf("com.emulator.box.aio", "com.explusalpha.Snes9x",
                 "com.phobos.emulator", "com.omnidroid"),
             "playstation" to setOf("com.emulator.box.aio", "com.nanodata.armsx", "com.phobos.emulator",
                 "com.omnidroid", "com.sbro.emucorer", "com.sbro.emucorer.parallel022"),
-            "psp" to setOf("com.phobos.emulator", "com.sbro.emucorea", "com.sbro.emucorea.parallel023"),
-            "playstation-3" to setOf("com.armsx3", "aenu.aps3e"),
+            "psp" to setOf("com.phobos.emulator", "com.omnidroid", "com.sbro.emucorea",
+                "com.sbro.emucorea.parallel023"),
+            "playstation-3" to setOf("com.armsx3", "aenu.aps3e", "com.omnidroid"),
             "xbox-360" to setOf("xendroid.compose", "emu.x360mobile.com", "xendroid.compose.fork"),
-            "switch" to setOf("dev.igawa6.edenduo"),
+            "switch" to setOf("dev.igawa6.edenduo", "com.omnidroid"),
             "sega-model-2" to setOf("io.github.keisho_emu.keisho"),
             "sega-model-3" to setOf("io.github.keisho_emu.keisho"),
-            "amiga" to setOf("atua.anddev.uae4arm"),
-            "flash" to setOf("rs.ruffle"),
+            "amiga" to setOf("atua.anddev.uae4arm", "com.blitterstudio.amiberry"),
+            "amiga-cd32" to setOf("com.blitterstudio.amiberry"),
+            "cdtv" to setOf("com.blitterstudio.amiberry"),
+            "flash" to setOf("rs.ruffle", "io.navivani.swiff", "com.issess.flashplayer"),
             "scummvm" to setOf("org.scummvm.scummvm"),
             "j2me" to setOf("ru.playsoftware.j2meloader", "ru.woesss.j2meloader"),
-            "symbian" to setOf("com.github.eka2l1"),
+            "symbian" to setOf("com.github.eka2l1", "com.github.eka2l1.dualstick"),
         )
         for ((platform, packages) in expected) {
             val actual = EmulatorRoutes.forSystem(platform).map { it.packageName }.toSet()
@@ -190,4 +230,54 @@ class AdditionalStandaloneCoverageTest {
         }
     }
 
+    @Test fun backupFallbacksAndMultiSystemDisambiguationKeepExactPublicContracts() {
+        val phobos = EmulatorRoutes.forSystem("master-system").single { it.packageName == "com.phobos.emulator" }
+        val phobosHandoff = phobos.handoff as Handoff.ExtraLink
+        assertEquals("system", phobosHandoff.systemExtra)
+        assertEquals("fds", phobosHandoff.systemNames["famicom-disk"])
+        assertEquals("n64dd", phobosHandoff.systemNames["nintendo-64dd"])
+
+        val omnidroid = EmulatorRoutes.forSystem("atari-7800").single { it.packageName == "com.omnidroid" }
+        val omnidroidHandoff = omnidroid.handoff as Handoff.ViewData
+        assertEquals("SYSTEM", omnidroidHandoff.systemExtra)
+        assertEquals("atari7800", omnidroidHandoff.systemNames["atari-7800"])
+        assertEquals("pce", omnidroidHandoff.systemNames["pc-engine"])
+        assertEquals("sms", omnidroidHandoff.systemNames["master-system"])
+        assertEquals("dos", omnidroidHandoff.systemNames["dos"])
+        assertEquals(omnidroid.systems, omnidroidHandoff.systemNames.keys)
+
+        val amiberry = EmulatorRoutes.forSystem("amiga").single { it.packageName == "com.blitterstudio.amiberry" }
+        assertEquals("amiberry.view", amiberry.id)
+        assertEquals("com.blitterstudio.amiberry.ui.MainActivity", amiberry.activity)
+        assertEquals(setOf("amiga", "amiga-cd32", "cdtv"), amiberry.systems)
+        assertEquals(FormatAnswer.Supported, amiberry.formats.answer("adf"))
+        assertEquals(FormatAnswer.Supported, amiberry.formats.answer("lha"))
+        assertEquals(FormatAnswer.Supported, amiberry.formats.answer("chd"))
+
+        val swiff = EmulatorRoutes.forSystem("flash").single { it.packageName == "io.navivani.swiff" }
+        assertEquals("swiff.view", swiff.id)
+        assertEquals("application/x-shockwave-flash", (swiff.handoff as Handoff.ViewData).mimeType)
+
+        val ekaDual = EmulatorRoutes.forSystem("symbian").single { it.packageName == "com.github.eka2l1.dualstick" }
+        assertEquals("eka2l1-dualstick.file", ekaDual.id)
+        assertEquals("com.github.eka2l1.emu.EmulatorActivity", ekaDual.activity)
+        assertEquals("json", (ekaDual.handoff as Handoff.ViewData).requiredExtension)
+        for (extension in listOf("sis", "sisx", "blz")) {
+            assertEquals(FormatAnswer.Unsupported, ekaDual.formats.answer(extension))
+        }
+
+        val vsmile = EmulatorRoutes.forSystem("v-smile").single { it.packageName == "com.vsmileemu.android" }
+        assertEquals("vsmileemu.view", vsmile.id)
+        assertEquals("com.vsmileemu.android.MainActivity", vsmile.activity)
+        assertEquals(FormatAnswer.Supported, vsmile.formats.answer("bin"))
+
+        val pizzaSc = EmulatorRoutes.forSystem("master-system")
+            .single { it.packageName == "it.dbtecno.pizzaboyscbasic" }
+        assertEquals("pizzaboy-sc-basic.uri", pizzaSc.id)
+        assertEquals("rom_uri", (pizzaSc.handoff as Handoff.ExtraLink).extra)
+
+        val swfPlayer = EmulatorRoutes.forSystem("flash").single { it.packageName == "com.issess.flashplayer" }
+        assertEquals("swf-player-free.view", swfPlayer.id)
+        assertEquals("com.issess.flashplayer.player.FlashPlayerActivity", swfPlayer.activity)
+    }
 }

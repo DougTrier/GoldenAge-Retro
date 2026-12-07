@@ -64,8 +64,8 @@ The table records the exact editions used to review public launch interfaces. Cu
 | X360 Mobile | `emu.x360mobile.com` | `0.6.6+1c45825e5.11658 (60611658)` | Thor Lab (same connector code in build 29): selected `.xex` handoff to `FrontendLaunchActivity` rendered on Thor (Android 13); signed-APK qualification separate. |
 | XenDroid+ | `xendroid.compose.fork` | `0.4.0 (183)` | Thor Lab (same connector code in build 29): selected `.xex` handoff rendered on Thor after Android All files access; signed-APK qualification separate. |
 | ARMSX1 | `com.nanodata.armsx` | `0.3.6 (92183350)` | Thor Lab (same connector code in build 29): selected PS1 `.chd` handoff booted after native BIOS setup on Thor; signed-APK qualification separate. |
-| Phobos | `com.phobos.emulator` | `2.4.0 (215711)` | Thor Lab (same connector code in build 29): NES and Mega Drive rendered and SNES/N64/GBA/PS1/PSP entered core via `ACTION_MAIN` + `uri` on Thor; signed-APK qualification separate. |
-| Omnidroid | `com.omnidroid` | `3.5.5 (3550)` | Thor Lab (same connector code in build 29): NES rendered and SNES/N64/PS1 entered `GameActivity` on Thor; signed-APK qualification separate. |
+| Phobos | `com.phobos.emulator` | `2.4.0 (215711)` | Thor Lab (build 29): NES and Mega Drive rendered and SNES/N64/GBA/PS1/PSP entered core via `ACTION_MAIN` + `uri`; expanded 29-system `system` disambiguation extras verified against upstream v2.4.0 source; full expanded runtime qualification pending. |
+| Omnidroid | `com.omnidroid` | `3.5.5 (3550)` | Thor Lab (build 29): NES rendered and SNES/N64/PS1 entered `GameActivity`; expanded 44-system `SYSTEM` disambiguation extras verified against upstream v3.5.5 `SystemDetector` source; full expanded runtime qualification pending. |
 | Keisho | `io.github.keisho_emu.keisho` | `0.9.63 (2)` | Build 29 lab (release tag v0.9.64): Sega Model 2 and Model 3 `.zip` handoffs rendered on Thor after Android All files access; signed-APK qualification separate. |
 | Eden Duo | `dev.igawa6.edenduo` | `1.4.1 (34419784)` | Thor Lab (same connector code in build 29): Switch `.nro` rendered across both Thor displays via `TECH_DISCOVERED`; `.nsp` needs imported keys; signed-APK qualification separate. |
 | EmuCoreA | `com.sbro.emucorea` | `0.2.3 (62)` | Thor Lab (same connector code in build 29): PSP selected-game handoff rendered on Thor; signed-APK qualification separate. |
@@ -77,6 +77,12 @@ The table records the exact editions used to review public launch interfaces. Cu
 | Ruffle Android | `rs.ruffle` | `0.261123 (2611232)` | Thor Lab (same connector code in build 29): Flash `.swf` handoff rendered on Thor; signed-APK qualification separate. |
 | Uae4arm | `atua.anddev.uae4arm` | `1.0.11.0 (10479)` | Thor Lab (same connector code in build 29): Amiga `.uae` configuration handoff booted Kickstart POST on Thor after Android All files access; signed-APK qualification separate. |
 | Zaxnes | `io.github.nixxou.zaxnes` | `0.6.1 (601)` | Thor Lab (same connector code in build 29): NES selected-game handoff rendered on Thor; signed-APK qualification separate. |
+| Amiberry | `com.blitterstudio.amiberry` | `8.3.0 (804384433)` | Thor Owner (side branch): `ACTION_VIEW` handoff entered `AmiberryActivity` and started Amiga audio/emulation engine; full Kickstart/gameplay qualification pending. |
+| Swiff | `io.navivani.swiff` | `1.5.0F (25)` | Thor Owner (side branch): `ACTION_VIEW` `.swf` (`application/x-shockwave-flash`) handoff opened `MainActivity` cleanly; interactive SWF gameplay qualification pending. |
+| EKA2L1 Dual Stick | `com.github.eka2l1.dualstick` | `0.1.6-dualstick (15)` | Public `EmulatorActivity` JSON launch-file interface verified against APK manifest (matches `com.github.eka2l1`); runtime Symbian firmware/profile qualification pending. |
+| VSmileEmu-Android | `com.vsmileemu.android` | `1.0.0 (1) / v0.2` | Public `MainActivity` `ACTION_VIEW` `.bin` interface verified against APK manifest; runtime V.Smile ROM/BIOS qualification pending. |
+| Pizza Boy SC Basic | `it.dbtecno.pizzaboyscbasic` | `1.2.19 (48)` | Public `MainActivity` `ACTION_VIEW` interface verified against Google Play APK manifest (matches Pizza Boy A/C Basic); runtime gameplay qualification pending. |
+| SWF Player Free | `com.issess.flashplayer` | `1.90 free (507)` | Public `FlashPlayerActivity` `ACTION_VIEW` (`application/x-shockwave-flash`) interface verified against Google Play APK manifest; runtime SWF gameplay qualification pending. |
 
 ## Verify your installed edition
 

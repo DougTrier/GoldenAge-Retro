@@ -576,7 +576,7 @@ internal fun LibraryBrowser(theme: Theme,
     var genreRefreshPending by remember { mutableStateOf(false) }
     var preparedGenreAuthority by remember { mutableStateOf<LibraryEffectiveGenreAuthority?>(null) }
     val genreRetryGuard = remember { GenreRetryGuard() }
-    val artRevision = art.revision
+    val artRevision = art.searchRevision
     val pools = remember {
         OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>(scope)
     }

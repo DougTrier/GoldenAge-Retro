@@ -232,6 +232,12 @@ SPDX-License-Identifier: Apache-2.0
         <package android:name="rs.ruffle" />
         <package android:name="atua.anddev.uae4arm" />
         <package android:name="io.github.nixxou.zaxnes" />
+        <package android:name="com.blitterstudio.amiberry" />
+        <package android:name="io.navivani.swiff" />
+        <package android:name="com.github.eka2l1.dualstick" />
+        <package android:name="com.vsmileemu.android" />
+        <package android:name="it.dbtecno.pizzaboyscbasic" />
+        <package android:name="com.issess.flashplayer" />
     </queries>
     <application
         android:allowBackup="false"

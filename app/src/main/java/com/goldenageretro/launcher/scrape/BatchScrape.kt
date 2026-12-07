@@ -257,8 +257,10 @@ internal object BatchScrape {
             gaps.lacksGenres(game.gameId, game.identityLinkRevision) && !asked.asked(game.gameId, game.identityLinkRevision)
         }
         val lock = Mutex()
+        val anySaved = java.util.concurrent.atomic.AtomicBoolean(false)
         var unreachableInARow = 0
-        coroutineScope { repeat(threads) {
+        try {
+            coroutineScope { repeat(threads) {
             launch {
                 var allowance: ScrapeRequestBudget.Ticket? = null
                 val scraper = scraperFactory(context, login, observed) {
@@ -281,15 +283,13 @@ internal object BatchScrape {
                         // A game admitted although it has art is here only for the genres it lacks (INV-777): its art
                         // and details are left as they are.
                         val genresOnly = art.hasPicture(id)
-                        val outcome = try {
-                            LibraryBackgroundWork.run {
-                                when (val found = scraper.lookup(game)) {
-                                    is ScrapeLookup.Found -> if (genresOnly) scraper.genresOnly(id, found)
-                                        else scraper.fetchBound(id, found, choice.kinds, choice.details)
-                                    is ScrapeLookup.Stopped -> found.outcome
-                                }
-                            }
-                        } catch (_: LibraryBackgroundBusyException) { ScrapeOutcome.BackgroundBusy }
+                        // Bulk scraping already bounds its own concurrency by account threads and request budget;
+                        // keep network fetches off LibraryBackgroundWork so interactive Search never waits behind them.
+                        val outcome = when (val found = scraper.lookup(game)) {
+                            is ScrapeLookup.Found -> if (genresOnly) scraper.genresOnly(id, found)
+                                else scraper.fetchBound(id, found, choice.kinds, choice.details)
+                            is ScrapeLookup.Stopped -> found.outcome
+                        }
                         // A genre-only answer with no genre Goldenage can keep is an answer, not a failure: it is
                         // remembered so the next run does not ask again (INV-781).
                         val genreAnswer = if (genresOnly) (outcome as? ScrapeOutcome.Saved)?.genres else null
@@ -315,7 +315,10 @@ internal object BatchScrape {
                         if (disposition == ScrapeRunDisposition.FAILED) ScrapeDiagnostics.failed(context, outcome, genresOnly, game.platformId)
                         checkpoint.finish(item, disposition, checkNotNull(allowance).attempts)
                         publish(checkpoint.record)
-                        if (outcome is ScrapeOutcome.Saved) withContext(Dispatchers.Main) { art.changed(id) }
+                        if (outcome is ScrapeOutcome.Saved) {
+                            anySaved.set(true)
+                            withContext(Dispatchers.Main) { art.changed(id, refreshSearch = false) }
+                        }
                         val stop = lock.withLock {
                             val unreachable = outcome is ScrapeOutcome.Failed &&
                                 outcome.result is ScraperResult.Unreachable
@@ -331,6 +334,11 @@ internal object BatchScrape {
                 }
             }
         } }
+        } finally {
+            if (anySaved.get()) {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { art.refreshSearch() }
+            }
+        }
         finish(if (checkpoint.pauseRequested) BatchState.STOPPED else BatchState.FINISHED)
     }
 

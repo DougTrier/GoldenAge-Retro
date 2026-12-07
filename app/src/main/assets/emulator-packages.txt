@@ -23,6 +23,7 @@ com.armsx2.nightly
 com.armsx3
 com.bachatas4.android
 com.bachatas4.android.github
+com.blitterstudio.amiberry
 com.cmodded.winlator
 com.dsemu.drastic
 com.dsmile.emulator
@@ -60,6 +61,7 @@ com.fms.speccy
 com.fms.speccy.deluxe
 com.fms.vgb
 com.github.eka2l1
+com.github.eka2l1.dualstick
 com.github.stenzek.duckstation
 com.hydra.noods
 com.issess.flashplayer
@@ -95,6 +97,7 @@ com.seleuco.mame4droid
 com.simongellis.vvb
 com.sky.SkyEmu
 com.virtualapplications.play
+com.vsmileemu.android
 com.winlator
 com.winlator.cmod
 com.winlator.vanilla
@@ -118,6 +121,7 @@ io.github.keisho_emu.keisho
 io.github.lime3ds.android
 io.github.mandarine3ds.mandarine
 io.github.nixxou.zaxnes
+io.navivani.swiff
 io.recompiled.redream
 io.wip.pico8
 it.dbtecno.pizzaboy

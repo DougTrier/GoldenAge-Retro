@@ -73,4 +73,18 @@ class EmulatorDataFilesTest {
         }
     }
 
+    @Test fun switchFirmwareNcaPacksAndKeysAreIgnoredWithoutHidingRealSwitchGames() {
+        val fw = "Roms/8th Gen/Switch keys and Firmware/Firmware/Firmware.19.0.1"
+        assertEquals(NonGameGroup.Bios, group("$fw/00b7c40c749108f42bdebad952179172.cnmt.nca"))
+        assertEquals(NonGameGroup.Bios, group("$fw/0216bd3304abdc931246551f9bfa2020.nca"))
+        assertEquals(NonGameGroup.Bios, group("switch/00b7c40c749108f42bdebad952179172.cnmt.nca"))
+        assertEquals(NonGameGroup.Bios,
+            group("switch/nand/system/Contents/registered/0216bd3304abdc931246551f9bfa2020.nca"))
+        assertEquals(NonGameGroup.Bios, group("Roms/8th Gen/Switch keys and Firmware/prod.keys"))
+        assertEquals(NonGameGroup.Bios, group("Roms/8th Gen/Switch keys and Firmware/title.keys"))
+        assertNull(group("switch/Super Mario Wonder.nsp"))
+        assertNull(group("switch/Zelda.xci"))
+        assertNull(group("switch/Homebrew.nro"))
+        assertNull(group("switch/0216bd3304abdc931246551f9bfa2020.nca"))
+    }
 }

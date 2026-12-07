@@ -27,6 +27,10 @@ internal object EmulatorDataFiles {
         listOf("conventional", "precompiled", "opengl", "shaders"),
     )
     private val SYSTEM_STATE = setOf("mcu.dat", "play_time.bin")
+    private val SWITCH_CNMT_NCA = Regex("""^[0-9a-f]{32}\.cnmt\.nca$""")
+    private val SWITCH_HEX_NCA = Regex("""^[0-9a-f]{32}\.nca$""")
+    private val FIRMWARE_WORD = Regex("""(?:^|[\s._-])firmware(?:$|[\s._-])""")
+    private val SWITCH_NAND_REGISTERED = listOf("registered", "contents")
 
     /**
      * Never hides a whole generic data/cache folder. Unrecognised or unsafe ancestor names leave the file
@@ -39,6 +43,12 @@ internal object EmulatorDataFiles {
         val path = folded.joinToString("/")
         if (SD_SAVE.matches(path) || NAND_SAVE.matches(path)) return NonGameGroup.Save
         val name = fileName.lowercase(Locale.ROOT)
+        if (SWITCH_CNMT_NCA.matches(name)) return NonGameGroup.Bios
+        if (SWITCH_HEX_NCA.matches(name) &&
+            (folded.any { FIRMWARE_WORD.containsMatchIn(it) } ||
+                folded.take(SWITCH_NAND_REGISTERED.size) == SWITCH_NAND_REGISTERED)) {
+            return NonGameGroup.Bios
+        }
         if (TITLE_CACHE.matches(name) && SHADER_FOLDERS.any { folded.take(it.size) == it }) {
             return NonGameGroup.Shader
         }

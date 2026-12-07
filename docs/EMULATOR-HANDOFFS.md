@@ -1,6 +1,7 @@
 # Standalone emulator handoff contracts
 
-These adapters ship in build 29. Catalog registration is distinct
+These adapters are registered in the current source branch (including build 29's adapters and additional fallback
+connectors added on `build31/backup-emulators`). Catalog registration is distinct
 from qualification of the final signed APK. No all-game, all-device or physical-controller pass is implied by this
 table. See [versioned results](EMULATOR-VERSIONS.md) and [release notes](releases/build29.md).
 
@@ -18,7 +19,7 @@ and emulator configuration are not bundled or rewritten.
 | ColEm | `com.fms.colem` | Read-granted document | Native firmware/setup. |
 | fMSX | `com.fms.fmsx` | Read-granted document | Native setup. |
 | Speccy | `com.fms.speccy` | Read-granted document | Native tape loading can take time. |
-| iNES, author edition | `com.fms.ines` | Read-granted document | Distinct from `com.fms.ines.free`. |
+| iNES, author edition | `com.fms.ines` | Read-granted document | Covers NES and Famicom Disk System; distinct from `com.fms.ines.free`. |
 | Nesoid, legacy | `com.androidemu.nes` | Raw local NES ROM path to public `EmulatorActivity` | Native storage access and any replacement confirmation. Recorded secondary-profile engine failure does not remove the public route; no gameplay pass is claimed. |
 | VGB, author edition | `com.fms.vgb` | Read-granted document | Native setup. |
 | Gopher64 | `io.github.gopher64.gopher64` | Read-granted document to `SlintActivity` | Tested APK requires Android 13+; native Exit before another game. |
@@ -27,7 +28,7 @@ and emulator configuration are not bundled or rewritten.
 | D.Smile | `com.dsmile.emulator` | Read-granted ROM to `ui.EmuActivity` | One-game homebrew handoff observed; different-game switching unqualified. |
 | hakuX | `com.rfandango.haku_x` | Read-granted image to `LauncherActivity` | Native firmware/storage setup; recorded version is 0.3.1. |
 | VVb | `com.simongellis.vvb` | Read-granted document; task replacement | Native setup. |
-| SkyEmu | `com.sky.SkyEmu` | Read-granted document; task replacement | GBA route; asset tag and APK version differ. |
+| SkyEmu | `com.sky.SkyEmu` | Read-granted document; task replacement | Covers GBA, GB, GBC and Nintendo DS; asset tag and APK version differ. |
 | DroidArcadia | `com.amigan.droidarcadia` | Read-granted document; task replacement | Arcadia 2001 route. |
 | +AzaharPlus+ | `io.github.azaharplus.android` | Read-granted document; task replacement | Native setup; game rendering remains emulator-owned. |
 | TIC-80 | `com.nesbox.tic` | Read-granted cartridge | Native Quit before another cartridge. |
@@ -35,7 +36,7 @@ and emulator configuration are not bundled or rewritten.
 | My OldBoy! Free | `com.fastemulator.gbcfree` | Raw local ROM path | Native storage permission; separate package from the paid edition. |
 | Pizza Boy A Basic | `it.dbtecno.pizzaboygba` | `rom_uri` extra and one-file read grant; task replacement | Native setup. |
 | Pizza Boy C Basic | `it.dbtecno.pizzaboy` | `rom_uri` extra and one-file read grant; task replacement | Native setup. |
-| NooDS | `com.hydra.noods` | Local `LaunchPath` extra to `FileBrowser` | Native storage access; exit the current game first. Native active switching also failed. |
+| NooDS | `com.hydra.noods` | Local `LaunchPath` extra to `FileBrowser` | Covers Nintendo DS and GBA; native storage access required; exit the current game first. Native active switching also failed. |
 | Hataroid | `com.RetroSoft.Hataroid` | Local `_argFloppyA` extra | Native firmware setup; quit before another disk. |
 | Yaba Sanshiro 2, free | `org.devmiyax.yabasanshioro2` | `org.uoyabause.android.FileNameUri` extra and read grant; task replacement | Native firmware/game setup; separate from Pro. |
 | AetherSX2 / NetherSX2 shared boot interface | `xyz.aethersx2.android` | Selected `bootPath`, read attachment and `resumeState=false` to `EmulationActivity`; task replacement | NetherSX2 v2.1-4248 passed integrated cold and cached same-game launches and native Exit return on Thor in build 26 after native BIOS/folder setup. Some editions require native initialization first; other shared-package versions do not inherit that result. |
@@ -49,7 +50,7 @@ and emulator configuration are not bundled or rewritten.
 | ScummVM | `org.scummvm.scummvm` | `ACTION_MAIN`, `scummvm:<configured-target-id>` to `SplashActivity` | Add the game in ScummVM first. Select a `.scummvm` or `.svm` text descriptor containing that exact target ID. GoldenAge does not guess IDs from game-data filenames or import arbitrary configuration. |
 | aPS3e, unpacked title | `aenu.aps3e` | `aenu.intent.action.APS3E`, local containing-title `game_dir`; task replacement | Native firmware and game-folder access first. Select `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN` inside the granted complete title. No private imported-library mapping is needed for this interface. ISO/PKG dispatch is not qualified by this route. |
 | Citra MMJ Storage Access Antutu | `com.antutu.ABenchMark` | Local `GamePath` String to public `org.citra.emu.ui.EmulationActivity` | Reviewed current signer and exact component required. Native folder setup and Exit Game before switching. The genuine benchmark is excluded; other editions are not automatically qualified. |
-| 8-Bit Wonders | `de.rainerhock.eightbitwonders` | Read-granted exported `.8bw` package to public `ImportFileActivity` | Native Run emulation confirmation. Raw ROMs are refused before dispatch; private EmulationActivity is never called. Different-game switching and final UI qualification are pending. |
+| 8-Bit Wonders | `de.rainerhock.eightbitwonders` | Read-granted exported `.8bw` package to public `ImportFileActivity` | Covers ZX Spectrum, C64, VIC-20 and Commodore PET; native Run emulation confirmation. Raw ROMs are refused before dispatch; private EmulationActivity is never called. |
 | J2ME Loader | `ru.playsoftware.j2meloader` | Original read-granted JAR to public `MainActivity`; an explicitly linked converted library selects `config.ConfigActivity` with content matching and `midletName` instead. Both replace the native task. | Native import/run first. Choose Start for an already installed JAR; no reinstall or shared-folder link is required for this ordinary path. Build 26 passed original-JAR and linked converted-folder launch/return checks on Thor (see [build 26 qualification](releases/build26.md#qualification) for profile scope). |
 | JL-Mod | `ru.woesss.j2meloader` | Same two reviewed Java interfaces in its own package; original Java activity namespace retained | The reviewed edition starts an unchanged imported JAR directly. Converted-library linking is optional; native Exit and Back return to the caller. Save and exit before switching. |
 | EKA2L1 | `com.github.eka2l1` | Read-granted exported JSON launch file to public `emu.EmulatorActivity`, `application/json`, exact read attachment | Install firmware and the game in EKA2L1, save its native game profile and export its launch file first. SIS/SISX/BLZ installers are refused. Integrated Thor one-game enrollment, launch and native return passed; final signed qualification remains separate. |
@@ -58,8 +59,8 @@ and emulator configuration are not bundled or rewritten.
 | X360 Mobile | `emu.x360mobile.com` | Read-granted document and clipData to `jp.xenia.emulator.FrontendLaunchActivity` | Uses `FrontendLaunchActivity` rather than `MainActivity`/`SplashActivity`. Supports `.xex`, `.iso` and `.zar`; gameplay and shader compilation remain emulator-owned. |
 | XenDroid+ | `xendroid.compose.fork` | Read-granted document and clipData to `xendroid.compose.EmulatorHostActivity`; task replacement | Requires Android All files access and native setup; supports `.xex`, `.iso` and `.zar`. |
 | ARMSX1 | `com.nanodata.armsx` | Read-granted document and clipData to `com.armsx2.MainActivity`; task replacement | Complete native PS1 BIOS setup first. Uses `MainActivity` (`EmulatorActivity` only filters `armsx://`). |
-| Phobos | `com.phobos.emulator` | `ACTION_MAIN` with `uri` SAF extra to `MainActivity`; task replacement | Explicit `ACTION_MAIN` matches Android 15/16 intent-filter checks. Covers NES, SNES, N64, GBA, Mega Drive, PlayStation and PSP; complete any per-system BIOS setup inside Phobos. |
-| Omnidroid | `com.omnidroid` | Read-granted document and clipData to `ExternalGameLauncherActivity`; task replacement | Covers NES, SNES, N64 and PlayStation; complete any per-system BIOS/core setup inside Omnidroid. |
+| Phobos | `com.phobos.emulator` | `ACTION_MAIN` with `uri` SAF extra and `system` disambiguation extra to `MainActivity`; task replacement | Explicit `ACTION_MAIN` matches Android 15/16 intent-filter checks. Covers 29 native Phobos/ares systems (NES/FDS, SNES, N64/64DD, GB/GBC/GBA, SG-1000/SMS/GG/Mega Drive/CD/32X, PC Engine/CD/SuperGrafx, Neo Geo CD/Pocket, WonderSwan, Pocket Challenge V2, Atari 2600, ColecoVision, MSX, ZX Spectrum, PS1, PSP); complete any per-system BIOS setup inside Phobos. |
+| Omnidroid | `com.omnidroid` | Read-granted document, clipData and `SYSTEM` disambiguation extra to `ExternalGameLauncherActivity`; task replacement | Covers 44 native Omnidroid systems (Nintendo, Sony, Sega, NEC, Atari, 3DO, CD-i, ColecoVision, C64, MSX, Apple II, DOS, Arcade); download cores and complete any per-system BIOS setup inside Omnidroid. |
 | Keisho | `io.github.keisho_emu.keisho` | `file://` URI to `KeishoActivity`; task replacement | Requires Android All files access and matching Sega Model 2 or Model 3 `.zip`/`.7z` ROM sets. |
 | Eden Duo | `dev.igawa6.edenduo` | `TECH_DISCOVERED` read-granted document and clipData to `EmulationActivity` | Dual-screen Switch fork. Encrypted `.nsp` titles require imported native keys; unencrypted `.nro` runs directly. Archives are unsupported. |
 | EmuCoreA | `com.sbro.emucorea` | Read-granted document and clipData to `MainActivity`; task replacement | PSP standalone route; supports `.iso`, `.cso`, `.chd`, `.pbp`, `.elf` and `.prx`. |
@@ -71,6 +72,12 @@ and emulator configuration are not bundled or rewritten.
 | Ruffle Android | `rs.ruffle` | Read-granted `.swf` (`application/x-shockwave-flash`) and clipData to `PlayerActivity`; task replacement | Plays Adobe Flash `.swf` files directly. |
 | Uae4arm | `atua.anddev.uae4arm` | `file://` URI for `.uae` configuration to `MainActivity`; task replacement | Requires Android All files access and a valid `.uae` configuration referencing Kickstart/floppy images. |
 | Zaxnes | `io.github.nixxou.zaxnes` | Read-granted document and clipData to `ZaxnesActivity` | Supports `.nes`, `.zip` and `.7z`; singleInstance activity; cold launch verified, active warm switching not hardware-tested. |
+| Amiberry | `com.blitterstudio.amiberry` | Read-granted document and clipData to `ui.MainActivity`; task replacement | Covers Amiga, Amiga CD32 and Commodore CDTV (`.adf`, `.lha`, `.hdf`, `.cue`, `.chd`, `.iso`, `.uae`, `.rp9`); complete native Kickstart ROM setup inside Amiberry. |
+| Swiff | `io.navivani.swiff` | Read-granted `.swf` (`application/x-shockwave-flash`) and clipData to `MainActivity`; task replacement | Flash fallback route; manifest-verified `ACTION_VIEW` `.swf` contract opened `MainActivity` on Thor; interactive SWF gameplay qualification pending. |
+| EKA2L1 Dual Stick | `com.github.eka2l1.dualstick` | Read-granted exported JSON launch file to public `emu.EmulatorActivity`, `application/json`, exact read attachment | Dual-stick Symbian/N-Gage fork using the same exported JSON launch-file contract as `com.github.eka2l1`. Install firmware and game and export its JSON profile inside the emulator first; `.sis`/`.sisx`/`.blz` installers are refused. |
+| VSmileEmu-Android | `com.vsmileemu.android` | Read-granted `.bin` and clipData to `MainActivity`; task replacement | V.Smile fallback route; manifest-verified public `ACTION_VIEW` interface for `.bin` cartridges; native BIOS/ROM gameplay verification pending. |
+| Pizza Boy SC Basic | `it.dbtecno.pizzaboyscbasic` | `rom_uri` extra and one-file read grant to `MainActivity`; task replacement | Covers Mega Drive, Master System and Game Gear; uses the same `rom_uri` interface as Pizza Boy A/C Basic; native setup required. |
+| SWF Player Free | `com.issess.flashplayer` | Read-granted `.swf` (`application/x-shockwave-flash`) and clipData to `player.FlashPlayerActivity`; task replacement | Flash fallback route; manifest-verified public `ACTION_VIEW` interface for `.swf`; gameplay verification pending. |
 
 Task replacement is used only for reviewed interfaces that require it. It does not force-stop the emulator process
 or change its settings. Save and exit through the emulator before switching when its current session cannot accept

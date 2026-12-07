@@ -45,7 +45,10 @@ internal sealed interface Handoff {
         /** A reviewed emulator needs a normal final filename instead of a storage document ID. */
         val namedDocument: Boolean = false,
         /** An explicit native package/container contract, not an arbitrary raw-ROM file interface. */
-        val requiredExtension: String? = null) : Handoff {
+        val requiredExtension: String? = null,
+        /** Optional extra carrying the selected platform for multi-system emulators with shared extensions. */
+        val systemExtra: String? = null,
+        val systemNames: Map<String, String> = emptyMap()) : Handoff {
         init {
             require(requiredExtension == null || Regex("[a-z0-9]{1,8}").matches(requiredExtension))
             require(!bare || path) { "a bare path is a path" }
@@ -68,7 +71,10 @@ internal sealed interface Handoff {
         /** Typed native parameters stay integers; a string with the same digits is a different IPC contract. */
         val integers: Map<String, Int> = emptyMap(),
         /** aPS3e accepts the complete unpacked title directory, bounded by the same selected source tree. */
-        val ps3Directory: Boolean = false) : Handoff {
+        val ps3Directory: Boolean = false,
+        /** Optional extra carrying the selected platform for multi-system emulators with shared extensions. */
+        val systemExtra: String? = null,
+        val systemNames: Map<String, String> = emptyMap()) : Handoff {
         init { require(!ps3Directory || path) { "a PS3 directory uses the emulator's native device path" } }
     }
 
@@ -304,7 +310,8 @@ internal object EmulatorRoutes {
     private val ARMSX2 = RouteFormats(
         setOf("iso", "chd", "cso", "zso", "gz", "bin", "mdf", "img", "nrg", "dump", "elf"), RouteFormats.ARCHIVES)
     private val REDREAM = RouteFormats(setOf("gdi", "bin", "cue", "chd", "cdi"))
-    private val FLYCAST = RouteFormats(setOf("chd", "gdi", "cdi", "cue"))
+    // Archives stay unknown on Flycast so Dreamcast keeps INV-396 while NAOMI/Atomiswave zips stay offered.
+    private val FLYCAST = RouteFormats(setOf("chd", "gdi", "cdi", "cue", "lst", "dat", "bin"))
     private val DOLPHIN = RouteFormats(
         // .m3u: Dolphin's boot code reads a multi-disc playlist; launched by Dolphin 2606a on the Thor (INV-792).
         setOf("gcm", "tgc", "bin", "iso", "ciso", "gcz", "wbfs", "wia", "rvz", "nfs", "wad", "dol", "elf", "json", "dff", "m3u"),
@@ -328,7 +335,8 @@ internal object EmulatorRoutes {
             formats = REDREAM),
         // Current Flycast accepts a read-granted document. Replacing its activity task avoids resuming the old game;
         // this does not stop the native process or rewrite its configuration.
-        EmulatorRoute("flycast.view", "com.flycast.emulator", "com.flycast.emulator.MainActivity", setOf("dreamcast"),
+        EmulatorRoute("flycast.view", "com.flycast.emulator", "com.flycast.emulator.MainActivity",
+            setOf("dreamcast", "naomi", "atomiswave"),
             Handoff.ViewData(clearTask = true, clipData = true), formats = FLYCAST),
         EmulatorRoute("dolphin.autostart", "org.dolphinemu.dolphinemu", "org.dolphinemu.dolphinemu.ui.main.TvMainActivity",
             setOf("gamecube", "wii"), Handoff.ExtraLink(Intent.ACTION_MAIN, "AutoStartFile", Intent.CATEGORY_LEANBACK_LAUNCHER, path = true),
@@ -599,7 +607,9 @@ internal object EmulatorRoutes {
     fun intent(route: EmulatorRoute, treeUri: String, documentId: String, document: Uri, corePath: String? = null,
         storeId: String? = null, gameCode: String? = null, retroArchDocument: Boolean = false,
         nativeTarget: String? = null, namedDocument: Uri? = null,
-        convertedJava: ConvertedJavaGames.Target? = null, nativeGameName: String? = null): Intent? {
+        convertedJava: ConvertedJavaGames.Target? = null, nativeGameName: String? = null,
+        system: String? = null): Intent? {
+        if (system != null && system !in route.systems) return null
         val base = Intent().setClassName(route.packageName, route.activity)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val requiredExtension = (route.handoff as? Handoff.ViewData)?.requiredExtension
@@ -611,7 +621,11 @@ internal object EmulatorRoutes {
             is Handoff.ViewData -> if (handoff.path) {
                 val file = devicePath(treeUri.toUri(), documentId) ?: return null
                 val value = if (handoff.bare) file.toUri() else Uri.fromFile(java.io.File(file))
-                base.setAction(handoff.action).setData(value)
+                base.setAction(handoff.action).setData(value).apply {
+                    handoff.systemExtra?.let { extra ->
+                        system?.let { putExtra(extra, handoff.systemNames[it] ?: it) }
+                    }
+                }
             } else {
                 val directory = handoff.titleDirectory && RouteFormats.extension(documentId) in setOf("rpx", "elf")
                 val selected = when {
@@ -625,6 +639,9 @@ internal object EmulatorRoutes {
                 val mime = if (directory) DocumentsContract.Document.MIME_TYPE_DIR else handoff.mimeType
                 base.setAction(handoff.action).setDataAndType(selected, mime).apply {
                     if (handoff.clipData) clipData = ClipData.newRawUri("", selected)
+                    handoff.systemExtra?.let { extra ->
+                        system?.let { putExtra(extra, handoff.systemNames[it] ?: it) }
+                    }
                 }
             }
             is Handoff.ExtraLink -> {
@@ -640,6 +657,9 @@ internal object EmulatorRoutes {
                     handoff.gameCodeExtra?.let { extra -> gameCode?.let { putExtra(extra, it) } }
                     handoff.booleans.forEach { (key, value) -> putExtra(key, value) }
                     handoff.integers.forEach { (key, value) -> putExtra(key, value) }
+                    handoff.systemExtra?.let { extra ->
+                        system?.let { putExtra(extra, handoff.systemNames[it] ?: it) }
+                    }
                     if (!handoff.path) clipData = ClipData.newRawUri("", document)
                 }
             }

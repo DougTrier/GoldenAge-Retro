@@ -597,15 +597,17 @@ internal class GameLauncher(
         val namedDocument = if ((route.handoff as? Handoff.ViewData)?.namedDocument == true) {
             NamedGameDocuments.wrap(context.packageName, document)
         } else null
-        val intent = EmulatorRoutes.intent(route, handTree, handDocument, document, inspected.corePath, storeId, gameCode,
-            retroArchDocument = RetroArchVersion.playDocumentLaunch(version), nativeTarget = nativeTarget,
-            namedDocument = namedDocument, convertedJava = convertedJava, nativeGameName = ready.title)
+        val intent = EmulatorRoutes.intent(route, handTree, handDocument, document, inspected.corePath, storeId,
+            gameCode, retroArchDocument = RetroArchVersion.playDocumentLaunch(version), nativeTarget = nativeTarget,
+            namedDocument = namedDocument, convertedJava = convertedJava, nativeGameName = ready.title,
+            system = system)
             ?: return stop(LaunchOutcome.Refused(
                 when {
                     (route.handoff as? Handoff.ViewData)?.titleDirectory == true ->
                         LaunchOutcome.Reason.NeedsTitleFolder
                     (route.handoff as? Handoff.ExtraLink)?.ps3Directory == true -> LaunchOutcome.Reason.NeedsPs3Folder
-                    route.id == "eka2l1.file" -> LaunchOutcome.Reason.NeedsSymbianLaunchFile
+                    route.id in setOf("eka2l1.file", "eka2l1-dualstick.file") ->
+                        LaunchOutcome.Reason.NeedsSymbianLaunchFile
                     (route.handoff as? Handoff.ViewData)?.requiredExtension == "jar" ->
                         LaunchOutcome.Reason.NeedsJavaJar
                     (route.handoff as? Handoff.ViewData)?.requiredExtension == "8bw" ->
@@ -925,14 +927,16 @@ internal class GameLauncher(
                 (if (handoff.clipData) listOf("read-attachment") else emptyList()) +
                 (if (handoff.titleDirectory) listOf("wii-u-title-directory") else emptyList()) +
                 (if (handoff.namedDocument) listOf("named-document/v1") else emptyList()) +
-                (handoff.requiredExtension?.let { listOf("native-package-extension/v1", it) } ?: emptyList())
+                (handoff.requiredExtension?.let { listOf("native-package-extension/v1", it) } ?: emptyList()) +
+                (handoff.systemExtra?.let { listOf("system-extra/v1", it) } ?: emptyList())
             // "clear-task" is appended only for a route that clears its task, so every earlier route's is unchanged.
             is Handoff.ExtraLink -> listOf("extra", handoff.action, handoff.extra, handoff.category ?: "",
                 handoff.path.toString()) + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) } +
                 (if (handoff.clearTask) listOf("clear-task") else emptyList()) +
                 (if (handoff.integers.isEmpty()) emptyList() else listOf("integer-extras") +
                     handoff.integers.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }) +
-                (if (handoff.ps3Directory) listOf("ps3-title-directory") else emptyList())
+                (if (handoff.ps3Directory) listOf("ps3-title-directory") else emptyList()) +
+                (handoff.systemExtra?.let { listOf("system-extra/v1", it) } ?: emptyList())
             is Handoff.StoreId -> listOf("store", handoff.action, handoff.idExtra, handoff.asInt.toString(),
                 handoff.sourceExtra ?: "") + handoff.sources.toSortedMap().flatMap { listOf(it.key, it.value) } +
                 handoff.alsoIn + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }
@@ -943,7 +947,7 @@ internal class GameLauncher(
             is Handoff.RetroArchCore -> listOf("retroarch/core-presence/v2", handoff.core, core?.path ?: return null,
                 core.sha256)
         }
-        if (fields.size > 64 || fields.any { it.length > 512 }) return null
+        if (fields.size > 128 || fields.any { it.length > 512 }) return null
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { output ->
             output.writeInt(fields.size)

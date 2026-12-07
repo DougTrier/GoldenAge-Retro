@@ -357,4 +357,45 @@ class StandaloneHandoffTest {
             }
         }
     }
+
+    @Test fun multiSystemDisambiguationAndNewFallbackRoutesFollowExactContracts() {
+        val phobos = EmulatorRoutes.ALL.single { it.id == "phobos.uri" }
+        val phobosFds = requireNotNull(EmulatorRoutes.intent(phobos, tree, "primary:Roms/Game.fds", game,
+            system = "famicom-disk"))
+        assertEquals("fds", phobosFds.getStringExtra("system"))
+        assertNull("unknown system is refused before building intent",
+            EmulatorRoutes.intent(phobos, tree, "primary:Roms/Game.fds", game, system = "virtual-boy"))
+
+        val omnidroid = EmulatorRoutes.ALL.single { it.id == "omnidroid.view" }
+        val omni7800 = requireNotNull(EmulatorRoutes.intent(omnidroid, tree, "primary:Roms/Game.a78", game,
+            system = "atari-7800"))
+        assertEquals("atari7800", omni7800.getStringExtra("SYSTEM"))
+        assertNull("unregistered system is refused before building intent",
+            EmulatorRoutes.intent(omnidroid, tree, "primary:Roms/Game.a78", game, system = "virtual-boy"))
+
+        val ekaDual = EmulatorRoutes.ALL.single { it.id == "eka2l1-dualstick.file" }
+        val ekaIntent = requireNotNull(EmulatorRoutes.intent(ekaDual, tree, "primary:Roms/Game.json", game))
+        assertEquals("application/json", ekaIntent.type)
+        assertNull(EmulatorRoutes.intent(ekaDual, tree, "primary:Roms/Game.sis", game))
+
+        for ((id, doc, mime) in listOf(
+            Triple("amiberry.view", "primary:Roms/Game.adf", "application/octet-stream"),
+            Triple("swiff.view", "primary:Roms/Game.swf", "application/x-shockwave-flash"),
+            Triple("vsmileemu.view", "primary:Roms/Game.bin", "application/octet-stream"),
+            Triple("swf-player-free.view", "primary:Roms/Game.swf", "application/x-shockwave-flash"),
+        )) {
+            val route = EmulatorRoutes.ALL.single { it.id == id }
+            val intent = requireNotNull(EmulatorRoutes.intent(route, tree, doc, game))
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(mime, intent.type)
+            assertTrue(id, intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            assertFalse(id, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+        }
+
+        val pizzaSc = EmulatorRoutes.ALL.single { it.id == "pizzaboy-sc-basic.uri" }
+        val pizzaIntent = requireNotNull(EmulatorRoutes.intent(pizzaSc, tree, "primary:Roms/Game.sms", game))
+        assertEquals(game.toString(), pizzaIntent.getStringExtra("rom_uri"))
+        assertTrue(pizzaIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertFalse(pizzaIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+    }
 }

@@ -38,7 +38,8 @@ internal object NonGameFiles {
      *  invalidates previous list-derived classification on rescan. */
     /** 5: CloneCD companions (INV-807). 6: reserved pending names are not published games (INV-101, baseline1201). */
     /** 7: emulator save metadata, structured 3DS state and title shader caches are non-game files. */
-    const val LIST_VERSION: Int = 7
+    /** 8: Switch .cnmt.nca metadata, firmware .nca packs and prod/title key files are non-game files. */
+    const val LIST_VERSION: Int = 8
 
     /** Android's own pending leaf syntax; unrelated dotted or similarly named files are unchanged. */
     private val PENDING_NAME = Regex("(?i)^\\.pending-[0-9]+-[^/]+$")
@@ -90,6 +91,7 @@ internal object NonGameFiles {
         "syscard2.pce", "syscard3.pce", "disksys.rom", "5200.rom", "7800 bios (u).rom", "lynxboot.img", "bios_cd_u.bin",
         "bios_cd_e.bin", "bios_cd_j.bin", "saturn_bios.bin", "sega_101.bin", "mpr-17933.bin", "neogeo.zip", "kick34005.a500",
         "kick40068.a1200", "panafz10.bin", "bios.min", "sl_bios.bin", "scpu_bios.bin",
+        "prod.keys", "title.keys",
     )
 
     /** macOS writes `._name` companions beside every copied file on FAT/exFAT cards; `._Game.sfc` is not a game. */
