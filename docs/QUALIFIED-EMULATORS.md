@@ -1,10 +1,10 @@
 # Qualified Android emulators
 
-Reviewed December 6, 2026. This is the consolidated list of **96 standalone emulator editions** with successful Android selected-game handoff tests and corresponding connectors included in GoldenAge Retro build 29 source. RetroArch and the native-library workflows are listed separately below.
+Reviewed December 7, 2026. This is the consolidated list of **98 standalone emulator editions** with successful Android selected-game handoff tests and corresponding connectors included in GoldenAge Retro build 31 source. RetroArch and the native-library workflows are listed separately below.
 
 Tests used GoldenAge’s own UI or a private ordinary Android test caller to exercise the emulator’s public handoff and return interface. The matching connectors are included in the release catalog. Qualification covers the named editions, platforms and stated workflows; it does not imply that every edition was retested through the final signed APK. Save and exit through the emulator before switching games when required. Rendering, performance, game compatibility and internal emulator failures belong to the emulator.
 
-[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Build 29 source notes](releases/build29.md)
+[Set up an emulator](EMULATORS.md) · [All reviewed connector statuses](EMULATOR-CONNECTORS.md) · [Edition and version details](EMULATOR-VERSIONS.md) · [Build 31 source notes](releases/build31.md)
 
 ## Nintendo
 
@@ -58,6 +58,7 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | Dreamcast | Flycast | v2.7-1-g44e4c7b50 | — |
 | Dreamcast | redream | 1.2.12 (212) | Return verified through Home and resuming GoldenAge. |
 | Mega Drive / Genesis | MD.emu | 1.5.85 | — |
+| Mega Drive / Genesis, Master System, Game Gear | Pizza Boy SC Basic | 1.2.19 (48) | Verified on Retroid Pocket Flip 2 (2026-12-07): read-only SAF `rom_uri` handoff booted a selected Genesis ROM directly and returned cleanly. |
 | Saturn | Saturn.emu | 1.5.85 | — |
 | Saturn | Yaba Sanshiro 2 | 1.13.0 | — |
 | Saturn | Yaba Sanshiro Z Pro | 3.1.3-PRO (3008) | — |
@@ -108,6 +109,7 @@ Tests used GoldenAge’s own UI or a private ordinary Android test caller to exe
 | --- | --- | --- | --- |
 | 8-bit systems (selected-file handler) | 8-Bit Wonders | 0.8.11 | Reviewed exported selected-file handler; no claim for every bundled system. |
 | Adobe Flash | Ruffle Android | 0.261123 (2611232) | Plays `.swf` files directly. |
+| Adobe Flash | SWF Player Free | 1.90 free (507) | Verified on Retroid Pocket Flip 2 (2026-12-07): read-only SAF `ACTION_VIEW` handoff rendered a selected `.swf` directly in Ruffle and returned cleanly. |
 | Amiga | Uae4arm | 1.0.11.0 (10479) | Allow Android All files access; requires a `.uae` configuration file. |
 | Arcade | MAME4droid (Current) | 1.41.2 / MAME0.289 | Add the installed file handler; use a matching ROM set and exit before switching. |
 | Arcade | MAME4droid 0.139u1 | 1.16.8-arm64 (60) | Use a matching ROM set and native Exit before launching another game. |

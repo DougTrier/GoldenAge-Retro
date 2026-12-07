@@ -17,6 +17,7 @@ This source update expands standalone backup emulator coverage across canonical 
 
 ## Qualification
 
+- **Signed release identity:** Built from commit `dc7ed10d04c120bbe015e04ada5292eca0d7321d`; signed APK `GoldenAge-Retro-1.33.2.0-build31.apk` (`17,836,511` bytes, 16 KiB zipaligned, SHA-256 `0a4c65afe000b291a140658b789c96bc30bece92beb872b56bea900c2210cb37`, production certificate `c4905224c0b72a50115e230cec2761b593f6f0bc06c1358535fda2918d3a3570`).
 - **Host verification & adversarial audit:** All module JVM unit test suites (`:core:persistence:testDebugUnitTest`, `:app:testDebugUnitTest`), Android Lint (`lintDebug` with `warningsAsErrors = true`), release build (`lintVitalRelease`), all 9 repository verification gates (`verify_source`, `check_secrets`, `check_build_docs`, `check_personal_info`, `check_manifest_surface`, `check_package_surface`, `check_style`, `check_sbom`, and `check_help_resources`), and an independent adversarial sanity audit (all 11 findings fixed and regression-tested) passed.
 - **Hardware verification (Retroid Pocket Flip 2 · Android 13):**
   - **118 / 118** instrumented tests passed on Flip 2 (`StandaloneHandoffTest`, `EmulatorRoutesTest`, `EmulatorNotes1125Test`, `GameLauncherTest`, `Build13SearchStorageTest`, `BatchScrapeLowSpaceTest`, `InstalledEmulators1123Test`, `EmulatorAvailabilityTest`, `EmulatorEligibility784Test`, `GameEditsDevice1073Test`, `ShownTitleDevice1072Test`).

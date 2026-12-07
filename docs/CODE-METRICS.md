@@ -1,13 +1,13 @@
 # Code Metrics
 
-Updated: 2026-12-06 (Version 1.33.1.0 · build 30; product source `87a8f7c721ad905ca47871e24ec0c78851a03004`)
+Updated: 2026-12-07 (Version 1.33.2.0 · build 31; product source `dc7ed10d04c120bbe015e04ada5292eca0d7321d`)
 
-**Application source: 216,138 lines.**
+**Application source: 216,303 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 207,737 | 96.11% |
-| XML | 6,197 | 2.87% |
+| Kotlin | 207,896 | 96.11% |
+| XML | 6,203 | 2.87% |
 | JavaScript | 1,586 | 0.73% |
 | CSS | 533 | 0.25% |
 | HTML | 85 | 0.04% |
@@ -16,12 +16,12 @@ Physical lines, including comments and blanks, in first-party production source 
 
 ## Structure and scale
 
-Deterministic structural counts generated from first-party reviewed source for build 30. Not a behaviour, quality, compatibility or release-readiness certificate.
+Deterministic structural counts generated from first-party reviewed source for build 31. Not a behaviour, quality, compatibility or release-readiness certificate.
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,442 files, 216,138 lines | First-party `main`/`debug`/`release` |
-| Source | Test source | 1,683 files, 327,090 lines | JVM 463, Android 1,220 |
+| Source | Production source | 1,442 files, 216,303 lines | First-party `main`/`debug`/`release` |
+| Source | Test source | 1,683 files, 327,239 lines | JVM 463, Android 1,220 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped |
 | Source | Test-to-production ratio | 1.51x | Same app-source boundary |
 | Kotlin | Named declarations | 3,617 classes, 1,619 objects, 488 interfaces | Anonymous objects excluded |
@@ -31,11 +31,11 @@ Deterministic structural counts generated from first-party reviewed source for b
 | Persistence | Room database | version 74 | `StoreDatabase`; 149 `@Entity`, 1 `@Dao` |
 | Persistence | Registered migrations | 73 | Distinct in `DatabaseGenerations` |
 | Invariants | Canonical invariants | 911 total | 877 active, 34 retired |
-| Tests | Declared test methods | 12,856 total | JVM 3,655, Android 7,526, private host gate suite 1,675 |
+| Tests | Declared test methods | 12,861 total | JVM 3,659, Android 7,527, private host gate suite 1,675 |
 | Tests | Security & attack subsets | 862 security, 35 attack/abuse | Overlap with declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared |
 | Platform | Platform table | 138 entries | Recognition revision 9, distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |
-| Platform | Emulator coverage | 96 qualified / 116 cataloged | Across 134 reviewed inventory packages ([qualified](QUALIFIED-EMULATORS.md), [catalog](EMULATOR-CONNECTORS.md)) |
+| Platform | Emulator coverage | 98 qualified / 122 cataloged | Across 136 reviewed inventory packages ([qualified](QUALIFIED-EMULATORS.md), [catalog](EMULATOR-CONNECTORS.md)) |
 | Integration | Media roles | 9 kinds | `MediaKind` enum |
 | Integration | Manifest permissions | 15 | Unique production permissions (`config/manifest-surface.json`) |
 | Integration | Third-party runtime dependencies | 99 identities, 31 groups, 8 native | CycloneDX SBOM (`config/sbom-release-runtime.json`) [2] |

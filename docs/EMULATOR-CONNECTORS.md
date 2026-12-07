@@ -1,8 +1,8 @@
 # Emulator connector and compatibility status
 
-Reviewed December 6, 2026 against GoldenAge Retro **1.33.0.0 · build 29** source. This review accounts for **134 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
+Reviewed December 7, 2026 against GoldenAge Retro **1.33.2.0 · build 31** source. This review accounts for **136 Android package entries** in the test inventory. Gaming platforms, RetroArch cores and multiple versions of the same package are separate from this count.
 
-The full release catalog includes connectors for **116 distinct Android app packages**, including RetroArch variants and GameNative. **101** of those packages are in the 134-entry review inventory; **33 inventory entries** have no built-in selected-game connector. The additional **15 included packages** outside this inventory are listed below.
+The full release catalog includes connectors for **122 distinct Android app packages**, including RetroArch variants and GameNative. **103** of those packages are in the 136-entry review inventory; **33 inventory entries** have no built-in selected-game connector. The additional **19 included packages** outside this inventory are listed below.
 
 A connector is the included code that hands the selected game to an emulator. Android must still expose the required public activity, and the emulator may require native folder, firmware, game or permission setup. A connector’s presence alone is not a successful launch test.
 
@@ -10,13 +10,13 @@ A connector is the included code that hands the selected game to an emulator. An
 
 | Recorded scope | Packages |
 | --- | --- |
-| Successful Android handoff/return tests with matching connectors in the release catalog | 96 |
+| Successful Android handoff/return tests with matching connectors in the release catalog | 98 |
 | RetroArch variants, handled separately from the standalone count | 2 |
 | Connectors present with unresolved exact-edition setup, availability or startup conditions | 3 |
 | No built-in selected-game connector in this release | 33 |
-| **Total reviewed inventory** | **134** |
+| **Total reviewed inventory** | **136** |
 
-The [96 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in build 29 source. The [build 29 notes](releases/build29.md) and [build 29 release qualification](releases/build29.md#qualification) distinguish source lab checks from published-APK verification.
+The [98 qualified standalone editions](QUALIFIED-EMULATORS.md) are grouped by platform with versions and setup notes. Their tests used GoldenAge or an ordinary Android test caller; the matching connectors are included in build 31 source. The [build 31 notes](releases/build31.md) and [build 31 release qualification](releases/build31.md#qualification) distinguish source lab checks from published-APK verification.
 
 ## Other included connectors
 
@@ -101,10 +101,14 @@ These 33 entries are not offered as automatic built-in selected-game handoffs in
 
 ## Additional included connectors
 
-These 15 package interfaces are included in build 29 source but are outside the completed 134-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
+These 19 package interfaces are included in build 31 source (including 4 manifest-verified GitHub fallback connectors added in build 31) but are outside the completed 136-entry review inventory. Their presence is recorded explicitly; this section does not claim a successful runtime qualification for them. The installed edition must still pass Android activity and format availability checks.
 
 | Edition | Platform | Connector in release |
 | --- | --- | --- |
+| Amiberry | Amiga / CD32 | Yes |
+| Swiff | Adobe Flash | Yes |
+| EKA2L1-DualStick | Symbian / N-Gage | Yes |
+| VSmileEmu-Android | V.Smile | Yes |
 | Dolphin Ishiiruka Dark | GameCube / Wii | Yes |
 | Dolphin MMJ | GameCube / Wii | Yes |
 | Dolphin MMJR2, org.mm.jr edition | GameCube / Wii | Yes |

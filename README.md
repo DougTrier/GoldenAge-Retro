@@ -6,13 +6,13 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. The work follows 900+ documented engineering invariants and includes engineering reviews, automated release gates and live testing on physical devices. Doug directs the product and release decisions.
 
-**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.1.0.md) · [Get help](SUPPORT.md)
+**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.2.0.md) · [Get help](SUPPORT.md)
 
 ## Install
 
-**Published download: Version 1.33.1.0 · build 30** · Android 11 or later (API 30+) · Signed APK, 17.8 MB
+**Published download: Version 1.33.2.0 · build 31** · Android 11 or later (API 30+) · Signed APK, 17.8 MB
 
-**Current source: Version 1.33.2.0 · build 31.** The [build notes](docs/releases/build31.md) expand standalone backup emulator coverage across canonical platforms (`2+` standalone routes: `25 → 47`; `1+` standalone route: `54 → 72`), add 6 new standalone connectors (`Amiberry`, `Swiff`, `EKA2L1-DualStick`, `VSmileEmu-Android`, `Pizza Boy SC Basic`, `SWF Player Free`) plus multi-system disambiguation for `Phobos` (29 systems) and `Omnidroid` (44 systems), filter Switch firmware `.nca` and key files out of the game library, and keep Search and Play live and responsive during bulk art scraping. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md).
+**Current source: Version 1.33.2.0 · build 31.** The [build notes](docs/releases/build31.md) expand standalone backup emulator coverage across canonical platforms (`2+` standalone routes: `25 → 47`; `1+` standalone route: `54 → 72`), add 6 new standalone connectors (`Amiberry`, `Swiff`, `EKA2L1-DualStick`, `VSmileEmu-Android`, `Pizza Boy SC Basic`, `SWF Player Free`) plus multi-system disambiguation for `Phobos` (29 systems) and `Omnidroid` (44 systems), filter Switch firmware `.nca` and key files out of the game library, and keep Search and Play live and responsive during bulk art scraping. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -25,17 +25,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.1.0 (build 30), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.2.0 (build 31), the signed APK has this SHA-256.
 
 ```text
-2d532ada373886d8d71241a35de04a85d0975a8e0bab6d300e9832113a751978
+0a4c65afe000b291a140658b789c96bc30bece92beb872b56bea900c2210cb37
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.1.0-build30.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.1.0-build30.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.1.0-build30.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.2.0-build31.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.2.0-build31.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.2.0-build31.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -69,7 +69,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 30 APK was verified in-place on **AYN Thor · Android 13** (7,341 games across Internal + microSD), **Retroid Pocket 5** (3,840 games on 1.5 TB microSD), and **Retroid Pocket Flip 2** (2,546 games), plus in-place installs across Retroid Pocket Duo and Anbernic RG556. Production signature, 16 KiB alignment, APK checksum, Project Warp Speed cold/hot scans (1.31–6.80 s cold; 0.54–0.69 s hot over 100% standard SAF), Project Warp Search (`"Football"` genre search), and full-screen `◀` / `▶` asset navigation were verified live. See the [exact qualification scope](docs/releases/build30.md#qualification). The emulator list retains earlier verified results; inherited editions were not all retested on this APK.
+The signed build 31 APK passed production signature, 16 KiB alignment, source provenance, and checksum verification, building on the full **Retroid Pocket Flip 2 · Android 13** hardware test pass (`118 / 118` instrumented tests, live read-only SAF launches & clean returns for `Pizza Boy SC Basic 1.2.19` and `SWF Player Free 1.90`, and live concurrent Search + Play during active bulk box art scraping across 2,543 games). See the [exact qualification scope](docs/releases/build31.md#qualification). Earlier Build 30 Project Warp Speed/Search device checks and qualified emulator results are retained; inherited editions were not all retested on this APK.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -97,6 +97,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.1.0%2B30/GoldenAge-Retro-1.33.1.0-build30.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.1.0%2B30/GoldenAge-Retro-1.33.1.0-build30.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.1.0%2B30
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.2.0%2B31/GoldenAge-Retro-1.33.2.0-build31.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.2.0%2B31/GoldenAge-Retro-1.33.2.0-build31.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.2.0%2B31
