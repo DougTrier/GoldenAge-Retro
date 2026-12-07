@@ -6,13 +6,13 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. The work follows 900+ documented engineering invariants and includes engineering reviews, automated release gates and live testing on physical devices. Doug directs the product and release decisions.
 
-**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.0.0.md) · [Get help](SUPPORT.md)
+**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.1.0.md) · [Get help](SUPPORT.md)
 
 ## Install
 
-**Published download: Version 1.33.0.0 · build 29** · Android 11 or later (API 30+) · Signed APK, 18.3 MB
+**Published download: Version 1.33.1.0 · build 30** · Android 11 or later (API 30+) · Signed APK, 17.8 MB
 
-**Current source: Version 1.33.1.0 · build 30.** The [build notes](docs/releases/build30.md) introduce Project Warp Speed: dynamic per-platform partitioned SQLite WAL scanning over standard Android SAF, automatic partition discovery for newly added platform folders, dedicated single-platform rescanning from the Library sidebar long-press menu, and non-blocking background cartridge header verification. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries).
+**Current source: Version 1.33.1.0 · build 30.** The [build notes](docs/releases/build30.md) cover Project Warp Speed (dynamic per-platform partitioned SQLite WAL scanning over standard Android SAF with parallel multi-root walking, smart asset/media pruning, and single-platform rescanning), Project Warp Search (bulk set-based genre queries, verified RAM search cache, and lightweight title-only alias loading), and full-screen `◀` / `▶` game media asset navigation. Browse the [96 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (116 cataloged packages across 134 reviewed inventory entries).
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -25,17 +25,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.0.0 (build 29), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.1.0 (build 30), the signed APK has this SHA-256.
 
 ```text
-6467e5a7f6a190c30ac717c3d4da623b8344157c68c7eb067d0005674609706a
+2d532ada373886d8d71241a35de04a85d0975a8e0bab6d300e9832113a751978
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.0.0-build29.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.0.0-build29.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.0.0-build29.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.1.0-build30.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.1.0-build30.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.1.0-build30.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -69,7 +69,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 29 APK was verified on **AYN Thor · Android 13**. About and the installed APK checksum matched the release. A normal rescan removed metadata/save/cache cards while preserving source files, checked saves and hidden-game choices; injected controller navigation responded afterward. See the [exact qualification scope](docs/releases/build29.md#qualification). The emulator list retains earlier verified results; inherited editions were not all retested on this APK.
+The signed build 30 APK was verified in-place on **AYN Thor · Android 13** (7,341 games across Internal + microSD), **Retroid Pocket 5** (3,840 games on 1.5 TB microSD), and **Retroid Pocket Flip 2** (2,546 games), plus in-place installs across Retroid Pocket Duo and Anbernic RG556. Production signature, 16 KiB alignment, APK checksum, Project Warp Speed cold/hot scans (1.31–6.80 s cold; 0.54–0.69 s hot over 100% standard SAF), Project Warp Search (`"Football"` genre search), and full-screen `◀` / `▶` asset navigation were verified live. See the [exact qualification scope](docs/releases/build30.md#qualification). The emulator list retains earlier verified results; inherited editions were not all retested on this APK.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -97,6 +97,6 @@ For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B29/GoldenAge-Retro-1.33.0.0-build29.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.0.0%2B29/GoldenAge-Retro-1.33.0.0-build29.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.0.0%2B29
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.1.0%2B30/GoldenAge-Retro-1.33.1.0-build30.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.1.0%2B30/GoldenAge-Retro-1.33.1.0-build30.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.1.0%2B30

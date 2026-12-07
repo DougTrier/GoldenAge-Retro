@@ -41,11 +41,11 @@ def check(root: Path) -> list[str]:
     about = read("app/src/main/java/com/goldenageretro/launcher/AboutCard1235.kt")
     if "R.string.about1235_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE" not in about:
         errors.append("About must use both generated version fields")
-    release = read("docs/releases/v1.33.0.0.md")
     published = re.search(r'^\*\*Published download: Version ([\d.]+) · build (\d+)\*\*', readme, re.M)
     if not published:
         return errors + ["README.md: missing explicit published download version"]
     pv, pb = published[1], published[2]
+    release = read(f"docs/releases/v{pv}.md")
     if f"**Published download: Version {pv} · build {pb}**" not in features:
         errors.append("feature guide and README published versions disagree")
     if not release.startswith(f"# GoldenAge Retro {pv} · build {pb}"):

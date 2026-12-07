@@ -8,9 +8,9 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.0.0 · build 29**. The [release notes](docs/releases/v1.33.0.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.1.0 · build 30**. The [release notes](docs/releases/v1.33.1.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.1.0 · build 30.** See the [build notes](docs/releases/build30.md) for Project Warp Speed (dynamic per-platform partitioned SQLite WAL scanning over standard SAF, automatic new-platform partition discovery, dedicated single-platform rescan from the sidebar popup, and background cartridge header verification). The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.1.0 · build 30.** See the [build notes](docs/releases/build30.md) for Project Warp Speed (dynamic per-platform partitioned SQLite WAL scanning over standard SAF with parallel multi-root walking, smart asset/media pruning, automatic new-platform discovery, and single-platform rescan from the sidebar popup), Project Warp Search (bulk set-based genre queries, verified RAM search cache, and lightweight title-only alias loading), and full-screen `◀` / `▶` game media asset navigation. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups 96 tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
@@ -67,7 +67,7 @@ them. Compatible emulators handle gameplay.
   already covers it.
 - **Automatic platform grouping.** Organize recognized games by system while keeping regional variants, editions
   and multi-disc relationships identifiable.
-- **Incremental rescans.** Reuse unchanged work and process new, changed or incomplete entries.
+- **Partitioned incremental rescans and single-platform rescan.** Reuse unchanged platform partitions automatically on full rescans, discover newly added platform folders dynamically, prune unpacked PS3/PSP/Wii U Loadiine asset trees and scraped media folders, and long-press any platform in the Library sidebar to run **Rescan this platform** without scanning the rest of the library.
 - **Visible scan progress.** Show files and folders checked, the current folder and useful completion information.
 - **Stop and continue.** Keep completed scan work and resume from the saved queue, or explicitly start a fresh scan.
 - **Scan while using the launcher.** Continue browsing or playing while a user-started scan works in the background.
@@ -129,9 +129,7 @@ Playable choices use the installed emulator and its supported launch route.
   or genre remains Unknown. Football includes both American football and association football. Use **American
   Football** or **Soccer** for a narrower search. Typed search, voice search and Random Game use the same
   effective genre data.
-- **Local search index.** The Library keeps a reusable index on the device. Where bundled genre evidence is used
-  to classify a ROM, GoldenAge checks the relevant file before relying on that classification. Bulk actions use
-  the identities behind the previewed result set.
+- **Local search index and verified RAM cache.** The Library keeps a reusable index on the device (up to 50,000 games) alongside an Admission-verified in-memory search cache and lightweight title-only display-name loading. Where bundled genre evidence is used to classify a ROM, GoldenAge checks the relevant file before relying on that classification. Bulk actions use the identities behind the previewed result set.
 - **Universal navigation search.** Find platforms, settings, pages and help as well as games.
 - **Push-to-talk voice search.** Use Android's speech recognizer, including on-device recognition when available.
 - **Natural commands.** Use phrases such as "find racing games," "open Settings" or "play" followed by a title.
@@ -159,7 +157,7 @@ Playable choices use the installed emulator and its supported launch route.
 - **Favorites and genres.** Change personal organization directly from the game view.
 - **Hand-edited details.** Set a title, description and cover using your own local picture.
 - **Personal edits take precedence.** Preserve chosen fields when rescanning or looking up new metadata.
-- **Additional media.** View available logos, fan art, screenshots, cartridge/disc images and video previews.
+- **Additional media and full-screen asset browsing.** View available logos, fan art, 3D boxes, screenshots, cartridge/disc images, video previews and manuals, and step directly between all available assets in full screen with on-screen `◀` / `▶` arrows, D-pad Left/Right or L1/R1 without leaving full screen.
 - **Manual access.** Open an available game manual from the game's information.
 - **Portable edits.** Carry hand-edited titles, descriptions and covers with the game-related data in a backup.
 - **Launch reports.** Review the file, emulator version, format and BIOS checks, the handoff, and the recorded return

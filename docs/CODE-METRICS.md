@@ -1,14 +1,14 @@
 # Code Metrics
 
-Updated: 2026-12-06 (Version 1.33.0.0 · build 29; product source `d7a67d547a7041d93d75193f831508c5ddb9d2c7`)
+Updated: 2026-12-06 (Version 1.33.1.0 · build 30; product source `87a8f7c721ad905ca47871e24ec0c78851a03004`)
 
-**Application source: 211,829 lines.**
+**Application source: 216,138 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 203,444 | 96.04% |
-| XML | 6,181 | 2.92% |
-| JavaScript | 1,586 | 0.75% |
+| Kotlin | 207,737 | 96.11% |
+| XML | 6,197 | 2.87% |
+| JavaScript | 1,586 | 0.73% |
 | CSS | 533 | 0.25% |
 | HTML | 85 | 0.04% |
 
@@ -16,22 +16,22 @@ Physical lines, including comments and blanks, in first-party production source 
 
 ## Structure and scale
 
-Deterministic structural counts generated from first-party reviewed source for build 29. Not a behaviour, quality, compatibility or release-readiness certificate.
+Deterministic structural counts generated from first-party reviewed source for build 30. Not a behaviour, quality, compatibility or release-readiness certificate.
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,438 files, 211,829 lines | First-party `main`/`debug`/`release` |
-| Source | Test source | 1,680 files, 326,564 lines | JVM 462, Android 1,218 |
+| Source | Production source | 1,442 files, 216,138 lines | First-party `main`/`debug`/`release` |
+| Source | Test source | 1,683 files, 327,090 lines | JVM 463, Android 1,220 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped |
-| Source | Test-to-production ratio | 1.54x | Same app-source boundary |
-| Kotlin | Named declarations | 3,576 classes, 1,615 objects, 484 interfaces | Anonymous objects excluded |
-| Kotlin | Composable functions | 652 | Function declarations |
+| Source | Test-to-production ratio | 1.51x | Same app-source boundary |
+| Kotlin | Named declarations | 3,617 classes, 1,619 objects, 488 interfaces | Anonymous objects excluded |
+| Kotlin | Composable functions | 653 | Function declarations |
 | Modules | Gradle modules | 11 total | 8 first-party, 1 upstream, 2 diagnostic |
 | Modules | Android-kind modules | 5 | Production Android modules |
-| Persistence | Room database | version 73 | `StoreDatabase`; 146 `@Entity`, 1 `@Dao` |
-| Persistence | Registered migrations | 72 | Distinct in `DatabaseGenerations` |
+| Persistence | Room database | version 74 | `StoreDatabase`; 149 `@Entity`, 1 `@Dao` |
+| Persistence | Registered migrations | 73 | Distinct in `DatabaseGenerations` |
 | Invariants | Canonical invariants | 911 total | 877 active, 34 retired |
-| Tests | Declared test methods | 12,841 total | JVM 3,654, Android 7,512, private host gate suite 1,675 |
+| Tests | Declared test methods | 12,856 total | JVM 3,655, Android 7,526, private host gate suite 1,675 |
 | Tests | Security & attack subsets | 862 security, 35 attack/abuse | Overlap with declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared |
 | Platform | Platform table | 138 entries | Recognition revision 9, distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |
