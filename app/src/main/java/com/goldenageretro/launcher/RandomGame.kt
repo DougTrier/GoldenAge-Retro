@@ -729,7 +729,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     LaunchedEffect(off, state.exclusions) { state.machine?.clearExhaustedSelection() }
     val drums = remember { Reel.entries.associateWith { Drum() } }
     val launcher = remember { GameLauncher.open(context) }
-    val art = remember { GameArt(app) }
+    val art = remember(app) { GameArt.shared(app) }
     var sounds by remember { mutableStateOf<SlotSounds?>(null) }
     DisposableEffect(Unit) {
         val making = scope.launch {

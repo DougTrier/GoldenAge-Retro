@@ -798,8 +798,12 @@ internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> 
             }
         } else null
         if (window != null && installed != null) window.callback = installed
+        if (press != null && activity != null) activity.modalPressDialogCount++
         press?.host = view
         onDispose {
+            if (press != null && activity != null) {
+                activity.modalPressDialogCount = (activity.modalPressDialogCount - 1).coerceAtLeast(0)
+            }
             if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
             if (window != null && installed != null && window.callback === installed) window.callback = previous
             if (press?.host === view) press.host = null

@@ -124,9 +124,71 @@ object LibraryEffectiveGenreSearchInput {
     suspend fun readUnified(context: Context, scope: LibraryBrowseScope, filter: LibraryPlatformFilter? = null,
         collection: LibraryCollectionSelector? = null, includeOffline: Boolean = true): UnifiedReady? {
         val strict: suspend () -> UnifiedReady? = { readValidatedUnified(context, scope, filter, collection, includeOffline) }
-        return if (scope == LibraryBrowseScope.LIBRARY_VISIBLE && filter == null && collection == null && !includeOffline)
-            LibraryIndexedSearch.read(context, strict)
-        else strict()
+        if (includeOffline || collection != null) return strict()
+        if (scope == LibraryBrowseScope.LIBRARY_VISIBLE && filter == null) {
+            return LibraryIndexedSearch.read(context, strict)
+        }
+        val derivesFromVisible = scope == LibraryBrowseScope.LIBRARY_VISIBLE ||
+            scope == LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE ||
+            scope == LibraryBrowseScope.LIBRARY_UNAVAILABLE ||
+            scope == LibraryBrowseScope.LIBRARY_UNRESOLVED
+        if (!derivesFromVisible) return strict()
+        val selection = try {
+            LibraryPages.selection(filter)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val visible = LibraryIndexedSearch.read(context) {
+            readValidatedUnified(context, LibraryBrowseScope.LIBRARY_VISIBLE, includeOffline = false)
+        } ?: return strict()
+        return filterVisible(visible, scope, selection)
+    }
+
+    /** Exact in-memory projection of a visible sub-scope or filter from the verified visible index. */
+    private fun filterVisible(
+        visible: UnifiedReady,
+        scope: LibraryBrowseScope,
+        selection: UnifiedLibrarySelection,
+    ): UnifiedReady {
+        val unifiedScope = LibraryPages.scope(scope)
+        val filtered = visible.games.filter { game ->
+            val inScope = when (scope) {
+                LibraryBrowseScope.LIBRARY_VISIBLE -> true
+                LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE -> game.favorite == true
+                LibraryBrowseScope.LIBRARY_UNAVAILABLE -> game.hasCurrentLocalSource && game.unavailable
+                LibraryBrowseScope.LIBRARY_UNRESOLVED -> game.hasCurrentLocalSource && game.platformId == null
+                else -> false
+            }
+            val inSelection = when (selection) {
+                UnifiedLibrarySelection.All -> true
+                is UnifiedLibrarySelection.RetroPlatform -> game.hasCurrentLocalSource &&
+                    game.platformId == selection.platformId
+                UnifiedLibrarySelection.UnresolvedLocal -> game.hasCurrentLocalSource && game.platformId == null
+                is UnifiedLibrarySelection.ProviderKind -> selection.kind in game.providerKinds
+            }
+            inScope && inSelection
+        }
+        val unavailable = filtered.count { it.hasCurrentLocalSource && it.unavailable }.toLong()
+        val unresolvedLocal = filtered.count { it.hasCurrentLocalSource && it.platformId == null }.toLong()
+        val summary = UnifiedLibrarySummary(
+            visible.summary.stamp,
+            selection,
+            unifiedScope,
+            UnifiedLibraryTotals(filtered.size.toLong(), unavailable, unresolvedLocal),
+        )
+        val keptIds = filtered.mapTo(HashSet(filtered.size)) { it.gameId }
+        val genres = Collections.unmodifiableMap(visible.genres.filterKeys { it in keptIds })
+        val resolutions = Collections.unmodifiableMap(visible.resolutions.filterKeys { it in keptIds })
+        return UnifiedReady(
+            summary,
+            Collections.unmodifiableList(filtered),
+            genres,
+            visible.authority,
+            resolutions,
+            offlineEvaluated = false,
+            evaluatedQuery = null,
+            displayedTitles = visible.displayedTitles,
+        )
     }
 
     /** Also used as the reference reader for device tests of the derived index. */

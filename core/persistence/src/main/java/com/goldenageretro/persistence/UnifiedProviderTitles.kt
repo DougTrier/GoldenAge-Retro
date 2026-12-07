@@ -25,10 +25,11 @@ object UnifiedProviderTitles {
     const val MOST = 25_000
 
     suspend fun read(context: Context): List<UnifiedProviderTitle> {
-        val catalog = UnifiedLibraryCatalog.open(context)
-        try {
-            val seen = LinkedHashMap<UUID, UnifiedProviderTitle>()
-            for (kind in LibraryPages.PROVIDER_ROWS) {
+        val seen = LinkedHashMap<UUID, UnifiedProviderTitle>()
+        for (kind in LibraryPages.PROVIDER_ROWS) {
+            if (seen.size >= MOST) break
+            val catalog = UnifiedLibraryCatalog.open(context)
+            try {
                 var view = catalog.first(UnifiedLibraryScope.LIBRARY_VISIBLE, UnifiedLibrarySelection.ProviderKind(kind))
                 while (seen.size < MOST) {
                     val page = view as? UnifiedLibraryView.Page ?: break
@@ -38,11 +39,11 @@ object UnifiedProviderTitles {
                     }
                     view = catalog.next(page.nextToken ?: break)
                 }
+            } finally {
+                catalog.close()
             }
-            return seen.values.take(MOST)
-        } finally {
-            catalog.close()
         }
+        return seen.values.take(MOST)
     }
 
     /** Offered when it has a provider, no local platform, a title to match and is not hidden. */

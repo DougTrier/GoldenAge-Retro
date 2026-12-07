@@ -227,12 +227,16 @@ internal class GameArt(private val context: Context) {
                         if (stamp != null) {
                             diskCacheMutex.withLock {
                                 flushPendingDiskMutationsLocked()
-                                val stillValid = synchronized(this@GameArt) {
-                                    beforeLibrary == libraryRevision && !pendingDiskClear
+                                val persistNow = synchronized(this@GameArt) {
+                                    if (beforeLibrary == libraryRevision && !pendingDiskClear) {
+                                        toPersist.filterKeys { it !in mutatedDuringSearch }
+                                    } else {
+                                        null
+                                    }
                                 }
-                                if (stillValid) {
+                                if (!persistNow.isNullOrEmpty()) {
                                     diskStamp = stamp
-                                    diskTitleCache.putAll(stamp, toPersist)
+                                    diskTitleCache.putAll(stamp, persistNow)
                                 }
                             }
                         }

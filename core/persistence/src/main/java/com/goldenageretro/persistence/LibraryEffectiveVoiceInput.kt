@@ -47,13 +47,14 @@ object LibraryEffectiveVoiceInput {
      * One paging session reads the stamp, the out-of-view games and every SOURCE_ALL page; the platform inventory is
      * its own single-use session (a platforms read closes its session), exactly as the legacy voice reader takes it.
      */
-    suspend fun read(context: Context): LibraryEffectiveVoiceRead {
+    suspend fun read(context: Context, includeOffline: Boolean = true): LibraryEffectiveVoiceRead {
         currentCoroutineContext().ensureActive()
         return try {
             val catalog = LibraryBrowseCatalog.open(context)
             try {
                 val inventory = LibraryBrowseCatalog.open(context)
-                try { read(catalog, inventory, LibraryShelf.open(context)) } finally { inventory.close() }
+                try { read(catalog, inventory, LibraryShelf.open(context), includeOffline = includeOffline) }
+                finally { inventory.close() }
             } finally { catalog.close() }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -69,8 +70,13 @@ object LibraryEffectiveVoiceInput {
      * change stamp; all three must be sessions of the same store. [boundary] is a test observation only: it runs after
      * each page and before the final checks, grants nothing and replaces no check.
      */
-    internal suspend fun read(catalog: LibraryBrowseCatalog, inventory: LibraryBrowseCatalog, shelf: LibraryShelf,
-        boundary: suspend (SearchReadBoundary) -> Unit = {}): LibraryEffectiveVoiceRead {
+    internal suspend fun read(
+        catalog: LibraryBrowseCatalog,
+        inventory: LibraryBrowseCatalog,
+        shelf: LibraryShelf,
+        boundary: suspend (SearchReadBoundary) -> Unit = {},
+        includeOffline: Boolean = true,
+    ): LibraryEffectiveVoiceRead {
         val before = catalog.effectiveGenreStamp() ?: return refused(LibraryPlatformRefusal.UNAVAILABLE)
         val scope = (shelf.changeStamp() as? LibraryChangeRead.Current)?.stamp
             ?: return refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_UNAVAILABLE)
@@ -94,7 +100,9 @@ object LibraryEffectiveVoiceInput {
             val shown = page.games.filter { it.gameId.toString() !in removed }
             for (start in shown.indices step EffectiveGenreSearch.MAX_GAMES) {
                 val part = shown.subList(start, minOf(shown.size, start + EffectiveGenreSearch.MAX_GAMES))
-                if (!project(catalog, before, part, games, resolutions)) return refused(LibraryPlatformRefusal.UNAVAILABLE)
+                if (!project(catalog, before, part, games, resolutions, includeOffline)) {
+                    return refused(LibraryPlatformRefusal.UNAVAILABLE)
+                }
             }
             boundary(SearchReadBoundary.Page)
             view = catalog.next(page.nextToken ?: break)
@@ -120,10 +128,11 @@ object LibraryEffectiveVoiceInput {
      */
     private suspend fun project(catalog: LibraryBrowseCatalog, stamp: EffectiveGenreStamp,
         part: List<LibraryGamePreview>, games: MutableList<SearchGame>,
-        resolutions: MutableMap<UUID, GenreProvenance.Resolution>): Boolean {
+        resolutions: MutableMap<UUID, GenreProvenance.Resolution>, includeOffline: Boolean): Boolean {
         val ids = part.map { it.gameId }
         if (ids.toSet().size != ids.size || ids.any { it in resolutions }) return false
-        val batch = catalog.effectiveGenres(stamp, part.map { it.effectiveGenreLookup() })
+        val lookups = part.map { it.effectiveGenreLookup(includeOffline = includeOffline) }
+        val batch = catalog.effectiveGenres(stamp, lookups)
         if (batch !is EffectiveGenreBatch.Ready || batch.resolutions.keys != ids.toSet()) return false
         for (game in part) {
             val resolution = batch.resolutions.getValue(game.gameId)

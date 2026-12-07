@@ -666,20 +666,39 @@ internal fun VoiceScreen(
             if (!owns()) return@LaunchedEffect
             // Matching a readable library is a separate charged operation, on the same thread as before. A full budget is
             // the truthful Unavailable outcome, never an empty result; an unreadable or absent library keeps its own.
-            // Production matches exactly the effective input it read (455); the wiring hook keeps the legacy search.
-            val matched: VoiceOutcome = if (read is SearchLibraryRead.Ready) {
+            // Production matches exactly the effective input it read (455); title queries skip offline ROM hashing,
+            // while spoken genre queries upgrade to an offline-inclusive read before matching (Baseline 455 / INV-776).
+            var effective = data?.effective
+            var effectiveGames = read
+            if (library == null && effectiveGames is SearchLibraryRead.Ready &&
+                EffectiveVoiceSearch.needsOfflineGenres(heard, effective)) {
+                val full = try {
+                    LibraryBackgroundWork.run {
+                        withContext(Dispatchers.IO) {
+                            EffectiveVoiceSearch.read(context.applicationContext, includeOffline = true)
+                        }
+                    }
+                } catch (_: LibraryBackgroundBusyException) {
+                    EffectiveVoiceData(SearchLibraryRead.Unavailable,
+                        LibraryPlatformRead.Refused(LibraryPlatformRefusal.UNAVAILABLE), null)
+                }
+                if (!owns()) return@LaunchedEffect
+                effective = full.input
+                effectiveGames = full.games
+            }
+            val matched: VoiceOutcome = if (effectiveGames is SearchLibraryRead.Ready) {
                 try { LibraryBackgroundWork.run {
-                    if (library != null) voiceSearch(heard, read) else EffectiveVoiceSearch.search(heard, data?.effective)
+                    if (library != null) voiceSearch(heard, effectiveGames)
+                    else EffectiveVoiceSearch.search(heard, effective)
                 } }
                 catch (_: LibraryBackgroundBusyException) { VoiceOutcome.Unavailable }
-            } else voiceSearch(heard, read)
+            } else voiceSearch(heard, effectiveGames)
             // 455: the effective authority the input was read under must still be current before publication; a
             // source-only change since then is the truthful Unavailable, never a stale list. The live owner checks follow.
-            val effective = data?.effective
             if (effective != null) effectiveMatched()
             if (effective != null && !EffectiveVoiceSearch.current(context.applicationContext, effective))
                 SearchLibraryRead.Unavailable to VoiceOutcome.Unavailable
-            else read to matched
+            else effectiveGames to matched
         } finally { run.readEnds(reader) }
         // Ownership again after the wait and the computation, before anything is published.
         if (!owns()) return@LaunchedEffect

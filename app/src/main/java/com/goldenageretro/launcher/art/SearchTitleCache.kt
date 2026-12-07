@@ -155,7 +155,9 @@ internal class SearchTitleCache private constructor(private val fileProvider: ()
     }
 
     private fun ensureSchema(db: SQLiteConnection) {
-        db.prepare("PRAGMA journal_mode = WAL").use { it.step() }
+        // DELETE journal mode matches LibrarySearchIndex: leaves zero -wal/-shm sidecars after commit so cold
+        // SQLITE_OPEN_READONLY opens after a reboot or process kill never fail and evict the cache.
+        db.prepare("PRAGMA journal_mode = DELETE").use { it.step() }
         db.prepare("PRAGMA synchronous = NORMAL").use { it.step() }
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS title_meta (" +

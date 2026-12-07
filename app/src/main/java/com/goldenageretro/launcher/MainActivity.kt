@@ -394,12 +394,15 @@ class MainActivity : ComponentActivity() {
     /** Count of currently attached local dialogs registered with [RegisterLocalCompanionInput]. */
     internal var localDialogCount: Int = 0
 
+    /** Count of currently open Baseline-260 press-owned dialogs (e.g. Play with…) blocking global Y voice capture. */
+    internal var modalPressDialogCount: Int = 0
+
     internal fun hasControllerQuestion(): Boolean =
         ::controllers.isInitialized && controllers.questionToken != null
 
     /** Routes a translated global Y hold/release from a dialog or companion window to the active voice owner. */
     internal fun dispatchGlobalVoiceY(event: KeyEvent): Boolean {
-        if (hasControllerQuestion()) return false
+        if (hasControllerQuestion() || modalPressDialogCount > 0) return false
         val y = unhandledY ?: return false
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0 && !event.isCanceled) {

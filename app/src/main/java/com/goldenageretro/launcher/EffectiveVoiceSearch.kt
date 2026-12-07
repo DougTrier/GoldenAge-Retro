@@ -24,6 +24,7 @@ import com.goldenageretro.persistence.SearchGame
 import com.goldenageretro.persistence.SearchInterpreter
 import com.goldenageretro.persistence.SearchLibraryRead
 import com.goldenageretro.persistence.SearchMatcher
+import com.goldenageretro.persistence.SearchPage
 import com.goldenageretro.persistence.SearchPool
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -48,8 +49,8 @@ internal class EffectiveVoiceData(val games: SearchLibraryRead, val platforms: L
  */
 internal object EffectiveVoiceSearch {
     /** The effective input and its platform inventory; the caller charges and dispatches this read. */
-    suspend fun read(context: Context): EffectiveVoiceData = try {
-        when (val read = LibraryEffectiveVoiceInput.read(context)) {
+    suspend fun read(context: Context, includeOffline: Boolean = false): EffectiveVoiceData = try {
+        when (val read = LibraryEffectiveVoiceInput.read(context, includeOffline = includeOffline)) {
             is LibraryEffectiveVoiceRead.Ready -> {
                 val titles = GameArt.shared(context).searchTitles(read.games.map { it.gameId })
                 val shown = read.copy(games = read.games.map { game ->
@@ -68,6 +69,12 @@ internal object EffectiveVoiceSearch {
             LibraryPlatformRead.Refused(LibraryPlatformRefusal.UNAVAILABLE), null)
     }
 
+    /** True when [heard] asks for at least one genre, requiring offline ROM-hash verification (Baseline 455). */
+    fun needsOfflineGenres(heard: String, input: LibraryEffectiveVoiceRead.Ready?): Boolean {
+        if (input == null || !projected(input)) return false
+        return SearchInterpreter.parse(heard, SearchPool(input.games)).genreIds.isNotEmpty()
+    }
+
     /**
      * Pure: [heard] over exactly [input], with what that same read says about any genre asked for. No input, an
      * invalid projection or unavailable coverage is [VoiceOutcome.Unavailable], never a successful empty list.
@@ -78,8 +85,9 @@ internal object EffectiveVoiceSearch {
         val query = SearchInterpreter.parse(heard, pool)
         val coverage = EffectiveGenreCoverage.of(query, input.games, input.resolutions)
         if (coverage == GenreSearchCoverage.Coverage.Unavailable) return VoiceOutcome.Unavailable
-        return VoiceOutcome.Results(SearchMatcher.page(query, input.games), SearchMatcher.all(query, pool),
-            genres = coverage)
+        val all = SearchMatcher.all(query, pool)
+        val page = SearchPage(query, all.take(SearchMatcher.PAGE_SIZE), 0, all.size)
+        return VoiceOutcome.Results(page, all, genres = coverage)
     }
 
     /**
