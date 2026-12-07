@@ -389,6 +389,13 @@ SPDX-License-Identifier: Apache-2.0
     <string name="batch_rescan_all_line">Checks all game folders for new or removed games.</string>
     <string name="batch_rescan_running">A scan is already running.</string>
     <string name="batch_rescan_started">Rescanning %1$s…</string>
+    <string name="batch_rescan_all_started">Rescanning all platforms…</string>
+    <string name="batch_rescan_up_to_date">%1$s is up to date.</string>
+    <string name="batch_rescan_all_up_to_date">Library is up to date.</string>
+    <string name="batch_rescan_done">%1$s updated.</string>
+    <string name="batch_rescan_all_done">Library updated.</string>
+    <string name="batch_rescan_failed">Couldn’t rescan %1$s.</string>
+    <string name="batch_rescan_all_failed">Couldn’t rescan your library.</string>
     <string name="batch_scrape_all">ScreenScraper for all titles</string>
     <string name="batch_scrape_all_line">The %1$s without art, about %2$s requests of your %3$s today</string>
     <string name="batch_scrape_all_line_open">The %1$s without art, about %2$s requests</string>

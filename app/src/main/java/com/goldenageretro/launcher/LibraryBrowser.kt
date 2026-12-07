@@ -438,6 +438,54 @@ internal fun LibraryBrowser(theme: Theme,
     // The grid's pages, each value only for the browse occurrence it was read for (baseline 245 C1; INV-869).
     val pages = remember { LibraryBrowsePages<BrowseView>() }
     var message by remember { mutableStateOf<String?>(null) }
+    var transientNotice by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var transientNonce by remember { mutableIntStateOf(0) }
+    fun showTransientMessage(text: String) {
+        message = text
+        transientNonce++
+        transientNotice = transientNonce to text
+    }
+    var rescanWatch by remember { mutableStateOf<RescanWatch?>(null) }
+    val scanRunning by ScanSession.running.collectAsState()
+    val scanFinished by ScanSession.finished.collectAsState()
+    LaunchedEffect(scanFinished, scanRunning, rescanWatch) {
+        val watch = rescanWatch ?: return@LaunchedEffect
+        val done = scanFinished
+        if (done != null && done.sequence > watch.startSequence) {
+            rescanWatch = null
+            val next = when (done.status) {
+                is com.goldenageretro.persistence.LibraryScanStatus.UpToDate ->
+                    if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_up_to_date)
+                    else resources.getString(R.string.batch_rescan_up_to_date, watch.label)
+                is com.goldenageretro.persistence.LibraryScanStatus.Published,
+                com.goldenageretro.persistence.LibraryScanStatus.UpdatedViewPending ->
+                    if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_done)
+                    else resources.getString(R.string.batch_rescan_done, watch.label)
+                com.goldenageretro.persistence.LibraryScanStatus.Stopped -> null
+                com.goldenageretro.persistence.LibraryScanStatus.Busy,
+                com.goldenageretro.persistence.LibraryScanStatus.BackgroundBusy ->
+                    resources.getString(R.string.batch_rescan_running)
+                else ->
+                    if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_failed)
+                    else resources.getString(R.string.batch_rescan_failed, watch.label)
+            }
+            if (next != null) {
+                showTransientMessage(next)
+            } else if (message == watch.startedMessage) {
+                message = null
+            }
+        } else if (!scanRunning) {
+            // Defensive fallback if the scan ended without publishing a finish event.
+            rescanWatch = null
+            if (message == watch.startedMessage) message = null
+        }
+    }
+    LaunchedEffect(transientNotice) {
+        val notice = transientNotice ?: return@LaunchedEffect
+        delay(RESCAN_MESSAGE_MS)
+        if (message == notice.second) message = null
+        if (transientNotice == notice) transientNotice = null
+    }
     var gameLaunchNotice by remember { mutableStateOf<LibraryLaunchNotice?>(null) }
     // The cards' source: the unified index (docs/plans/UNIFIED-LIBRARY-UI.md, step 7).
     val catalog = remember(choiceView, letter, reload, selectionRead) { mutableStateOf<com.goldenageretro.persistence.LibraryPageSession?>(null) }
@@ -2758,9 +2806,19 @@ internal fun LibraryBrowser(theme: Theme,
             onDismiss = { platformMenu = null }, screenScraperReady = screenScraperReady,
             onRescan = {
                 platformMenu = null
-                message = resources.getString(R.string.batch_rescan_started, name)
+                val beforeAccepted = ScanSession.accepted.get()
+                val beforeSeq = ScanSession.finished.value?.sequence ?: 0L
+                val isAll = viewPlatform == null
+                val startedText = if (isAll) resources.getString(R.string.batch_rescan_all_started)
+                    else resources.getString(R.string.batch_rescan_started, name)
                 if (viewPlatform != null) ScanSession.startPlatform(context, viewPlatform)
                 else ScanSession.start(context, fresh = false)
+                if (ScanSession.accepted.get() > beforeAccepted) {
+                    message = startedText
+                    rescanWatch = RescanWatch(name, isAll, beforeSeq, startedText)
+                } else {
+                    showTransientMessage(resources.getString(R.string.batch_rescan_running))
+                }
             })
     }
     batchOffer?.takeIf { screenScraperReady }?.let { (label, offered, count) ->
@@ -3745,3 +3803,8 @@ internal data class LibraryCollectionBrowserProbe(val choice: PlatformLibraryVie
 /** A refusal from one live game/source occurrence; changing the rendered authority retires its presentation (398). */
 private data class LibraryLaunchNotice(val gameId: String, val authority: PlayWithAuthority, val text: String,
     val help: EmulatorInstallHelp?, val copyAndPlay: Boolean = false)
+
+private data class RescanWatch(val label: String, val allPlatforms: Boolean, val startSequence: Long,
+    val startedMessage: String)
+
+private const val RESCAN_MESSAGE_MS = 3_000L
