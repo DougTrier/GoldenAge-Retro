@@ -17,6 +17,7 @@ import com.goldenageretro.persistence.LibraryEffectiveGenreSearchInput
 import com.goldenageretro.persistence.LibraryEffectiveGenreAuthority
 import com.goldenageretro.persistence.GenreSearchCoverage
 import com.goldenageretro.persistence.LibraryGameQuery
+import com.goldenageretro.persistence.LibraryScanStatus
 import com.goldenageretro.persistence.LibrarySelectionAction
 import com.goldenageretro.persistence.LibraryCaptureCommand
 import com.goldenageretro.persistence.LibraryCaptureMode
@@ -438,12 +439,12 @@ internal fun LibraryBrowser(theme: Theme,
     // The grid's pages, each value only for the browse occurrence it was read for (baseline 245 C1; INV-869).
     val pages = remember { LibraryBrowsePages<BrowseView>() }
     var message by remember { mutableStateOf<String?>(null) }
-    var transientNotice by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var transientNotice by remember { mutableStateOf<TransientNotice?>(null) }
     var transientNonce by remember { mutableIntStateOf(0) }
     fun showTransientMessage(text: String) {
         message = text
         transientNonce++
-        transientNotice = transientNonce to text
+        transientNotice = TransientNotice(transientNonce, text)
     }
     var rescanWatch by remember { mutableStateOf<RescanWatch?>(null) }
     val scanRunning by ScanSession.running.collectAsState()
@@ -454,16 +455,16 @@ internal fun LibraryBrowser(theme: Theme,
         if (done != null && done.sequence > watch.startSequence) {
             rescanWatch = null
             val next = when (done.status) {
-                is com.goldenageretro.persistence.LibraryScanStatus.UpToDate ->
+                is LibraryScanStatus.UpToDate ->
                     if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_up_to_date)
                     else resources.getString(R.string.batch_rescan_up_to_date, watch.label)
-                is com.goldenageretro.persistence.LibraryScanStatus.Published,
-                com.goldenageretro.persistence.LibraryScanStatus.UpdatedViewPending ->
+                is LibraryScanStatus.Published,
+                LibraryScanStatus.UpdatedViewPending ->
                     if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_done)
                     else resources.getString(R.string.batch_rescan_done, watch.label)
-                com.goldenageretro.persistence.LibraryScanStatus.Stopped -> null
-                com.goldenageretro.persistence.LibraryScanStatus.Busy,
-                com.goldenageretro.persistence.LibraryScanStatus.BackgroundBusy ->
+                LibraryScanStatus.Stopped -> null
+                LibraryScanStatus.Busy,
+                LibraryScanStatus.BackgroundBusy ->
                     resources.getString(R.string.batch_rescan_running)
                 else ->
                     if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_failed)
@@ -483,7 +484,7 @@ internal fun LibraryBrowser(theme: Theme,
     LaunchedEffect(transientNotice) {
         val notice = transientNotice ?: return@LaunchedEffect
         delay(RESCAN_MESSAGE_MS)
-        if (message == notice.second) message = null
+        if (message == notice.text) message = null
         if (transientNotice == notice) transientNotice = null
     }
     var gameLaunchNotice by remember { mutableStateOf<LibraryLaunchNotice?>(null) }
@@ -3803,6 +3804,8 @@ internal data class LibraryCollectionBrowserProbe(val choice: PlatformLibraryVie
 /** A refusal from one live game/source occurrence; changing the rendered authority retires its presentation (398). */
 private data class LibraryLaunchNotice(val gameId: String, val authority: PlayWithAuthority, val text: String,
     val help: EmulatorInstallHelp?, val copyAndPlay: Boolean = false)
+
+private data class TransientNotice(val nonce: Int, val text: String)
 
 private data class RescanWatch(val label: String, val allPlatforms: Boolean, val startSequence: Long,
     val startedMessage: String)

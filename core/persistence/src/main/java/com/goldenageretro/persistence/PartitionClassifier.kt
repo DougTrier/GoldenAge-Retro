@@ -247,7 +247,9 @@ internal object PartitionClassifier {
         val cueDataTrackFile = HashMap<String, Triple<PartitionObservedFile, Long, String>>()
 
         if (walked.descriptorCount > 0L && bytesReader != null) {
-            val descriptorFiles = walked.files.filter { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }
+            val descriptorFiles = walked.files.filter {
+                DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+            }
             for (desc in descriptorFiles) {
                 if (desc.sizeBytes > MAX_DESCRIPTOR_BYTES) {
                     descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
@@ -384,12 +386,20 @@ internal object PartitionClassifier {
                 if (recognised != null && deferUnambiguousHeaders) {
                     // Project Warp Speed: folder + extension already classified the game -> 0 file opens!
                     headerState = if (formatReader != null) "Deferred" else "NotApplicable"
-                } else if (bytesReader != null && (formatReader != null || cueDataTrackFile.containsKey(file.documentId))) {
+                } else if (
+                    bytesReader != null &&
+                    (formatReader != null || cueDataTrackFile.containsKey(file.documentId))
+                ) {
                     // Genuinely ambiguous file (NeedsPlatform) or eager header mode: sniff header now
                     val cueTarget = cueDataTrackFile[file.documentId]
                     val evidence = if (cueTarget != null) {
                         opens++
-                        val prefix = bytesReader.readPrefix(root, cueTarget.first.documentId, DiscImageReader.REQUIRED_PREFIX_BYTES, cueTarget.second)
+                        val prefix = bytesReader.readPrefix(
+                            root,
+                            cueTarget.first.documentId,
+                            DiscImageReader.REQUIRED_PREFIX_BYTES,
+                            cueTarget.second,
+                        )
                         prefix?.let { DiscImageReader.readTrack(it, cueTarget.third) }
                     } else if (formatReader != null) {
                         opens++

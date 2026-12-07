@@ -96,9 +96,13 @@ class WarpSpeedPartitionedScanTest {
             f.register()
             val controller = makeWarpController(f)
 
-            // 1) Initial full scan -> 5 visible games (Mario, Zelda, Tetris, LooseGame, Crash.cue); Crash.bin suppressed; readme & bios ignored
+            // 1) Initial full scan -> 5 visible games (Mario, Zelda, Tetris, LooseGame, Crash.cue); Crash.bin
+            // suppressed; readme & bios ignored
             val first = controller.scanGames()
-            assertTrue("expected Published, got $first (error=${controller.lastError?.stackTraceToString()})", first is LibraryScanStatus.Published)
+            assertTrue(
+                "expected Published, got $first (error=${controller.lastError?.stackTraceToString()})",
+                first is LibraryScanStatus.Published,
+            )
             assertEquals(5L, (first as LibraryScanStatus.Published).gameCount)
             val m1 = checkNotNull(controller.lastWarpMetrics)
             assertEquals("only the .cue descriptor should open during scan", 1, m1.eagerFileOpens)
@@ -114,7 +118,10 @@ class WarpSpeedPartitionedScanTest {
 
             val unifiedReader = UnifiedLibraryBrowseReader.forStore(f.store, "en-US")
             val unifiedPage = try { unifiedReader.verifyPublished() } finally { unifiedReader.close() }
-            assertTrue("expected UnifiedLibraryBrowseRead.Page, got $unifiedPage", unifiedPage is UnifiedLibraryBrowseRead.Page)
+            assertTrue(
+                "expected UnifiedLibraryBrowseRead.Page, got $unifiedPage",
+                unifiedPage is UnifiedLibraryBrowseRead.Page,
+            )
             assertEquals(5L, (unifiedPage as UnifiedLibraryBrowseRead.Page).totals.games)
 
             // 2) Mark Mario as Favorite in durable user state, then verify gameId + favorite survive rescans!
@@ -158,7 +165,11 @@ class WarpSpeedPartitionedScanTest {
             f.cartridge("gbc/Pokemon.gbc", "POKEMON")
             val nesOnly = controller.scanPlatform("nes")
             assertTrue("expected Published from scanPlatform, got $nesOnly", nesOnly is LibraryScanStatus.Published)
-            assertEquals("only NES game added; GBC partition must NOT have been scanned", 7L, (nesOnly as LibraryScanStatus.Published).gameCount)
+            assertEquals(
+                "only NES game added; GBC partition must NOT have been scanned",
+                7L,
+                (nesOnly as LibraryScanStatus.Published).gameCount,
+            )
             assertTrue(checkNotNull(controller.lastWarpMetrics).targeted)
 
             // Now a global scan picks up Pokemon.gbc (touching ONLY gbc partition)
@@ -170,7 +181,11 @@ class WarpSpeedPartitionedScanTest {
             repeat(3) { i -> sparseFile(f.file("switch/SwitchTitle_$i.nsp"), dummy, 4_096L) }
             val afterSwitchAdd = controller.scanGames()
             assertEquals(11L, (afterSwitchAdd as LibraryScanStatus.Published).gameCount)
-            assertEquals("only the newly added switch partition should be dirty", 1, checkNotNull(controller.lastWarpMetrics).dirtyPartitions)
+            assertEquals(
+                "only the newly added switch partition should be dirty",
+                1,
+                checkNotNull(controller.lastWarpMetrics).dirtyPartitions,
+            )
 
             // 7) Remove switch/ folder -> partition automatically retired
             File(f.directory, "switch").deleteRecursively()
@@ -226,7 +241,10 @@ class WarpSpeedPartitionedScanTest {
             val firstStart = SystemClock.elapsedRealtime()
             val first = controller.scanGames()
             val firstMs = SystemClock.elapsedRealtime() - firstStart
-            assertTrue("expected Published, got $first (error=${controller.lastError?.stackTraceToString()})", first is LibraryScanStatus.Published)
+            assertTrue(
+                "expected Published, got $first (error=${controller.lastError?.stackTraceToString()})",
+                first is LibraryScanStatus.Published,
+            )
             val firstM = checkNotNull(controller.lastWarpMetrics)
             report("firstScanMs", firstMs)
             report("firstWalkMs", firstM.walkMs)
@@ -285,7 +303,8 @@ class WarpSpeedPartitionedScanTest {
             assertEquals((created + 2).toLong(), (single as LibraryScanStatus.Published).gameCount)
             assertEquals(1, singleM.childQueries)
 
-            // 7) Dynamic 21st platform added ("switch/" with 5 .nsp games) -> auto-detected without touching 20 existing platforms!
+            // 7) Dynamic 21st platform added ("switch/" with 5 .nsp games) -> auto-detected without touching 20
+            // existing platforms!
             repeat(5) { i -> sparseFile(f.file("switch/Switch_Game_$i.nsp"), dummyBytes, 4_096L) }
             val newPlatStart = SystemClock.elapsedRealtime()
             val newPlat = controller.scanGames()

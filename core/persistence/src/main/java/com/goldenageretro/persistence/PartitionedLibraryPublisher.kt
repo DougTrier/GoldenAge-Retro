@@ -136,7 +136,8 @@ internal class PartitionedLibraryScanner(
             else -> null
         }
 
-        // If the published library was cleared (no published browse head), treat as fresh so all partitions rebuild cleanly.
+        // If the published library was cleared (no published browse head), treat as fresh so all partitions rebuild
+        // cleanly.
         val effectiveFresh = fresh || pre.upToDateCounts == null
 
         // Phase 2: Parallel per-platform SAF walk
@@ -346,7 +347,8 @@ internal class PartitionedLibraryScanner(
         }
         val roots = mutableListOf<PartitionRootSpec>()
         db.usePrepared(
-            "SELECT r.rootId, r.grantUri, r.androidProfile, r.providerAuthority, r.treeDocumentId, r.availabilityRevision " +
+            "SELECT r.rootId, r.grantUri, r.androidProfile, r.providerAuthority, r.treeDocumentId, " +
+            "r.availabilityRevision " +
                 "FROM library_root r " +
                 "WHERE r.grantUri IS NOT NULL AND r.androidProfile IS NOT NULL AND r.providerAuthority IS NOT NULL " +
                 "AND r.treeDocumentId IS NOT NULL AND r.availability = 'available' " +
@@ -409,10 +411,12 @@ internal class PartitionedLibraryScanner(
         // 4. Active manual mappings per root (latest revision per mappingId where cleared = 0)
         val mappingsByRoot = HashMap<String, MutableList<ActiveManualMapping>>()
         db.usePrepared(
-            "SELECT m.sourceRootId, m.mappingId, r.mappingRevision, m.scopeKind, m.ancestorDocumentId, m.extension, r.selectedPlatformId " +
+            "SELECT m.sourceRootId, m.mappingId, r.mappingRevision, m.scopeKind, m.ancestorDocumentId, " +
+            "m.extension, r.selectedPlatformId " +
                 "FROM manual_mapping m " +
                 "JOIN manual_mapping_revision r ON r.mappingId = m.mappingId " +
-                "WHERE r.mappingRevision = (SELECT MAX(r2.mappingRevision) FROM manual_mapping_revision r2 WHERE r2.mappingId = m.mappingId) " +
+                "WHERE r.mappingRevision = (SELECT MAX(r2.mappingRevision) FROM manual_mapping_revision r2 WHERE " +
+                "r2.mappingId = m.mappingId) " +
                 "AND r.cleared = 0 AND r.selectedPlatformId IS NOT NULL"
         ) { st ->
             while (st.step()) {
@@ -509,7 +513,8 @@ internal class PartitionedLibraryScanner(
         val nowMillis = System.currentTimeMillis()
         val arrivalEpoch = maxOf(1L, ProjectionEvidenceEpoch.current(db) ?: 1L)
 
-        // 1. Update scan_platform_partition + scan_partition_game + scan_partition_descriptor_edge for ONLY dirty/removed partitions
+        // 1. Update scan_platform_partition + scan_partition_game + scan_partition_descriptor_edge for ONLY
+        // dirty/removed partitions
         for (input in completedInputs) {
             val root = input.complete.root
             // Delete removed partitions (ON DELETE CASCADE removes their games & descriptor edges)
@@ -525,9 +530,11 @@ internal class PartitionedLibraryScanner(
             // Preload existing stable gameId bindings for this (androidProfile, providerAuthority) in ONE SQL pass
             val existingGameIds = HashMap<String, String>()
             db.usePrepared(
-                "SELECT entryDocumentId, gameId FROM local_library_source_identity WHERE androidProfile = ? AND providerAuthority = ? " +
+                "SELECT entryDocumentId, gameId FROM local_library_source_identity WHERE androidProfile = ? AND " +
+                "providerAuthority = ? " +
                     "UNION ALL " +
-                    "SELECT entryDocumentId, gameId FROM local_library_identity WHERE androidProfile = ? AND providerAuthority = ?"
+                    "SELECT entryDocumentId, gameId FROM local_library_identity WHERE androidProfile = ? AND " +
+                    "providerAuthority = ?"
             ) { st ->
                 st.bindText(1, root.androidProfile)
                 st.bindText(2, root.providerAuthority)
@@ -544,13 +551,17 @@ internal class PartitionedLibraryScanner(
                 db.usePrepared(
                     "INSERT INTO scan_platform_partition(" +
                         "rootId, partitionKey, folderDocumentId, folderDisplayName, detectedPlatformId, " +
-                        "folderMtimeMillis, fileCount, fingerprint, descriptorCount, rulesVersion, status, lastScannedMillis" +
+                        "folderMtimeMillis, fileCount, fingerprint, descriptorCount, rulesVersion, status, " +
+                        "lastScannedMillis" +
                         ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?) " +
                         "ON CONFLICT(rootId, partitionKey) DO UPDATE SET " +
                         "folderDocumentId=excluded.folderDocumentId, folderDisplayName=excluded.folderDisplayName, " +
-                        "detectedPlatformId=excluded.detectedPlatformId, folderMtimeMillis=excluded.folderMtimeMillis, " +
-                        "fileCount=excluded.fileCount, fingerprint=excluded.fingerprint, descriptorCount=excluded.descriptorCount, " +
-                        "rulesVersion=excluded.rulesVersion, status=excluded.status, lastScannedMillis=excluded.lastScannedMillis"
+                        "detectedPlatformId=excluded.detectedPlatformId, " +
+                        "folderMtimeMillis=excluded.folderMtimeMillis, " +
+                        "fileCount=excluded.fileCount, fingerprint=excluded.fingerprint, " +
+                        "descriptorCount=excluded.descriptorCount, " +
+                        "rulesVersion=excluded.rulesVersion, status=excluded.status, " +
+                        "lastScannedMillis=excluded.lastScannedMillis"
                 ) { st ->
                     st.bindText(1, root.rootId)
                     st.bindText(2, w.partitionKey)
@@ -573,7 +584,9 @@ internal class PartitionedLibraryScanner(
                     st.bindText(2, w.partitionKey)
                     st.step()
                 }
-                db.usePrepared("DELETE FROM scan_partition_descriptor_edge WHERE rootId = ? AND partitionKey = ?") { st ->
+                db.usePrepared(
+                    "DELETE FROM scan_partition_descriptor_edge WHERE rootId = ? AND partitionKey = ?"
+                ) { st ->
                     st.bindText(1, root.rootId)
                     st.bindText(2, w.partitionKey)
                     st.step()
@@ -598,12 +611,17 @@ internal class PartitionedLibraryScanner(
                 // Multi-row batch INSERT into game_identity, game_library_arrival, local_library_source_identity
                 for (chunk in newBindings.chunked(400)) {
                     val giPlaceholders = chunk.joinToString(",") { "(?,'local_library',NULL,1,0)" }
-                    db.usePrepared("INSERT INTO game_identity(gameId, kind, canonicalGameId, linkRevision, tombstoned) VALUES $giPlaceholders") { st ->
+                    db.usePrepared(
+                        "INSERT INTO game_identity(gameId, kind, canonicalGameId, linkRevision, tombstoned) " +
+                            "VALUES $giPlaceholders"
+                    ) { st ->
                         chunk.forEachIndexed { idx, (gid, _, _) -> st.bindText(idx + 1, gid) }
                         st.step()
                     }
                     val arrPlaceholders = chunk.joinToString(",") { "(?,?)" }
-                    db.usePrepared("INSERT INTO game_library_arrival(gameId, firstArrivalEpoch) VALUES $arrPlaceholders") { st ->
+                    db.usePrepared(
+                        "INSERT INTO game_library_arrival(gameId, firstArrivalEpoch) VALUES $arrPlaceholders"
+                    ) { st ->
                         chunk.forEachIndexed { idx, (gid, _, _) ->
                             st.bindText(idx * 2 + 1, gid)
                             st.bindLong(idx * 2 + 2, arrivalEpoch)
@@ -613,7 +631,8 @@ internal class PartitionedLibraryScanner(
                     val srcPlaceholders = chunk.joinToString(",") { "(?,?,?,?,?,?,1)" }
                     db.usePrepared(
                         "INSERT INTO local_library_source_identity(" +
-                            "androidProfile, providerAuthority, entryDocumentId, gameId, origin, originDigest, bindingRevision" +
+                            "androidProfile, providerAuthority, entryDocumentId, gameId, origin, originDigest, " +
+                            "bindingRevision" +
                             ") VALUES $srcPlaceholders"
                     ) { st ->
                         chunk.forEachIndexed { idx, (gid, originBytes, docAndDigest) ->
@@ -636,7 +655,8 @@ internal class PartitionedLibraryScanner(
                         "INSERT INTO scan_partition_game(" +
                             "rootId, partitionKey, documentId, parentDocumentId, gameId, displayName, mimeType, " +
                             "sizeBytes, lastModifiedMillis, flags, platformId, classification, disposition, reason, " +
-                            "mappingId, mappingRevision, suppressedByDocumentId, headerState, headerPlatformId, headerTitle" +
+                            "mappingId, mappingRevision, suppressedByDocumentId, headerState, headerPlatformId, " +
+                            "headerTitle" +
                             ") VALUES $placeholders"
                     ) { st ->
                         chunk.forEachIndexed { idx, (gameId, g) ->
@@ -645,7 +665,8 @@ internal class PartitionedLibraryScanner(
                             st.bindText(b + 1, root.rootId)
                             st.bindText(b + 2, w.partitionKey)
                             st.bindText(b + 3, f.documentId)
-                            if (f.parentDocumentId == null) st.bindNull(b + 4) else st.bindText(b + 4, f.parentDocumentId)
+                            if (f.parentDocumentId == null) st.bindNull(b + 4)
+                            else st.bindText(b + 4, f.parentDocumentId)
                             st.bindText(b + 5, gameId)
                             st.bindText(b + 6, f.displayName)
                             if (f.mimeType == null) st.bindNull(b + 7) else st.bindText(b + 7, f.mimeType)
@@ -657,10 +678,13 @@ internal class PartitionedLibraryScanner(
                             st.bindText(b + 13, g.disposition)
                             if (g.reason == null) st.bindNull(b + 14) else st.bindText(b + 14, g.reason)
                             if (g.mappingId == null) st.bindNull(b + 15) else st.bindText(b + 15, g.mappingId)
-                            if (g.mappingRevision == null) st.bindNull(b + 16) else st.bindLong(b + 16, g.mappingRevision)
-                            if (g.suppressedByDocumentId == null) st.bindNull(b + 17) else st.bindText(b + 17, g.suppressedByDocumentId)
+                            if (g.mappingRevision == null) st.bindNull(b + 16)
+                            else st.bindLong(b + 16, g.mappingRevision)
+                            if (g.suppressedByDocumentId == null) st.bindNull(b + 17)
+                            else st.bindText(b + 17, g.suppressedByDocumentId)
                             st.bindText(b + 18, g.headerState)
-                            if (g.headerPlatformId == null) st.bindNull(b + 19) else st.bindText(b + 19, g.headerPlatformId)
+                            if (g.headerPlatformId == null) st.bindNull(b + 19)
+                            else st.bindText(b + 19, g.headerPlatformId)
                             if (g.headerTitle == null) st.bindNull(b + 20) else st.bindText(b + 20, g.headerTitle)
                         }
                         st.step()
@@ -709,14 +733,23 @@ internal class PartitionedLibraryScanner(
         }
 
         // Retire any lingering activeSlot on scan_action / library_projection_build / library_browse_build
-        db.usePrepared("UPDATE scan_action SET phase = 'abandoned', activeSlot = NULL, actionRevision = actionRevision + 1 WHERE activeSlot IS NOT NULL") { it.step() }
+        db.usePrepared(
+            "UPDATE scan_action SET phase = 'abandoned', activeSlot = NULL, " +
+                "actionRevision = actionRevision + 1 WHERE activeSlot IS NOT NULL"
+        ) { it.step() }
         val projClockBeforeAbandon = LibraryProjectionEpoch.current(db) ?: 0L
-        db.usePrepared("UPDATE library_projection_build SET phase = 'abandoned', activeSlot = NULL, buildRevision = buildRevision + 1, outputRevision = ? WHERE activeSlot IS NOT NULL") { st ->
+        db.usePrepared(
+            "UPDATE library_projection_build SET phase = 'abandoned', activeSlot = NULL, " +
+                "buildRevision = buildRevision + 1, outputRevision = ? WHERE activeSlot IS NOT NULL"
+        ) { st ->
             st.bindLong(1, projClockBeforeAbandon + 1L)
             st.step()
         }
         val browseClockBeforeAbandon = LibraryBrowseEpoch.current(db) ?: 0L
-        db.usePrepared("UPDATE library_browse_build SET phase = 'abandoned', activeSlot = NULL, buildRevision = buildRevision + 1, outputRevision = ? WHERE activeSlot IS NOT NULL") { st ->
+        db.usePrepared(
+            "UPDATE library_browse_build SET phase = 'abandoned', activeSlot = NULL, " +
+                "buildRevision = buildRevision + 1, outputRevision = ? WHERE activeSlot IS NOT NULL"
+        ) { st ->
             st.bindLong(1, browseClockBeforeAbandon + 1L)
             st.step()
         }
@@ -724,7 +757,9 @@ internal class PartitionedLibraryScanner(
         val registryRevision = db.usePrepared("SELECT revision FROM library_root_registry WHERE id = 1") { st ->
             if (st.step()) st.getLong(0) else 0L
         }
-        val nextScanSequence = maxOf(1L, db.usePrepared("SELECT nextSequence FROM scan_admission_meta WHERE id = 1") { st ->
+        val nextScanSequence = maxOf(
+            1L,
+            db.usePrepared("SELECT nextSequence FROM scan_admission_meta WHERE id = 1") { st ->
             if (st.step()) st.getLong(0) else 1L
         })
         val sourceEvidenceRevision = ProjectionEvidenceEpoch.current(db) ?: 0L
@@ -739,7 +774,8 @@ internal class PartitionedLibraryScanner(
 
         // Insert scan_action
         db.usePrepared(
-            "INSERT INTO scan_action(actionId, registryRevision, phase, afterRootId, actionRevision, activeSlot) VALUES (?, ?, 'ready', NULL, 1, NULL)"
+            "INSERT INTO scan_action(actionId, registryRevision, phase, afterRootId, actionRevision, activeSlot) " +
+            "VALUES (?, ?, 'ready', NULL, 1, NULL)"
         ) { st ->
             st.bindText(1, actionId)
             st.bindLong(2, registryRevision)
@@ -751,7 +787,8 @@ internal class PartitionedLibraryScanner(
         for (root in allRoots) {
             if (root.rootId in unavailableRootIds) {
                 db.usePrepared(
-                    "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, requestedGenerationId, receiptRevision) " +
+                    "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, " +
+                    "requestedGenerationId, receiptRevision) " +
                         "VALUES (?, ?, ?, 'unavailable', 'failed', NULL, NULL)"
                 ) { st ->
                     st.bindText(1, actionId)
@@ -762,7 +799,9 @@ internal class PartitionedLibraryScanner(
                 continue
             }
             val genId = UUID.randomUUID().toString()
-            val nextReceiptRev = db.usePrepared("SELECT receiptRevision FROM scan_publication_receipt WHERE rootId = ?") { st ->
+            val nextReceiptRev = db.usePrepared(
+                "SELECT receiptRevision FROM scan_publication_receipt WHERE rootId = ?"
+            ) { st ->
                 st.bindText(1, root.rootId)
                 if (st.step()) st.getLong(0) + 1L else 1L
             }
@@ -784,7 +823,8 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
             db.usePrepared(
-                "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, requestedGenerationId, receiptRevision) " +
+                "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, " +
+                "requestedGenerationId, receiptRevision) " +
                     "VALUES (?, ?, ?, 'available', 'completed', ?, ?)"
             ) { st ->
                 st.bindText(1, actionId)
@@ -795,8 +835,11 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
             db.usePrepared(
-                "INSERT INTO scan_publication_receipt(rootId, generationId, rootAvailabilityRevision, receiptRevision) VALUES (?, ?, ?, ?) " +
-                    "ON CONFLICT(rootId) DO UPDATE SET generationId=excluded.generationId, rootAvailabilityRevision=excluded.rootAvailabilityRevision, receiptRevision=excluded.receiptRevision"
+                "INSERT INTO scan_publication_receipt(rootId, generationId, rootAvailabilityRevision, " +
+                "receiptRevision) VALUES (?, ?, ?, ?) " +
+                    "ON CONFLICT(rootId) DO UPDATE SET generationId=excluded.generationId, " +
+                    "rootAvailabilityRevision=excluded.rootAvailabilityRevision, " +
+                    "receiptRevision=excluded.receiptRevision"
             ) { st ->
                 st.bindText(1, root.rootId)
                 st.bindText(2, genId)
@@ -810,12 +853,16 @@ internal class PartitionedLibraryScanner(
                 ScanRootLabels.record(db, genId, rootLabel)
             }
 
-            // Record partition folder observations so NeedsReviewService folder names and ignored-file ancestors resolve cleanly
+            // Record partition folder observations so NeedsReviewService folder names and ignored-file ancestors
+            // resolve cleanly
             db.usePrepared(
                 "INSERT OR IGNORE INTO scan_observation(" +
-                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
-                    ") SELECT ?, folderDocumentId, ?, 'vnd.android.document/directory', folderDisplayName, 0, 0, 0, NULL, '' " +
-                    "FROM scan_platform_partition WHERE rootId = ? AND folderDocumentId != ? AND partitionKey != '__root__'"
+                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                    "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                    ") SELECT ?, folderDocumentId, ?, 'vnd.android.document/directory', folderDisplayName, 0, 0, " +
+                    "0, NULL, '' " +
+                    "FROM scan_platform_partition WHERE rootId = ? AND folderDocumentId != ? AND partitionKey != " +
+                    "'__root__'"
             ) { st ->
                 st.bindText(1, genId)
                 st.bindText(2, root.treeDocumentId)
@@ -827,8 +874,10 @@ internal class PartitionedLibraryScanner(
             // Pure SQL bulk copy of all partition games for this root into scan_observation (< 10 ms for 5,000 rows!)
             db.usePrepared(
                 "INSERT OR IGNORE INTO scan_observation(" +
-                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
-                    ") SELECT ?, documentId, parentDocumentId, mimeType, displayName, sizeBytes, lastModifiedMillis, flags, NULL, '' " +
+                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                    "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                    ") SELECT ?, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                    "lastModifiedMillis, flags, NULL, '' " +
                     "FROM scan_partition_game WHERE rootId = ?"
             ) { st ->
                 st.bindText(1, genId)
@@ -863,12 +912,14 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
 
-        // Insert library_projection_root + bulk pure-SQL library_projection_input + library_projection_entry + library_projection_selection
+        // Insert library_projection_root + bulk pure-SQL library_projection_input + library_projection_entry +
+        // library_projection_selection
         for (root in allRoots) {
             val genPair = rootGenByRootId[root.rootId]
             if (genPair == null) {
                 db.usePrepared(
-                    "INSERT INTO library_projection_root(buildId, rootId, generationId, availabilityRevision, receiptRevision, availability, disposition) " +
+                    "INSERT INTO library_projection_root(buildId, rootId, generationId, availabilityRevision, " +
+                    "receiptRevision, availability, disposition) " +
                         "VALUES (?, ?, NULL, ?, NULL, 'unavailable', 'retain')"
                 ) { st ->
                     st.bindText(1, buildId)
@@ -880,7 +931,8 @@ internal class PartitionedLibraryScanner(
             }
             val (genId, receiptRev) = genPair
             db.usePrepared(
-                "INSERT INTO library_projection_root(buildId, rootId, generationId, availabilityRevision, receiptRevision, availability, disposition) " +
+                "INSERT INTO library_projection_root(buildId, rootId, generationId, availabilityRevision, " +
+                "receiptRevision, availability, disposition) " +
                     "VALUES (?, ?, ?, ?, ?, 'available', 'replace')"
             ) { st ->
                 st.bindText(1, buildId)
@@ -891,10 +943,12 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
 
-            // Bulk SQL: scan_partition_game -> library_projection_input (excluding suppressed disc tracks owned by Warp Speed partitions)
+            // Bulk SQL: scan_partition_game -> library_projection_input (excluding suppressed disc tracks owned by
+            // Warp Speed partitions)
             db.usePrepared(
                 "INSERT OR IGNORE INTO library_projection_input(" +
-                    "buildId, rootId, documentId, generationId, rootAvailabilityRevision, receiptRevision, kind, reason, gameId, ownerRootId" +
+                    "buildId, rootId, documentId, generationId, rootAvailabilityRevision, receiptRevision, kind, " +
+                    "reason, gameId, ownerRootId" +
                     ") SELECT ?, rootId, documentId, ?, ?, ?, 'bound', NULL, gameId, rootId " +
                     "FROM scan_partition_game WHERE rootId = ? AND disposition != 'suppressed'"
             ) { st ->
@@ -975,7 +1029,8 @@ internal class PartitionedLibraryScanner(
         val reviewEntryCount = visibleAll[3]
 
         db.usePrepared(
-            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, unclassifiedCount, reviewObservationCount) " +
+            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, " +
+            "unclassifiedCount, reviewObservationCount) " +
                 "VALUES (?, 'all', '', ?, ?, ?, 0)"
         ) { st ->
             st.bindText(1, buildId)
@@ -985,14 +1040,16 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
         db.usePrepared(
-            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, unclassifiedCount, reviewObservationCount) " +
+            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, " +
+            "unclassifiedCount, reviewObservationCount) " +
                 "VALUES (?, 'review', '', 0, 0, 0, 0)"
         ) { st ->
             st.bindText(1, buildId)
             st.step()
         }
         db.usePrepared(
-            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, unclassifiedCount, reviewObservationCount) " +
+            "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, " +
+            "unclassifiedCount, reviewObservationCount) " +
                 "SELECT ?, 'platform', e.platformId, COUNT(*), " +
                 "COALESCE(SUM(CASE WHEN s.unavailable = 1 THEN 1 ELSE 0 END), 0), 0, 0 " +
                 "FROM library_projection_selection s " +
@@ -1005,11 +1062,13 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
 
-        // Finalize library_projection_build + library_projection_head with exact clock alignment (+2: build update + head upsert)
+        // Finalize library_projection_build + library_projection_head with exact clock alignment (+2: build update +
+        // head upsert)
         val projClockBeforePublish = LibraryProjectionEpoch.current(db) ?: 0L
         db.usePrepared(
             "UPDATE library_projection_build SET phase = 'published', activeSlot = NULL, buildRevision = 2, " +
-                "outputRevision = ?, inputCount = ?, entryCount = ?, coverageCount = ?, processedCount = ? WHERE buildId = ?"
+                "outputRevision = ?, inputCount = ?, entryCount = ?, coverageCount = ?, processedCount = ? WHERE " +
+                "buildId = ?"
         ) { st ->
             st.bindLong(1, projClockBeforePublish + 2L)
             st.bindLong(2, inputCount)
@@ -1020,20 +1079,25 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
         if (priorProjectionHead == null) {
-            db.usePrepared("INSERT INTO library_projection_head(sourceKind, buildId, revision) VALUES ('local_library', ?, ?)") { st ->
+            db.usePrepared(
+                "INSERT INTO library_projection_head(sourceKind, buildId, revision) VALUES ('local_library', ?, ?)"
+            ) { st ->
                 st.bindText(1, buildId)
                 st.bindLong(2, nextProjectionHeadRevision)
                 st.step()
             }
         } else {
-            db.usePrepared("UPDATE library_projection_head SET buildId = ?, revision = ? WHERE sourceKind = 'local_library'") { st ->
+            db.usePrepared(
+                "UPDATE library_projection_head SET buildId = ?, revision = ? WHERE sourceKind = 'local_library'"
+            ) { st ->
                 st.bindText(1, buildId)
                 st.bindLong(2, nextProjectionHeadRevision)
                 st.step()
             }
         }
 
-        // 3. Publish live library_browse_build + library_browse_entry + library_browse_choice_count + library_browse_head
+        // 3. Publish live library_browse_build + library_browse_entry + library_browse_choice_count +
+        // library_browse_head
         val browseId = UUID.randomUUID().toString()
         val nextBrowseHeadRevision = (priorBrowseHead?.revision ?: 0L) + 1L
         val initialBrowseClock = LibraryBrowseEpoch.current(db) ?: 0L
@@ -1062,7 +1126,8 @@ internal class PartitionedLibraryScanner(
             db.usePrepared(
                 "INSERT INTO library_browse_entry(" +
                     "browseId, gameId, originBuildId, sourceGenerationId, sourceDocumentId, platformId, " +
-                    "classification, unavailable, displayTitle, titleOrigin, normalizedTitle, alphaGroup, unknownOrder, sortKey" +
+                    "classification, unavailable, displayTitle, titleOrigin, normalizedTitle, alphaGroup, " +
+                    "unknownOrder, sortKey" +
                     ") SELECT ?, s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, " +
                     "e.classification, s.unavailable, prev.displayTitle, prev.titleOrigin, prev.normalizedTitle, " +
                     "prev.alphaGroup, prev.unknownOrder, prev.sortKey " +
@@ -1083,7 +1148,8 @@ internal class PartitionedLibraryScanner(
         // Compute ICU sort keys ONLY for games not already copied from the prior browse head
         val pendingBrowseRows = mutableListOf<PendingBrowseRow>()
         db.usePrepared(
-            "SELECT s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, e.classification, s.unavailable, o.displayName " +
+            "SELECT s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, e.classification, " +
+            "s.unavailable, o.displayName " +
                 "FROM library_projection_selection s " +
                 "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId " +
                 "JOIN scan_observation o ON o.generationId = e.generationId AND o.documentId = e.documentId " +
@@ -1111,7 +1177,8 @@ internal class PartitionedLibraryScanner(
             db.usePrepared(
                 "INSERT INTO library_browse_entry(" +
                     "browseId, gameId, originBuildId, sourceGenerationId, sourceDocumentId, platformId, " +
-                    "classification, unavailable, displayTitle, titleOrigin, normalizedTitle, alphaGroup, unknownOrder, sortKey" +
+                    "classification, unavailable, displayTitle, titleOrigin, normalizedTitle, alphaGroup, " +
+                    "unknownOrder, sortKey" +
                     ") VALUES $placeholders"
             ) { st ->
                 chunk.forEachIndexed { idx, row ->
@@ -1136,11 +1203,13 @@ internal class PartitionedLibraryScanner(
             }
         }
 
-        // Single pure-SQL GROUP BY to populate library_browse_choice_count (all + per-platform, including Favorites/Hidden!)
+        // Single pure-SQL GROUP BY to populate library_browse_choice_count (all + per-platform, including
+        // Favorites/Hidden!)
         db.usePrepared(
             "INSERT INTO library_browse_choice_count(" +
                 "browseId, scopeKind, scopeId, choiceEpoch, sourceCount, sourceUnavailable, sourceUnclassified, " +
-                "favoriteCount, favoriteUnavailable, favoriteUnclassified, hiddenCount, hiddenUnavailable, hiddenUnclassified, " +
+                "favoriteCount, favoriteUnavailable, favoriteUnclassified, hiddenCount, hiddenUnavailable, " +
+                "hiddenUnclassified, " +
                 "favoriteHiddenCount, favoriteHiddenUnavailable, favoriteHiddenUnclassified" +
                 ") SELECT ?, 'all', '', ?, COUNT(*), " +
                 "COALESCE(SUM(CASE WHEN e.unavailable = 1 THEN 1 ELSE 0 END), 0), " +
@@ -1152,8 +1221,10 @@ internal class PartitionedLibraryScanner(
                 "COALESCE(SUM(CASE WHEN s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), 0), " +
                 "COALESCE(SUM(CASE WHEN s.hidden = 1 AND e.platformId IS NULL THEN 1 ELSE 0 END), 0), " +
                 "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 THEN 1 ELSE 0 END), 0), " +
-                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), 0), " +
-                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.platformId IS NULL THEN 1 ELSE 0 END), 0) " +
+                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), " +
+                "0), " +
+                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.platformId IS NULL THEN 1 ELSE 0 " +
+                "END), 0) " +
                 "FROM library_browse_entry e LEFT JOIN library_game_state s ON s.gameId = e.gameId " +
                 "WHERE e.browseId = ?"
         ) { st ->
@@ -1165,7 +1236,8 @@ internal class PartitionedLibraryScanner(
         db.usePrepared(
             "INSERT INTO library_browse_choice_count(" +
                 "browseId, scopeKind, scopeId, choiceEpoch, sourceCount, sourceUnavailable, sourceUnclassified, " +
-                "favoriteCount, favoriteUnavailable, favoriteUnclassified, hiddenCount, hiddenUnavailable, hiddenUnclassified, " +
+                "favoriteCount, favoriteUnavailable, favoriteUnclassified, hiddenCount, hiddenUnavailable, " +
+                "hiddenUnclassified, " +
                 "favoriteHiddenCount, favoriteHiddenUnavailable, favoriteHiddenUnclassified" +
                 ") SELECT ?, 'platform', e.platformId, ?, COUNT(*), " +
                 "COALESCE(SUM(CASE WHEN e.unavailable = 1 THEN 1 ELSE 0 END), 0), 0, " +
@@ -1174,7 +1246,8 @@ internal class PartitionedLibraryScanner(
                 "COALESCE(SUM(CASE WHEN s.hidden = 1 THEN 1 ELSE 0 END), 0), " +
                 "COALESCE(SUM(CASE WHEN s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), 0), 0, " +
                 "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 THEN 1 ELSE 0 END), 0), " +
-                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), 0), 0 " +
+                "COALESCE(SUM(CASE WHEN s.favorite = 1 AND s.hidden = 1 AND e.unavailable = 1 THEN 1 ELSE 0 END), " +
+                "0), 0 " +
                 "FROM library_browse_entry e LEFT JOIN library_game_state s ON s.gameId = e.gameId " +
                 "WHERE e.browseId = ? AND e.platformId IS NOT NULL GROUP BY e.platformId"
         ) { st ->
@@ -1184,7 +1257,8 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
 
-        // Finalize library_browse_build + library_browse_head with exact clock alignment (+2: build update + head upsert)
+        // Finalize library_browse_build + library_browse_head with exact clock alignment (+2: build update + head
+        // upsert)
         val browseClockBeforePublish = LibraryBrowseEpoch.current(db) ?: 0L
         val lastGameId = db.usePrepared(
             "SELECT gameId FROM library_projection_selection WHERE buildId = ? ORDER BY gameId DESC LIMIT 1"
@@ -1207,13 +1281,17 @@ internal class PartitionedLibraryScanner(
             st.step()
         }
         if (priorBrowseHead == null) {
-            db.usePrepared("INSERT INTO library_browse_head(scopeKind, browseId, revision) VALUES ('local_library', ?, ?)") { st ->
+            db.usePrepared(
+                "INSERT INTO library_browse_head(scopeKind, browseId, revision) VALUES ('local_library', ?, ?)"
+            ) { st ->
                 st.bindText(1, browseId)
                 st.bindLong(2, nextBrowseHeadRevision)
                 st.step()
             }
         } else {
-            db.usePrepared("UPDATE library_browse_head SET browseId = ?, revision = ? WHERE scopeKind = 'local_library'") { st ->
+            db.usePrepared(
+                "UPDATE library_browse_head SET browseId = ?, revision = ? WHERE scopeKind = 'local_library'"
+            ) { st ->
                 st.bindText(1, browseId)
                 st.bindLong(2, nextBrowseHeadRevision)
                 st.step()
@@ -1243,9 +1321,11 @@ internal class PartitionedLibraryScanner(
             val initialUnifiedClock = UnifiedLibraryEpoch.current(db) ?: 0L
             db.usePrepared(
                 "INSERT INTO unified_library_build(" +
-                    "indexId, ownerGeneration, sourceEpoch, sourceStoreRevision, sourceBrowseId, sourceBrowseHeadRevision, " +
+                    "indexId, ownerGeneration, sourceEpoch, sourceStoreRevision, sourceBrowseId, " +
+                    "sourceBrowseHeadRevision, " +
                     "sourceBrowseClock, sourceMembershipRevision, localeTag, sortVersion, normalizerVersion, phase, " +
-                    "activeSlot, afterGameId, buildRevision, outputRevision, gameCount, localCount, providerOnlyCount, providerKindCount" +
+                    "activeSlot, afterGameId, buildRevision, outputRevision, gameCount, localCount, " +
+                    "providerOnlyCount, providerKindCount" +
                     ") VALUES (?,?,?,?,?,?,?,?,?,?,?,'building',1,NULL,1,?,0,0,0,0)"
             ) { st ->
                 st.bindText(1, indexId)
@@ -1265,10 +1345,12 @@ internal class PartitionedLibraryScanner(
 
             db.usePrepared(
                 "INSERT INTO unified_library_entry(" +
-                    "indexId, gameId, identityLinkRevision, origin, originBuildId, sourceGenerationId, sourceDocumentId, " +
+                    "indexId, gameId, identityLinkRevision, origin, originBuildId, sourceGenerationId, " +
+                    "sourceDocumentId, " +
                     "firstSeenMillis, providerKindCount, platformId, classification, unavailable, displayTitle, " +
                     "titleOrigin, normalizedTitle, alphaGroup, unknownOrder, sortKey" +
-                    ") SELECT ?, e.gameId, gi.linkRevision, 'local', e.originBuildId, e.sourceGenerationId, e.sourceDocumentId, " +
+                    ") SELECT ?, e.gameId, gi.linkRevision, 'local', e.originBuildId, e.sourceGenerationId, " +
+                    "e.sourceDocumentId, " +
                     "b.firstSeenMillis, 0, e.platformId, e.classification, e.unavailable, e.displayTitle, " +
                     "e.titleOrigin, e.normalizedTitle, e.alphaGroup, e.unknownOrder, e.sortKey " +
                     "FROM library_browse_entry e " +
@@ -1301,13 +1383,17 @@ internal class PartitionedLibraryScanner(
                 st.step()
             }
             if (priorUnifiedHead == null) {
-                db.usePrepared("INSERT INTO unified_library_head(scopeKind, indexId, revision) VALUES ('unified_library', ?, ?)") { st ->
+                db.usePrepared(
+                    "INSERT INTO unified_library_head(scopeKind, indexId, revision) VALUES ('unified_library', ?, ?)"
+                ) { st ->
                     st.bindText(1, indexId)
                     st.bindLong(2, nextUnifiedHeadRev)
                     st.step()
                 }
             } else {
-                db.usePrepared("UPDATE unified_library_head SET indexId = ?, revision = ? WHERE scopeKind = 'unified_library'") { st ->
+                db.usePrepared(
+                    "UPDATE unified_library_head SET indexId = ?, revision = ? WHERE scopeKind = 'unified_library'"
+                ) { st ->
                     st.bindText(1, indexId)
                     st.bindLong(2, nextUnifiedHeadRev)
                     st.step()

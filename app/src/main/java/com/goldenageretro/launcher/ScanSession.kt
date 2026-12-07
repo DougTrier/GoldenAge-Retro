@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.content.Context
+import com.goldenageretro.launcher.storage.ContentHashWork
 import com.goldenageretro.persistence.LibraryChange
 import com.goldenageretro.persistence.LibraryChangeRead
 import com.goldenageretro.persistence.LibraryChangeStamp
@@ -104,10 +105,14 @@ internal object ScanSession {
                 // The pass after a scan, on its own job; in 1.33.0.0 it only signals the finish (Games stored twice is
                 // off, Doug, 2026-11-25), and gathers no proofs.
                 if (successful) {
-                    com.goldenageretro.launcher.storage.ContentHashWork.start(app)
+                    ContentHashWork.start(app)
                     // Non-blocking background cartridge header verification after the user is already browsing
                     scope.launch(Dispatchers.IO) {
-                        try { controller(app).enrichDeferredHeaders() } catch (_: CancellationException) {} catch (_: Exception) {}
+                        try {
+                            controller(app).enrichDeferredHeaders()
+                        } catch (_: CancellationException) {
+                        } catch (_: Exception) {
+                        }
                     }
                 }
             } finally {

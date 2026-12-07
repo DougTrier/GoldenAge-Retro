@@ -809,7 +809,9 @@ class LibraryScanController private constructor(
                     leftOut = leftOut,
                 )
             },
-            headerEnrichmentFactory = bytesReader?.let { BackgroundHeaderEnrichment(store, it) }?.let { worker -> { worker } },
+            headerEnrichmentFactory = bytesReader
+                ?.let { BackgroundHeaderEnrichment(store, it) }
+                ?.let { worker -> { worker } },
         )
 
         internal fun forTesting(store: DurableStore,

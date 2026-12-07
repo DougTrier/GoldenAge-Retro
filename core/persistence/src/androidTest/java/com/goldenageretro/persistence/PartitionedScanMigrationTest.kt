@@ -37,7 +37,8 @@ class PartitionedScanMigrationTest {
             try { freshStore.snapshot() } finally { freshStore.close() }
             val freshFile = DatabaseGenerations.activeFile(context, freshName)
 
-            check(requireNotNull(legacySource.parentFile).mkdirs() || requireNotNull(legacySource.parentFile).isDirectory)
+            val legacyParent = requireNotNull(legacySource.parentFile)
+            check(legacyParent.mkdirs() || legacyParent.isDirectory)
             freshFile.copyTo(legacySource)
             reconstruct73(legacySource)
 
@@ -54,10 +55,24 @@ class PartitionedScanMigrationTest {
                 assertEquals(74, DatabaseGenerations.version(active))
                 assertEquals(v73Fingerprint, DatabaseGenerations.fingerprint(active, 73))
 
-                for (table in listOf("scan_platform_partition", "scan_partition_game", "scan_partition_descriptor_edge")) {
+                val tables = listOf(
+                    "scan_platform_partition",
+                    "scan_partition_game",
+                    "scan_partition_descriptor_edge",
+                )
+                for (table in tables) {
                     assertEquals(listOf(listOf("0")), providerUpgradeRows(active, "SELECT COUNT(*) FROM $table"))
-                    for (pragma in listOf("PRAGMA table_info($table)", "PRAGMA foreign_key_list($table)", "PRAGMA index_list($table)")) {
-                        assertEquals("$table $pragma", providerUpgradeRows(freshFile, pragma), providerUpgradeRows(active, pragma))
+                    val pragmas = listOf(
+                        "PRAGMA table_info($table)",
+                        "PRAGMA foreign_key_list($table)",
+                        "PRAGMA index_list($table)",
+                    )
+                    for (pragma in pragmas) {
+                        assertEquals(
+                            "$table $pragma",
+                            providerUpgradeRows(freshFile, pragma),
+                            providerUpgradeRows(active, pragma),
+                        )
                     }
                 }
             } finally {

@@ -124,7 +124,13 @@ internal class BackgroundHeaderEnrichment(
                 currentCoroutineContext().ensureActive()
                 val reader = FormatReaders.forName(item.displayName)
                 if (reader == null) {
-                    updates += EnrichmentUpdate(item.root.rootId, item.partitionKey, item.documentId, "NotApplicable", null)
+                    updates += EnrichmentUpdate(
+                        item.root.rootId,
+                        item.partitionKey,
+                        item.documentId,
+                        "NotApplicable",
+                        null,
+                    )
                     skipped++
                     inspected++
                     continue
@@ -140,7 +146,8 @@ internal class BackgroundHeaderEnrichment(
                     evidence.status == AutomaticClassification.ValidatedEvidence.Status.Validated &&
                         evidence.platformIds.isNotEmpty() -> {
                         val headerPlat = evidence.platformIds.firstOrNull()
-                        val isDispute = item.assignedPlatformId != null && item.assignedPlatformId !in evidence.platformIds
+                        val isDispute = item.assignedPlatformId != null &&
+                            item.assignedPlatformId !in evidence.platformIds
                         updates += EnrichmentUpdate(
                             rootId = item.root.rootId,
                             partitionKey = item.partitionKey,
@@ -151,7 +158,13 @@ internal class BackgroundHeaderEnrichment(
                         if (isDispute) disputed++ else verified++
                     }
                     else -> {
-                        updates += EnrichmentUpdate(item.root.rootId, item.partitionKey, item.documentId, "Verified", null)
+                        updates += EnrichmentUpdate(
+                            item.root.rootId,
+                            item.partitionKey,
+                            item.documentId,
+                            "Verified",
+                            null,
+                        )
                         verified++
                     }
                 }
@@ -164,7 +177,8 @@ internal class BackgroundHeaderEnrichment(
                         for (u in updates) {
                             usePrepared(
                                 "UPDATE scan_partition_game SET headerState = ?, headerPlatformId = ? " +
-                                    "WHERE rootId = ? AND partitionKey = ? AND documentId = ? AND headerState = 'Deferred'"
+                                    "WHERE rootId = ? AND partitionKey = ? AND documentId = ? AND headerState = " +
+                                    "'Deferred'"
                             ) { st ->
                                 st.bindText(1, u.headerState)
                                 if (u.headerPlatformId == null) st.bindNull(2) else st.bindText(2, u.headerPlatformId)

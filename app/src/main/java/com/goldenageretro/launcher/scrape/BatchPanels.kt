@@ -52,8 +52,10 @@ import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.InsetRow
 import com.goldenageretro.launcher.NARROW
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.ScanSession
 import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.launch.CustomRoutesRow
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -113,7 +115,7 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     val perGame = remember { 1 + ScrapeChoice(context.applicationContext).read().kinds.count { it in com.goldenageretro.launcher.SCRAPE_ORDER } }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    val scanRunning by com.goldenageretro.launcher.ScanSession.running.collectAsState()
+    val scanRunning by ScanSession.running.collectAsState()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MenuCard(theme, onDismiss) {
             MenuHeader(theme, name, games, withoutArt, numbers)
@@ -148,7 +150,7 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
             // 5. Hide platform (keeps files untouched; games move to Hidden).
             if (onHide != null) HideRow(theme, if (games == null) null else onHide)
             // 6. Custom apps & RetroArch cores for this platform (IMP-32.10).
-            if (customSystem != null) com.goldenageretro.launcher.launch.CustomRoutesRow(theme, customSystem)
+            if (customSystem != null) CustomRoutesRow(theme, customSystem)
             // 7. Cover overlay & intro video customization (IMP-32.09 / IMP-32.08).
             if (onOverlay != null) OverlayRow(theme, hasOverlay, onOverlay)
             if (onIntro != null) IntroRow(theme, hasIntro, onIntro)

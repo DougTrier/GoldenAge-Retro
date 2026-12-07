@@ -261,7 +261,9 @@ internal class PartitionedFolderWalker(
             ) {
                 unchanged += ROOT_PARTITION_KEY
             } else {
-                val descriptors = rootFiles.count { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }.toLong()
+                val descriptors = rootFiles.count {
+                    DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+                }.toLong()
                 dirty += WalkedPartition(
                     rootId = root.rootId,
                     partitionKey = ROOT_PARTITION_KEY,
@@ -329,7 +331,8 @@ internal class PartitionedFolderWalker(
                 is FolderOutcome.Dirty -> dirty += outcome.partition
                 is FolderOutcome.Unchanged -> unchanged += outcome.partitionKey
                 is FolderOutcome.Removed -> removedKeys + outcome.partitionKey
-                FolderOutcome.ProviderUnavailable -> return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
+                FolderOutcome.ProviderUnavailable ->
+                    return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
             }
         }
 
@@ -396,7 +399,9 @@ internal class PartitionedFolderWalker(
                 ) {
                     unchanged += ROOT_PARTITION_KEY
                 } else {
-                    val descriptors = rootFiles.count { DescriptorEligibility.grammarForDisplayName(it.displayName) != null }.toLong()
+                    val descriptors = rootFiles.count {
+                    DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+                }.toLong()
                     dirty += WalkedPartition(
                         rootId = root.rootId,
                         partitionKey = ROOT_PARTITION_KEY,
@@ -452,7 +457,8 @@ internal class PartitionedFolderWalker(
                 is FolderOutcome.Dirty -> dirty += outcome.partition
                 is FolderOutcome.Unchanged -> unchanged += outcome.partitionKey
                 is FolderOutcome.Removed -> removed += outcome.partitionKey
-                FolderOutcome.ProviderUnavailable -> return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
+                FolderOutcome.ProviderUnavailable ->
+                    return@coroutineScope PartitionRootWalkOutcome.ProviderUnavailable(root)
             }
         }
 

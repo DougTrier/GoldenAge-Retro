@@ -150,7 +150,8 @@ internal object SchemaSeventyThreeToSeventyFour : Migration(PARTITION_SCAN_FROM,
             "CREATE INDEX IF NOT EXISTS index_scan_platform_partition_rootId ON scan_platform_partition(rootId)"
         )
         connection.execSQL(
-            "CREATE INDEX IF NOT EXISTS index_scan_platform_partition_detectedPlatformId ON scan_platform_partition(detectedPlatformId)"
+            "CREATE INDEX IF NOT EXISTS index_scan_platform_partition_detectedPlatformId ON " +
+            "scan_platform_partition(detectedPlatformId)"
         )
 
         connection.execSQL(
