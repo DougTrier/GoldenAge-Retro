@@ -83,6 +83,34 @@ internal data class CompanionSurface(val display: Display?, val resolved: Boolea
 private data class CompanionPermission(val allowed: Boolean, val reservedForGames: Boolean)
 internal val LocalCompanionSurface = compositionLocalOf<CompanionSurface?> { null }
 
+/**
+ * Registers a local [Dialog] window as foreground input for [LocalCompanionSurface] so a resting Lower Deck
+ * ([CompanionRestingScreen]) stays admissible while the dialog owns focus instead of MainActivity's root view.
+ */
+@Composable
+internal fun RegisterLocalCompanionInput() {
+    val entry = LocalCompanionEntry.current
+    val occupation = LocalCompanionSurface.current?.occupation
+    if (entry != null || occupation == null) return
+    val input = LocalView.current
+    val hostActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
+    DisposableEffect(input, occupation, hostActivity) {
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+            occupation.focusRevision++
+        }
+        occupation.localInputs.add(input)
+        hostActivity?.let { it.localDialogCount++ }
+        input.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        occupation.focusRevision++
+        onDispose {
+            occupation.localInputs.remove(input)
+            hostActivity?.let { it.localDialogCount = (it.localDialogCount - 1).coerceAtLeast(0) }
+            if (input.viewTreeObserver.isAlive) input.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+            occupation.focusRevision++
+        }
+    }
+}
+
 /** Same reviewed Dialog on either Activity; real dialog focus registers its ephemeral rendering lease. */
 @Composable
 internal fun CompanionDialog(onDismissRequest: () -> Unit, dismissOnClickOutside: Boolean = true,
@@ -224,22 +252,30 @@ internal class CompanionContext(base: Context, private val windowContext: Contex
 @Composable
 private fun companionActivity(display: Display, content: @Composable () -> Unit,
     interactive: Boolean = true, onPresence: (Boolean) -> Unit = {}, onTransition: (Boolean) -> Unit = {},
-    canOpen: () -> Boolean = { true }, send: ((android.content.Intent, Int?) -> Unit)? = null): Boolean {
+    canOpen: () -> Boolean = { true }, send: ((android.content.Intent, Int?) -> Unit)? = null,
+    touchable: Boolean = false, ownsLocalInput: () -> Boolean = { false }, focusRevision: Int = 0): Boolean {
     val source = LocalView.current
     val base = LocalContext.current
     val parent = rememberCompositionContext()
-    val entry = remember(display.displayId, source, interactive) {
-        CompanionEntry(source, display.displayId, base, parent, content, interactive, send)
+    val entry = remember(display.displayId, source, interactive, touchable) {
+        CompanionEntry(source, display.displayId, base, parent, content, interactive, send, touchable = touchable)
     }
     val latest by rememberUpdatedState(content)
+    val latestOwnsLocalInput by rememberUpdatedState(ownsLocalInput)
     androidx.compose.runtime.SideEffect { entry.content = latest }
     var refused by remember(entry) { mutableStateOf(false) }
     LaunchedEffect(entry.rendered) { onPresence(entry.rendered) }
+    var recheckOpen by remember(entry) { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(focusRevision, recheckOpen) { recheckOpen?.invoke() }
     DisposableEffect(entry) {
         var requested = false
+        fun isForeground() = CompanionEntries.foreground(source) || latestOwnsLocalInput()
         fun openWhenForeground() {
+            if (!interactive && entry.rendered && entry.restingReturnRequested && isForeground()) {
+                onTransition(false)
+            }
             if (requested) return
-            if (!canOpen() || !entry.sourceAlive() || !CompanionEntries.foreground(source)) return
+            if (!canOpen() || !entry.sourceAlive() || !isForeground()) return
             requested = true
             if (!interactive) onTransition(true)
             CompanionEntries.add(entry)
@@ -248,12 +284,10 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
             catch (error: SecurityException) { refused = true; CompanionEntries.remove(entry) }
             catch (error: IllegalArgumentException) { refused = true; CompanionEntries.remove(entry) }
         }
+        recheckOpen = ::openWhenForeground
         //402: withdraw the local dialog, then wait for genuine source focus; no historical admission or polling.
         val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
             if (it) {
-                if (!interactive && entry.rendered && entry.restingReturnRequested) {
-                    onTransition(false)
-                }
                 openWhenForeground()
                 CompanionActivity.restoreInputFromSource(entry)
             }
@@ -270,6 +304,7 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
         lifecycle?.addObserver(observer)
         openWhenForeground()
         onDispose {
+            recheckOpen = null
             if (source.viewTreeObserver.isAlive) source.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
             lifecycle?.removeObserver(observer)
             val activity = entry.activity.get()
@@ -411,6 +446,7 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
     // its activity stopped and finished there and the logo never came back (CompanionGameDetailsTest, Oct 25).
     if (surface.occupation.details > 0 && (!isDefault || !completing)) return
     val wall = CompanionWall.rememberOn()
+    val deckBus = LocalThorDeckBus.current
     surface.display?.let { display ->
         val presence: (Boolean) -> Unit = { surface.occupation.restingShown = it }
         val logo: @Composable () -> Unit = {
@@ -424,7 +460,12 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 theme.overlay().let { (shade, strength) -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(shade).copy(alpha = strength))) }
             }
-            BrandTitle(stringResource(R.string.brand_wordmark), theme, scale = if (maxWidth.value < 640f) 0.65f else 1f)
+            if (deckBus != null) {
+                ThorDualDeckContent(theme, deckBus)
+            } else {
+                val brandScale = if (maxWidth.value < 640f) 0.65f else 1f
+                BrandTitle(stringResource(R.string.brand_wordmark), theme, scale = brandScale)
+            }
         }
         }
         // The game wall (IMP-32.06, baseline 1088), when chosen; still and untouchable like the logo (INV-708).
@@ -437,6 +478,9 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
         // companion stack above it and it shows again when they close. A Presentation drew over them while staying
         // untouchable, so an app opened there was hidden yet took the touches (Thor, Oct 25).
         companionActivity(display, branding, interactive = false, onPresence = presence,
-            onTransition = { completing = it }, canOpen = { surface.occupation.details == 0 })
+            onTransition = { completing = it }, canOpen = { surface.occupation.details == 0 },
+            touchable = !wall && deckBus != null,
+            ownsLocalInput = surface.occupation::ownsLocalInput,
+            focusRevision = surface.occupation.focusRevision)
     }
 }

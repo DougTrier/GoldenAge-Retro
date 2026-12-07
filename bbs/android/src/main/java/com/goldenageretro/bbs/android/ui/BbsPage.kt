@@ -137,11 +137,16 @@ private fun BbsPageContent(theme: Theme) {
         }
     }
     val shown = view
-    androidx.compose.runtime.CompositionLocalProvider(LocalTermText provides if (shown?.green == true) ColorRole.TERMINAL_GREEN else ColorRole.TERMINAL_TEXT) {
-    Column(Modifier.fillMaxSize().testTag(FRAME_TAG).background(theme.ink(ColorRole.TERMINAL))
-        .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current))
+    val onDeckState = LocalBbsUiHost.current.onDeckState
+    val frameShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp * 0.75f)
+    DisposableEffect(onDeckState) { onDispose { onDeckState?.invoke(null) } }
+    val termRole = if (shown?.green == true) ColorRole.TERMINAL_GREEN else ColorRole.TERMINAL_TEXT
+    androidx.compose.runtime.CompositionLocalProvider(LocalTermText provides termRole) {
+    Column(Modifier.fillMaxSize().testTag(FRAME_TAG)
+        .background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.94f), frameShape)
+        .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current).copy(alpha = 0.55f), frameShape)
         .padding(theme.metric(MetricRole.GAP).dp / 2),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
         if (shown == null) { Term(stringResource(R.string.bbs_reading), theme); return@Column }
         if (shown.storageProblem != null) {
             Term(stringResource(R.string.bbs_storage_unavailable), theme, size = MetricRole.HEAD, bold = true)
@@ -156,6 +161,26 @@ private fun BbsPageContent(theme: Theme) {
             Term(stringResource(R.string.bbs_write_pending), theme, bold = true)
         }
         fun act(block: () -> Unit) = scope.launch { performStateAction(block); refresh++ }
+        androidx.compose.runtime.SideEffect {
+            onDeckState?.invoke(
+                BbsDeckBridge(
+                    online = shown.on,
+                    boardName = shown.name,
+                    number = shown.number,
+                    friendsOn = shown.friendsOn,
+                    limit = shown.limit,
+                    missed = shown.missed.size,
+                    activeSection = section.name,
+                    onTogglePower = {
+                        if (shown.on) act { BbsService.turnOff(context) }
+                        else withLocalAccess { refused = !BbsService.turnOn(context); refresh++ }
+                    },
+                    onOpenSection = { key ->
+                        Section.entries.firstOrNull { it.name == key }?.let { section = it }
+                    },
+                )
+            )
+        }
         val connectedCall = AndroidBbs.call?.view?.status == BbsDialer.Status.CONNECTED
         val navSection = if (section == Section.CONNECT && connectedCall) when (callerTab.value) {
             CallTab.CHAT -> Section.CHAT
@@ -591,9 +616,13 @@ private fun TermButton(label: String, theme: Theme, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun Boxed(theme: Theme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(LocalTermText.current))
-        .padding(theme.metric(MetricRole.GAP).dp / 2), verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3), content = content)
+private fun Boxed(theme: Theme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp / 2)
+    Column(modifier.background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.72f), shape)
+        .border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(LocalTermText.current).copy(alpha = 0.50f), shape)
+        .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
+        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3), content = content)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -640,18 +669,23 @@ private fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Boole
     Diagnostics(theme, view)
     // Wraps rather than pushing a choice off a narrow screen (INV-44).
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val twoColumns = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 420.dp
+        val scaledWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = when {
+            scaledWidth >= 600.dp -> 3
+            scaledWidth >= 420.dp -> 2
+            else -> 1
+        }
         val actions = listOf(R.string.bbs_chat to onChat, R.string.bbs_files to onFiles,
             R.string.bbs_connect to onConnect, R.string.bbs_boards to onBoards,
             R.string.bbs_voice to onVoice, R.string.bbs_manage to onManage,
             R.string.bbs_devices to onDevices) +
             if (!hotlineBesideTitle(maxWidth, theme)) listOf(R.string.hotline_quick_dial to onHotline) else emptyList()
-        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
-            actions.chunked(if (twoColumns) 2 else 1).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
+        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+            actions.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
                     row.forEach { (label, action) -> TermButton(stringResource(label), theme, Modifier.weight(1f),
-                        onClick = action) }
-                    if (twoColumns && row.size == 1) Spacer(Modifier.weight(1f))
+                        compact = columns >= 3, onClick = action) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

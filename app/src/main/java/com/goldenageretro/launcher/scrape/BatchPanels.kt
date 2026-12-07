@@ -119,6 +119,8 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MenuCard(theme, onDismiss) {
             MenuHeader(theme, name, games, withoutArt, numbers)
+            // 0. Live Layout switcher (List / Grid / Carousel) immediately reachable at top of the platform menu.
+            if (view != null && onView != null) ViewRow(theme, view, ownsView, allPlatforms, onView)
             // 1. Rescan this platform (Project Warp Speed): first and fastest everyday action when games change.
             if (onRescan != null) {
                 Box(Modifier.focusRequester(first)) {
@@ -143,9 +145,7 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
                 }
             }
             if (!screenScraperReady) RoomLine(theme, withoutBoxArt)
-            // 3. Layout view (List / Grid / Carousel) for this platform.
-            if (view != null && onView != null) ViewRow(theme, view, ownsView, allPlatforms, onView)
-            // 4. Sidebar order / visibility (everyday arrangement, INV-826).
+            // 3. Sidebar order / visibility (everyday arrangement, INV-826).
             if (arrange != null) ArrangeRows(theme, arrange)
             // 5. Hide platform (keeps files untouched; games move to Hidden).
             if (onHide != null) HideRow(theme, if (games == null) null else onHide)

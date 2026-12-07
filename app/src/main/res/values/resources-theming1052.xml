@@ -11,13 +11,13 @@ SPDX-License-Identifier: Apache-2.0
     <!-- Baseline 1052 (INV-633 to INV-636): Settings, Theming. -->
     <string name="theming1052_elements">Elements</string>
     <string name="theming1052_words">Words</string>
-    <string name="theming1052_elements_line">Choose an element, then slide its colours, roundness and size. Tick Match all to give every element the same value.</string>
-    <string name="theming1052_hue">Colour</string>
-    <string name="theming1052_strength">Colour strength</string>
+    <string name="theming1052_elements_line">Choose an element, then slide its colors, roundness and size. Tick Match all to give every element the same value.</string>
+    <string name="theming1052_hue">Color</string>
+    <string name="theming1052_strength">Color strength</string>
     <string name="theming1052_brightness">Brightness</string>
-    <string name="theming1052_show_code">Show colour code</string>
-    <string name="theming1052_hide_code">Hide colour code</string>
-    <string name="theming1052_code">Colour code, such as #FFD966</string>
+    <string name="theming1052_show_code">Show color code</string>
+    <string name="theming1052_hide_code">Hide color code</string>
+    <string name="theming1052_code">Color code, such as #FFD966</string>
     <string name="theming1052_el_button">Buttons</string>
     <string name="theming1052_el_primary">Main buttons</string>
     <string name="theming1052_el_play">Play button</string>

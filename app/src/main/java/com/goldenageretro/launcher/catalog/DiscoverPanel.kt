@@ -13,9 +13,13 @@ import com.goldenageretro.launcher.themedSurface
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,7 +29,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -42,9 +49,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.AppProviderPauses
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.LocalThorDeckBus
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
+import com.goldenageretro.launcher.ThorDiscoverDeckState
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.ShelfWrite
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -82,7 +94,21 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
     var faved by remember { mutableStateOf(favorites.read()) }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var activeEra by remember { mutableStateOf("All") }
+    val eras = listOf("All", "8-Bit", "16-Bit", "32/64-Bit", "128-Bit+", "Handhelds")
     val listState = rememberLazyListState()
+    val deckBus = LocalThorDeckBus.current
+    SideEffect {
+        deckBus?.discover = ThorDiscoverDeckState(
+            selectedPlatformName = platform?.let(SearchLibrary::systemName),
+            activeEra = activeEra,
+            eras = eras,
+            onSelectEra = { activeEra = it },
+            onAllPlatforms = { platform = null; list = null; refresh++ },
+            onClose = onClose,
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.discover = null } }
     LaunchedEffect(Unit) {
         matcher = withContext(Dispatchers.IO) {
             try { LibraryMatcher.load(context) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
@@ -103,7 +129,9 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.widthIn(max = 760.dp).padding(16.dp)
+        RegisterLocalCompanionInput()
+        LibraryDialogInput()
+        Column(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,10 +139,61 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
             Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
             if (chosen == null) {
                 Copy(stringResource(R.string.discover_starter_order), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
-                    itemsIndexed(WikidataCatalog.PLATFORMS.keys.toList()) { _, p ->
-                        Action(com.goldenageretro.persistence.SearchLibrary.systemName(p), theme, Modifier.fillMaxWidth()) {
-                            platform = p; filter = CatalogFilter.All; decade = null
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    eras.forEach { era ->
+                        Action(era, theme, compact = true, primary = era == activeEra) { activeEra = era }
+                    }
+                }
+                val filteredPlatforms = WikidataCatalog.PLATFORMS.keys.toList().filter { p ->
+                    activeEra == "All" || discoverPlatformEra(p) == activeEra
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val cols = when {
+                        maxWidth >= 660.dp -> 3
+                        maxWidth >= 420.dp -> 2
+                        else -> 1
+                    }
+                    val rows = filteredPlatforms.chunked(cols)
+                    LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(rows) { _, row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { p ->
+                                    val era = discoverPlatformEra(p)
+                                    var cardFocused by remember { mutableStateOf(false) }
+                                    val cardBg = if (cardFocused) {
+                                        theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
+                                    } else {
+                                        theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
+                                    }
+                                    val cardEdge = if (cardFocused) {
+                                        theme.ink(ColorRole.FOCUS)
+                                    } else {
+                                        theme.ink(ColorRole.MUTED).copy(alpha = 0.35f)
+                                    }
+                                    Column(Modifier.weight(1f)
+                                        .onFocusChanged { cardFocused = it.isFocused }
+                                        .background(cardBg, RoundedCornerShape(12.dp))
+                                        .border(
+                                            if (cardFocused) 2.dp else 1.dp,
+                                            cardEdge,
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                            platform = p; filter = CatalogFilter.All; decade = null
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Copy(SearchLibrary.systemName(p), theme,
+                                            MetricRole.CAPTION,
+                                            if (cardFocused) ColorRole.FOCUS else ColorRole.TEXT,
+                                            weight = 700, maxLines = 1)
+                                        Copy(era, theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                                            maxLines = 1, scale = 0.82f)
+                                    }
+                                }
+                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
                         }
                     }
                 }
@@ -214,4 +293,14 @@ private fun stateName(state: MatchState): Int = when (state) {
     MatchState.StorageOffline -> R.string.discover_offline
     MatchState.Uncertain -> R.string.discover_uncertain
     MatchState.Checking -> R.string.discover_checking
+}
+
+private fun discoverPlatformEra(platformId: String): String = when (platformId) {
+    "gameboy", "gameboy-color", "gameboy-advance", "game-gear", "atari-lynx",
+    "neo-geo-pocket", "neo-geo-pocket-color", "wonderswan", "wonderswan-color",
+    "nintendo-ds", "nintendo-3ds", "psp", "ps-vita" -> "Handhelds"
+    "atari-2600", "atari-7800", "nes", "famicom-disk", "master-system", "sg-1000" -> "8-Bit"
+    "super-nintendo", "mega-drive", "pc-engine", "pc-engine-cd", "sega-cd" -> "16-Bit"
+    "playstation", "saturn", "nintendo-64", "sega-32x", "atari-jaguar", "virtual-boy" -> "32/64-Bit"
+    else -> "128-Bit+"
 }

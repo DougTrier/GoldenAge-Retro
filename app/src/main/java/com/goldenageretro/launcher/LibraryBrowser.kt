@@ -574,6 +574,7 @@ internal fun LibraryBrowser(theme: Theme,
     // Idle default Library prewarms below. A deliberate search can start or join the same work sooner.
     var genreReload by remember { mutableIntStateOf(0) }
     var genreRefreshPending by remember { mutableStateOf(false) }
+    var genreRetryPending by remember { mutableStateOf(false) }
     var preparedGenreAuthority by remember { mutableStateOf<LibraryEffectiveGenreAuthority?>(null) }
     val genreRetryGuard = remember { GenreRetryGuard() }
     val artRevision = art.searchRevision
@@ -678,7 +679,7 @@ internal fun LibraryBrowser(theme: Theme,
             if (genreRetryGuard.recordMismatch(sought)) {
                 // The observer will replace this occurrence and retry with the current authority (bounded, GA-FA-02).
                 // Keep this request loading until then, without publishing either a stale answer or a read error.
-                genreRefreshPending = true
+                genreRetryPending = true
                 SearchStabilityTrace.record { "request_retry request=${asked.traceId} reason=genre-authority-changed" }
                 return@produceState
             }
@@ -763,15 +764,21 @@ internal fun LibraryBrowser(theme: Theme,
     // words cannot come back.
     // While Play with is open no press route starts the microphone (the shared hold's live predicate, unhandled Y
     // included), and no late heard words act underneath it (baseline 260).
+    val companionDisplay = LocalCompanionSurface.current?.display
     val voice = rememberTalkHold(permittedCheck = talkHooks?.permitted, recognizerCheck = talkHooks?.recognizer,
         inputCheck = talkHooks?.input, effects = talkHooks?.effects,
-        beforePress = { platformOwner.abandonOpening(); jumpOwner.pause() },
+        beforePress = {
+            platformOwner.abandonOpening()
+            jumpOwner.pause()
+            if (companionDisplay == null) viewing = null
+        },
         enabled = { playWith == null }) { heard ->
         if (playWith != null) return@rememberTalkHold
         platformOwner.retire()
         jumpOwner.pause()
         gameScopeOwner = Any()
         proofSearchPreview = null
+        viewing = null
         searchWords.hear(heard); letter = null
     }
     LaunchedEffect(voice.controller) { talkHooks?.onController?.invoke(voice.controller) }
@@ -1624,21 +1631,23 @@ internal fun LibraryBrowser(theme: Theme,
         captureOpening != null || favoriteOpening != null || voice.controller.talk.let {
             it is TalkState.Listening || it is TalkState.Finishing || it.asking()
         }
-    val genreRefreshDeferred = GenreRefreshPolicy.shouldDeferInvalidation(genreInputOwned, query)
-    LaunchedEffect(genreRefreshPending, genreRefreshDeferred, started) {
-        if (!genreRefreshPending || genreRefreshDeferred || !started) return@LaunchedEffect
+    val genreRefreshDeferred = GenreRefreshPolicy.shouldDeferObserverInvalidation(
+        genreInputOwned, query, retryRequested = genreRetryPending)
+    LaunchedEffect(genreRefreshPending, genreRetryPending, genreRefreshDeferred, started) {
+        if ((!genreRefreshPending && !genreRetryPending) || genreRefreshDeferred || !started) return@LaunchedEffect
         proofSearchPreview = null
         SearchStabilityTrace.record { "view_invalidation reason=genre-authority-refresh reload=$reload genres=$genreReload" }
         pools.retire(poolKey(liveChoice()))
         preparedGenreAuthority = null
         genreRefreshPending = false
+        genreRetryPending = false
         genreReload++
     }
     // Wait for the first current Library page before starting optional work. Other scopes prepare on demand.
     val warmKey = poolKey(choiceView)
     val canWarmSearch = started && choiceView == ALL_VIEW && !searching && letter == null && !lettersMode &&
-        !genreInputOwned && !genreRefreshPending && browseCurrent && !pageLoading && !pageFailed &&
-        exclusions != null && (pages.countFor(browseView) ?: 0L) > 0L
+        !genreInputOwned && !genreRefreshPending && !genreRetryPending && browseCurrent &&
+        !pageLoading && !pageFailed && exclusions != null && (pages.countFor(browseView) ?: 0L) > 0L
     LaunchedEffect(pools, warmKey, canWarmSearch) {
         if (!canWarmSearch || !started || liveResourceOnly() || liveWords().isNotBlank() ||
             poolKey(liveChoice()) != warmKey || !pages.holds(browseView)) return@LaunchedEffect
@@ -1979,6 +1988,16 @@ internal fun LibraryBrowser(theme: Theme,
             }
         }
     }
+    val deckBus = LocalThorDeckBus.current
+    var focusedGameKey by remember { mutableStateOf<String?>(null) }
+    // Prevent stale lower-screen Game Details when Random, Collections, Discover, Broadcast, or PlatformMenu opens.
+    val modalActive = (deckBus != null && deckBus.activeModal != ThorDeckModal.NONE) || platformMenu != null
+    LaunchedEffect(modalActive) {
+        if (modalActive) {
+            if (viewing != null) { detailsReturn = null; viewing = null; gameLaunchNotice = null }
+            deckBus?.cinemaMedia = null
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val narrow = maxWidth < NARROW
     // Separate active natural-height owners; none reports into the shell's header units.
@@ -2021,8 +2040,9 @@ internal fun LibraryBrowser(theme: Theme,
                     }
                 }) { pick(favView) }
             // The platform list fades at its foot while more of it is below (INV-817).
+            // Clip inside the scrolling viewport so the last visible row never collides with ResultCount below.
             val platformList = androidx.compose.foundation.lazy.rememberLazyListState()
-            LazyColumn(Modifier.weight(1f).fadeWhenMoreBelow(platformList), state = platformList,
+            LazyColumn(Modifier.weight(1f).clipToBounds().fadeWhenMoreBelow(platformList), state = platformList,
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Hidden and All platforms lead the list (INV-479 as amended 2026-11-05): with only Favorites pinned the
                 // list keeps its height in a short landscape panel, so the way back is always composed and reachable.
@@ -2099,7 +2119,13 @@ internal fun LibraryBrowser(theme: Theme,
                     }
                 }
             }
-            if (!sheet) ResultCount(sidebarCountHeights)
+            if (!sheet) {
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    ResultCount(sidebarCountHeights)
+                }
+            }
         }
     }
     // The list cannot be shown when its removed and unticked folders, or its own first read, cannot be read; it is still
@@ -2252,6 +2278,7 @@ internal fun LibraryBrowser(theme: Theme,
                         // Which card holds focus, for the session's saved anchor (closure 327, INV-21).
                         .onFocusChanged {
                             anchor.cardFocus(gameKey, it.isFocused)
+                            if (it.isFocused) focusedGameKey = gameKey
                             // A settled restore's requester leaves its card once focus has left that card entirely.
                             if (!it.hasFocus && anchorSettled && anchorFocusKey == gameKey &&
                                 proofSearchFocus?.gameKey != gameKey) anchorFocusKey = null
@@ -2286,16 +2313,17 @@ internal fun LibraryBrowser(theme: Theme,
                         }
                     }
                     // The list keeps its own card; the grid and the carousel draw covers (IMP-32.05).
+                    val isViewingThis = gameKey == viewing
                     if (layout == com.goldenageretro.theme.LibraryView.LIST) ShelfCard(theme, game, art, coverStyle,
                         index.toLong() + 1L, Modifier.height(cardHeight).then(focusChain), primary = primaryCard,
                         footerHeights = cardFooterHeights, selectionOccurrence = cardSelection,
-                        ticked = cardTicked, onOptions = cardOptions, onOpen = cardOpen,
+                        ticked = cardTicked, active = isViewingThis, onOptions = cardOptions, onOpen = cardOpen,
                         onPlay = { play(game, renderedAuthority, PlayWithOrigin.OPTIONS, hostView) },
                         onFavorite = { favorite(game) }, proofRender = proofRender)
                     else CoverCell(theme, game, art, coverStyle, index.toLong() + 1L, layout,
                         Modifier.coverCellSize(layout).then(focusChain),
                         primary = primaryCard, ticked = cardTicked, selectionOccurrence = cardSelection,
-                        onOptions = cardOptions, onOpen = cardOpen, proofRender = proofRender)
+                        active = isViewingThis, onOptions = cardOptions, onOpen = cardOpen, proofRender = proofRender)
                 }
             when {
                 // A microphone or network question takes the cards' place, so its answers are in view (INV-175).
@@ -2356,9 +2384,17 @@ internal fun LibraryBrowser(theme: Theme,
                     verticalArrangement = Arrangement.spacedBy(gap)) {
                     gameCards(cards)
                 }
-                else -> LazyVerticalGrid(GridCells.Fixed(if (narrow) 1 else 2), Modifier.testTag(BROWSER_GRID), state = grid, horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalArrangement = Arrangement.spacedBy(gap)) {
-                    gameCards(cards)
+                else -> {
+                    val listCols = when {
+                        narrow -> 1
+                        maxWidth >= 680.dp -> 3
+                        else -> 2
+                    }
+                    LazyVerticalGrid(GridCells.Fixed(listCols), Modifier.testTag(BROWSER_GRID), state = grid,
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap)) {
+                        gameCards(cards)
+                    }
                 }
             }
         }
@@ -2650,6 +2686,74 @@ internal fun LibraryBrowser(theme: Theme,
             // The platforms sidebar: every platform with games, most first; the list scrolls (Doug, 2026-09-27).
             PlatformPanel(Modifier.width(SIDEBAR).fillMaxHeight())
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) { Cards() }
+        }
+    }
+    // Publish live read-only snapshot + existing callbacks to the Thor Lower Command Deck (Library400).
+    if (deckBus != null) {
+        val deckPlatforms = platformsRead.last?.second.orEmpty().map { entry ->
+            val filter = LibraryPlatformFilter(entry.platformId)
+            val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, filter, choiceView.collection)
+            ThorDeckPlatform(
+                id = entry.platformId,
+                name = platformViewName(rowView),
+                count = entry.games.takeIf { platforms != null },
+                selected = choiceView == rowView,
+            )
+        }
+        val activeCards = if (query != null) matched.orEmpty() else shownGames
+        val highlighted = activeCards.firstOrNull { it.gameId.toString() == focusedGameKey }
+            ?: activeCards.firstOrNull()
+        val deckHighlight = highlighted?.let { g ->
+            val clean = GameTitles.release(g.title ?: "", null)
+            ThorDeckHighlight(
+                title = clean.title,
+                system = libraryGameSourceLabel(resources, g),
+                subtitle = clean.qualifiers,
+                favorite = g.favorite == true,
+                onOpen = {
+                    if (playWith == null && !selecting) {
+                        platformOwner.abandonOpening(); jumpOwner.pause(); cardReturn = null; detailsReturn = null
+                        viewing = g.gameId.toString()
+                    }
+                },
+                onPlay = { play(g, renderedAuthority, PlayWithOrigin.OPTIONS, hostView) },
+            )
+        }
+        val deckViewName = platformViewName(view)
+        val deckTotal = if (query != null) matched?.size?.toLong() else viewCount()
+        SideEffect {
+            deckBus.library = ThorLibraryDeckState(
+                viewName = deckViewName,
+                searchWords = words,
+                shownCount = activeCards.size,
+                totalCount = deckTotal,
+                favoritesCount = favorites,
+                lettersMode = lettersMode,
+                platforms = deckPlatforms,
+                highlight = deckHighlight,
+                onSelectAll = { pick(null) },
+                onSelectFavorites = {
+                    pick(PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection))
+                },
+                onSelectPlatform = { pid ->
+                    val filter = LibraryPlatformFilter(pid)
+                    pick(PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, filter, choiceView.collection))
+                },
+                onClearSearch = { setWords(""); letter = null },
+                onToggleLetters = {
+                    if (lettersMode) {
+                        jumpOwner.pause(); matchSort.hideLetters(); letter = null
+                    } else {
+                        platformOwner.abandonOpening(); preparePool(); if (query == null) setWords("")
+                        matchSort.showLetters()
+                    }
+                },
+                onOpenRandom = onRandomGame,
+                onOpenCollections = onCollections,
+                onOpenDiscover = onDiscover,
+                onOpenAndroidGames = onAndroidGames,
+                onOpenShortcuts = onShortcuts,
+            )
         }
     }
     // Every key, pointer and focus entry on the page is explicit input a pending card focus return must not override
@@ -3504,7 +3608,7 @@ internal fun ProofRefreshPicture(theme: Theme, cards: List<ProofCardPlacement>) 
 
 @Composable
 private fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, coverStyle: com.goldenageretro.persistence.CoverStyle, ordinal: Long, modifier: Modifier, primary: Boolean,
-    footerHeights: HeaderUnits, ticked: Boolean? = null, selectionOccurrence: Any? = null,
+    footerHeights: HeaderUnits, ticked: Boolean? = null, selectionOccurrence: Any? = null, active: Boolean = false,
     onOptions: () -> Unit, onOpen: () -> Unit, onPlay: () -> Unit, onFavorite: () -> Unit,
     proofRender: ProofCardRender? = null) {
     var focused by remember { mutableStateOf(false) }
@@ -3528,9 +3632,15 @@ private fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cove
         else theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
     val open = stringResource(R.string.browser_open_game, selectionName)
     val selectionPress=rememberOwnedPress(selectionOccurrence ?: game) { onOpen() }
+    val borderWidth = if (focused || active) {
+        (theme.metric(MetricRole.OUTLINE) + 1).dp
+    } else theme.metric(MetricRole.OUTLINE).dp
     Column(modifier.fillMaxWidth().background(cardFill, shape)
-        .border(theme.metric(MetricRole.OUTLINE).dp, when { focused -> theme.ink(ColorRole.FOCUS); ticked == true -> theme.ink(ColorRole.ACCENT)
-            else -> restEdge }, shape)
+        .border(borderWidth, when {
+            focused || active -> theme.ink(ColorRole.FOCUS)
+            ticked == true -> theme.ink(ColorRole.ACCENT)
+            else -> restEdge
+        }, shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         // Long press, or Select on a controller, opens the game's options (Doug, 2026-09-27: Hide).
@@ -3555,6 +3665,12 @@ private fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cove
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Copy(title, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 4, scale = NO_ART_TITLE, centred = true)
                 Copy(stringResource(R.string.browser_no_picture), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
+            }
+            if (active) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)
+                .background(theme.ink(ColorRole.FOCUS), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Copy("VIEWING", theme, MetricRole.CAPTION, ColorRole.BACKGROUND,
+                    weight = 700, maxLines = 1, scale = 0.72f)
             }
             // While picking, a tick box in the corner (approved design 2026-09-28); after the picture or name, so a ticked card keeps
             // its name (found on the Odin recording 2026-09-28).

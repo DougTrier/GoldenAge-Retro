@@ -68,6 +68,25 @@ internal class GameEdits(context: Context) {
     /** Folder names under `edited` that exist right now, to skip per-game `stat()` calls during bulk title search. */
     fun editedFolderSet(): Set<String> = root.list()?.toHashSet().orEmpty()
 
+    /** Lightweight stamp covering folder count and details timestamps so edits stay synced with the title cache. */
+    fun editStamp(): String {
+        val children = root.listFiles() ?: return "${root.lastModified()}:0:0"
+        var maxMod = root.lastModified()
+        var sumMod = 0L
+        for (child in children) {
+            val childMod = child.lastModified()
+            if (childMod > maxMod) maxMod = childMod
+            sumMod += childMod
+            val detailsFile = File(child, DETAILS)
+            if (detailsFile.exists()) {
+                val detMod = detailsFile.lastModified()
+                if (detMod > maxMod) maxMod = detMod
+                sumMod += detMod
+            }
+        }
+        return "${children.size}:$maxMod:$sumMod"
+    }
+
     /** The person's edited title for [gameId] alone, without stat'ing the cover file. */
     fun readTitle(gameId: String): String? {
         val folder = folder(gameId).takeIf { it.isDirectory } ?: return null
@@ -315,7 +334,8 @@ internal class GameEdits(context: Context) {
             edit == null -> found
             found == null -> edit
             else -> GameMedia(edit.title ?: found.title, edit.description ?: found.description, found.year, found.publisher,
-                edit.image ?: found.image, found.kinds + edit.kinds, ownCover = edit.ownCover ?: found.ownCover)
+                edit.image ?: found.image, found.kinds + edit.kinds, ownCover = edit.ownCover ?: found.ownCover,
+                genre = edit.genre ?: found.genre)
         }
 
         /**

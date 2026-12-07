@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 import android.view.View
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -515,21 +516,90 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
             onBackToList = { if (liveOccurrence === viewOccurrence) onClose() },
         )
     }
+    val onCompanion = LocalCompanionEntry.current != null
+    val deckBus = LocalThorDeckBus.current
+    val currentExpanded = expanded
+    val expandedUri = currentExpanded?.let { media?.kinds?.get(it) }
+    val promoteToUpperCinema = onCompanion && deckBus != null && currentExpanded != null &&
+        currentExpanded != MediaKind.VIDEO && expandedUri != null
+    val cinemaTabLabels = tabs.map { it to tabLabel(it, game.title ?: "") }
+    val expandedKindLabel = currentExpanded?.let { tabLabel(it, game.title ?: "") } ?: ""
+    DisposableEffect(promoteToUpperCinema, currentExpanded, expandedUri, title, deckBus) {
+        if (promoteToUpperCinema) {
+            val hostBus = requireNotNull(deckBus)
+            val kindVal = requireNotNull(currentExpanded)
+            val uriVal = requireNotNull(expandedUri)
+            hostBus.cinemaMedia = ThorCinemaMedia(
+                title = title,
+                kind = kindVal,
+                kindLabel = expandedKindLabel,
+                uri = uriVal,
+                tabs = cinemaTabLabels,
+                art = art,
+                onSelectKind = { switchFullScreenKind(it) },
+                onStep = { stepFullScreen(kindVal, it) },
+                onClose = { if (liveOccurrence === viewOccurrence) expanded = null },
+            )
+        } else {
+            deckBus?.cinemaMedia = null
+        }
+        onDispose { if (deckBus?.cinemaMedia != null) deckBus.cinemaMedia = null }
+    }
     expanded?.let { selected ->
         media?.kinds?.get(selected)?.let { uri ->
-            FullScreenMedia(
-                theme = theme,
-                art = art,
-                uri = uri,
-                title = title,
-                kind = selected,
-                tabs = tabs,
-                gameFileName = game.title,
-                revision = pictureRevision,
-                viewOccurrence = viewOccurrence,
-                onStep = { delta -> stepFullScreen(selected, delta) },
-                onBackToGame = { if (liveOccurrence === viewOccurrence) expanded = null },
-            )
+            if (promoteToUpperCinema) {
+                // On dual-screen Thor, full-bleed high-res artwork shines on the larger 6.0" upper display,
+                // while this companion dialog keeps controller focus & filmstrip controls on the lower display.
+                val closeAction: () -> Unit = { if (liveOccurrence === viewOccurrence) expanded = null }
+                CompanionDialog(onDismissRequest = closeAction, dismissOnClickOutside = false) {
+                    LibraryDialogInput()
+                    val cardShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
+                    Column(Modifier.fillMaxWidth().padding(18.dp).themedSurface(theme)
+                        .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), cardShape)
+                        .padding(16.dp).testTag("media401-fullscreen"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Copy(title, theme, MetricRole.HEAD, ColorRole.TEXT, weight = 700, maxLines = 1)
+                        Copy("Showing $expandedKindLabel full-screen on Upper Display", theme,
+                            MetricRole.CAPTION, ColorRole.FOCUS, maxLines = 1)
+                        if (tabs.size > 1) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                cinemaTabLabels.forEach { (kindOption, labelText) ->
+                                    ViewTab(theme, labelText, kindOption == selected, viewOccurrence, solid = true) {
+                                        if (admitted(it)) switchFullScreenKind(kindOption)
+                                    }
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OwnedAction("◀ Previous", theme, viewOccurrence, Modifier.weight(1f), compact = true) {
+                                    if (admitted(it)) stepFullScreen(selected, -1)
+                                }
+                                OwnedAction("Next ▶", theme, viewOccurrence, Modifier.weight(1f), compact = true) {
+                                    if (admitted(it)) stepFullScreen(selected, 1)
+                                }
+                            }
+                        }
+                        OwnedAction(stringResource(R.string.view_close), theme, viewOccurrence,
+                            Modifier.fillMaxWidth(), primary = true) {
+                            if (admitted(it)) closeAction()
+                        }
+                    }
+                }
+            } else {
+                FullScreenMedia(
+                    theme = theme,
+                    art = art,
+                    uri = uri,
+                    title = title,
+                    kind = selected,
+                    tabs = tabs,
+                    gameFileName = game.title,
+                    revision = pictureRevision,
+                    viewOccurrence = viewOccurrence,
+                    onStep = { delta -> stepFullScreen(selected, delta) },
+                    onBackToGame = { if (liveOccurrence === viewOccurrence) expanded = null },
+                )
+            }
         }
     }
     // Back closes the view only while the view itself owns input (no chooser, manual or Genres window over it).
@@ -560,6 +630,16 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                 owns = { liveReturn === request && liveOwner === owner && liveId == id && liveEntry != null && modalFree() },
                 placed = { playWithAt?.isAttached == true })
         }
+        val companionEntry = LocalCompanionEntry.current
+        val voiceActivity = remember(companionEntry, context) {
+            var current: android.content.Context? = companionEntry?.source?.context ?: context
+            var found: MainActivity? = null
+            while (current is android.content.ContextWrapper) {
+                if (current is MainActivity) { found = current; break }
+                current = current.baseContext
+            }
+            found ?: (current as? MainActivity)
+        }
         // The whole screen, not a window over the list (Doug 2026-09-28: "it should be full screen size, that would give us
         // more room"); the list waits unchanged behind it.
         Row(Modifier.fillMaxSize()
@@ -570,12 +650,17 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
             // Losing focus within the view ends an armed X press.
             .onFocusChanged { if (!it.hasFocus) input.arm = null }
             .onPreviewKeyEvent {
+                val native = it.nativeKeyEvent
+                // Both local (LibraryDialogInput) and companion (CompanionActivity) windows already pass through
+                // MainActivity.dispatchControllerInput, so native.keyCode is canonical (never re-translated).
+                if (modalFree() && voiceActivity != null && native.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                    if (voiceActivity.dispatchGlobalVoiceY(native)) return@onPreviewKeyEvent true
+                }
                 // X released on the view opens Play with (baseline 260 C3): an unrepeated key-down arms it only while the
                 // view owns input; a repeat retires it; the release acts only for the same device, source and down time,
                 // the same live owner and exact entry callback, the same epoch, not cancelled, and the view still owning
                 // input. A key-down alone never acts.
-                if (onPlayWith != null && it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
-                    val native = it.nativeKeyEvent
+                if (onPlayWith != null && native.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
                     when (it.type) {
                         KeyEventType.KeyDown -> input.arm = if (native.repeatCount == 0 && inputFree()) {
                             PlayWithArm(native.deviceId, native.source, native.downTime, playWithOwner, onPlayWith, input.epoch)
@@ -642,6 +727,19 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                         }
                     }
                 }
+                // Quick media asset strip for one-tap switching between Cover, 3D Box, Screenshot, Video & Manual.
+                if (controlsVisible && tabs.size > 1) {
+                    val quickGameTitle = game.title ?: ""
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tabs.forEachIndexed { idx, mediaKind ->
+                            ViewTab(theme, tabLabel(mediaKind, quickGameTitle), idx == tab.coerceIn(0, tabs.size - 1),
+                                viewOccurrence, solid = true) {
+                                if (admitted(it)) tab = idx
+                            }
+                        }
+                    }
+                }
                 // Where the shown picture came from, and the other sources kept beside it to choose (INV-654, INV-655).
                 kind?.takeIf { it !in com.goldenageretro.launcher.scrape.MediaExtras.KINDS }?.let { shownKind ->
                     ArtSourceRow(theme, id, shownKind, media?.kinds?.get(shownKind), media, viewOccurrence, ::admitted,
@@ -663,14 +761,28 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                         Copy(listOfNotNull(system, label.second).joinToString(" · "), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
                     }
                 }, {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val details = listOfNotNull(media?.year, media?.publisher).joinToString(" · ")
-                        if (details.isNotEmpty()) Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
-                        if (game.unavailable) Copy(stringResource(R.string.browser_unavailable_game), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
-                        media?.description?.let {
-                            Box(Modifier.fillMaxWidth().padding(top = 4.dp)) { Copy(it, theme, MetricRole.CAPTION, maxLines = DESCRIPTION_LINES) }
+                    val detailsScroll = rememberScrollState()
+                    Box(Modifier.fillMaxWidth().clipToBounds()) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(detailsScroll).padding(bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val details = listOfNotNull(media?.year, media?.publisher).joinToString(" · ")
+                            if (details.isNotEmpty()) {
+                                Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+                            }
+                            if (game.unavailable) {
+                                Copy(stringResource(R.string.browser_unavailable_game), theme,
+                                    MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+                            }
+                            media?.description?.let {
+                                Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                    Copy(it, theme, MetricRole.CAPTION, maxLines = DESCRIPTION_LINES)
+                                }
+                            }
                         }
+                        if (detailsScroll.canScrollForward) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .height(MORE_BELOW_FADE)
+                            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(theme.ink(ColorRole.SURFACE).copy(alpha = 0f), theme.ink(ColorRole.SURFACE)))))
                     }
                 }, controls@{
                     if (!controlsVisible) {
@@ -700,25 +812,37 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                         val moreActions = buildList {
                             if (steam || com.goldenageretro.launcher.art.FreeBoxArt.system(game.platformId) != null) {
                                 val source = if (steam) R.string.steamart_store_get else R.string.freeart_get
-                                add(GridAction(stringResource(source)) { if (admitted(it)) getFreeArt() })
+                                add(GridAction(stringResource(source), "↓") { if (admitted(it)) getFreeArt() })
                             }
                             if (screenScraperReady) {
-                                add(GridAction(stringResource(R.string.view_scrape)) { if (admitted(it)) scrape() })
+                                val scrapeLabel = stringResource(R.string.view_scrape)
+                                add(GridAction(scrapeLabel, "↓") { if (admitted(it)) scrape() })
                             }
                             for (source in eligibleKeys) {
-                                add(GridAction(stringResource(R.string.keyed1086_find, stringResource(source.name))) {
+                                val label = stringResource(R.string.keyed1086_find, stringResource(source.name))
+                                add(GridAction(label, "✦") {
                                     if (admitted(it)) getKeyedArt(source)
                                 })
                             }
                             if (game.platformId != null) {
-                                add(GridAction(stringResource(R.string.controls_open)) { if (admitted(it)) controlsOpen = true })
+                                val label = stringResource(R.string.controls_open)
+                                add(GridAction(label, "🎮") { if (admitted(it)) controlsOpen = true })
                             }
-                            add(GridAction(stringResource(R.string.collections_title)) { if (admitted(it)) collectionsOpen = true })
+                            val colLabel = stringResource(R.string.collections_title)
+                            add(GridAction(colLabel, "▤") { if (admitted(it)) collectionsOpen = true })
                             // The game's title, description and cover by hand (IMP-32.04).
-                            add(GridAction(stringResource(R.string.edit1073_open)) { if (admitted(it)) held.edit.value = true })
-                            add(GridAction(stringResource(R.string.ra_game_get)) { if (admitted(it)) getAchievements() })
-                            // Whether each recent launch reached its emulator, or what stopped it first (IMP-32.20, INV-782).
-                            add(GridAction(stringResource(R.string.report1118_open)) { if (admitted(it)) reportOpen = true })
+                            val editLabel = stringResource(R.string.edit1073_open)
+                            add(GridAction(editLabel, "✎") { if (admitted(it)) held.edit.value = true })
+                            val raLabel = stringResource(R.string.ra_game_get)
+                            add(GridAction(raLabel, "★") { if (admitted(it)) getAchievements() })
+                            // Whether each recent launch reached its emulator, or what stopped it first (IMP-32.20).
+                            val repLabel = stringResource(R.string.report1118_open)
+                            add(GridAction(repLabel, "≡") { if (admitted(it)) reportOpen = true })
+                            // Keep a balanced 2-column grid with zero awkward orphan cell.
+                            if (size % 2 == 1) {
+                                add(GridAction(stringResource(R.string.browser_favorite),
+                                    if (game.favorite == true) "★" else "☆") { if (admitted(it)) onFavorite() })
+                            }
                         }
                         // The game's settings window: every action, and the game's system, screen and copy choices, so
                         // nothing on the view is left below Play with to scroll to (Doug, 2026-11-04: "there is still more
@@ -816,7 +940,9 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                         // portrait the details column left Play a sliver, its name unreadable).
                         GameDetailsActions1198(theme, { Play(it) }, { Others() })
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            Copy(stringResource(R.string.view_keys), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = HINT)
+                            val hintText = if (onCompanion) "A Play · X Play with · L1/R1 Media · B Close"
+                                else stringResource(R.string.view_keys)
+                            Copy(hintText, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = HINT)
                         }
                     }
                 }), Modifier.fillMaxSize()) { (heading, details, controls, actions), constraints ->
@@ -825,9 +951,14 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                     val bottom = actions.single().measure(Constraints(minWidth = width, maxWidth = width, maxHeight = height))
                     val head = heading.single().measure(Constraints(minWidth = width, maxWidth = width,
                         maxHeight = (height - bottom.height).coerceAtLeast(0)))
-                    val middleCap = minOf((viewport * 0.65f).roundToPx(), height - bottom.height - head.height).coerceAtLeast(0)
+                    val remaining = (height - bottom.height - head.height).coerceAtLeast(0)
+                    val desiredDetails = if (!media?.description.isNullOrBlank()) {
+                        minOf(76.dp.roundToPx(), remaining / 3)
+                    } else 0
+                    val cap = (remaining - desiredDetails).coerceAtLeast(0)
+                    val middleCap = minOf((viewport * 0.58f).roundToPx(), cap).coerceAtLeast(0)
                     val middle = controls.single().measure(Constraints(minWidth = width, maxWidth = width, maxHeight = middleCap))
-                    val rest = (height - bottom.height - head.height - middle.height).coerceAtLeast(0)
+                    val rest = (remaining - middle.height).coerceAtLeast(0)
                     val top = details.single().measure(Constraints(width, width, rest, rest))
                     layout(width, height) {
                         head.placeRelative(0, 0)
@@ -1697,7 +1828,7 @@ internal const val GAME_DROPDOWNS = "view1133-dropdowns"
 private const val MORE_WAIT_MS = 2_000L
 
 /** One of the view's More choices: its name and owned press (260 C4). */
-private class GridAction(val label: String, val onPress: (Any) -> Unit)
+private class GridAction(val label: String, val icon: String = "•", val onPress: (Any) -> Unit)
 
 /**
  * The game view's Pictures dropdown (baseline 1133): the current kind's name and a mark; pressed, its list opens just
@@ -1804,7 +1935,11 @@ private fun GameSettingsWindow(theme: Theme, heading: String, game: LibraryGameP
                                 row.forEach { action ->
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         OwnedRow(theme, opening, onPress = { if (mine(it)) onChoose(action) },
-                                            modifier = Modifier.fillMaxHeight()) { Copy(action.label, theme) }
+                                            modifier = Modifier.fillMaxHeight()) {
+                                            Copy(action.icon, theme, MetricRole.BODY, ColorRole.ACCENT,
+                                                weight = 700, maxLines = 1)
+                                            Copy(action.label, theme)
+                                        }
                                     }
                                 }
                                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

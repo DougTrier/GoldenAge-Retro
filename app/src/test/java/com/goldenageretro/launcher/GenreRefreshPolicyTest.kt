@@ -40,6 +40,22 @@ class GenreRefreshPolicyTest {
         assertFalse(GenreRefreshPolicy.shouldDeferInvalidation(genreInputOwned = false, query = LibraryQuery.Loading(QueryOccurrence(ctx))))
     }
 
+    @Test fun backgroundGenreHintNeverCancelsLoadingSearchPool() {
+        val ctx = LibraryQueryContext("Mario", null, reload = 1, genres = 0)
+        val loading = LibraryQuery.Loading(QueryOccurrence(ctx))
+        // Background Room observer hints during active scraping must defer while Loading.
+        assertTrue(GenreRefreshPolicy.shouldDeferObserverInvalidation(
+            genreInputOwned = false, query = loading, retryRequested = false))
+        // Explicit bounded genre-mismatch retry refreshes immediately unless input is owned.
+        assertFalse(GenreRefreshPolicy.shouldDeferObserverInvalidation(
+            genreInputOwned = false, query = loading, retryRequested = true))
+        assertTrue(GenreRefreshPolicy.shouldDeferObserverInvalidation(
+            genreInputOwned = true, query = loading, retryRequested = true))
+        // Once Loading settles to idle (no query), deferred background hint runs.
+        assertFalse(GenreRefreshPolicy.shouldDeferObserverInvalidation(
+            genreInputOwned = false, query = null, retryRequested = false))
+    }
+
     @Test fun genreWordReadySearchDoesNotDeferInvalidationUnlessInputOwned() {
         val ctx = LibraryQueryContext("RPG", null, reload = 1, genres = 0)
         val parsedGenre = SearchQuery(

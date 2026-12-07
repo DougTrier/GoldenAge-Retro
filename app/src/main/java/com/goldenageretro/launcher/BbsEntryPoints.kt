@@ -30,7 +30,8 @@ internal fun ShowIncomingBoard(theme: Theme) {
 internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.content.ComponentName?)? = null): com.goldenageretro.bbs.android.ui.BbsUiHost {
     val context = LocalContext.current
     val primary = LocalPrimary.current
-    return remember(context, primary, folderResolver) {
+    val deckBus = LocalThorDeckBus.current
+    return remember(context, primary, folderResolver, deckBus) {
         com.goldenageretro.bbs.android.ui.BbsUiHost(
             fontFamily = ::fontFamily,
             ink = { theme, role -> theme.ink(role) },
@@ -45,6 +46,23 @@ internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.cont
                 rememberFolderSelection(theme, browser, writable = true, resolve = folderResolver,
                     useAppBrowser = true) { result -> result.data?.let { keep(it) } ?: false }
             },
+            onDeckState = if (deckBus != null) {
+                { bridge ->
+                    deckBus.bbs = bridge?.let {
+                        ThorBbsDeckState(
+                            online = it.online,
+                            boardName = it.boardName,
+                            number = it.number,
+                            friendsOn = it.friendsOn,
+                            limit = it.limit,
+                            missed = it.missed,
+                            activeSection = it.activeSection,
+                            onTogglePower = it.onTogglePower,
+                            onOpenSection = it.onOpenSection,
+                        )
+                    }
+                }
+            } else null,
         )
     }
 }

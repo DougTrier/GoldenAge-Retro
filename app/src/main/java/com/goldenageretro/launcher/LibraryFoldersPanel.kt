@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -111,20 +112,62 @@ private fun FolderRow(theme: Theme, folder: LibraryFolder, scanning: Boolean,
     choose: () -> Unit, more: () -> Unit, menu: @Composable () -> Unit) {
     val context = LocalContext.current
     val name = folder.name ?: stringResource(R.string.folder_name_unknown)
+    val location = folder.location?.let { folderDirectory(context, it) }
+        ?: stringResource(R.string.folder_location_unknown)
+    val isExternal = location.contains("sd", ignoreCase = true) ||
+        location.contains("external", ignoreCase = true) ||
+        folder.location?.contains("primary", ignoreCase = true) == false
+    val badge = if (isExternal) "▤ SD" else "⊞ INT"
+    val stateText = folderState(folder)
+    val badgeShape = RoundedCornerShape(6.dp)
+    val badgeBorder = theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f)
+    @Composable fun Controls() {
+        if (!scanning) WrapRow(theme.tight(), theme.tight()) {
+            if (folder.state == LibraryFolderState.Active) {
+                Action(stringResource(R.string.choose_dropdown), theme, compact = true, action = choose)
+            }
+            Box {
+                Action(stringResource(R.string.folder_more), theme, compact = true,
+                    description = stringResource(R.string.folder_more_description, name), action = more)
+                menu()
+            }
+        }
+    }
+    @Composable fun StorageBadge() {
+        Box(Modifier.background(theme.ink(ColorRole.SURFACE), badgeShape)
+            .border(1.dp, badgeBorder, badgeShape)
+            .padding(horizontal = 6.dp, vertical = 2.dp)) {
+            Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                weight = 700, maxLines = 1, scale = 0.80f)
+        }
+    }
     InsetRow(theme) {
-        Column(Modifier.fillMaxWidth().padding(vertical = (theme.metric(MetricRole.GAP) * 0.25f).dp)) {
-            Copy(name, theme, weight = 600)
-            Copy(folder.location?.let { folderDirectory(context, it) } ?: stringResource(R.string.folder_location_unknown),
-                theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
-            Copy(folderState(folder), theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
-            if (!scanning) WrapRow(theme.tight(), theme.tight(), Modifier.fillMaxWidth()) {
-                if (folder.state == LibraryFolderState.Active) {
-                    Action(stringResource(R.string.choose_dropdown), theme, compact = true, action = choose)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = (theme.metric(MetricRole.GAP) * 0.18f).dp)) {
+            val inlineControls = maxWidth >= 460.dp
+            if (inlineControls) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StorageBadge()
+                            Copy(name, theme, weight = 600, maxLines = 1)
+                        }
+                        Copy("$location · $stateText", theme, size = MetricRole.CAPTION,
+                            color = ColorRole.MUTED, maxLines = 1)
+                    }
+                    Controls()
                 }
-                Box {
-                    Action(stringResource(R.string.folder_more), theme, compact = true,
-                        description = stringResource(R.string.folder_more_description, name), action = more)
-                    menu()
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StorageBadge()
+                        Copy(name, theme, weight = 600)
+                    }
+                    Copy(location, theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
+                    Copy(stateText, theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
+                    Controls()
                 }
             }
         }

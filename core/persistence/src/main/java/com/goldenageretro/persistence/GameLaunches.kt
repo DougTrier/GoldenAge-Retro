@@ -91,6 +91,13 @@ sealed interface LaunchSource {
     data object Unavailable : LaunchSource
 }
 
+/** One read-only snapshot of every game's launch source at the current browse head, for bulk search title lookups. */
+data class BulkLaunchSources(
+    val ready: Map<String, LaunchSource.Ready>,
+    val unreadyIds: Set<String>,
+    val browseId: String? = null,
+)
+
 /** Launch records on the shared store, each written before its launch is sent. */
 class GameLaunches private constructor(private val store: DurableStore) {
 
@@ -228,6 +235,81 @@ class GameLaunches private constructor(private val store: DurableStore) {
         catch (_: java.io.IOException) { ids.associateWith { LaunchSource.Unavailable } }
         caller.ensureActive()
         return found
+    }
+
+    /** Current published browse head ID in one read-only WAL query, or null if unavailable / never built. */
+    suspend fun currentBrowseId(): String? {
+        currentCoroutineContext().ensureActive()
+        return try {
+            store.librarySearchRead { _, live ->
+                live()
+                LibraryBrowseQueries.head(this)?.browseId
+            }
+        } catch (_: android.database.SQLException) {
+            null
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: LibraryBackgroundBusyException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        }
+    }
+
+    /**
+     * Reads all launch sources at the current published browse head in one read-only WAL query (no writer lock),
+     * separating [BulkLaunchSources.ready] entries from transiently unavailable [BulkLaunchSources.unreadyIds].
+     * Returns null on transient SQL/IO error so callers never negative-cache misses.
+     */
+    suspend fun searchSources(): BulkLaunchSources? {
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        return try {
+            store.librarySearchRead { _, live ->
+                live()
+                val head = LibraryBrowseQueries.head(this)
+                    ?: return@librarySearchRead BulkLaunchSources(emptyMap(), emptySet(), null)
+                val ready = LinkedHashMap<String, LaunchSource.Ready>()
+                val unready = HashSet<String>()
+                usePrepared(
+                    "SELECT e.gameId, r.grantUri, r.availability, e.sourceDocumentId, e.displayTitle, " +
+                        "e.platformId, e.unavailable, ${LibraryPendingSources1202.entry} " +
+                        "FROM library_browse_entry e " +
+                        "LEFT JOIN scan_generation g ON g.generationId=e.sourceGenerationId " +
+                        "LEFT JOIN library_root r ON r.rootId=g.rootId " +
+                        "WHERE e.browseId=?",
+                ) { row ->
+                    row.bindText(1, head.browseId)
+                    while (row.step()) {
+                        live()
+                        val gameId = row.getText(0)
+                        val grant = if (row.isNull(1)) null else row.getText(1)
+                        val availability = if (row.isNull(2)) null else row.getText(2)
+                        val document = row.getText(3)
+                        val title = if (row.isNull(4)) null else row.getText(4)
+                        val platform = if (row.isNull(5)) null else row.getText(5)
+                        val unavailable = row.getLong(6) != 0L
+                        val pending = row.getLong(7) != 0L
+                        if (grant != null && availability == AVAILABLE && !unavailable && !pending) {
+                            ready[gameId] = LaunchSource.Ready(grant, document, title, platform)
+                        } else if (grant != null || availability != null || pending) {
+                            // Root missing/away, entry unavailable, or pending-name fence: transient,
+                            // never negative-cache.
+                            unready.add(gameId)
+                        }
+                    }
+                }
+                BulkLaunchSources(ready, unready, head.browseId)
+            }
+        } catch (_: android.database.SQLException) {
+            null
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: LibraryBackgroundBusyException) {
+            null
+        } catch (_: IllegalStateException) {
+            null
+        }
     }
 
     private suspend fun sourceAtHead(db: PooledConnection, browse: String, gameId: String): LaunchSource {

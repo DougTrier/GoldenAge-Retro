@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 <resources>
     <!-- IMP-08.02 to IMP-08.05: Settings, Appearance. -->
     <string name="look_title">Theming</string>
-    <string name="look_tile_line">Buttons, cards, colours, shapes, sizes, words and background</string>
+    <string name="look_tile_line">Buttons, cards, colors, shapes, sizes, words and background</string>
     <string name="look_subtitle">Every change is kept as soon as you make it. Undo goes back one change; Reset this shows the theme\'s own value again.</string>
     <string name="look_trying">Trying: %1$s. Keep it, or cancel to go back.</string>
     <string name="look_keep">Keep</string>
@@ -20,8 +20,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="look_reset_this">Reset this</string>
     <string name="look_refused">Not used, so the theme\'s own values show: %1$s. Text must stay readable on every surface.</string>
     <string name="look_not_saved">That change could not be kept. Nothing was changed.</string>
-    <string name="look_colours">Colours</string>
-    <string name="look_colours_line">Type a colour as #RRGGBB. A palette that would make text hard to read is not used.</string>
+    <string name="look_colours">Colors</string>
+    <string name="look_colours_line">Type a color as #RRGGBB. A palette that would make text hard to read is not used.</string>
     <string name="look_sizes">Sizes</string>
     <string name="look_fonts">Fonts</string>
     <string name="look_next_font">Next font</string>

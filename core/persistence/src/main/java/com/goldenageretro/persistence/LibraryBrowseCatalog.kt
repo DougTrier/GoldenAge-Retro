@@ -92,6 +92,8 @@ class LibraryBrowseCatalog private constructor(internal val reader: LibraryBrows
         reader.beginScoped(scope, filter, letter, collection).publicView()
     /** Consume the exact private token returned by the preceding page. */
     suspend fun next(token: UUID): LibraryBrowseView = reader.next(token).publicView()
+    /** All currently visible games in one read-only WAL snapshot (bounded by [limit]). */
+    suspend fun allVisible(limit: Int): LibraryBrowseView = reader.allVisible(limit).publicView()
     /** End the reader session; it does not close the process-shared durable store. */
     fun close() = reader.close()
 

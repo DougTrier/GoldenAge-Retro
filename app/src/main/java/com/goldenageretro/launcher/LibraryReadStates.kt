@@ -231,6 +231,21 @@ internal object GenreRefreshPolicy {
     fun shouldDeferInvalidation(genreInputOwned: Boolean, query: LibraryQuery?): Boolean =
         genreInputOwned || (query is LibraryQuery.Ready && query.parsed?.genreIds.isNullOrEmpty())
 
+    /**
+     * Background genre-authority hints (e.g. from concurrent ScreenScraper genre imports) must never cancel an
+     * in-flight [LibraryQuery.Loading] search pool; only an explicit bounded genre-mismatch retry may refresh
+     * immediately while Loading.
+     */
+    fun shouldDeferObserverInvalidation(
+        genreInputOwned: Boolean,
+        query: LibraryQuery?,
+        retryRequested: Boolean,
+    ): Boolean = when {
+        retryRequested -> genreInputOwned
+        query is LibraryQuery.Loading -> true
+        else -> shouldDeferInvalidation(genreInputOwned, query)
+    }
+
     fun requiresGenreAuthorityMatch(usesGenreWords: Boolean): Boolean = usesGenreWords
 }
 

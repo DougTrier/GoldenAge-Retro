@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="look955_choose">Choose what to include</string>
     <string name="look955_categories">Categories</string>
     <string name="look955_elements">Individual elements</string>
-    <string name="look955_colours">Colours</string>
+    <string name="look955_colours">Colors</string>
     <string name="look955_sizes">Sizes and spacing</string>
     <string name="look955_fonts">Fonts</string>
     <string name="look955_brand">Title artwork</string>

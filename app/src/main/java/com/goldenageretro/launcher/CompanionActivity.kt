@@ -18,6 +18,8 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,7 +40,8 @@ import java.util.UUID
 internal class CompanionEntry(val source: View, val displayId: Int, val base: Context,
     val parent: CompositionContext, content: @Composable () -> Unit, val interactive: Boolean = true,
     // Test hook only, null by default: Android's own start. A test records each start and the screen it names (baseline 559).
-    private val send: ((Intent, Int?) -> Unit)? = null) {
+    private val send: ((Intent, Int?) -> Unit)? = null,
+    val touchable: Boolean = false) {
     val token = UUID.randomUUID().toString()
     var content by mutableStateOf(content)
     var active = true
@@ -88,7 +91,7 @@ internal object CompanionEntries {
     }
     fun sameHost(entry: CompanionEntry): CompanionActivity? = entries.values.firstNotNullOfOrNull { reference ->
         reference.get()?.takeIf { it !== entry && it.source === entry.source && it.displayId == entry.displayId &&
-            it.interactive == entry.interactive && it.sourceAlive() }
+            it.interactive == entry.interactive && it.touchable == entry.touchable && it.sourceAlive() }
             ?.activity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
     }
 
@@ -144,14 +147,63 @@ class CompanionActivity : ComponentActivity() {
 
     private fun hasOnlyRestingRenderings() = renderings.isNotEmpty() && renderings.keys.none { it.interactive }
 
+    private fun hasTouchableRestingRendering() = hasOnlyRestingRenderings() && renderings.keys.any { it.touchable }
+
+    private fun sourceMainActivity(): MainActivity? {
+        for (entry in renderings.keys) {
+            var current: Context? = entry.source.context
+            while (current is android.content.ContextWrapper) {
+                if (current is MainActivity) return current.takeIf { !it.isFinishing && !it.isDestroyed }
+                current = current.baseContext
+            }
+            if (current is MainActivity) return current.takeIf { !current.isFinishing && !current.isDestroyed }
+        }
+        return null
+    }
+
     // Activity.dispatchKeyEvent is a public platform callback; AndroidX restricts its own override.
     // Match MainActivity's method-local treatment of that inherited annotation.
     @android.annotation.SuppressLint("RestrictedApi")
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        if (hasOnlyRestingRenderings()) true else super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || event.keyCode == KeyEvent.KEYCODE_HOME ||
+            event.keyCode == KeyEvent.KEYCODE_POWER) {
+            return super.dispatchKeyEvent(event)
+        }
+        val main = sourceMainActivity()
+        if (hasOnlyRestingRenderings()) {
+            // Tapping the touchable Lower Deck moves Android's FocusedDisplayId to Display 4; forward controller keys
+            // seamlessly back to MainActivity while avoiding leaking D-pad/A behind an open local modal dialog.
+            if (hasTouchableRestingRendering() && main != null && !main.hasControllerQuestion()) {
+                if (main.localDialogCount > 0) {
+                    main.dispatchControllerInput(event) { translated ->
+                        if (translated.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                            main.dispatchGlobalVoiceY(translated)
+                        } else {
+                            false
+                        }
+                    }
+                } else {
+                    main.dispatchKeyEvent(event)
+                }
+            }
+            return true
+        }
+        // Interactive companion screens (e.g. GameView on Display 4) pass through MainActivity's controller learning
+        // and ControllerPress boundary once so Compose always receives canonical translated X/Y keys (INV-179/321).
+        return if (main != null) {
+            main.dispatchControllerInput(event) { translated -> super.dispatchKeyEvent(translated) }
+        } else {
+            super.dispatchKeyEvent(event)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         val bound = CompanionEntries.find(intent.getStringExtra(TOKEN))
         if (bound == null || display?.displayId != bound.displayId) {
             bound?.refused = true
@@ -161,8 +213,12 @@ class CompanionActivity : ComponentActivity() {
         // then returns it to the live Library. Resting input is dropped without making the window unfocusable.
         if (!bound.interactive) {
             firstRestingFocus = bound
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            if (bound.touchable) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            } else {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            }
         }
         surface = FrameLayout(this)
         setContentView(surface)

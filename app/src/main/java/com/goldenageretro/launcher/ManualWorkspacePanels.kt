@@ -49,7 +49,8 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
     settings: @Composable () -> Unit,
     // The pane with the controller (IMP-13.02): wide, it takes focus; compact, it is the one shown. Null keeps the
     // panels' own switch, as before.
-    active: WorkspacePane? = null, onActive: (WorkspacePane) -> Unit = {}) {
+    active: WorkspacePane? = null, onActive: (WorkspacePane) -> Unit = {},
+    dualScreen: Boolean = false) {
     // The pane that already holds the controller's place, kept across recreation and across the narrow and wide
     // layouts (October 14, INV-547): a rotation or recreation that keeps the same active pane asks for no focus. A
     // focus request there focused the search field at the Manual's top, and the page's own bring-into-view scrolled
@@ -76,8 +77,11 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
             }
             Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
                 // Land on the visible viewport; focusing its first child would reveal Search and lose the reading place.
-                Box(Modifier.weight(1f).focusRequester(manualFocus).focusable()) { manual(::inputActive) }
-                Box(Modifier.weight(1f).focusRequester(settingsFocus).focusGroup()) { settings() }
+                // On dual-screen Thor, give Manual Reader wider width while lower deck hosts chapter navigation.
+                val manualWeight = if (dualScreen) 1.35f else 1f
+                val settingsWeight = if (dualScreen) 0.85f else 1f
+                Box(Modifier.weight(manualWeight).focusRequester(manualFocus).focusable()) { manual(::inputActive) }
+                Box(Modifier.weight(settingsWeight).focusRequester(settingsFocus).focusGroup()) { settings() }
             }
         } else {
             var ownSettings by rememberSaveable { mutableStateOf(false) }

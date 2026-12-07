@@ -24,14 +24,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.net.toUri
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchSource
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -60,6 +62,13 @@ internal class GameArt(private val context: Context) {
     private val titleCache = ConcurrentHashMap<String, String>()
     private val searchTitlesMutex = Mutex()
     private val maxCachedTitles = 100_000
+    private val diskTitleCache = SearchTitleCache(context)
+    private val diskCacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val diskCacheMutex = Mutex()
+    private var pendingDiskClear = false
+    private val pendingDiskDeletes = HashSet<String>()
+    @Volatile private var diskHydrated = false
+    @Volatile private var diskStamp: String? = null
     private val launches by lazy { GameLaunches.open(context.applicationContext) }
     private val cards = CoverCardCache(::loadMedia) { uri, width -> decode(uri, width) }
     private val scraped = ScrapedMedia(context)
@@ -112,6 +121,14 @@ internal class GameArt(private val context: Context) {
         merged(source?.let { media.find(it.treeUri.toUri(), it.documentId) }, scraped.read(gameId))
     }
 
+    /**
+     * Lightweight `gamelist.xml` `<genre>` lookup for the Slot Machine reel; never walks image/video subfolders.
+     */
+    suspend fun gamelistGenre(gameId: String): String? = withContext(Dispatchers.IO) {
+        val source = launches.source(gameId) as? LaunchSource.Ready ?: return@withContext null
+        media.findGenre(source.treeUri.toUri(), source.documentId)
+    }
+
     /** The person's own edits for [gameId] alone (IMP-32.04). */
     suspend fun edits(gameId: String): GameMedia? = withContext(Dispatchers.IO) { edits.media(gameId) }
 
@@ -120,6 +137,8 @@ internal class GameArt(private val context: Context) {
     fun changed(gameId: String, refreshSearch: Boolean = true) {
         cards.changed(gameId)
         titleCache.remove(gameId)
+        pendingDiskDeletes.add(gameId)
+        diskCacheScope.launch { flushPendingDiskMutations() }
         if (searchTitlesActive) mutatedDuringSearch.add(gameId)
         if (refreshSearch) searchRevision++
     }
@@ -134,54 +153,95 @@ internal class GameArt(private val context: Context) {
     @Synchronized
     fun onLibraryChanged() {
         titleCache.clear()
+        diskHydrated = false
+        diskStamp = null
+        pendingDiskClear = true
+        pendingDiskDeletes.clear()
+        diskCacheScope.launch { flushPendingDiskMutations() }
         media.forget()
         mutatedDuringSearch.clear()
         libraryRevision++
         searchRevision++
     }
 
+    private suspend fun flushPendingDiskMutations() {
+        diskCacheMutex.withLock {
+            while (true) {
+                val (doClear, deletes) = synchronized(this@GameArt) {
+                    val clearNow = pendingDiskClear
+                    pendingDiskClear = false
+                    val delNow = if (clearNow || pendingDiskDeletes.isEmpty()) emptyList()
+                    else ArrayList(pendingDiskDeletes).also { pendingDiskDeletes.clear() }
+                    clearNow to delNow
+                }
+                if (!doClear && deletes.isEmpty()) break
+                if (doClear) diskTitleCache.clear()
+                else for (id in deletes) diskTitleCache.delete(id)
+            }
+        }
+    }
+
     /** Same title precedence as the card, without decoding pictures or listing media subfolders. */
     suspend fun searchTitles(ids: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
         searchTitlesMutex.withLock {
             for (attempt in 0..1) {
-                val titles = HashMap<String, String>(ids.size)
-                val missing = ArrayList<String>()
-                val beforeLibrary = synchronized(this@GameArt) {
+                val beforeHydrate = synchronized(this@GameArt) {
                     searchTitlesActive = true
                     mutatedDuringSearch.clear()
-                    for (id in ids) {
-                        val cached = titleCache[id]
-                        if (cached != null) {
-                            if (cached.isNotEmpty()) titles[id] = cached
-                        } else {
-                            missing.add(id)
-                        }
-                    }
                     libraryRevision
                 }
                 try {
+                    flushPendingDiskMutations()
+                    hydrateTitleCacheFromDisk(beforeHydrate)
+                    val titles = HashMap<String, String>(ids.size)
+                    val missing = ArrayList<String>()
+                    val beforeLibrary = synchronized(this@GameArt) {
+                        for (id in ids) {
+                            val cached = titleCache[id]
+                            if (cached != null) {
+                                if (cached.isNotEmpty()) titles[id] = cached
+                            } else {
+                                missing.add(id)
+                            }
+                        }
+                        libraryRevision
+                    }
+                    if (beforeLibrary != beforeHydrate && attempt == 0) continue
                     if (missing.isEmpty()) return@withLock titles
-                    val resolved = resolveMissingTitles(missing)
-                    val (recheckLibrary, mutated) = synchronized(this@GameArt) {
+                    val (resolved, resolvedBrowseId) = resolveMissingTitles(missing, beforeLibrary)
+                    val (recheckLibrary, mutated, toPersist) = synchronized(this@GameArt) {
                         val cacheValid = beforeLibrary == libraryRevision
                         val changedIds = if (mutatedDuringSearch.isEmpty()) emptySet()
                         else HashSet(mutatedDuringSearch)
-                        if (cacheValid && titleCache.size + resolved.size > maxCachedTitles) titleCache.clear()
+                        val persist = if (cacheValid) HashMap<String, String>(resolved.size) else null
                         for ((id, resolvedTitle, cacheable) in resolved) {
-                            val canCache = cacheValid && cacheable && id !in changedIds
-                            if (resolvedTitle != null) {
-                                if (canCache) titleCache[id] = resolvedTitle
-                                if (id !in changedIds) titles[id] = resolvedTitle
-                            } else if (canCache) {
-                                titleCache[id] = NO_TITLE
+                            if (resolvedTitle != null && id !in changedIds) titles[id] = resolvedTitle
+                            if (persist != null && cacheable && id !in changedIds) {
+                                persist[id] = resolvedTitle ?: NO_TITLE
                             }
                         }
-                        (!cacheValid) to changedIds
+                        Triple(!cacheValid, changedIds, persist)
+                    }
+                    if (!recheckLibrary && toPersist != null && toPersist.isNotEmpty()) {
+                        val stamp = resolvedBrowseId?.let { "$it|e:${edits.editStamp()}" } ?: diskStamp
+                        if (stamp != null) {
+                            diskCacheMutex.withLock {
+                                flushPendingDiskMutationsLocked()
+                                val stillValid = synchronized(this@GameArt) {
+                                    beforeLibrary == libraryRevision && !pendingDiskClear
+                                }
+                                if (stillValid) {
+                                    diskStamp = stamp
+                                    diskTitleCache.putAll(stamp, toPersist)
+                                }
+                            }
+                        }
                     }
                     if (recheckLibrary && attempt == 0) continue
                     if (mutated.isNotEmpty()) {
                         val affected = ids.filter { it in mutated }
-                        for ((id, freshTitle, _) in resolveMissingTitles(affected)) {
+                        val (fresh, _) = resolveMissingTitles(affected, cacheLibrary = -1L)
+                        for ((id, freshTitle, _) in fresh) {
                             if (freshTitle != null) titles[id] = freshTitle else titles.remove(id)
                         }
                     }
@@ -197,7 +257,57 @@ internal class GameArt(private val context: Context) {
         }
     }
 
-    private suspend fun resolveMissingTitles(missing: List<String>): List<Triple<String, String?, Boolean>> {
+    private fun flushPendingDiskMutationsLocked() {
+        while (true) {
+            val (doClear, deletes) = synchronized(this@GameArt) {
+                val clearNow = pendingDiskClear
+                pendingDiskClear = false
+                val delNow = if (clearNow || pendingDiskDeletes.isEmpty()) emptyList()
+                else ArrayList(pendingDiskDeletes).also { pendingDiskDeletes.clear() }
+                clearNow to delNow
+            }
+            if (!doClear && deletes.isEmpty()) break
+            if (doClear) diskTitleCache.clear()
+            else for (id in deletes) diskTitleCache.delete(id)
+        }
+    }
+
+    private suspend fun hydrateTitleCacheFromDisk(beforeLibrary: Long) {
+        if (diskHydrated) return
+        val browseId = launches.currentBrowseId() ?: return
+        val stamp = "$browseId|e:${edits.editStamp()}"
+        val cached = diskCacheMutex.withLock {
+            flushPendingDiskMutationsLocked()
+            diskTitleCache.readAll(stamp)
+        }
+        synchronized(this@GameArt) {
+            if (beforeLibrary != libraryRevision) return
+            diskStamp = stamp
+            diskHydrated = true
+            if (cached != null && cached.isNotEmpty()) {
+                for ((id, title) in cached) {
+                    if (id !in mutatedDuringSearch) titleCache.putIfAbsent(id, title)
+                }
+            }
+        }
+    }
+
+    private fun commitResolvedBatch(beforeLibrary: Long, batch: List<Triple<String, String?, Boolean>>) {
+        if (beforeLibrary < 0L || batch.isEmpty()) return
+        synchronized(this@GameArt) {
+            if (beforeLibrary != libraryRevision) return
+            if (titleCache.size + batch.size > maxCachedTitles) titleCache.clear()
+            for ((id, resolvedTitle, cacheable) in batch) {
+                if (!cacheable || id in mutatedDuringSearch) continue
+                titleCache[id] = resolvedTitle ?: NO_TITLE
+            }
+        }
+    }
+
+    private suspend fun resolveMissingTitles(
+        missing: List<String>,
+        cacheLibrary: Long,
+    ): Pair<List<Triple<String, String?, Boolean>>, String?> {
         val editedFolders = edits.editedFolderSet()
         val scrapedFolders = scraped.scrapedFolderSet()
         fun editTitle(id: String): String? =
@@ -207,30 +317,30 @@ internal class GameArt(private val context: Context) {
                 scraped.readTitle(id)
             } else null
 
+        val snapshot = launches.searchSources()
         val sources = LinkedHashMap<String, LaunchSource.Ready>()
         val cacheableUnbacked = HashSet<String>()
-        for (page in missing.chunked(48)) {
-            currentCoroutineContext().ensureActive()
-            val found = launches.sources(page.map(UUID::fromString))
-            for ((uuid, source) in found) {
-                val key = uuid.toString()
-                when (source) {
-                    is LaunchSource.Ready -> sources[key] = source
-                    LaunchSource.NotInLibrary -> cacheableUnbacked.add(key)
-                    else -> Unit // Transient/unavailable source: never negative-cache.
+        if (snapshot != null) {
+            for (id in missing) {
+                val ready = snapshot.ready[id]
+                if (ready != null) {
+                    sources[id] = ready
+                } else if (id !in snapshot.unreadyIds) {
+                    cacheableUnbacked.add(id)
                 }
             }
         }
         val folders = sources.entries.groupBy { (_, source) ->
             source.treeUri to source.documentId.substringBeforeLast('/', "")
         }
-        val permits = Semaphore(8)
+        val permits = Semaphore(12)
         // Triple(id, resolvedTitle, cacheable)
-        return coroutineScope {
+        val resolved = coroutineScope {
             val folderJobs = folders.values.map { folder ->
                 async(Dispatchers.IO) {
                     permits.withPermit {
-                        buildList<Triple<String, String?, Boolean>>(folder.size) {
+                        var folderUnreadable = false
+                        val batch = buildList<Triple<String, String?, Boolean>>(folder.size) {
                             for ((id, source) in folder) {
                                 currentCoroutineContext().ensureActive()
                                 val edited = editTitle(id)
@@ -238,11 +348,18 @@ internal class GameArt(private val context: Context) {
                                     add(Triple(id, edited, true))
                                     continue
                                 }
+                                if (folderUnreadable) {
+                                    add(Triple(id, scrapedTitle(id), false))
+                                    continue
+                                }
                                 val front = media.findTitle(source.treeUri.toUri(), source.documentId)
+                                if (!front.cacheable) folderUnreadable = true
                                 val title = front.title ?: scrapedTitle(id)
                                 add(Triple(id, title, front.cacheable))
                             }
                         }
+                        commitResolvedBatch(cacheLibrary, batch)
+                        batch
                     }
                 }
             }
@@ -250,17 +367,20 @@ internal class GameArt(private val context: Context) {
             val unbackedJobs = unbacked.chunked(128).map { chunk ->
                 async(Dispatchers.IO) {
                     permits.withPermit {
-                        chunk.map { id ->
+                        val batch = chunk.map { id ->
                             currentCoroutineContext().ensureActive()
                             val edited = editTitle(id)
                             val title = edited ?: scrapedTitle(id)
                             Triple(id, title, edited != null || id in cacheableUnbacked)
                         }
+                        commitResolvedBatch(cacheLibrary, batch)
+                        batch
                     }
                 }
             }
             (folderJobs + unbackedJobs).awaitAll().flatten()
         }
+        return resolved to snapshot?.browseId
     }
 
     /** One of the game's pictures for the game view, no wider than [widthPx]; null when it cannot be read. */
@@ -328,7 +448,8 @@ internal class GameArt(private val context: Context) {
             scraped == null -> user
             user == null -> scraped
             else -> GameMedia(user.title ?: scraped.title, user.description ?: scraped.description, user.year ?: scraped.year,
-                user.publisher ?: scraped.publisher, user.image ?: scraped.image, scraped.kinds + user.kinds)
+                user.publisher ?: scraped.publisher, user.image ?: scraped.image, scraped.kinds + user.kinds,
+                genre = user.genre ?: scraped.genre)
         }
 
         /**

@@ -54,6 +54,10 @@ object LibrarySearchInput {
         fenced(context, scope, filter, collection = collection) { expected ->
             val catalog = LibraryBrowseCatalog.open(context)
             try {
+                if (scope == LibraryBrowseScope.LIBRARY_VISIBLE && filter == null && collection == null) {
+                    val single = catalog.allVisible(100_000) as? LibraryBrowseView.Page ?: return@fenced null
+                    return@fenced single.games
+                }
                 val games = ArrayList<LibraryGamePreview>()
                 var view = catalog.firstScoped(scope, filter, collection = collection)
                 while (true) {

@@ -12,9 +12,13 @@ package com.goldenageretro.launcher
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -22,7 +26,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -191,11 +200,33 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
             } finally { changing = false }
         }
     }
+    val deckBus = LocalThorDeckBus.current
+    fun createTemplate(templateName: String) {
+        val currentList = collections.orEmpty().filter { it.active }
+        if (currentList.any { it.name.equals(templateName, ignoreCase = true) }) {
+            val match = currentList.first { it.name.equals(templateName, ignoreCase = true) }
+            open = match.collectionId; rename = match.name; refresh++
+            return
+        }
+        change { CollectionAccess.create(context, templateName, (currentList.maxOfOrNull { it.position } ?: 0L) + 1) }
+    }
+    SideEffect {
+        val activeList = collections.orEmpty().filter { it.active }
+        deckBus?.collections = ThorCollectionsDeckState(
+            activeCount = activeList.size,
+            openCollectionName = collections?.firstOrNull { it.collectionId == open }?.name,
+            onCreateTemplate = ::createTemplate,
+            onClose = onClose,
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.collections = null } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.widthIn(max = 640.dp).padding(16.dp)
+        RegisterLocalCompanionInput()
+        LibraryDialogInput()
+        Column(Modifier.widthIn(max = 720.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-            .padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            .padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val list = collections
             val current = list?.firstOrNull { it.collectionId == open }
             Copy(current?.name ?: stringResource(R.string.collections_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
@@ -203,10 +234,65 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                 list == null -> Copy(stringResource(R.string.collections_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 current == null -> {
                     val active = list.filter { it.active }
-                    if (active.isEmpty()) Copy(stringResource(R.string.collections_none), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    active.forEach { item ->
-                        Action(stringResource(R.string.collections_row, item.name, item.memberCount), theme, Modifier.fillMaxWidth()) {
-                            open = item.collectionId; rename = item.name; refresh++
+                    if (active.isEmpty()) {
+                        Copy(stringResource(R.string.collections_none), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        Copy("Quick Starter Collections", theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("All-Time Classics", "15-Min Pickups", "Couch Co-Op", "Now Playing").forEach { tpl ->
+                                Action("+ $tpl", theme, compact = true) { createTemplate(tpl) }
+                            }
+                        }
+                    } else {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val cols = if (maxWidth >= 480.dp) 2 else 1
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                active.chunked(cols).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { item ->
+                                            var tileFocused by remember { mutableStateOf(false) }
+                                            val tileBg = if (tileFocused) {
+                                                theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
+                                            } else {
+                                                theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
+                                            }
+                                            val tileEdge = if (tileFocused) {
+                                                theme.ink(ColorRole.FOCUS)
+                                            } else {
+                                                theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
+                                            }
+                                            val rowLabel = stringResource(
+                                                R.string.collections_row, item.name, item.memberCount,
+                                            )
+                                            Column(Modifier.weight(1f)
+                                                .onFocusChanged { tileFocused = it.isFocused }
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = rowLabel
+                                                }
+                                                .background(tileBg, RoundedCornerShape(12.dp))
+                                                .border(
+                                                    if (tileFocused) 2.dp else 1.dp,
+                                                    tileEdge,
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                                    open = item.collectionId; rename = item.name; refresh++
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Copy(item.name, theme, MetricRole.BODY,
+                                                    if (tileFocused) ColorRole.FOCUS else ColorRole.TEXT,
+                                                    weight = 700, maxLines = 1)
+                                                val countText = if (item.memberCount == 1L) "1 game"
+                                                else "${item.memberCount} games"
+                                                Copy(countText, theme, MetricRole.CAPTION, ColorRole.ACCENT,
+                                                    maxLines = 1)
+                                            }
+                                        }
+                                        if (cols == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                     SignInField(theme, stringResource(R.string.collections_new_name), newName, secret = false) { newName = it }

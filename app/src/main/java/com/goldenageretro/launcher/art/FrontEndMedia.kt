@@ -35,11 +35,12 @@ internal enum class MediaKind {
  * (IMP-32.04), shown on the card in every cover style.
  */
 internal data class GameMedia(val title: String?, val description: String?, val year: String?, val publisher: String?,
-    val image: Uri?, val kinds: Map<MediaKind, Uri> = emptyMap(), val ownCover: Uri? = null) {
+    val image: Uri?, val kinds: Map<MediaKind, Uri> = emptyMap(), val ownCover: Uri? = null,
+    val genre: String? = null) {
     val hasBoxArt: Boolean get() = ownCover != null || MediaKind.BOX in kinds || MediaKind.BOX3D in kinds
 
     val isEmpty: Boolean get() = title == null && description == null && year == null && publisher == null && image == null &&
-        kinds.isEmpty()
+        kinds.isEmpty() && genre == null
 }
 
 /**
@@ -97,6 +98,38 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         return TitleLookup(entry?.title, cacheable = true)
     }
 
+    /**
+     * Reads only the game's `<genre>` from `gamelist.xml` in its parent folder, reusing the lightweight [titleFolders]
+     * cache without listing any media subfolders (`images/`, `videos/`, `boxes/`, etc.).
+     */
+    fun findGenre(treeUri: Uri, documentId: String): String? {
+        val slash = documentId.lastIndexOf('/')
+        if (slash <= 0) return null
+        val parent = documentId.substring(0, slash)
+        val fileName = documentId.substring(slash + 1)
+        val key = FolderKey(treeUri, parent)
+        val revision: Long
+        val cachedFull: Folder?
+        val cachedTitles: FolderTitles?
+        synchronized(folders) {
+            revision = folderRevision
+            cachedFull = folders[key]
+            cachedTitles = if (cachedFull == null) titleFolders[key] else null
+        }
+        if (cachedFull != null) {
+            val details = cachedFull.details[fileName] ?: cachedFull.detailsByTitle[titleKey(fileName)]
+            return details?.genre
+        }
+        val ft = cachedTitles ?: readTitles(treeUri, parent)?.also { found ->
+            synchronized(folders) {
+                if (folderRevision != revision) throw kotlinx.coroutines.CancellationException("Media folders changed")
+                titleFolders[key] = found
+            }
+        } ?: return null
+        val entry = ft.entries[fileName] ?: ft.byTitle[titleKey(fileName)]
+        return entry?.genre
+    }
+
     /** The media for the game at [documentId] in the granted [treeUri], or null when there is none. */
     fun find(treeUri: Uri, documentId: String): GameMedia? {
         val slash = documentId.lastIndexOf('/')
@@ -128,7 +161,8 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         listed(details?.fanart)?.let { found[MediaKind.FANART] = it }
         val uris = found.mapValues { DocumentsContract.buildDocumentUriUsingTree(treeUri, it.value) }
         val card = CARD_ORDER.firstNotNullOfOrNull { uris[it] }
-        val media = GameMedia(details?.title, details?.description, details?.year, details?.publisher, card, uris)
+        val media = GameMedia(details?.title, details?.description, details?.year, details?.publisher, card, uris,
+            genre = details?.genre)
         return media.takeUnless { it.isEmpty }
     }
 
@@ -142,7 +176,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
 
     internal class Details(val title: String?, val description: String?, val year: String?, val publisher: String?,
         val image: String?, val thumbnail: String? = null, val manual: String? = null, val marquee: String? = null,
-        val video: String? = null, val fanart: String? = null)
+        val video: String? = null, val fanart: String? = null, val genre: String? = null)
 
     /**
      * One game folder: its list details by game file name, pictures by base name, and gamelist image paths. A gamelist may
@@ -160,7 +194,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         }
     }
 
-    private class TitleEntry(val title: String?)
+    private class TitleEntry(val title: String?, val genre: String? = null)
 
     private class FolderTitles(val entries: Map<String, TitleEntry>) {
         val byTitle: Map<String, TitleEntry> = byTitle(entries)
@@ -173,9 +207,9 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
             .forEach { open(treeUri, it.id)?.use { input -> readDat(input, details) } }
         children.firstOrNull { !it.directory && it.name.equals("gamelist.xml", ignoreCase = true) && it.size in 1..MAX_LIST_BYTES }
             ?.let { open(treeUri, it.id)?.use { input -> readGamelist(input, details) } }
-        if (details.isEmpty()) return FolderTitles(emptyMap())
+        if (details.isEmpty()) return EMPTY_TITLES
         val map = HashMap<String, TitleEntry>(details.size)
-        for ((k, v) in details) map[k] = TitleEntry(v.title)
+        for ((k, v) in details) map[k] = TitleEntry(v.title, v.genre)
         return FolderTitles(map)
     }
 
@@ -238,7 +272,8 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         const val MAX_TEXT: Int = 4_000
         private const val MAX_CHILDREN = 100_000
         private const val FOLDER_CACHE = 64
-        private const val TITLE_FOLDER_CACHE = 256
+        private const val TITLE_FOLDER_CACHE = 2048
+        private val EMPTY_TITLES = FolderTitles(emptyMap())
         private val IMAGE = listOf(".png", ".jpg", ".jpeg", ".webp")
         private val COLUMNS = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)
@@ -338,7 +373,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
                     if ('/' in file) continue // Only games directly in this folder are this folder's games.
                     into[file] = Details(fields["name"], fields["desc"], fields["releasedate"]?.take(4)?.takeIf { y -> y.all(Char::isDigit) },
                         fields["publisher"] ?: fields["developer"], inside(fields["image"]), inside(fields["thumbnail"]), inside(fields["manual"]),
-                        inside(fields["marquee"]), inside(fields["video"]), inside(fields["fanart"]))
+                        inside(fields["marquee"]), inside(fields["video"]), inside(fields["fanart"]), fields["genre"])
                 }
             }
         }
@@ -376,6 +411,6 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
 
         private const val PROSE = 80
         private val GAMELIST_FIELDS = setOf("path", "name", "desc", "releasedate", "publisher", "developer", "image", "thumbnail", "manual",
-            "marquee", "video", "fanart")
+            "marquee", "video", "fanart", "genre")
     }
 }

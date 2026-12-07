@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -78,8 +81,10 @@ import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.LocalPrimary
+import com.goldenageretro.launcher.LocalThorDeckBus
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.TalkQuestion
+import com.goldenageretro.launcher.ThorAppsDeckState
 import com.goldenageretro.launcher.asking
 import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
@@ -213,7 +218,14 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
     val talk = voice.controller.talk
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val iconPx = with(LocalDensity.current) { ICON.roundToPx() }
-    val apps = view.apps
+    val allApps = view.apps
+    val categories = listOf("All", "Emulators", "Games", "Tools")
+    var activeCategory by remember { mutableStateOf("All") }
+    var focusedApp by remember { mutableStateOf<AppEntry?>(null) }
+    val apps = remember(allApps, activeCategory) {
+        if (allApps == null || activeCategory == "All") allApps
+        else allApps.filter { classifyAppCategory(it) == activeCategory }
+    }
     val bridge = remember { ObtainiumBridge(context) }
     val management = remember { AppManagement(context) }
     val scope = rememberCoroutineScope()
@@ -322,6 +334,22 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
         input.returned(token)
     }
 
+    val deckBus = LocalThorDeckBus.current
+    val highlightedApp = focusedApp?.takeIf { apps?.contains(it) == true } ?: apps?.firstOrNull()
+    SideEffect {
+        deckBus?.apps = ThorAppsDeckState(
+            totalCount = allApps?.size ?: 0,
+            activeCategory = activeCategory,
+            categories = categories,
+            focusedAppName = highlightedApp?.label,
+            onSelectCategory = { activeCategory = it },
+            onOpenFocused = highlightedApp?.let { entry -> { open(entry, occurrence, pressEpoch) } },
+            onInfoFocused = highlightedApp?.let { entry -> { openActions(entry, occurrence, pressEpoch) } },
+            onRefresh = { refresh() },
+            onOpenSources = { openSources() },
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.apps = null } }
     Column(Modifier.fillMaxSize().pointerInput(Unit) {
         // A new touch retires an outstanding focus return without consuming the person's gesture.
         awaitPointerEventScope {
@@ -391,7 +419,15 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
             Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 3)
         }
         statusText(view.status, live)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2) }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        if (!allApps.isNullOrEmpty() && !oneLineActions(windowHeight.value)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                categories.forEach { cat ->
+                    Action(cat, theme, compact = true, primary = cat == activeCategory) { activeCategory = cat }
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             when {
                 talk.asking() -> Column(Modifier.fillMaxSize().background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
                     .padding(theme.metric(MetricRole.GAP).dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -402,6 +438,7 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
                 apps.isEmpty() -> Copy(stringResource(if (view.status == AppsStatus.Complete) R.string.apps_none
                     else R.string.apps_none_readable), theme, color = ColorRole.MUTED)
                 else -> LazyVerticalGrid(GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize().testTag(APPS_GRID), state = grid,
+                    contentPadding = PaddingValues(bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(apps, key = { _, app -> tileKey(app) }) { index, app ->
                         // The occurrence this tile is rendered under; its callbacks act only while it is still current.
@@ -409,7 +446,9 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
                         val renderedEpoch = pressEpoch
                         AppTile(theme, app, management, iconPx, refreshes, primary = index == 0, rendered = rendered,
                             focus = tileFocus.takeIf { tileKey(app) == focusTileKey }, epoch = { pressEpoch },
+                            onFocused = { focusedApp = app },
                             onActions = { openActions(app, rendered, renderedEpoch) }) {
+                            focusedApp = app
                             if (choosing) openActions(app, rendered, renderedEpoch) else open(app, rendered, renderedEpoch)
                         }
                     }
@@ -497,7 +536,8 @@ private fun statusText(status: AppsStatus, live: Boolean): Int? = when {
  */
 @Composable
 private fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, iconPx: Int, iconRevision: Int,
-    primary: Boolean, rendered: Any, focus: FocusRequester?, epoch: () -> Int, onActions: () -> Unit, onOpen: () -> Unit) {
+    primary: Boolean, rendered: Any, focus: FocusRequester?, epoch: () -> Int,
+    onFocused: () -> Unit = {}, onActions: () -> Unit, onOpen: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     var arm by remember(rendered) { mutableStateOf<TileArm?>(null) }
     val look by com.goldenageretro.launcher.appearance.Appearance.shown.collectAsState()
@@ -520,7 +560,7 @@ private fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, icon
             if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.TEXT).copy(alpha = 0.16f), shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
-        .onFocusChanged { focused = it.isFocused; if (!it.isFocused) arm = null }
+        .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() else arm = null }
         .onPreviewKeyEvent { event ->
             val native = event.nativeKeyEvent
             val code = native.keyCode
@@ -565,3 +605,18 @@ private val SIDE = 16.dp
 
 /** How long a closed dialog's focus return may wait for the page to own input and its tile to be laid out. */
 private const val FOCUS_WAIT_MS = 2_000L
+
+private fun classifyAppCategory(app: AppEntry): String {
+    val key = "${app.component.packageName} ${app.label}".lowercase()
+    return when {
+        listOf("retroarch", "dolphin", "ppsspp", "duckstation", "nethersx", "aethersx", "azahar", "citra",
+            "melonds", "drastic", "flycast", "yaba", "vita3k", "eden", "sudachi", "cemu", "rpcs", "scummvm",
+            "mupen", "pizza", "snes9x", "nes.emu", "gba.emu", "md.emu", "pce.emu", "gbc.emu", "2600.emu",
+            "c64.emu", "msx.emu", "neo.emu", "ngp.emu", "saturn.emu", "swan.emu", "lemuroid", "dosbox",
+            "myboy", "myoldboy", "redream", "emulator")
+            .any { it in key } -> "Emulators"
+        listOf("game", "steam", "moonlight", "xbox", "playstation", "geforce", "minecraft", "roblox", "arcade")
+            .any { it in key } -> "Games"
+        else -> "Tools"
+    }
+}

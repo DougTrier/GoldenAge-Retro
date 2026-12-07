@@ -491,8 +491,10 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
         fun inFront(token: Any, act: (Any) -> Unit) = scope.whenInFront(host, { sheet.token === token }) { act(token) }
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)) {
             val pinTitle = maxHeight >= PINNED_TITLE_ROOM * LocalDensity.current.fontScale
+            val cleanHeadingTitle = GameTitles.release(title, null).title.ifBlank { title }
             val heading: @Composable () -> Unit = {
-                Copy(stringResource(R.string.play_with_title, title), theme, color = ColorRole.ACCENT, weight = 600, maxLines = 2)
+                Copy(stringResource(R.string.play_with_title, cleanHeadingTitle), theme,
+                    color = ColorRole.ACCENT, weight = 700, maxLines = 2)
             }
             Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)
                 .themedSurface(theme)
@@ -544,14 +546,16 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
             OwnedAction(stringResource(R.string.play_with_retry), theme, rendered) { onRetryRead(it) }
         }
         is LibraryPlayWithState.Ready -> {
-            OptionNotes(theme, state.choices)
+            // Put playable emulators first so 5+ choices fit above the fold; show notes first only when empty.
+            if (state.choices.options.isEmpty()) OptionNotes(theme, state.choices)
             val recommended = state.choices.options.filter { it.recommended }
             val alternatives = if (recommended.isNotEmpty()) state.choices.options.filter { !it.recommended } else state.choices.options
 
             if (recommended.isNotEmpty()) {
                 Copy(stringResource(R.string.emulator280_recommended), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600)
                 recommended.forEach { option ->
-                    OwnedRow(theme, rendered, onPress = if (option.fingerprint != null) ({ onPick(it, option) }) else null) {
+                    val onOption = if (option.fingerprint != null) ({ t: Any -> onPick(t, option) }) else null
+                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current) {
                         OptionLine(theme, option, if (option.fingerprint != null) ColorRole.TEXT else ColorRole.MUTED)
                     }
                 }
@@ -559,9 +563,17 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
             if (alternatives.isNotEmpty()) {
                 Copy(stringResource(R.string.emulator280_installed_alternatives), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600)
                 alternatives.forEach { option ->
-                    OwnedRow(theme, rendered, onPress = if (option.fingerprint != null) ({ onPick(it, option) }) else null) {
+                    val onOption = if (option.fingerprint != null) ({ t: Any -> onPick(t, option) }) else null
+                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current) {
                         OptionLine(theme, option, if (option.fingerprint != null) ColorRole.TEXT else ColorRole.MUTED)
                     }
+                }
+            }
+            if (state.choices.options.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth()
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OptionNotes(theme, state.choices)
                 }
             }
             if (onCoreAccess != null && state.choices.coreAccessRequests.isNotEmpty()) {
@@ -736,7 +748,15 @@ private fun androidx.compose.foundation.layout.RowScope.OptionLine(theme: Theme,
             }
         }
     }
-    if (option.current) Copy(stringResource(R.string.play_with_current), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+    if (option.current) {
+        val pillShape = RoundedCornerShape(8.dp)
+        Box(Modifier.background(theme.ink(ColorRole.ACCENT).copy(alpha = 0.18f), pillShape)
+            .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.7f), pillShape)
+            .padding(horizontal = 8.dp, vertical = 3.dp)) {
+            Copy(stringResource(R.string.play_with_current), theme, MetricRole.CAPTION,
+                ColorRole.ACCENT, weight = 700, maxLines = 1)
+        }
+    }
 }
 
 /**
@@ -766,7 +786,10 @@ internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> 
                     if (back && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) press?.began()
                     try {
                         return if (activity != null) activity.dispatchControllerInput(event) {
-                            if (window.callback === this) previous.dispatchKeyEvent(it) else true
+                            val handled = if (window.callback === this) previous.dispatchKeyEvent(it) else true
+                            if (!handled && press == null && it.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                                activity.dispatchGlobalVoiceY(it)
+                            } else handled
                         } else previous.dispatchKeyEvent(event)
                     } finally {
                         if (back && event.action == KeyEvent.ACTION_UP) press?.ended()

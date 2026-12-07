@@ -21,6 +21,19 @@ import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.Typography
 
+/** Read-only live BBS status snapshot for dual-screen companion decks. */
+data class BbsDeckBridge(
+    val online: Boolean,
+    val boardName: String,
+    val number: String?,
+    val friendsOn: Int,
+    val limit: Int,
+    val missed: Int,
+    val activeSection: String,
+    val onTogglePower: () -> Unit,
+    val onOpenSection: (String) -> Unit,
+)
+
 /**
  * What the BBS screens need from the launcher's reusable Apache UI infrastructure (baseline 100; INV-258/331).
  * This port carries no visual defaults, keyboard implementation or controller policy.
@@ -32,6 +45,7 @@ class BbsUiHost(
     val keyboard: @Composable () -> Pair<Modifier, Modifier>,
     val bindAnyButton: (() -> Boolean) -> (() -> Unit),
     val selectFolder: @Composable (Theme, suspend (android.net.Uri) -> Boolean) -> (() -> Unit),
+    val onDeckState: ((BbsDeckBridge?) -> Unit)? = null,
 )
 
 internal val LocalBbsUiHost = compositionLocalOf<BbsUiHost> {

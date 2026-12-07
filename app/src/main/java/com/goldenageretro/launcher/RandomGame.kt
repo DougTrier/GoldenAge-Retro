@@ -151,7 +151,6 @@ import com.goldenageretro.launcher.launch.LaunchOutcome
 import com.goldenageretro.launcher.launch.LaunchTarget
 import com.goldenageretro.persistence.LibraryEffectiveGenreSearchInput
 import com.goldenageretro.persistence.LibraryBrowseCatalog
-import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBrowseView
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.ReelSystemsEditor
@@ -171,6 +170,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -180,6 +180,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One game the slot machine can land on: playable now (its file available, its system known) and not hidden. */
 internal data class ReelGame(val id: String, val title: String, val platformId: String, val identityLinkRevision: Long,
@@ -243,7 +244,7 @@ internal object RandomGameEngine {
         repeat(CENSUS_TRIES) {
             val catalog = LibraryBrowseCatalog.open(context)
             val read = try {
-                censusOf({ catalog.firstScoped(LibraryBrowseScope.LIBRARY_VISIBLE) }, { catalog.next(it) })
+                censusOf({ catalog.allVisible(MAX_GAMES) }, { LibraryBrowseView.InvalidView })
             } finally {
                 catalog.close()
             }
@@ -286,18 +287,35 @@ internal object RandomGameEngine {
     }
 
     /**
-     * The game's first effective genre as its label (INV-776): the person's own genres first, else ScreenScraper's, the
-     * same rule Library search uses; null when it has none. It once read ScreenScraper's alone, so genres a person set
-     * never showed (Doug, 2026-11-03: "why are we stil seeing Unknown Genre").
+     * The game's genre label for the Slot Machine reel (INV-776): authoritative effective genres first (user choice,
+     * verified offline ROM hash, ScreenScraper), then any local `gamelist.xml` `<genre>` tag, and finally offline
+     * franchise/keyword inference for the reel display only (never mutating authoritative Library search genres).
      */
     suspend fun genreLabel(context: Context, resources: Resources, game: ReelGame): String? = try {
-        LibraryEffectiveGenreSearchInput.genresOf(context, UUID.fromString(game.id), game.identityLinkRevision)
-            ?.firstOrNull()?.let { resources.getString(GenreLabels.resource(it)) }
+        val storedOrGamelist = withTimeoutOrNull(GENRE_IO_BUDGET_MS) {
+            val effective = LibraryEffectiveGenreSearchInput.genresOf(
+                context, UUID.fromString(game.id), game.identityLinkRevision)?.firstOrNull()
+            if (effective != null) return@withTimeoutOrNull effective
+            val rawGenre = try {
+                GameArt.shared(context).gamelistGenre(game.id)
+            } catch (cancelled: CancellationException) {
+                if (cancelled is TimeoutCancellationException || !currentCoroutineContext().isActive) throw cancelled
+                null
+            } catch (_: Exception) {
+                null
+            }
+            rawGenre?.let(SlotGenreInference::mapExternalGenre)
+        }
+        val genreId = storedOrGamelist ?: SlotGenreInference.inferFromTitle(game.title)
+        genreId?.let { resources.getString(GenreLabels.resource(it)) }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        null
+        SlotGenreInference.inferFromTitle(game.title)?.let { resources.getString(GenreLabels.resource(it)) }
     }
+
+    /** Caps per-spin genre I/O under the 170 ms lever-pull animation so the reels always start spinning at once. */
+    private const val GENRE_IO_BUDGET_MS = 150L
 }
 
 /**
@@ -941,6 +959,33 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             }
         }
     }
+    val deckBus = LocalThorDeckBus.current
+    val landedGame = state.landed()
+    val poolSize = state.census?.pool?.size ?: 0
+    val enabledSystems = state.census?.systems?.keys?.count { it !in off && it !in state.exclusions } ?: 0
+    val totalSystems = state.census?.systems?.size ?: 0
+    val systemsSummary = if (totalSystems > 0) "$enabledSystems of $totalSystems systems active" else "Loading systems…"
+    val isSpinning = state.machine?.spinning == true
+    val winnerMeta = landedGame?.let { pick ->
+        listOfNotNull(resources.getString(pick.generation), pick.genre).joinToString(" · ")
+    }
+    androidx.compose.runtime.SideEffect {
+        deckBus?.random = ThorRandomDeckState(
+            poolSize = poolSize,
+            activeSystemsText = systemsSummary,
+            spinning = isSpinning,
+            winnerGameId = landedGame?.game?.id,
+            winnerPlatformId = landedGame?.game?.platformId,
+            winnerTitle = landedGame?.let { ReelLabels.title(it.game.title) },
+            winnerSystem = landedGame?.let { ReelLabels.platform(it.game.platformId) },
+            winnerMeta = winnerMeta,
+            art = art,
+            onSpin = { spin() },
+            onPlayWinner = if (landedGame != null && !isSpinning) ({ play() }) else null,
+            onExit = onClose,
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.random = null } }
     @Composable
     fun playWithDialog() {
         val sheet = state.playWith ?: return
@@ -1025,6 +1070,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     if (photo) {
         Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false)) {
+            RegisterLocalCompanionInput()
             LibraryDialogInput()
             FullScreen()
             val slot = state.machine
@@ -1042,6 +1088,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         return
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        RegisterLocalCompanionInput()
         LibraryDialogInput()
         BoxWithConstraints(Modifier.widthIn(max = 880.dp).padding(6.dp)) {
             val narrow = maxWidth < DECK_WIDTH
@@ -1455,6 +1502,7 @@ private fun SystemsPanel(theme: Theme, census: LibraryCensus, statuses: Map<Stri
 private fun SystemsModalWindow(immersive: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
         dismissOnClickOutside = false, decorFitsSystemWindows = !immersive)) {
+        RegisterLocalCompanionInput()
         LibraryDialogInput()
         if (immersive) FullScreen()
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -2272,15 +2320,26 @@ internal object PrizeShelf {
  * The prize in the tray: the landed game's cartridge or disc, dropped in with a bounce (a disc spinning as it lands),
  * the game's cover on its label, or on a cartridge without a cover its title printed on the label.
  */
+/** Centered blank cartridge or hand-labeled CD-R with the game title printed on it when no cover art exists. */
 @Composable
-private fun Prize(theme: Theme, art: GameArt, game: ReelGame, motion: Boolean) = BoxWithConstraints(Modifier.fillMaxSize(),
-    contentAlignment = Alignment.BottomCenter) {
-    val box = Size(constraints.maxWidth * 0.86f, constraints.maxHeight * 0.94f)
+internal fun RandomBlankMediaPreview(theme: Theme, art: GameArt, platformId: String, title: String) {
+    Prize(theme, art, ReelGame(id = "", title = title, platformId = platformId, identityLinkRevision = 0L),
+        motion = false, showCover = false, centered = true)
+}
+
+@Composable
+private fun Prize(theme: Theme, art: GameArt, game: ReelGame, motion: Boolean,
+    showCover: Boolean = true, centered: Boolean = false) = BoxWithConstraints(Modifier.fillMaxSize(),
+    contentAlignment = if (centered) Alignment.Center else Alignment.BottomCenter) {
+    val box = if (centered) Size(constraints.maxWidth * 0.90f, constraints.maxHeight * 0.90f)
+        else Size(constraints.maxWidth * 0.86f, constraints.maxHeight * 0.94f)
     val media = remember(game.platformId) { PrizeShelf.of(game.platformId) }
     val fall = remember { Animatable(if (motion) -1f else 0f) }
     LaunchedEffect(Unit) { fall.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 320f)) }
     var picture by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(game.id) { picture = art.cardOrEmpty(game.id, COVER_PX).picture }
+    LaunchedEffect(game.id, showCover) {
+        picture = if (showCover) art.cardOrEmpty(game.id, COVER_PX).picture else null
+    }
     val measurer = rememberTextMeasurer()
     val ink = theme.ink(ColorRole.REEL_TEXT)
     val paper = theme.ink(ColorRole.REEL)
@@ -2290,13 +2349,16 @@ private fun Prize(theme: Theme, art: GameArt, game: ReelGame, motion: Boolean) =
     // As large as the tray allows, in the media's own shape; a disc half again larger, rising out of the tray, so the name
     // round its edge can be read at arm's length (Doug, 2026-11-03: "about 50% bigger ... the CD size in the shoot needs to
     // be bigger in general"; INV-774).
-    val width = minOf(box.width, box.height * media.aspect) * (if (disc != null) DISC_GROWTH else 1f)
+    val width = if (centered) minOf(box.width, box.height * media.aspect)
+        else minOf(box.width, box.height * media.aspect) * (if (disc != null) DISC_GROWTH else 1f)
     val density = LocalDensity.current
-    Box(Modifier.wrapContentSize(Alignment.BottomCenter, unbounded = true).padding(bottom = 4.dp)
+    val wrapModifier = if (centered) Modifier.wrapContentSize(Alignment.Center)
+        else Modifier.wrapContentSize(Alignment.BottomCenter, unbounded = true).padding(bottom = 4.dp)
+    Box(wrapModifier
         .requiredSize(with(density) { width.toDp() }, with(density) { (width / media.aspect).toDp() })
         .graphicsLayer {
             translationY = fall.value * size.height * 1.3f
-            rotationZ = if (disc != null) fall.value * 200f else -4f
+            rotationZ = if (centered) 0f else if (disc != null) fall.value * 200f else -4f
         }
         .clearAndSetSemantics { }) {
         Image(painterResource(media.image), contentDescription = null, Modifier.fillMaxSize())

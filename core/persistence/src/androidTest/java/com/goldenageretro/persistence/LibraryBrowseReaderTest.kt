@@ -416,6 +416,42 @@ class LibraryBrowseReaderTest {
         }
     }
 
+    @Test fun allVisibleMatchesPagedVisibleAndEnforcesLimit() = runBlocking {
+        withLibraryScanFixture { f ->
+            // Before any browse publication exists, allVisible reports NoView.
+            assertEquals(LibraryBrowseView.NoView, LibraryBrowseCatalog.forTesting(f.store, "en-US").allVisible(100))
+            f.extraOrdinaryDocuments = 50
+            f.roots(1)
+            publishSource(f)
+            publishBrowse(f)
+            val source = LibraryBrowseCatalog.forTesting(f.store, "en-US").firstPage() as LibraryBrowseView.Page
+            val hidden = source.games[0]
+            val snapshot = f.store.snapshot()
+            val write = f.store.setGameState(GameStateSet(snapshot.generation, snapshot.epoch,
+                UUID.randomUUID(), hidden.gameId, GameStateField.Hidden, hidden.identityLinkRevision, 0, true))
+            assertTrue("$write", write is GameStateWrite.Durable)
+            // Compare single-snapshot allVisible against paged firstScoped + next.
+            val pagedCatalog = LibraryBrowseCatalog.forTesting(f.store, "en-US")
+            val paged = mutableListOf<LibraryGamePreview>()
+            var view = pagedCatalog.firstScoped(LibraryBrowseScope.LIBRARY_VISIBLE)
+            while (view is LibraryBrowseView.Page) {
+                paged += view.games
+                val token = view.nextToken ?: break
+                view = pagedCatalog.next(token)
+            }
+            val single = LibraryBrowseCatalog.forTesting(f.store, "en-US").allVisible(100) as LibraryBrowseView.Page
+            assertNull(single.nextToken)
+            assertEquals(50L, single.summary.visibleCount)
+            assertEquals(paged.map { it.gameId }.toSet(), single.games.map { it.gameId }.toSet())
+            assertTrue(single.games.none { it.gameId == hidden.gameId })
+            // Enforces limit bound cleanly without returning partial results.
+            assertEquals(LibraryBrowseView.InvalidView,
+                LibraryBrowseCatalog.forTesting(f.store, "en-US").allVisible(10))
+            assertEquals(LibraryBrowseView.InvalidView,
+                LibraryBrowseCatalog.forTesting(f.store, "en-US").allVisible(0))
+        }
+    }
+
     private suspend fun publishSource(f: LibraryScanFixture, beforePublication: suspend () -> Unit = {}) {
         val verifier=RootScopeProofVerifier { _,_ -> error("Single-root fixture has no peer") }
         assertEquals(LibraryScanStatus.PreparationFinished,

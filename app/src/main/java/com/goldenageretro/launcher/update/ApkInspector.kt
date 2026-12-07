@@ -50,13 +50,29 @@ internal object ApkInspector {
     }
 
     /** The facts Android reads from [apk], or null when it cannot read the file as an app. */
+    @Suppress("DEPRECATION")
     fun inspect(context: Context, apk: File): ApkFacts? {
         val info = context.packageManager.archive(apk.path) ?: return null
         val signing = info.signingInfo
-        val signers = signing?.apkContentsSigners?.map { signer(it.toByteArray()) }.orEmpty()
+        val modernSigners = signing?.apkContentsSigners?.map { signer(it.toByteArray()) }.orEmpty()
+        // Early Android 13 (TP1A) builds (e.g., Anbernic RG556) return null/empty signingInfo from
+        // PackageInfoFlags-based getPackageArchiveInfo(GET_SIGNING_CERTIFICATES). Retry with legacy
+        // GET_SIGNATURES only when modern signingInfo is absent so pin-to-self verification still works.
+        val legacyInfo = if (modernSigners.isEmpty()) context.packageManager.archiveLegacy(apk.path) else null
+        val legacySigning = legacyInfo?.signingInfo
+        val legacyModern = legacySigning?.apkContentsSigners?.map { signer(it.toByteArray()) }.orEmpty()
+        val legacyRaw = if (legacyModern.isEmpty()) legacyInfo?.signatures?.map { signer(it.toByteArray()) }.orEmpty()
+            else emptyList()
+        val signers = when {
+            modernSigners.isNotEmpty() -> modernSigners
+            legacyModern.isNotEmpty() -> legacyModern
+            else -> legacyRaw
+        }
+        val multiple = signing?.hasMultipleSigners() == true || legacySigning?.hasMultipleSigners() == true ||
+            signers.size > 1
         val debuggable = ((info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return ApkFacts(info.packageName, info.longVersionCode, signers,
-            multipleSigners = signing?.hasMultipleSigners() == true, debuggable = debuggable)
+            multipleSigners = multiple, debuggable = debuggable)
     }
 
     /** A certificate's SHA-256 and whether it is the Android Gradle plugin's generated debug certificate. */
@@ -87,4 +103,9 @@ internal object ApkInspector {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
         } else getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+
+    // Early Android 13 (TP1A) returns empty signingInfo with PackageInfoFlags; legacy int-flags fallback reads signers.
+    @Suppress("DEPRECATION")
+    private fun PackageManager.archiveLegacy(path: String): PackageInfo? =
+        getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
 }

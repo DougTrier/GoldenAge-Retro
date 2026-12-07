@@ -77,7 +77,7 @@ import com.goldenageretro.theme.ThemeElement
 @Composable
 internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, coverStyle: CoverStyle, ordinal: Long,
     view: LibraryView, modifier: Modifier, primary: Boolean, ticked: Boolean? = null, selectionOccurrence: Any? = null,
-    onOptions: () -> Unit, onOpen: () -> Unit, proofRender: ProofCardRender? = null) {
+    active: Boolean = false, onOptions: () -> Unit, onOpen: () -> Unit, proofRender: ProofCardRender? = null) {
     var focused by remember { mutableStateOf(false) }
     var width by remember { mutableStateOf(0) }
     val id = game.gameId.toString()
@@ -104,10 +104,16 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         label = "cover-sway-angle").value else 0f
     val selectionPress = rememberOwnedPress(selectionOccurrence ?: game) { onOpen() }
     val open = stringResource(R.string.browser_open_game, selectionName)
+    val borderWidth = if (focused || active) {
+        (theme.metric(MetricRole.OUTLINE) + 1).dp
+    } else theme.metric(MetricRole.OUTLINE).dp
     Column(modifier.graphicsLayer { scaleX = scale; scaleY = scale; rotationY = sway; cameraDistance = 12f * density }
         .background(theme.glass(), shape)
-        .border(theme.metric(MetricRole.OUTLINE).dp, when { focused -> theme.ink(ColorRole.FOCUS)
-            ticked == true -> theme.ink(ColorRole.ACCENT); else -> restEdge }, shape)
+        .border(borderWidth, when {
+            focused || active -> theme.ink(ColorRole.FOCUS)
+            ticked == true -> theme.ink(ColorRole.ACCENT)
+            else -> restEdge
+        }, shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .then(if (selectionOccurrence != null) Modifier.ownedPress(selectionPress, Role.Button)
@@ -130,6 +136,12 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Copy(label.title, theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 4, centred = true)
                 Copy(system, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, centred = true)
+            }
+            if (active) Box(Modifier.align(Alignment.TopStart).padding(4.dp)
+                .background(theme.ink(ColorRole.FOCUS), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Copy("OPEN", theme, MetricRole.CAPTION, ColorRole.BACKGROUND,
+                    weight = 700, maxLines = 1, scale = 0.72f)
             }
             if (game.favorite == true) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)
                 .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.8f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp)) {

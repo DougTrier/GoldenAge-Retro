@@ -9,6 +9,11 @@
 
 package com.goldenageretro.launcher
 
+import com.goldenageretro.launcher.capture.Capture
+import com.goldenageretro.launcher.capture.LiveChoice
+import com.goldenageretro.launcher.capture.StreamDestinations
+import com.goldenageretro.launcher.capture.liveChoice
+import com.goldenageretro.launcher.update.UpdateFeed
 import com.goldenageretro.launcher.update.UpdateNoticeObserver
 import com.goldenageretro.launcher.update.UpdateNoticeHeader
 import com.goldenageretro.launcher.update.UpdateNotices
@@ -52,6 +57,8 @@ import android.hardware.input.InputManager
 import android.view.KeyEvent
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -162,6 +169,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         restoredControllerState1203 = ControllerLearningSnapshot1203.fromActivity(savedInstanceState)
         val arrival = incoming(intent)
         homeEntryTransfer = HomeEntries.register(this, arrival == IncomingNavigation.Home)
@@ -376,6 +387,30 @@ class MainActivity : ComponentActivity() {
      * Only the current subscriber may clear this handler. Native modal and controller-question routing precede it.
      */
     internal var unhandledY: ((pressed: Boolean) -> Unit)? = null
+
+    /** Dismisses transient top-screen dialogs (e.g. Slot Machine) when global Y voice search begins. */
+    internal var onGlobalVoiceStart: (() -> Unit)? = null
+
+    /** Count of currently attached local dialogs registered with [RegisterLocalCompanionInput]. */
+    internal var localDialogCount: Int = 0
+
+    internal fun hasControllerQuestion(): Boolean =
+        ::controllers.isInitialized && controllers.questionToken != null
+
+    /** Routes a translated global Y hold/release from a dialog or companion window to the active voice owner. */
+    internal fun dispatchGlobalVoiceY(event: KeyEvent): Boolean {
+        if (hasControllerQuestion()) return false
+        val y = unhandledY ?: return false
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0 && !event.isCanceled) {
+                onGlobalVoiceStart?.invoke()
+                y(true)
+            }
+            KeyEvent.ACTION_UP -> y(false)
+            else -> return false
+        }
+        return true
+    }
 
     /**
      * Quick actions from the Menu/Start control when no control took the key (WF-10): right after a start nothing is
@@ -818,12 +853,45 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
     val input = LocalInputModeManager.current
     val steer = rememberCoroutineScope()
     val companion = rememberCompanionSurface()
+    val thorDeckBus = remember { ThorDeckBus() }
+    val activeModal = when {
+        thorDeckBus.broadcast != null -> ThorDeckModal.BROADCAST
+        randomOpen -> ThorDeckModal.RANDOM
+        collectionsOpen -> ThorDeckModal.COLLECTIONS
+        discoverOpen -> ThorDeckModal.DISCOVER
+        else -> ThorDeckModal.NONE
+    }
+    val liveSettingsCategory = settingsGroup ?: SettingsCategory882.LIBRARY.name
+    SideEffect {
+        thorDeckBus.activePage = page
+        thorDeckBus.activeModal = activeModal
+        thorDeckBus.settings = ThorSettingsDeckState(
+            selectedCategory = liveSettingsCategory,
+            activeSection = section,
+            onSelectCategory = { cat ->
+                settingsGroup = cat
+                val nextSection = if (cat == SettingsCategory882.SHARE.name) "share" else ""
+                section = nextSection
+                pageName = Page.SETTINGS.name
+                thorDeckBus.settings = thorDeckBus.settings?.copy(
+                    selectedCategory = cat,
+                    activeSection = nextSection,
+                )
+            },
+            onBackToSettings = { section = "" },
+            onOpenUpdates = if (UpdateFeed.available) {
+                { section = "updates"; pageName = Page.SETTINGS.name }
+            } else null,
+        )
+    }
     // Apps and Android settings open on this companion screen, games on the Library's own (INV-613).
     SideEffect { if (companion.resolved) CompanionLaunches.publish(companion.display?.displayId) }
     // Games and emulators opened from the Apps page start on this, the Library's own screen (INV-620).
     val shellView = androidx.compose.ui.platform.LocalView.current
     SideEffect { CompanionLaunches.publishLibrary(shellView.display?.displayId) }
-    if (section != "arrange") CompanionRestingScreen(theme, companion)
+    CompositionLocalProvider(LocalThorDeckBus provides thorDeckBus) {
+        if (section != "arrange") CompanionRestingScreen(theme, companion)
+    }
     StillOpenNotice.showing?.let { shown ->
         CompositionLocalProvider(LocalCompanionSurface provides companion) {
             EmulatorReturnNotice(theme, shown) {
@@ -843,7 +911,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
     }
     CompositionLocalProvider(LocalPrimary provides primary, LocalShellNavigation provides navigation,
         LocalCompanionSurface provides companion, LocalGlobalVoiceCommand provides globalVoice.command,
-        LocalThemeContextHost provides themeNavigation) {
+        LocalThemeContextHost provides themeNavigation, LocalThorDeckBus provides thorDeckBus) {
     // Library, Apps and Voice already own capture. Other normal pages share that same hold/session contract.
     val pageOwnsCapture = when (page) {
         Page.LIBRARY, Page.APPS -> true
@@ -851,8 +919,27 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         else -> false
     }
     val globalHold = if (!pageOwnsCapture) {
-        key(pageName, section) { rememberTalkHold(enabled = globalVoice.allowed) { } }
+        key(pageName, section) {
+            rememberTalkHold(enabled = globalVoice.allowed) { heard ->
+                if (heard.isNotBlank() && !libraryPaused) {
+                    navigationTurn++
+                    returnTo = null; platformRequest = null; highlight = null; manualRequest = null
+                    handedBack = LocalReturn(Page.LIBRARY.name, "", heard, heard = true,
+                        scope = LocalSearchScope.ALL, libraryView = null, libraryViewPresent = true)
+                    pageName = Page.LIBRARY.name; section = ""
+                }
+            }
+        }
     } else null
+    val hostActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
+    DisposableEffect(hostActivity) {
+        val dismiss: () -> Unit = {
+            quickOpen = false; randomOpen = false; androidOpen = false
+            collectionsOpen = false; discoverOpen = false; shortcutsOpen = false
+        }
+        hostActivity?.onGlobalVoiceStart = dismiss
+        onDispose { if (hostActivity?.onGlobalVoiceStart === dismiss) hostActivity.onGlobalVoiceStart = null }
+    }
     // The theme's backdrop behind every page, dimmed by its background colour (baseline 55, the approved C27 look).
     ThemeViewSurface(theme,
         com.goldenageretro.launcher.appearance.ScreenScope.MAIN, "library", stringResource(R.string.library),
@@ -1075,6 +1162,8 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         })
     // CRT scanlines over every page when the look asks for them (IMP-32.07, INV-692); nothing is drawn by default.
     com.goldenageretro.launcher.appearance.Scanlines(theme)
+    BackHandler(enabled = thorDeckBus.cinemaMedia != null) { thorDeckBus.cinemaMedia?.onClose() }
+    ThorUpperCinemaOverlay(theme, thorDeckBus)
     }
     }
 }
@@ -1125,27 +1214,56 @@ private fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
         Box(Modifier.size(mark).background(theme.ink(ColorRole.RECORD),
             if (stopping) androidx.compose.foundation.shape.RoundedCornerShape(mark / 6) else androidx.compose.foundation.shape.CircleShape))
         // The menu opens just below the dot, attached to it: it never joins the header row, so the tabs never move.
-        val below = with(androidx.compose.ui.platform.LocalDensity.current) { theme.metric(MetricRole.COMPACT).dp.roundToPx() }
+        val deckBus = LocalThorDeckBus.current
+        fun startLive() {
+            scope.launch {
+                val ready = withContext(Dispatchers.IO) {
+                    StreamDestinations(context).read().any { it.selected && it.usable }
+                }
+                when (liveChoice(ready)) {
+                    LiveChoice.START -> consent(live = true)
+                    LiveChoice.SET_UP -> openRecordings()
+                }
+            }
+        }
+        DisposableEffect(choosing, stopping, deckBus) {
+            if (choosing && deckBus != null) {
+                deckBus.broadcast = ThorBroadcastDeckState(
+                    recording = stopping,
+                    onRecord = { choosing = false; consent(live = false) },
+                    onGoLive = { choosing = false; startLive() },
+                    onStop = { choosing = false; Capture.stop(context) },
+                    onOpenRecordings = { choosing = false; openRecordings() },
+                    onClose = { choosing = false },
+                )
+            } else {
+                deckBus?.broadcast = null
+            }
+            onDispose { if (deckBus?.broadcast != null) deckBus.broadcast = null }
+        }
+        val below = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (theme.metric(MetricRole.COMPACT).dp + 8.dp).roundToPx()
+        }
         if (choosing && !stopping) {
             val first = remember { androidx.compose.ui.focus.FocusRequester() }
-            androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, below),
-                onDismissRequest = { choosing = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
-                Row(Modifier.background(theme.ink(ColorRole.INSET), androidx.compose.foundation.shape.RoundedCornerShape(theme.tight()))
-                    .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), androidx.compose.foundation.shape.RoundedCornerShape(theme.tight()))
-                    .padding(theme.tight()), horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-                    Box(Modifier.focusRequester(first)) {
-                        Action(stringResource(R.string.capture_record), theme, compact = true, primary = true) { choosing = false; consent(live = false) }
-                    }
-                    Action(stringResource(R.string.capture_go_live_short), theme, compact = true) {
-                        choosing = false
-                        scope.launch {
-                            val ready = withContext(Dispatchers.IO) {
-                                com.goldenageretro.launcher.capture.StreamDestinations(context).read().any { it.selected && it.usable }
+            val popupShape = RoundedCornerShape(theme.tight())
+            androidx.compose.ui.window.Popup(alignment = Alignment.TopStart,
+                offset = androidx.compose.ui.unit.IntOffset(0, below),
+                onDismissRequest = { choosing = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                Column(Modifier.background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.98f), popupShape)
+                    .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), popupShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Copy("Broadcast & Capture", theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1)
+                    Row(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+                        Box(Modifier.focusRequester(first)) {
+                            Action(stringResource(R.string.capture_record), theme, compact = true, primary = true) {
+                                choosing = false; consent(live = false)
                             }
-                            when (com.goldenageretro.launcher.capture.liveChoice(ready)) {
-                                com.goldenageretro.launcher.capture.LiveChoice.START -> consent(live = true)
-                                com.goldenageretro.launcher.capture.LiveChoice.SET_UP -> openRecordings()
-                            }
+                        }
+                        Action(stringResource(R.string.capture_go_live_short), theme, compact = true) {
+                            choosing = false
+                            startLive()
                         }
                     }
                 }
@@ -1200,6 +1318,40 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
         state.active = WorkspacePane.MANUAL
         onResources(selected)
     }
+    val dualScreen = LocalCompanionSurface.current?.display != null
+    val deckBus = LocalThorDeckBus.current
+    var deckChapterRequest by remember { mutableStateOf<ManualTopicRequest?>(null) }
+    val manualChapters = listOf(
+        "manual.library_browse" to "Browsing Your Library",
+        "manual.library_search" to "Search & A–Z Jump",
+        "manual.game_launch" to "Launching Games",
+        "manual.emulator_capabilities" to "Emulators & Play With",
+        "manual.game_media" to "Artwork & Scraping",
+        "manual.folder_access" to "Game Folders & SD",
+        "manual.cover_style" to "Cover Styles & Views",
+        "manual.library_choices" to "Favorites & Hidden",
+    )
+    SideEffect {
+        deckBus?.manual = ThorManualDeckState(
+            showingResources = resources,
+            followSettings = state.active == WorkspacePane.SETTINGS,
+            activeTopicId = state.openTopic,
+            chapters = manualChapters,
+            onSelectBook = selectBook,
+            onToggleFollow = {
+                state.active = if (state.active == WorkspacePane.MANUAL) {
+                    WorkspacePane.SETTINGS
+                } else WorkspacePane.MANUAL
+            },
+            onJumpChapter = { id ->
+                onResources(false)
+                state.active = WorkspacePane.MANUAL
+                deckChapterRequest = ManualTopicRequest(id)
+            },
+            onClose = onClose,
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.manual = null } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val inlineBookActions = inlinesManualBookActions(theme, maxWidth, maxHeight, density.fontScale)
     ManualViewport945(theme, "workspace", state.active, Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -1225,8 +1377,10 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
                     onActive = { state.active = WorkspacePane.MANUAL }, onInputActive = onInputActive,
                     showHeader = !inlineBookActions) {
                 Column(Modifier.fillMaxSize().manualReading(reading)) {
-                    ManualPanel(theme, reading, request ?: state.followRequest, { taken ->
-                        if (state.followRequest === taken) state.followRequest = null else onRequestTaken(taken)
+                    ManualPanel(theme, reading, deckChapterRequest ?: request ?: state.followRequest, { taken ->
+                        if (deckChapterRequest === taken) deckChapterRequest = null
+                        else if (state.followRequest === taken) state.followRequest = null
+                        else onRequestTaken(taken)
                     }) { state.openTopic = it }
                 }
                 }
@@ -1237,7 +1391,7 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
                         if (chosen in ManualSettingLinks.IN_PLACE) state.opened(chosen) else openSection(chosen)
                     }) else ManualContextHelpHost(theme, state) { WorkspaceSection(theme, section, openHomeSettings) }
                 }
-            }, active = state.active, onActive = { state.active = it })
+            }, active = state.active, onActive = { state.active = it }, dualScreen = dualScreen)
         }
     }
     }

@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.dp
 import com.goldenageretro.hardware.Arrangement
 import com.goldenageretro.hardware.ArrangementChoices
 import com.goldenageretro.hardware.ArrangementState
@@ -228,17 +230,44 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
             Copy(res.getString(R.string.arrange_nothing_changed), theme, color = if (oneScreen) ColorRole.ACCENT else ColorRole.MUTED)
         }
         SetupStep.Identify -> {
-            Copy(res.getString(R.string.arrange_look), theme, MetricRole.TITLE, ColorRole.ACCENT)
-            Copy(res.getString(R.string.arrange_numbers_shown), theme)
-            Copy(res.getString(R.string.arrange_numbers_nothing), theme, color = ColorRole.MUTED)
-            Copy(res.getString(R.string.arrange_which_top), theme, color = ColorRole.ACCENT)
-            for ((label, value) in listOf(R.string.arrange_one_top to LayoutChoice.OneOnTop, R.string.arrange_two_top to LayoutChoice.TwoOnTop,
-                    R.string.arrange_side to LayoutChoice.SideBySide, R.string.arrange_one_screen to LayoutChoice.OneScreen)) {
-                Action(res.getString(label), theme) {
-                    choice = value; gamesFirstPosition = true; libraryFirstPosition = value == LayoutChoice.OneScreen; step = SetupStep.Arrange
+            Copy(res.getString(R.string.arrange_look), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+            Copy(res.getString(R.string.arrange_numbers_shown) + " " + res.getString(R.string.arrange_numbers_nothing),
+                theme, MetricRole.CAPTION, ColorRole.MUTED)
+            Copy(res.getString(R.string.arrange_which_top), theme, color = ColorRole.ACCENT, weight = 600)
+            val choices = listOf(
+                R.string.arrange_one_top to LayoutChoice.OneOnTop,
+                R.string.arrange_two_top to LayoutChoice.TwoOnTop,
+                R.string.arrange_side to LayoutChoice.SideBySide,
+                R.string.arrange_one_screen to LayoutChoice.OneScreen,
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxWidth()) {
+                val twoCols = maxWidth >= 480.dp
+                androidx.compose.foundation.layout.Column(
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight()),
+                ) {
+                    choices.chunked(if (twoCols) 2 else 1).forEach { row ->
+                        val rowGap = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight())
+                        androidx.compose.foundation.layout.Row(
+                            androidx.compose.ui.Modifier.fillMaxWidth(),
+                            horizontalArrangement = rowGap,
+                        ) {
+                            row.forEach { (label, value) ->
+                                Action(res.getString(label), theme,
+                                    androidx.compose.ui.Modifier.weight(1f), compact = true) {
+                                    choice = value
+                                    gamesFirstPosition = true
+                                    libraryFirstPosition = value == LayoutChoice.OneScreen
+                                    step = SetupStep.Arrange
+                                }
+                            }
+                            if (twoCols && row.size == 1) {
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
-            Copy(res.getString(R.string.arrange_again_hint), theme, color = ColorRole.MUTED)
+            Copy(res.getString(R.string.arrange_again_hint), theme, MetricRole.CAPTION, ColorRole.MUTED)
         }
         SetupStep.Arrange -> { TopCheck(candidate()); ArrangeStep(theme, res, candidate(), choice,
             onGames = { gamesFirstPosition = it }, onLibrary = { libraryFirstPosition = it },

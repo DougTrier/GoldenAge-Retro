@@ -206,6 +206,11 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     val category = rememberSaveable(highlight, artworkFirst, returnTile) {
         mutableStateOf(if (highlight == null && !artworkFirst && returned == null && group != null) group else start.key.category882().name)
     }
+    LaunchedEffect(group) {
+        if (group != null && category.value != group && categories.any { it.name == group }) {
+            category.value = group
+        }
+    }
     val selected = categories.firstOrNull { it.name == category.value } ?: start.key.category882()
     val visible = tiles.filter { it.key.category882() == selected }
     val first = visible.firstOrNull { it.key == start.key } ?: visible.first()
@@ -333,9 +338,61 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
         verticalArrangement = if (tile.state != null) LastAtBottom(theme.tight()) else Arrangement.spacedBy(theme.tight()),
     ) {
         // Concept R001's tile type: title 20, line 15, state 16 at the default theme, scaled from theme roles.
-        Copy(tile.title, theme, weight = 700, scale = TILE_TITLE)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val iconEdge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f)
+            Box(Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                .border(1.dp, iconEdge, RoundedCornerShape(8.dp))
+                .padding(horizontal = 7.dp, vertical = 3.dp)) {
+                Copy(settingsTileIcon(tile.key), theme, MetricRole.CAPTION,
+                    if (focused) ColorRole.FOCUS else ColorRole.ACCENT, weight = 700, maxLines = 1)
+            }
+            Box(Modifier.weight(1f)) {
+                Copy(tile.title, theme, weight = 700, scale = TILE_TITLE)
+            }
+        }
         Copy(tile.line, theme, MetricRole.CAPTION, ColorRole.MUTED)
-        tile.state?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, scale = TILE_STATE) }
+        tile.state?.let { stateText ->
+            val stateColor = settingsStateColor(stateText)
+            val stateWeight = if (stateColor == ColorRole.TERMINAL_GREEN) 700 else null
+            Copy(stateText, theme, MetricRole.CAPTION, stateColor, weight = stateWeight, scale = TILE_STATE)
+        }
+    }
+}
+
+private fun settingsTileIcon(key: SettingsTileKey): String = when (key) {
+    SettingsTileKey.FOLDERS -> "▦"
+    SettingsTileKey.REVIEW -> "✓"
+    SettingsTileKey.IGNORED -> "◌"
+    SettingsTileKey.BIOS -> "⊞"
+    SettingsTileKey.ARRANGE -> "◫"
+    SettingsTileKey.VOICE -> "◎"
+    SettingsTileKey.HOME -> "⌂"
+    SettingsTileKey.GRAPHICS -> "◈"
+    SettingsTileKey.COVER_STYLE -> "▣"
+    SettingsTileKey.PANELS -> "◨"
+    SettingsTileKey.APPEARANCE -> "✦"
+    SettingsTileKey.SCRAPER -> "↓"
+    SettingsTileKey.RETRO_ACHIEVEMENTS -> "★"
+    SettingsTileKey.CUSTOM_SOURCE -> "⊕"
+    SettingsTileKey.STEAM -> "⊞"
+    SettingsTileKey.TRANSFER -> "⇄"
+    SettingsTileKey.RECORDINGS -> "●"
+    SettingsTileKey.BACKUP -> "↻"
+    SettingsTileKey.SHARE -> "↗"
+    SettingsTileKey.STORAGE -> "▤"
+    SettingsTileKey.ADVANCED -> "⚙"
+    SettingsTileKey.UPDATES -> "↑"
+    SettingsTileKey.HISTORY -> "◷"
+}
+
+private fun settingsStateColor(state: String): ColorRole {
+    val lower = state.lowercase()
+    return when {
+        lower.startsWith("signed in") || lower.startsWith("connected") || lower == "on" -> ColorRole.TERMINAL_GREEN
+        lower.startsWith("not signed in") || lower.startsWith("off") ||
+            lower.startsWith("none") || lower == "0" -> ColorRole.MUTED
+        else -> ColorRole.ACCENT
     }
 }
 

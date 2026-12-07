@@ -106,6 +106,76 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
     }
     suspend fun next(token: UUID): LibraryBrowseRead =
         read(false,token,null,null,LibraryBrowseScope.SOURCE_ALL)
+    /**
+     * All currently visible games in one read-only WAL snapshot (bounded by [limit]), avoiding per-page writer
+     * transactions when a full-library consumer such as the Slot Machine needs the whole visible pool at once.
+     */
+    suspend fun allVisible(limit: Int): LibraryBrowseRead {
+        if (limit !in 1..MAX_ALL_VISIBLE) return LibraryBrowseRead.InvalidView
+        var admitted = false
+        try {
+            claim(true, null)
+            admitted = true
+            val caller = currentCoroutineContext()
+            fun live() {
+                caller.ensureActive()
+                if (synchronized(lifecycle) { closed }) throw CancellationException("Browse reader closed")
+            }
+            live(); beforeRead(); live()
+            val page = store.librarySearchRead { meta, walLive ->
+                fun checkLive() { live(); walLive() }
+                checkLive(); LibraryProjectionQueries.owner(this, generation)
+                val changes = LibraryProjectionQueries.totalChanges(this)
+                val pin = pin(this)
+                exact(this, pin)
+                val snapshot = scopedSnapshot(
+                    this, meta, pin, LibraryBrowseScope.LIBRARY_VISIBLE, null, null, ::checkLive,
+                )
+                checkFolderScope(this, meta, snapshot)
+                if (snapshot.visibleCount > limit.toLong()) invalid()
+                val cards = allVisibleCards(this, pin, limit, snapshot.visibleCount.toInt(), ::checkLive)
+                val totals = Totals(
+                    cards.size.toLong(),
+                    cards.count { it.unavailable }.toLong(),
+                    cards.count { it.platformId == null }.toLong(),
+                )
+                if (totals.visible != snapshot.visibleCount || totals.unavailable != snapshot.unavailableCount ||
+                    totals.unclassified != snapshot.unclassifiedCount) invalid()
+                checkLive(); LibraryProjectionQueries.owner(this, generation)
+                exact(this, pin)
+                checkFolderScope(this, meta, snapshot)
+                if (LibraryProjectionQueries.totalChanges(this) != changes) invalid()
+                LibraryBrowseRead.Page(snapshot, cards, null, pending(this, pin), sourceSnapshot = pin.snapshot)
+            }
+            synchronized(lifecycle) { live(); closed = true; progress = null }
+            return page
+        } catch (failure: Rejected) {
+            if (admitted) close()
+            return failure.result
+        } catch (failure: LibraryProjectionRejected) {
+            close()
+            return if (failure.result == LibraryProjectionResult.StoreChanged) LibraryBrowseRead.StoreChanged
+                else LibraryBrowseRead.InvalidView
+        } catch (_: LibraryPlatformGroups.TooMany) {
+            close(); return LibraryBrowseRead.InvalidView
+        } catch (_: ObservedOutcomeInvalid) {
+            close(); return LibraryBrowseRead.InvalidView
+        } catch (_: LibraryBrowseTitles.LimitReached) {
+            close(); return LibraryBrowseRead.InvalidView
+        } catch (_: CancellationException) {
+            close(); return LibraryBrowseRead.Cancelled
+        } catch (_: android.database.SQLException) {
+            close(); return LibraryBrowseRead.Unavailable
+        } catch (_: IOException) {
+            close(); return LibraryBrowseRead.Unavailable
+        } catch (_: LibraryBackgroundBusyException) {
+            close(); return LibraryBrowseRead.Unavailable
+        } catch (_: IllegalStateException) {
+            close(); return LibraryBrowseRead.Unavailable
+        } finally {
+            if (admitted) synchronized(lifecycle) { running = false }
+        }
+    }
     fun close() = synchronized(lifecycle) { closed=true; progress=null }
 
     /**
@@ -681,7 +751,34 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
         }
     }
 
-    private fun item(row: SQLiteStatement): Item {
+    private suspend fun allVisibleCards(db: PooledConnection, pin: Pin, limit: Int, expected: Int,
+        live: () -> Unit): List<LibraryBrowseCard> {
+        val sql = "SELECT e.gameId,e.originBuildId,e.sourceGenerationId,e.sourceDocumentId,e.platformId," +
+            "e.classification,e.unavailable,e.displayTitle,e.titleOrigin,e.normalizedTitle,e.alphaGroup," +
+            "e.unknownOrder,e.sortKey,s.gameId,s.favorite,s.hidden,s.identityLinkRevision,s.favoriteRevision," +
+            "s.hiddenRevision,s.stateRevision,i.kind,i.canonicalGameId,i.linkRevision,i.tombstoned," +
+            "${LibraryAliasAvailability.effective} " +
+            "FROM library_browse_entry e " +
+            "INDEXED BY index_library_browse_entry_browseId_unknownOrder_sortKey_gameId " +
+            "LEFT JOIN library_game_state s ON s.gameId=e.gameId " +
+            "LEFT JOIN game_identity i ON i.gameId=e.gameId " +
+            FOLDER_JOINS +
+            "WHERE e.browseId=? AND (${LibraryFolderScopeQueries.SHOWN_ENTRY}) " +
+            "AND (${LibraryBrowseFilteredCounts.predicate(LibraryBrowseScope.LIBRARY_VISIBLE)}) " +
+            "ORDER BY e.unknownOrder,e.sortKey,e.gameId LIMIT ${limit + 1}"
+        return db.usePrepared(sql) { statement ->
+            statement.bindText(1, pin.build.browseId)
+            val cards = ArrayList<LibraryBrowseCard>(expected.coerceIn(0, limit))
+            while (statement.step()) {
+                live()
+                if (cards.size >= limit) invalid()
+                cards += item(statement, verifySortKey = false).card
+            }
+            cards
+        }
+    }
+
+    private fun item(row: SQLiteStatement, verifySortKey: Boolean = true): Item {
         fun text(index: Int, max: Int, nullable: Boolean=false): String? {
             if(row.getColumnType(index)==NULL && nullable) return null
             if(row.getColumnType(index)!=TEXT) invalid()
@@ -705,10 +802,12 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
         val unknown=titleOrigin=="unknown" && key.unknownOrder==1L && display==null && normalized==null &&
             alpha==null && key.sortKey==null
         if(!known && !unknown) invalid()
-        val derived=titles.source(display)
-        if(derived.origin!=titleOrigin || derived.normalized!=normalized ||
-            derived.alphaGroup!=alpha || derived.unknownOrder!=key.unknownOrder ||
-            !(derived.sortKey?.contentEquals(key.sortKey ?: byteArrayOf()) ?: (key.sortKey==null))) invalid()
+        if (verifySortKey) {
+            val derived = titles.source(display)
+            if (derived.origin != titleOrigin || derived.normalized != normalized ||
+                derived.alphaGroup != alpha || derived.unknownOrder != key.unknownOrder ||
+                !(derived.sortKey?.contentEquals(key.sortKey ?: byteArrayOf()) ?: (key.sortKey == null))) invalid()
+        }
         val kind=requireNotNull(text(20,32)); val canonical=text(21,36,true)
         val identityLink=number(22); val tombstoned=number(23)
         if(identityLink<=0 || tombstoned !in 0..1) invalid()
@@ -776,6 +875,7 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
 
     companion object {
         internal const val PAGE_SIZE=48
+        private const val MAX_ALL_VISIBLE = 100_000
         private const val FOLDER_JOINS = "LEFT JOIN scan_generation g ON g.generationId=e.sourceGenerationId " +
             "LEFT JOIN library_root r ON r.rootId=g.rootId "
         private const val INTEGER=1
