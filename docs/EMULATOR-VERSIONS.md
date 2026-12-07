@@ -81,8 +81,8 @@ The table records the exact editions used to review public launch interfaces. Cu
 | Swiff | `io.navivani.swiff` | `1.5.0F (25)` | Thor Owner (side branch): `ACTION_VIEW` `.swf` (`application/x-shockwave-flash`) handoff opened `MainActivity` cleanly; interactive SWF gameplay qualification pending. |
 | EKA2L1 Dual Stick | `com.github.eka2l1.dualstick` | `0.1.6-dualstick (15)` | Public `EmulatorActivity` JSON launch-file interface verified against APK manifest (matches `com.github.eka2l1`); runtime Symbian firmware/profile qualification pending. |
 | VSmileEmu-Android | `com.vsmileemu.android` | `1.0.0 (1) / v0.2` | Public `MainActivity` `ACTION_VIEW` `.bin` interface verified against APK manifest; runtime V.Smile ROM/BIOS qualification pending. |
-| Pizza Boy SC Basic | `it.dbtecno.pizzaboyscbasic` | `1.2.19 (48)` | Public `MainActivity` `ACTION_VIEW` interface verified against Google Play APK manifest (matches Pizza Boy A/C Basic); runtime gameplay qualification pending. |
-| SWF Player Free | `com.issess.flashplayer` | `1.90 free (507)` | Public `FlashPlayerActivity` `ACTION_VIEW` (`application/x-shockwave-flash`) interface verified against Google Play APK manifest; runtime SWF gameplay qualification pending. |
+| Pizza Boy SC Basic | `it.dbtecno.pizzaboyscbasic` | `1.2.19 (48)` | Verified on Retroid Pocket Flip 2 (2026-12-07): read-only SAF `rom_uri` handoff booted a selected Genesis/Mega Drive ROM directly and returned cleanly. |
+| SWF Player Free | `com.issess.flashplayer` | `1.90 free (507)` | Verified on Retroid Pocket Flip 2 (2026-12-07): read-only SAF `ACTION_VIEW` (`application/x-shockwave-flash`) handoff loaded and rendered a selected `.swf` directly in Ruffle and returned cleanly. |
 
 ## Verify your installed edition
 

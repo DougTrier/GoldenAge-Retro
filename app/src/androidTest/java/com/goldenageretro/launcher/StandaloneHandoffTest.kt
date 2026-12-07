@@ -209,7 +209,7 @@ class StandaloneHandoffTest {
                 namedDocument = named))
             assertEquals(route.id, route.packageName, intent.component?.packageName)
             assertEquals(route.id, route.activity, intent.component?.className)
-            assertEquals(route.id, Intent.ACTION_VIEW, intent.action)
+            assertEquals(route.id, handoff.action, intent.action)
             assertEquals(route.id, delivered, intent.data)
             assertTrue(route.id, intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
             assertFalse(route.id, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
