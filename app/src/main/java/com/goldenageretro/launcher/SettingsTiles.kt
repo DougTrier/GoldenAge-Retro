@@ -320,7 +320,7 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     }
                 }
                 Action(stringResource(R.string.emulators_tile), theme,
-                    Modifier.focusRequester(emulatorsFocus), primary = true, compact = true) {
+                    Modifier.focusRequester(emulatorsFocus), compact = true) {
                     onOpened("emulators"); onSection("emulators")
                 }
                 // The list says what it is, not the group already chosen, and fits whole in two columns where it

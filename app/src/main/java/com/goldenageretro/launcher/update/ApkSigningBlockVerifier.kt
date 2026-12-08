@@ -289,7 +289,10 @@ internal object ApkSigningBlockVerifier {
             if (sdMinSdk != expectedMinSdk || sdMaxSdk != expectedMaxSdk) return null
         }
         val attrsBuf = slicePrefixed(sd) ?: return null
-        if (sd.hasRemaining()) return null
+        // AOSP apksigner appends a 4-byte zero future-compatibility field after V2 additionalAttributes
+        // (and all bytes of signedData are cryptographically authenticated by the signature below).
+        if (isV3 && sd.hasRemaining()) return null
+        if (!isV3 && sd.remaining() != 0 && sd.remaining() != 4) return null
 
         val digests = LinkedHashMap<Int, ByteArray>()
         while (digestsBuf.hasRemaining()) {
