@@ -52,6 +52,8 @@ class ApkSigningBlockVerifierTest {
         val extraDigestAlg: Int? = null,
         val overridePubKey: ByteArray? = null,
         val trailingSignerByte: Boolean = false,
+        val trailingSignedData: ByteArray = ByteArray(0),
+        val extraSignatures: List<Pair<Int, ByteArray>> = emptyList(),
     )
 
     @Test fun validV2SignedApkReturnsExactCertificateAndRejectsAllTampering() {
@@ -207,6 +209,65 @@ class ApkSigningBlockVerifierTest {
         assertRejected("trailing-byte.apk", signApk(zip, listOf(0x7109871a to trailing)).first)
     }
 
+    @Test fun aospV2FourByteZeroCompatAcceptedAndNonZeroOrWrongLengthRejected() {
+        val zip = buildUnsignedZip(payloadBytes = 4096)
+        val kp = rsaKeyPair()
+        val cert = buildSelfSignedRsaCert(kp)
+
+        // AOSP apksigner appends 4 zero bytes after V2 additionalAttributes -> MUST verify cleanly.
+        val zeroCompat = buildV2Block(zip, listOf(SignerSpec(kp, cert, trailingSignedData = ByteArray(4))))
+        val okFile = File(temp.root, "v2-aosp-compat.apk").apply {
+            writeBytes(signApk(zip, listOf(0x7109871a to zeroCompat)).first)
+        }
+        val verified = ApkSigningBlockVerifier.verifiedCertificates(okFile, sdkInt = 33)
+        assertEquals(1, verified.size)
+        assertEquals(sha256Hex(cert), sha256Hex(verified.single()))
+
+        // Non-zero 4-byte trailing data in V2 signedData -> rejected.
+        val nonZero = buildV2Block(zip, listOf(SignerSpec(kp, cert, trailingSignedData = byteArrayOf(1, 0, 0, 0))))
+        assertRejected("v2-nonzero-compat.apk", signApk(zip, listOf(0x7109871a to nonZero)).first)
+
+        // Arbitrary 2-byte trailing data in V2 signedData -> rejected.
+        val twoBytes = buildV2Block(zip, listOf(SignerSpec(kp, cert, trailingSignedData = byteArrayOf(0, 0))))
+        assertRejected("v2-two-byte-compat.apk", signApk(zip, listOf(0x7109871a to twoBytes)).first)
+    }
+
+    @Test fun v31FailClosedAndStrongestAlgorithmEnforced() {
+        val zip = buildUnsignedZip(payloadBytes = 4096)
+        val kp = rsaKeyPair()
+        val cert = buildSelfSignedRsaCert(kp)
+        val otherKp = rsaKeyPair()
+
+        // 1. V3.1 targets SDK 33+ with tampered pubkey alongside a valid V3 block -> MUST fail closed on SDK 34.
+        val validV3 = buildV3Block(zip, listOf(SignerSpec(kp, cert, minSdk = 28, maxSdk = Int.MAX_VALUE)))
+        val badV31 = buildV3Block(
+            zip,
+            listOf(SignerSpec(kp, cert, minSdk = 33, maxSdk = Int.MAX_VALUE, overridePubKey = otherKp.public.encoded)),
+        )
+        val (failClosedBytes, _, _) = signApk(zip, listOf(0xf05368c0.toInt() to validV3, 0x1b93ad61 to badV31))
+        val failClosedApk = File(temp.root, "v31-fail-closed.apk").apply { writeBytes(failClosedBytes) }
+        assertTrue(
+            "corrupted matching V3.1 block must fail closed, never fall back to V3",
+            ApkSigningBlockVerifier.verifiedCertificates(failClosedApk, sdkInt = 34).isEmpty(),
+        )
+
+        // 2. Valid weaker RSA-PKCS#1 + tampered stronger RSA-PSS -> MUST pick strongest and reject!
+        val badPssSig = ByteArray(256) { 0x55 }
+        val downgradeBlock = buildV2Block(
+            zip,
+            listOf(
+                SignerSpec(
+                    kp = kp,
+                    certDer = cert,
+                    algId = ApkSigningBlockVerifier.SIG_RSA_PKCS1_SHA256,
+                    extraDigestAlg = ApkSigningBlockVerifier.SIG_RSA_PSS_SHA256,
+                    extraSignatures = listOf(ApkSigningBlockVerifier.SIG_RSA_PSS_SHA256 to badPssSig),
+                ),
+            ),
+        )
+        assertRejected("strongest-alg-tampered.apk", signApk(zip, listOf(0x7109871a to downgradeBlock)).first)
+    }
+
     private fun assertRejected(name: String, bytes: ByteArray) {
         val file = File(temp.root, name).apply { writeBytes(bytes) }
         assertTrue("expected rejection for $name", ApkSigningBlockVerifier.verifiedCertificates(file,
@@ -282,6 +343,7 @@ class ApkSigningBlockVerifierTest {
                 putInt(spec.sdMaxSdk)
             }
             putPrefixed(attrsBuf)
+            if (spec.trailingSignedData.isNotEmpty()) write(spec.trailingSignedData)
         }
         val sigBytes = signData(spec.kp, spec.algId, signedData)
         return leBytes {
@@ -290,7 +352,12 @@ class ApkSigningBlockVerifierTest {
                 putInt(spec.minSdk)
                 putInt(spec.maxSdk)
             }
-            putPrefixed(leBytes { putPrefixed(leBytes { putInt(spec.algId); putPrefixed(sigBytes) }) })
+            putPrefixed(leBytes {
+                putPrefixed(leBytes { putInt(spec.algId); putPrefixed(sigBytes) })
+                for ((extraId, extraSig) in spec.extraSignatures) {
+                    putPrefixed(leBytes { putInt(extraId); putPrefixed(extraSig) })
+                }
+            })
             putPrefixed(spec.overridePubKey ?: spec.kp.public.encoded)
             if (spec.trailingSignerByte) write(0x7f)
         }

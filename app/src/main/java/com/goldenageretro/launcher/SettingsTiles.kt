@@ -268,7 +268,7 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         if (returnTile == "emulators") runCatching { emulatorsFocus.requestFocus() }
     }
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-        if (event.nativeKeyEvent.action != KeyEvent.ACTION_UP || aboutOpen) return@onPreviewKeyEvent false
+        if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || aboutOpen) return@onPreviewKeyEvent false
         val idx = categories.indexOf(selected)
         if (idx < 0 || categories.size < 2) return@onPreviewKeyEvent false
         when (event.nativeKeyEvent.keyCode) {
@@ -335,7 +335,8 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     row.forEach {
                         SettingsTile(theme, it, Modifier.weight(1f).fillMaxHeight().onSizeChanged { size ->
                             if (heights[it.key] != size.height) heights[it.key] = size.height
-                        }, first = it === first, highlighted = highlight != null && it.key.key == highlight)
+                        }, first = it === first && returnTile != "emulators",
+                            highlighted = highlight != null && it.key.key == highlight)
                     }
                     repeat(columns - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                 }

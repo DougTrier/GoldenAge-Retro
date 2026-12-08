@@ -1052,16 +1052,17 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
         val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
         val short = !narrow && windowHeight < SHORT_WINDOW
         val brandUnit = rememberHeaderUnit(BRAND_UNIT)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) gap / 2 else gap),
-            verticalArrangement = Arrangement.spacedBy(gap)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+            verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap)) {
             Box(Modifier.align(Alignment.CenterVertically).onSizeChanged { brandUnit(it.height) }) {
                 BrandTitle(stringResource(R.string.brand_wordmark), theme, scale = if (narrow) NARROW_BRAND else if (short) SHORT_BRAND else 1f)
             }
             Spacer(Modifier.weight(1f))
             // C27's text tabs: every page is always one press away, the current one marked (baseline 55, INV-23).
             // They wrap onto further lines rather than being cut short when large text needs it (baseline 172, INV-44).
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(if (narrow) gap / 2 else gap),
-                verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.Top) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                itemVerticalAlignment = Alignment.Top) {
                 // The BBS, left of Library as approved (baseline 77).
 
                 // The record dot, left of the BBS (Doug, October 14, 2026; INV-559): recording is one press away.
@@ -1107,52 +1108,29 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
                 // The Apps page (baseline 54, approved design; INV-191): every app, so Goldenage as Home is never a dead end.
                 Page.APPS -> com.goldenageretro.launcher.apps.AppsPage(theme)
                 // Concept R001: Voice search is its own two-panel page, which scrolls inside its panels only.
-                Page.SETTINGS -> when (section) {
-                    // A navigation landing highlights its tile and reads no account state (baseline 248).
-                    "" -> SettingsTiles(theme, openHomeSettings, review, artworkFirst = artFirst, highlight = highlight,
-                        accountLookup = highlight == null, returnTile = settingsTile, onOpened = { settingsTile = it },
-                        group = settingsGroup, onGroup = { settingsGroup = it }) { section = it }
-                    // Two panels that fit the page, like Voice search; never the scrolling settings panel.
-                    "scraper" -> com.goldenageretro.launcher.scrape.ScraperPage(theme, standalone = true)
-                    "cover-style" -> CoverStylePage(theme)
-                    // Check for updates (baseline 495): reachable only from its tile, in a build with a release source.
-                    "updates" -> com.goldenageretro.launcher.update.UpdatePage(theme)
-                    "emulators" -> EmulatorsHubPage(theme, onOpenBios = { section = "bios" })
-                    "history" -> PlayHistoryPage(theme)
-                    "graphics" -> com.goldenageretro.launcher.graphics.GraphicsPage(theme)
-                    "panels" -> PanelsPage(theme)
-                    "retroachievements" -> com.goldenageretro.launcher.keys.RetroAchievementsPage(theme)
-                    "steam" -> com.goldenageretro.launcher.keys.SteamPage(theme)
-                    "storage" -> com.goldenageretro.launcher.storage.StoragePage(theme)
-                    "bios" -> com.goldenageretro.launcher.bios.BiosPage(theme)
-                    "share" -> com.goldenageretro.launcher.share.SharePage(theme)
-                    "custom-source" -> com.goldenageretro.launcher.custom.CustomProviderPage(theme)
-                    "appearance" -> com.goldenageretro.launcher.appearance.AppearancePage(theme)
-                    "backup" -> com.goldenageretro.launcher.backup.BackupPage(theme)
-                    "recordings" -> com.goldenageretro.launcher.capture.RecordingsPage(theme)
-                    "transfer" -> com.goldenageretro.launcher.transfer.TransferScreen(theme)
-                    "voice" -> if (libraryPaused) PausedLibrary(theme) else VoiceScreen(theme, returned = voiceReturn,
-                        permittedCheck = voiceHooks?.talk?.permitted, recognizerCheck = voiceHooks?.talk?.recognizer,
-                        inputCheck = voiceHooks?.talk?.input, effects = voiceHooks?.talk?.effects,
-                        onController = voiceHooks?.talk?.onController,
-                        library = voiceHooks?.library, onChosen = voiceHooks?.onChosen,
-                        // A navigation Back hands its origin's heard words and scope back once, in memory, with no
-                        // recognizer session, so they never act by themselves.
-                        restoreQuery = voiceHooks?.restoreQuery
-                            ?: handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.query,
-                        restoreScope = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.scope,
-                        restoreRequest = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" },
-                        onRestoreTaken = { taken -> if (handedBack === taken) handedBack = null },
-                        onLookUpDetails = { artFirst = true; section = "" })
-                    "folders" -> if (libraryPaused) PausedLibrary(theme) else LibraryScreen(theme, folders, scans,
-                        openLibrary = { selectTab(Page.LIBRARY) }) { section = "review" }
-                    "advanced" -> SettingsPanel(theme, openHomeSettings, review, scans, section,
-                        reviewRead880 = reviewRead880, onLibrary880 = { selectTab(Page.LIBRARY) }) { section = it }
-                    else -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        SettingsPanel(theme, openHomeSettings, review, scans, section,
-                            reviewRead880 = reviewRead880, onLibrary880 = { selectTab(Page.LIBRARY) }) { section = it }
-                    }
-                }
+                Page.SETTINGS -> ShellSettingsHost(
+                    theme = theme,
+                    section = section,
+                    openHomeSettings = openHomeSettings,
+                    review = review,
+                    folders = folders,
+                    scans = scans,
+                    libraryPaused = libraryPaused,
+                    artFirst = artFirst,
+                    highlight = highlight,
+                    settingsTile = settingsTile,
+                    settingsGroup = settingsGroup,
+                    voiceReturn = voiceReturn,
+                    voiceHooks = voiceHooks,
+                    handedBack = handedBack,
+                    reviewRead880 = reviewRead880,
+                    onSettingsTile = { settingsTile = it },
+                    onSettingsGroup = { settingsGroup = it },
+                    onSection = { section = it },
+                    onSelectLibrary = { selectTab(Page.LIBRARY) },
+                    onConsumeHandedBack = { taken -> if (handedBack === taken) handedBack = null },
+                    onLookUpDetails = { artFirst = true; section = "" },
+                )
                 Page.MANUAL -> {
                     // The Manual keeps one reading owner; Settings has a separate finite viewport (baseline 801).
                     val reading = rememberManualReading()
@@ -1182,7 +1160,7 @@ private const val BRAND_UNIT = "brand"
 /** The phone design's header: the wordmark at 0.4 of its size and the tabs at 14 sp (the default theme's body is 18 sp), so
  * both share one row at 360 dp; at larger text they still wrap rather than clip (INV-44). */
 private const val NARROW_BRAND = 0.4f
-internal const val NARROW_TAB = 14f / 18f
+internal const val NARROW_TAB = 13f / 18f
 
 /** A short landscape window (a phone held sideways): the wordmark at 0.55 of its size so it shares the tabs' row. */
 private const val SHORT_BRAND = 0.55f

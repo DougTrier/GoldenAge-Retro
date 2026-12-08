@@ -190,10 +190,11 @@ internal fun GamepadHintBar(theme: Theme, text: String, modifier: Modifier = Mod
     Row(modifier.fillMaxWidth()
         .background(baseFill.copy(alpha = alpha), shape)
         .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.26f), shape)
-        .padding(horizontal = 12.dp, vertical = 5.dp),
+        .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center) {
-        Copy(text, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.86f)
+        Copy(text, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 2,
+            centred = true, scale = 0.82f)
     }
 }
 

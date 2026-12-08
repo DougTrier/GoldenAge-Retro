@@ -225,6 +225,10 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="other">✓ %1$d cores verified</item>
     </plurals>
     <string name="emulators_hub_cores_unverified">Core folder access not granted yet</string>
+    <string name="emulators_hub_grant_cores">Grant core access</string>
+    <string name="emulators_hub_cores_granted">RetroArch core access granted</string>
+    <string name="emulators_hub_cores_not_granted">Select RetroArch’s cores folder to enable RetroArch core routing</string>
+    <string name="emulators_hub_unverified_banner">RetroArch is installed, but core folder access is not granted yet.</string>
     <string name="emulators_hub_standalone">Standalone emulator</string>
     <string name="emulators_hub_app_info">Info</string>
     <string name="emulators_hub_cannot_open">Could not open %1$s</string>

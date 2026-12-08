@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.launch
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Deterministic JVM tests for [EmulatorsHubViewModel] UDF state, tab toggling, and per-system default updates. */
+/** Deterministic JVM tests for [EmulatorsHubViewModel] UDF state, label disambiguation, and write serialization. */
 class EmulatorsHubViewModelTest {
     @Test fun ensureLoadedScansOnceAndRefreshRescans() = runBlocking {
         var scans = 0
@@ -52,11 +53,7 @@ class EmulatorsHubViewModelTest {
             override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean = true
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val vm = EmulatorsHubViewModel(
-            ioDispatcher = Dispatchers.Unconfined,
-            testRepository = repo,
-            testScope = scope,
-        )
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
 
         assertTrue(vm.state.value.loading)
         vm.ensureLoaded()
@@ -72,9 +69,9 @@ class EmulatorsHubViewModelTest {
         assertEquals(2, scans)
     }
 
-    @Test fun tabSwitchingAndSystemDefaultSaveUpdateStateCleanly() = runBlocking {
-        val savedCalls = ArrayList<Pair<String, String?>>()
-        var shouldSucceed = true
+    @Test fun tabSwitchingSaveAndStaleRefreshCancellation() = runBlocking {
+        val gate = CompletableDeferred<EmulatorsHubSnapshot>()
+        var firstScan = true
         val sample = EmulatorsHubSnapshot(
             installed = emptyList(),
             systems = listOf(
@@ -88,19 +85,14 @@ class EmulatorsHubViewModelTest {
                 ),
             ),
         )
+        var shouldSucceed = true
         val repo = object : EmulatorsHubRepository {
-            override suspend fun scan(): EmulatorsHubSnapshot = sample
-            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean {
-                savedCalls += platformId to routeId
-                return shouldSucceed
-            }
+            override suspend fun scan(): EmulatorsHubSnapshot =
+                if (firstScan) { firstScan = false; sample } else gate.await()
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean = shouldSucceed
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val vm = EmulatorsHubViewModel(
-            ioDispatcher = Dispatchers.Unconfined,
-            testRepository = repo,
-            testScope = scope,
-        )
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
         vm.ensureLoaded()
 
         assertEquals(EmulatorsHubTab.INSTALLED, vm.state.value.tab)
@@ -109,17 +101,31 @@ class EmulatorsHubViewModelTest {
         vm.selectTab(EmulatorsHubTab.INSTALLED)
         assertEquals(EmulatorsHubTab.INSTALLED, vm.state.value.tab)
 
+        // Start a slow refresh, then save a default: refresh MUST be cancelled so stale scan cannot overwrite save.
+        vm.refresh()
         var lastResult: Boolean? = null
-        vm.setSystemDefault(platformId = "playstation", routeId = "duckstation") { lastResult = it }
+        vm.setSystemDefault("playstation", "duckstation") { lastResult = it }
+        gate.complete(sample)
         assertEquals(true, lastResult)
         assertEquals("duckstation", vm.state.value.systems.single().activeRouteId)
         assertEquals("DuckStation", vm.state.value.systems.single().activePlayerLabel)
         assertNull(vm.state.value.savingPlatformId)
 
         shouldSucceed = false
-        vm.setSystemDefault(platformId = "playstation", routeId = null) { lastResult = it }
+        vm.setSystemDefault("playstation", null) { lastResult = it }
         assertEquals(false, lastResult)
         assertEquals("duckstation", vm.state.value.systems.single().activeRouteId)
-        assertEquals(2, savedCalls.size)
+    }
+
+    @Test fun disambiguateEmulatorLabelsAddsPackageSuffixOnlyForDuplicates() {
+        val input = linkedMapOf(
+            "org.citra.citra_emu" to "Citra",
+            "org.citra.emu.mmj" to "Citra",
+            "com.github.stenzek.duckstation" to "DuckStation",
+        )
+        val result = disambiguateEmulatorLabels(input)
+        assertEquals("Citra (citra_emu)", result["org.citra.citra_emu"])
+        assertEquals("Citra (mmj)", result["org.citra.emu.mmj"])
+        assertEquals("DuckStation", result["com.github.stenzek.duckstation"])
     }
 }

@@ -535,17 +535,23 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     }
     // The recordings decoded while the person types a number, not when Dial is pressed.
     LaunchedEffect(sounds) { withContext(Dispatchers.IO) { runCatching { sounds.prepare() } } }
-    LaunchedEffect(tick) {
-        while (true) {
+    val started = rememberLifecycleStarted()
+    LaunchedEffect(tick, started) {
+        if (!started) return@LaunchedEffect
+        book = withContext(Dispatchers.IO) { AndroidBbs.book(context).all() }
+        var live = true
+        while (live) {
             val owner = AndroidBbs.call
             call = owner?.let { CallerPresentation(it, it.view) }
             pacedCall.follow(call?.view?.status, AndroidBbs.elapsed())
             // A device that cannot play a sound still gets its call: the sound is skipped, never the screen. The
-            // hotline plays
-            // its own sounds; this loop leaves them alone (INV-757: it stopped them every half second on the Thor).
+            // hotline plays its own sounds; this loop leaves them alone (INV-757: it stopped them every half second).
             if (!hotline && withContext(Dispatchers.IO) { runCatching { sounds.play(phase) }.isFailure }) skip()
-            book = withContext(Dispatchers.IO) { AndroidBbs.book(context).all() }
-            delay(if (phase == ConnectPacing.Phase.DONE) CALL_POLL_MS else PACING_TICK_MS)
+            live = owner != null || phase != ConnectPacing.Phase.DONE
+            if (live) {
+                delay(if (phase == ConnectPacing.Phase.DONE) CALL_POLL_MS else PACING_TICK_MS)
+                book = withContext(Dispatchers.IO) { AndroidBbs.book(context).all() }
+            }
         }
     }
     // Hanging up waits for the call's worker to stop: never on the main thread, so the screen never freezes.

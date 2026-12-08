@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,9 +141,11 @@ private fun OnboardingStepCard(
         .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Copy(title, theme, MetricRole.CAPTION, if (primary) ColorRole.ACCENT else ColorRole.FOCUS,
-                weight = 700, maxLines = 1)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f)) {
+                Copy(title, theme, MetricRole.CAPTION, if (primary) ColorRole.ACCENT else ColorRole.FOCUS,
+                    weight = 700, maxLines = 1)
+            }
             if (badge != null) {
                 Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1, scale = 0.80f)
             }

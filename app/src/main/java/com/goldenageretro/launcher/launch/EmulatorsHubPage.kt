@@ -9,11 +9,15 @@
 
 package com.goldenageretro.launcher.launch
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,13 +78,14 @@ import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
+import kotlinx.coroutines.launch
 
 /**
  * Interactive Emulators & Cores Settings Hub backed by [EmulatorsHubViewModel]:
  * - `Installed` view: auto-detected standalone emulators & RetroArch builds with verified core counts,
- *   direct launch (`A`) and Android App Info (`X` or touch `Info` button, zero dead focus stops).
+ *   direct launch (`A`), Android App Info (`X` or touch `Info`), and inline RetroArch core-folder access grant.
  * - `By System` view: per-system readiness and durable default emulator/RetroArch core picker (`A`).
- * - `L1`/`R1` switches tabs; compact single-row header fits 2+ full card rows on 1080p handhelds.
+ * - `L1`/`R1` switches tabs; compact single-row header fits 3 full card rows on 1080p handhelds.
  */
 @Composable
 internal fun EmulatorsHubPage(
@@ -89,20 +94,59 @@ internal fun EmulatorsHubPage(
 ) {
     val context = LocalContext.current
     val owner = LocalActivity.current as? ViewModelStoreOwner
-    val vm = remember(owner) {
-        owner?.let { ViewModelProvider(it)[EmulatorsHubViewModel::class.java] } ?: EmulatorsHubViewModel()
+    val vm = remember(owner, context) {
+        val factory = EmulatorsHubViewModel.factory(context)
+        owner?.let { ViewModelProvider(it, factory)[EmulatorsHubViewModel::class.java] }
+            ?: factory.create(EmulatorsHubViewModel::class.java)
     }
     val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     val bridge = remember(context) { ObtainiumBridge(context) }
+    val coreAccess = remember(context) { RetroArchCoreAccess(context) }
     val uiState by vm.state.collectAsState()
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
+    var pendingCoreRequest by remember { mutableStateOf<RetroArchCoreAccessRequest?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val entryFocus = remember { FocusRequester() }
 
-    LaunchedEffect(context) { vm.ensureLoaded(context) }
+    val corePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val req = pendingCoreRequest
+        pendingCoreRequest = null
+        val data = res.data
+        if (req == null || res.resultCode != Activity.RESULT_OK || data == null) {
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val outcome = coreAccess.retain(req, data)
+            if (outcome == RetroArchCoreAccessResult.Granted) {
+                feedback = resources.getString(R.string.emulators_hub_cores_granted)
+                vm.refresh()
+            } else {
+                feedback = resources.getString(R.string.emulators_hub_cores_not_granted)
+            }
+        }
+    }
+
+    fun requestRetroArchCoreAccess(packageName: String) {
+        scope.launch {
+            val req = coreAccess.prepare(packageName)
+            if (req == null) {
+                feedback = resources.getString(R.string.emulators_hub_cores_not_granted)
+                return@launch
+            }
+            pendingCoreRequest = req
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, req.initialUri)
+            if (runCatching { corePicker.launch(intent) }.isFailure) {
+                pendingCoreRequest = null
+                feedback = resources.getString(R.string.emulators_hub_cores_not_granted)
+            }
+        }
+    }
+
+    LaunchedEffect(vm) { vm.ensureLoaded() }
     LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
 
     val activeModal = sourcesModal
@@ -135,7 +179,7 @@ internal fun EmulatorsHubPage(
             onChoose = { option ->
                 pickingSystem = null
                 val chosenName = option?.label ?: resources.getString(R.string.emulators_hub_default_auto)
-                vm.setSystemDefault(context, pickedSystem.platformId, option?.routeId) { ok ->
+                vm.setSystemDefault(pickedSystem.platformId, option?.routeId) { ok ->
                     feedback = if (ok) {
                         resources.getString(R.string.emulators_hub_saved_default, pickedSystem.displayName, chosenName)
                     } else {
@@ -176,7 +220,6 @@ internal fun EmulatorsHubPage(
         },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Compact single-row header so 2+ full card rows fit cleanly on 1080p handheld screens.
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,13 +250,16 @@ internal fun EmulatorsHubPage(
             Action(stringResource(R.string.emulators_hub_bios), theme, compact = true, action = onOpenBios)
             Action(stringResource(R.string.emulators_hub_refresh), theme, compact = true) {
                 feedback = null
-                vm.refresh(context)
+                vm.refresh()
             }
         }
         feedback?.let { msg ->
-            Copy(msg, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 1)
+            Copy(msg, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 2)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             when {
                 uiState.loading -> Panel(theme) {
                     Copy(stringResource(R.string.tile_counting), theme, MetricRole.CAPTION, ColorRole.MUTED)
@@ -238,6 +284,9 @@ internal fun EmulatorsHubPage(
                                                 modifier = Modifier.weight(1f),
                                                 onOpen = { openEmulatorApp(item) },
                                                 onInfo = { openAppInfo(item.packageName) },
+                                                onGrantCores = if (item.coreStatus is RetroArchCoreStatus.Unverified) {
+                                                    { requestRetroArchCoreAccess(item.packageName) }
+                                                } else null,
                                             )
                                         }
                                         if (cols == 2 && row.size == 1) Spacer(Modifier.weight(1f))
@@ -248,6 +297,27 @@ internal fun EmulatorsHubPage(
                     }
                 }
                 else -> {
+                    val unverified = uiState.unverifiedRetroArchPackages
+                    if (unverified.isNotEmpty()) {
+                        FlowRow(
+                            Modifier.fillMaxWidth()
+                                .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
+                                .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f), cardShape)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Copy(stringResource(R.string.emulators_hub_unverified_banner), theme,
+                                MetricRole.CAPTION, ColorRole.TEXT, scale = 0.86f)
+                            unverified.forEach { ra ->
+                                Action("${stringResource(R.string.emulators_hub_grant_cores)} (${ra.label})",
+                                    theme, compact = true) {
+                                    requestRetroArchCoreAccess(ra.packageName)
+                                }
+                            }
+                        }
+                    }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val cols = if (maxWidth >= 520.dp) 2 else 1
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,6 +360,7 @@ private fun EmulatorCard(
     shape: androidx.compose.ui.graphics.Shape,
     onOpen: () -> Unit,
     onInfo: () -> Unit,
+    onGrantCores: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -305,8 +376,6 @@ private fun EmulatorCard(
         "$systemsPreview ${pluralStringResource(R.plurals.emulators_hub_more_systems, moreCount, moreCount)}"
     } else systemsPreview
 
-    // Single crisp gamepad focus stop per card: A opens the emulator, X opens App Info.
-    // Touch users can also tap the card to open or the non-focusable Info pill directly.
     Column(
         modifier
             .clip(shape)
@@ -329,17 +398,31 @@ private fun EmulatorCard(
                 Copy(item.label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
                     weight = 700, maxLines = 1)
             }
-            Row(
-                Modifier.padding(start = 6.dp)
-                    .focusProperties { canFocus = false }
-                    .clip(shape)
-                    .clickable(onClick = onInfo)
-                    .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), shape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Copy(stringResource(R.string.emulators_hub_app_info), theme, MetricRole.CAPTION,
-                    ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.82f)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onGrantCores != null) {
+                    Row(
+                        Modifier.focusProperties { canFocus = false }
+                            .clip(shape)
+                            .clickable(onClick = onGrantCores)
+                            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.60f), shape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Copy(stringResource(R.string.emulators_hub_grant_cores), theme, MetricRole.CAPTION,
+                            ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.80f)
+                    }
+                }
+                Row(
+                    Modifier.focusProperties { canFocus = false }
+                        .clip(shape)
+                        .clickable(onClick = onInfo)
+                        .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), shape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Copy(stringResource(R.string.emulators_hub_app_info), theme, MetricRole.CAPTION,
+                        ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.80f)
+                }
             }
         }
         Copy(systemsLine, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.85f)
@@ -438,6 +521,8 @@ private fun SystemDefaultPickerDialog(
     onChoose: (SystemPlayerOption?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(system.platformId) { runCatching { initialFocus.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
         Panel(theme) {
             Copy(stringResource(R.string.emulators_hub_pick_title, system.displayName), theme,
@@ -446,20 +531,24 @@ private fun SystemDefaultPickerDialog(
                 Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val autoSelected = system.activeRouteId == null
                 Action(
                     stringResource(R.string.emulators_hub_default_auto),
                     theme,
-                    primary = system.activeRouteId == null,
+                    if (autoSelected) Modifier.fillMaxWidth().focusRequester(initialFocus) else Modifier.fillMaxWidth(),
+                    primary = autoSelected,
                     compact = true,
-                    modifier = Modifier.fillMaxWidth(),
                 ) { onChoose(null) }
                 system.availablePlayers.forEach { option ->
+                    val isSelected = system.activeRouteId == option.routeId
+                    val itemMod = if (isSelected) Modifier.fillMaxWidth().focusRequester(initialFocus)
+                    else Modifier.fillMaxWidth()
                     Action(
                         option.label,
                         theme,
-                        primary = system.activeRouteId == option.routeId,
+                        itemMod,
+                        primary = isSelected,
                         compact = true,
-                        modifier = Modifier.fillMaxWidth(),
                     ) { onChoose(option) }
                 }
             }

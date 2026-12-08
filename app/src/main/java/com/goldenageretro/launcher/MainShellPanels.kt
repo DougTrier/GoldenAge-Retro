@@ -38,7 +38,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.goldenageretro.launcher.appearance.AppearancePage
+import com.goldenageretro.launcher.backup.BackupPage
+import com.goldenageretro.launcher.bios.BiosPage
+import com.goldenageretro.launcher.capture.RecordingsPage
+import com.goldenageretro.launcher.custom.CustomProviderPage
+import com.goldenageretro.launcher.graphics.GraphicsPage
+import com.goldenageretro.launcher.keys.RetroAchievementsPage
+import com.goldenageretro.launcher.keys.SteamPage
+import com.goldenageretro.launcher.launch.EmulatorsHubPage
+import com.goldenageretro.launcher.scrape.ScraperPage
+import com.goldenageretro.launcher.share.SharePage
+import com.goldenageretro.launcher.storage.StoragePage
+import com.goldenageretro.launcher.transfer.TransferScreen
+import com.goldenageretro.launcher.update.UpdatePage
 import com.goldenageretro.persistence.LibraryClear
+import com.goldenageretro.persistence.LibraryFolderSelection
 import com.goldenageretro.persistence.LibraryScanController
 import com.goldenageretro.persistence.NeedsReviewService
 import com.goldenageretro.theme.ColorRole
@@ -79,7 +96,7 @@ internal fun HeaderTab(
             .defaultMinSize(minHeight = style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp)
             .then(if (style.fill != null) Modifier.background(Color(style.fill!!), elementShape(theme,
                 style.round)) else Modifier)
-            .padding(horizontal = theme.tight() / 3),
+            .padding(horizontal = if (narrow) 4.dp else theme.tight() / 3),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -182,5 +199,86 @@ internal fun SettingsPanel(
         )
     } else {
         ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection)
+    }
+}
+
+/** Routes every Settings section cleanly out of [FoundationShell] so [MainActivity] stays focused on shell chrome. */
+@Composable
+internal fun ShellSettingsHost(
+    theme: Theme,
+    section: String,
+    openHomeSettings: () -> Boolean,
+    review: NeedsReviewService?,
+    folders: LibraryFolderSelection?,
+    scans: LibraryScanController?,
+    libraryPaused: Boolean,
+    artFirst: Boolean,
+    highlight: String?,
+    settingsTile: String?,
+    settingsGroup: String?,
+    voiceReturn: VoiceReturn?,
+    voiceHooks: VoiceShellHooks?,
+    handedBack: LocalReturn?,
+    reviewRead880: (suspend () -> NeedsReviewService.Load)?,
+    onSettingsTile: (String?) -> Unit,
+    onSettingsGroup: (String?) -> Unit,
+    onSection: (String) -> Unit,
+    onSelectLibrary: () -> Unit,
+    onConsumeHandedBack: (LocalReturn) -> Unit,
+    onLookUpDetails: () -> Unit,
+) {
+    when (section) {
+        "" -> SettingsTiles(
+            theme, openHomeSettings, review, artworkFirst = artFirst, highlight = highlight,
+            accountLookup = highlight == null, returnTile = settingsTile, onOpened = onSettingsTile,
+            group = settingsGroup, onGroup = onSettingsGroup, onSection = onSection,
+        )
+        "scraper" -> ScraperPage(theme, standalone = true)
+        "cover-style" -> CoverStylePage(theme)
+        "updates" -> UpdatePage(theme)
+        "emulators" -> EmulatorsHubPage(theme, onOpenBios = { onSection("bios") })
+        "history" -> PlayHistoryPage(theme)
+        "graphics" -> GraphicsPage(theme)
+        "panels" -> PanelsPage(theme)
+        "retroachievements" -> RetroAchievementsPage(theme)
+        "steam" -> SteamPage(theme)
+        "storage" -> StoragePage(theme)
+        "bios" -> BiosPage(theme)
+        "share" -> SharePage(theme)
+        "custom-source" -> CustomProviderPage(theme)
+        "appearance" -> AppearancePage(theme)
+        "backup" -> BackupPage(theme)
+        "recordings" -> RecordingsPage(theme)
+        "transfer" -> TransferScreen(theme)
+        "voice" -> if (libraryPaused) PausedLibrary(theme) else VoiceScreen(
+            theme,
+            returned = voiceReturn,
+            permittedCheck = voiceHooks?.talk?.permitted,
+            recognizerCheck = voiceHooks?.talk?.recognizer,
+            inputCheck = voiceHooks?.talk?.input,
+            effects = voiceHooks?.talk?.effects,
+            onController = voiceHooks?.talk?.onController,
+            library = voiceHooks?.library,
+            onChosen = voiceHooks?.onChosen,
+            restoreQuery = voiceHooks?.restoreQuery
+                ?: handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.query,
+            restoreScope = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.scope,
+            restoreRequest = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" },
+            onRestoreTaken = onConsumeHandedBack,
+            onLookUpDetails = onLookUpDetails,
+        )
+        "folders" -> if (libraryPaused) PausedLibrary(theme) else LibraryScreen(
+            theme, folders, scans, openLibrary = onSelectLibrary,
+        ) { onSection("review") }
+        "advanced" -> SettingsPanel(
+            theme, openHomeSettings, review, scans, section,
+            reviewRead880 = reviewRead880, onLibrary880 = onSelectLibrary, onSection = onSection,
+        )
+        else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            SettingsPanel(
+                theme, openHomeSettings, review, scans, section,
+                reviewRead880 = reviewRead880, onLibrary880 = onSelectLibrary, onSection = onSection,
+            )
+        }
     }
 }

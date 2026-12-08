@@ -12,12 +12,14 @@ package com.goldenageretro.launcher.launch
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.SearchLibrary
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,7 +73,10 @@ internal data class EmulatorsHubUiState(
     val installed: List<InstalledEmulatorSummary> = emptyList(),
     val systems: List<SystemDefaultSummary> = emptyList(),
     val savingPlatformId: String? = null,
-)
+) {
+    val unverifiedRetroArchPackages: List<InstalledEmulatorSummary>
+        get() = installed.filter { it.coreStatus is RetroArchCoreStatus.Unverified }
+}
 
 internal interface EmulatorsHubRepository {
     suspend fun scan(): EmulatorsHubSnapshot
@@ -86,26 +91,24 @@ private class AndroidEmulatorsHubRepository(private val app: Context) : Emulator
 
 /**
  * Lifecycle-scoped UDF state holder for the Emulators & Cores Settings Hub.
- * Performs all PackageManager, RetroArch core-inventory, and durable system-default operations off Main.
+ * Injected via [factory] so no Android Context leaks into public ViewModel methods; serializes scans against writes.
  */
 internal class EmulatorsHubViewModel(
+    private val repository: EmulatorsHubRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val testRepository: EmulatorsHubRepository? = null,
     private val testScope: CoroutineScope? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EmulatorsHubUiState())
     val state: StateFlow<EmulatorsHubUiState> = _state.asStateFlow()
     private var loaded = false
+    private var refreshJob: Job? = null
 
     private val workScope: CoroutineScope get() = testScope ?: viewModelScope
 
-    private fun repo(context: Context?): EmulatorsHubRepository =
-        testRepository ?: AndroidEmulatorsHubRepository(requireNotNull(context).applicationContext)
-
-    fun ensureLoaded(context: Context? = null) {
+    fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        refresh(context)
+        refresh()
     }
 
     fun selectTab(tab: EmulatorsHubTab) {
@@ -123,10 +126,10 @@ internal class EmulatorsHubViewModel(
         _state.value = _state.value.copy(tab = next)
     }
 
-    fun refresh(context: Context? = null) {
-        val repository = repo(context)
+    fun refresh() {
+        refreshJob?.cancel()
         _state.value = _state.value.copy(loading = true)
-        workScope.launch {
+        refreshJob = workScope.launch {
             val snap = withContext(ioDispatcher) { repository.scan() }
             _state.value = _state.value.copy(
                 loading = false,
@@ -137,12 +140,12 @@ internal class EmulatorsHubViewModel(
     }
 
     fun setSystemDefault(
-        context: Context? = null,
         platformId: String,
         routeId: String?,
         onDone: (Boolean) -> Unit = {},
     ) {
-        val repository = repo(context)
+        // Cancel any in-flight scan so stale results cannot overwrite this user-confirmed write.
+        refreshJob?.cancel()
         _state.value = _state.value.copy(savingPlatformId = platformId)
         workScope.launch {
             val ok = withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
@@ -157,6 +160,40 @@ internal class EmulatorsHubViewModel(
             onDone(ok)
         }
     }
+
+    companion object {
+        fun factory(context: Context): ViewModelProvider.Factory {
+            val app = context.applicationContext
+            return object : ViewModelProvider.Factory {
+                // Standard ViewModelProvider.Factory contract for a single typed ViewModel subclass.
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    EmulatorsHubViewModel(AndroidEmulatorsHubRepository(app)) as T
+            }
+        }
+    }
+}
+
+/**
+ * When multiple installed packages share an identical app label (e.g., two Citra builds), append a concise variant
+ * suffix derived from each package's distinguishing segment so neither cards nor pickers show duplicate names.
+ */
+internal fun disambiguateEmulatorLabels(raw: Map<String, String>): Map<String, String> {
+    val grouped = raw.entries.groupBy { it.value.trim().lowercase() }
+    val out = LinkedHashMap<String, String>(raw.size)
+    for ((pkg, label) in raw) {
+        val siblings = grouped[label.trim().lowercase()].orEmpty()
+        if (siblings.size <= 1) {
+            out[pkg] = label
+        } else {
+            val parts = pkg.split('.')
+            val suffix = parts.lastOrNull { seg ->
+                seg.isNotBlank() && seg.lowercase() !in setOf("com", "org", "net", "io", "app", "android")
+            } ?: pkg
+            out[pkg] = "$label ($suffix)"
+        }
+    }
+    return out
 }
 
 /** Fast, read-only count of installed emulator packages for onboarding checklists. */
@@ -181,32 +218,45 @@ internal fun countInstalledEmulators(context: Context): Int {
 }
 
 /**
- * Full read-only IO scan of installed emulators, verified RetroArch cores, and per-system default routes.
+ * Full read-only IO scan of installed emulators (including CustomRoutes), verified RetroArch cores, and durable
+ * per-system default routes.
  */
 internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSnapshot {
-    val routes = EmulatorRoutes.offered()
+    val builtIn = EmulatorRoutes.offered()
     val byPackage = LinkedHashMap<String, MutableList<EmulatorRoute>>()
     val bySystem = LinkedHashMap<String, MutableList<EmulatorRoute>>()
-    for (route in routes) {
+    for (route in builtIn) {
         if (!BorrowedEmulatorPackages.allows(context, route)) continue
         byPackage.getOrPut(route.packageName) { ArrayList() }.add(route)
         for (sys in route.systems) {
             bySystem.getOrPut(sys) { ArrayList() }.add(route)
         }
     }
-    val pm = context.packageManager
-    val coreInventory = RetroArchCoreInventory(context)
-    val installedLabels = LinkedHashMap<String, String>()
-    val verifiedCores = HashMap<String, Boolean>()
-    val found = ArrayList<InstalledEmulatorSummary>()
+    // Include user-added CustomRoutes so scan matches saveSystemDefaultRoute and never hides custom defaults.
+    for (sys in bySystem.keys.toList()) {
+        for (custom in CustomRoutes.forSystem(context, sys)) {
+            byPackage.getOrPut(custom.packageName) { ArrayList() }.add(custom)
+            bySystem.getOrPut(sys) { ArrayList() }.add(custom)
+        }
+    }
 
-    for ((pkg, pkgRoutes) in byPackage) {
+    val pm = context.packageManager
+    val rawLabels = LinkedHashMap<String, String>()
+    for (pkg in byPackage.keys) {
         val label = try {
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().take(48)
         } catch (_: PackageManager.NameNotFoundException) {
             null
         } ?: continue
-        installedLabels[pkg] = label
+        rawLabels[pkg] = label
+    }
+    val installedLabels = disambiguateEmulatorLabels(rawLabels)
+
+    val coreInventory = RetroArchCoreInventory(context)
+    val verifiedCores = HashMap<String, Boolean>()
+    val found = ArrayList<InstalledEmulatorSummary>()
+    for ((pkg, pkgRoutes) in byPackage) {
+        val label = installedLabels[pkg] ?: continue
         val systems = pkgRoutes.flatMap { it.systems }.distinct().map(SearchLibrary::systemName).sorted()
         val coreStatus = if (pkg in EmulatorRoutes.retroArchPackages) {
             val distinctCoreRoutes = pkgRoutes

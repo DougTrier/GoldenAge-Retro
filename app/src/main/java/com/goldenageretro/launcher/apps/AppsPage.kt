@@ -446,8 +446,10 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
         statusText(view.status, live)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED,
             maxLines = 2) }
         if (!allApps.isNullOrEmpty() && !oneLineActions(windowHeight.value)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically) {
                 categories.forEach { cat ->
                     Action(stringResource(cat.labelRes), theme, compact = true, primary = cat == activeCategory) {
                         activeCategory = cat
