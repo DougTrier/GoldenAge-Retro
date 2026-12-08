@@ -82,8 +82,8 @@ class PrizeTitle1108Test {
     @Test fun theInkAndFaceAreTheThemesReelColours() {
         val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.firstOrNull { java.io.File(it, "settings.gradle.kts").exists() }
         org.junit.Assume.assumeTrue("no source tree on this machine", root != null)
-        val text = java.io.File(root, "app/src/main/java/com/goldenageretro/launcher/RandomGame.kt").readText()
-        val prize = text.substring(text.indexOf("private fun Prize("))
+        val text = java.io.File(root, "app/src/main/java/com/goldenageretro/launcher/RandomGamePrizeArt.kt").readText()
+        val prize = text.substring(text.indexOf("internal fun Prize("))
         assertTrue("ink", "val ink = theme.ink(ColorRole.REEL_TEXT)" in prize)
         assertTrue("face", "val paper = theme.ink(ColorRole.REEL)" in prize)
         assertTrue("the face is drawn", "drawCircle(paper" in prize)
@@ -95,7 +95,7 @@ class PrizeTitle1108Test {
         assertEquals(1.5f, DISC_GROWTH, 0f)
         val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.firstOrNull { java.io.File(it, "settings.gradle.kts").exists() }
         org.junit.Assume.assumeTrue("no source tree on this machine", root != null)
-        val text = java.io.File(root, "app/src/main/java/com/goldenageretro/launcher/RandomGame.kt").readText()
+        val text = java.io.File(root, "app/src/main/java/com/goldenageretro/launcher/RandomGamePrizeArt.kt").readText()
         assertTrue("only a disc grows", "* (if (disc != null) DISC_GROWTH else 1f)" in text)
         assertTrue("it may rise out of the tray", "wrapContentSize(Alignment.BottomCenter, unbounded = true)" in text)
     }

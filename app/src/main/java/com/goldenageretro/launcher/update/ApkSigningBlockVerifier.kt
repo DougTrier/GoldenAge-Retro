@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.update
 
+import android.os.Build
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -25,13 +26,14 @@ import java.security.spec.PSSParameterSpec
 import java.security.spec.X509EncodedKeySpec
 
 /**
- * Pure-Kotlin fallback reader & cryptographic verifier for Android APK Signature Scheme v2 (`0x7109871a`) and v3
- * (`0xf05368c0`). Used only when Android's `PackageManager.getPackageArchiveInfo` returns empty signers on OEM
- * Android 13 ROMs (such as Unisoc `TP1A` builds) for V2/V3-only signed APKs.
+ * Pure-Kotlin cryptographic verifier for Android APK Signature Scheme v3.1 (`0x1b93ad61`), v3 (`0xf05368c0`), and v2
+ * (`0x7109871a`). Used only as a last-resort fallback when Android's `PackageManager` returns empty signers on early
+ * OEM Android 13 ROMs (such as Unisoc `TP1A` builds) for V2/V3-only signed APKs.
  *
- * Never trusts an unverified certificate block: verifies BOTH the cryptographic signature over `signedData` AND the
- * 1 MB chunked SHA-256/SHA-512 content digest across the entire APK (ZIP contents, Central Directory, and EOCD).
- * Any tampered byte returns an empty list.
+ * Verifies BOTH the cryptographic signature over `signedData` (with strict algorithm-set equality, strongest-algorithm
+ * selection, V3 SDK-range & rotation enforcement, V2->V3 stripping-protection checks, and zero trailing-byte leniency)
+ * AND the 1 MB chunked SHA-256/SHA-512 Merkle content digest across the entire APK (ZIP contents, Central Directory,
+ * and patched EOCD). Any tampered or malformed input returns an empty list.
  */
 internal object ApkSigningBlockVerifier {
     private const val EOCD_SIG = 0x06054b50
@@ -41,17 +43,31 @@ internal object ApkSigningBlockVerifier {
     private const val SIG_BLOCK_MAGIC_HI = 0x3234206b636f6c42L // "Block 42"
     private const val SCHEME_V2_ID = 0x7109871a
     private const val SCHEME_V3_ID = 0xf05368c0.toInt()
+    private const val SCHEME_V31_ID = 0x1b93ad61
+    private const val STRIPPING_PROTECTION_ATTR_ID = 0xbeeff00d.toInt()
     private const val MAX_SIG_BLOCK_BYTES = 8L * 1024L * 1024L
     private const val CHUNK_SIZE = 1024 * 1024
+    private const val DEFAULT_JVM_SDK = 33
 
     // Signature algorithm IDs from Android APK Signature Scheme v2/v3 specification.
-    private const val SIG_RSA_PSS_SHA256 = 0x0101
-    private const val SIG_RSA_PSS_SHA512 = 0x0102
-    private const val SIG_RSA_PKCS1_SHA256 = 0x0103
-    private const val SIG_RSA_PKCS1_SHA512 = 0x0104
-    private const val SIG_ECDSA_SHA256 = 0x0201
-    private const val SIG_ECDSA_SHA512 = 0x0202
-    private const val SIG_DSA_SHA256 = 0x0301
+    internal const val SIG_RSA_PSS_SHA256 = 0x0101
+    internal const val SIG_RSA_PSS_SHA512 = 0x0102
+    internal const val SIG_RSA_PKCS1_SHA256 = 0x0103
+    internal const val SIG_RSA_PKCS1_SHA512 = 0x0104
+    internal const val SIG_ECDSA_SHA256 = 0x0201
+    internal const val SIG_ECDSA_SHA512 = 0x0202
+    internal const val SIG_DSA_SHA256 = 0x0301
+
+    // Explicit strongest-first precedence per AOSP APK Signature Scheme v2/v3.
+    private val ALG_PRECEDENCE = intArrayOf(
+        SIG_RSA_PSS_SHA512,
+        SIG_ECDSA_SHA512,
+        SIG_RSA_PSS_SHA256,
+        SIG_ECDSA_SHA256,
+        SIG_RSA_PKCS1_SHA512,
+        SIG_RSA_PKCS1_SHA256,
+        SIG_DSA_SHA256,
+    )
 
     private data class ZipSections(
         val signingBlockOffset: Long,
@@ -62,23 +78,35 @@ internal object ApkSigningBlockVerifier {
 
     private data class AlgSpec(val jcaName: String, val digestName: String, val pss: PSSParameterSpec? = null)
 
+    private data class V3Candidate(val minSdk: Int, val maxSdk: Int, val signerBuf: ByteBuffer)
+
     /**
-     * Returns the verified DER-encoded signer X.509 certificate(s) from [apk]'s v3 or v2 signing block, or an empty
-     * list if the file is malformed, unsigned, uses an unsupported scheme, or fails cryptographic verification.
+     * Returns the verified DER-encoded signer X.509 certificate(s) from [apk]'s v3.1, v3, or v2 signing block for
+     * [sdkInt], or an empty list if the file is malformed, unsigned, or fails cryptographic verification.
      */
-    fun verifiedCertificates(apk: File): List<ByteArray> = try {
+    fun verifiedCertificates(apk: File, sdkInt: Int = Build.VERSION.SDK_INT): List<ByteArray> = try {
         if (!apk.isFile || !apk.canRead()) return emptyList()
+        val targetSdk = if (sdkInt > 0) sdkInt else DEFAULT_JVM_SDK
         RandomAccessFile(apk, "r").use { raf ->
             val fileLen = raf.length()
             val (sections, sigBlock) = locateSigningBlock(raf, fileLen) ?: return emptyList()
-            val blocks = parseIdValuePairs(sigBlock)
+            val blocks = parseIdValuePairs(sigBlock) ?: return emptyList()
+            val v31 = blocks[SCHEME_V31_ID]
             val v3 = blocks[SCHEME_V3_ID]
             val v2 = blocks[SCHEME_V2_ID]
-            when {
-                v3 != null -> verifyScheme(raf, sections, v3, isV3 = true)
-                v2 != null -> verifyScheme(raf, sections, v2, isV3 = false)
-                else -> emptyList()
+            // V3.1 targets SDK >= 33 rotation; if present and a signer matches targetSdk, use it (and fail closed if
+            // that matching signer fails verification). If no V3.1 signer covers targetSdk, fall through to V3.
+            if (v31 != null) {
+                val matched = verifyV3Scheme(raf, sections, v31, targetSdk, allowUnmatchedFallback = v3 != null)
+                if (matched != null) return matched
             }
+            if (v3 != null) {
+                return verifyV3Scheme(raf, sections, v3, targetSdk, allowUnmatchedFallback = false).orEmpty()
+            }
+            if (v2 != null) {
+                return verifyV2Scheme(raf, sections, v2)
+            }
+            emptyList()
         }
     } catch (_: Exception) {
         emptyList()
@@ -134,13 +162,15 @@ internal object ApkSigningBlockVerifier {
         return ZipSections(sigBlockOffset, cdOffset, eocdOffset, eocdBytes) to pairs
     }
 
-    private fun parseIdValuePairs(pairs: ByteArray): Map<Int, ByteArray> {
+    private fun parseIdValuePairs(pairs: ByteArray): Map<Int, ByteArray>? {
         val result = LinkedHashMap<Int, ByteArray>()
         val buf = ByteBuffer.wrap(pairs).order(ByteOrder.LITTLE_ENDIAN)
-        while (buf.remaining() >= 12) {
+        while (buf.hasRemaining()) {
+            if (buf.remaining() < 12) return null
             val len = buf.getLong()
-            if (len < 4L || len > buf.remaining().toLong()) return emptyMap()
+            if (len < 4L || len > buf.remaining().toLong()) return null
             val id = buf.getInt()
+            if (result.containsKey(id)) return null
             val value = ByteArray((len - 4L).toInt())
             buf.get(value)
             result[id] = value
@@ -148,19 +178,71 @@ internal object ApkSigningBlockVerifier {
         return result
     }
 
-    private fun verifyScheme(raf: RandomAccessFile, sections: ZipSections, block: ByteArray,
-        isV3: Boolean): List<ByteArray> {
+    private fun verifyV2Scheme(raf: RandomAccessFile, sections: ZipSections, block: ByteArray): List<ByteArray> {
         val outer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
         val signersBuf = slicePrefixed(outer) ?: return emptyList()
-        if (!signersBuf.hasRemaining()) return emptyList()
+        if (outer.hasRemaining() || !signersBuf.hasRemaining()) return emptyList()
         val certs = ArrayList<ByteArray>()
         val computedDigests = HashMap<String, ByteArray>()
         while (signersBuf.hasRemaining()) {
             val signerBuf = slicePrefixed(signersBuf) ?: return emptyList()
-            val cert = verifySigner(raf, sections, signerBuf, isV3, computedDigests) ?: return emptyList()
+            val cert = verifySigner(
+                raf = raf,
+                sections = sections,
+                signer = signerBuf,
+                isV3 = false,
+                expectedMinSdk = null,
+                expectedMaxSdk = null,
+                rejectV3Stripping = true,
+                digestCache = computedDigests,
+            ) ?: return emptyList()
             certs += cert
         }
         return certs
+    }
+
+    /**
+     * Verifies a V3/V3.1 scheme block for [targetSdk]. Returns `null` ONLY when [allowUnmatchedFallback] is true and
+     * no signer's SDK range covers [targetSdk]; returns `emptyList()` on any structural or cryptographic failure.
+     */
+    private fun verifyV3Scheme(
+        raf: RandomAccessFile,
+        sections: ZipSections,
+        block: ByteArray,
+        targetSdk: Int,
+        allowUnmatchedFallback: Boolean,
+    ): List<ByteArray>? {
+        val outer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
+        val signersBuf = slicePrefixed(outer) ?: return emptyList()
+        if (outer.hasRemaining() || !signersBuf.hasRemaining()) return emptyList()
+        val candidates = ArrayList<V3Candidate>()
+        while (signersBuf.hasRemaining()) {
+            val signerBuf = slicePrefixed(signersBuf) ?: return emptyList()
+            val peek = signerBuf.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+            if (slicePrefixed(peek) == null || peek.remaining() < 8) return emptyList()
+            val minSdk = peek.getInt()
+            val maxSdk = peek.getInt()
+            if (minSdk <= 0 || maxSdk < minSdk) return emptyList()
+            candidates += V3Candidate(minSdk, maxSdk, signerBuf)
+        }
+        // Reject overlapping SDK ranges across rotated signers.
+        val sorted = candidates.sortedBy { it.minSdk }
+        for (i in 1 until sorted.size) {
+            if (sorted[i].minSdk <= sorted[i - 1].maxSdk) return emptyList()
+        }
+        val selected = candidates.singleOrNull { targetSdk in it.minSdk..it.maxSdk }
+            ?: return if (allowUnmatchedFallback) null else emptyList()
+        val cert = verifySigner(
+            raf = raf,
+            sections = sections,
+            signer = selected.signerBuf,
+            isV3 = true,
+            expectedMinSdk = selected.minSdk,
+            expectedMaxSdk = selected.maxSdk,
+            rejectV3Stripping = false,
+            digestCache = HashMap(),
+        ) ?: return emptyList()
+        return listOf(cert)
     }
 
     private fun verifySigner(
@@ -168,46 +250,78 @@ internal object ApkSigningBlockVerifier {
         sections: ZipSections,
         signer: ByteBuffer,
         isV3: Boolean,
+        expectedMinSdk: Int?,
+        expectedMaxSdk: Int?,
+        rejectV3Stripping: Boolean,
         digestCache: MutableMap<String, ByteArray>,
     ): ByteArray? {
         val signedDataBytes = readPrefixedBytes(signer) ?: return null
         if (isV3) {
             if (signer.remaining() < 8) return null
-            signer.getInt() // minSdk
-            signer.getInt() // maxSdk
+            val outerMin = signer.getInt()
+            val outerMax = signer.getInt()
+            if (outerMin != expectedMinSdk || outerMax != expectedMaxSdk) return null
         }
         val sigsBuf = slicePrefixed(signer) ?: return null
         val pubKeyBytes = readPrefixedBytes(signer) ?: return null
+        if (signer.hasRemaining()) return null
 
-        // Parse signatures (algId -> signature bytes)
+        // Parse signatures (algId -> signature bytes); reject duplicates & trailing bytes.
         val signatures = LinkedHashMap<Int, ByteArray>()
         while (sigsBuf.hasRemaining()) {
             val entry = slicePrefixed(sigsBuf) ?: return null
             if (entry.remaining() < 4) return null
             val algId = entry.getInt()
             val sigBytes = readPrefixedBytes(entry) ?: return null
+            if (entry.hasRemaining() || signatures.containsKey(algId)) return null
             signatures[algId] = sigBytes
         }
+        if (signatures.isEmpty()) return null
 
-        // Parse signedData: digests + certificates
+        // Parse signedData: digests, certificates, [v3 minSdk/maxSdk], additionalAttributes.
         val sd = ByteBuffer.wrap(signedDataBytes).order(ByteOrder.LITTLE_ENDIAN)
         val digestsBuf = slicePrefixed(sd) ?: return null
         val certsBuf = slicePrefixed(sd) ?: return null
+        if (isV3) {
+            if (sd.remaining() < 8) return null
+            val sdMinSdk = sd.getInt()
+            val sdMaxSdk = sd.getInt()
+            if (sdMinSdk != expectedMinSdk || sdMaxSdk != expectedMaxSdk) return null
+        }
+        val attrsBuf = slicePrefixed(sd) ?: return null
+        if (sd.hasRemaining()) return null
+
         val digests = LinkedHashMap<Int, ByteArray>()
         while (digestsBuf.hasRemaining()) {
             val entry = slicePrefixed(digestsBuf) ?: return null
             if (entry.remaining() < 4) return null
             val algId = entry.getInt()
             val digestBytes = readPrefixedBytes(entry) ?: return null
+            if (entry.hasRemaining() || digests.containsKey(algId)) return null
             digests[algId] = digestBytes
         }
+        // Spec requirement: signature algorithm set MUST match signedData digest algorithm set exactly.
+        if (signatures.keys != digests.keys) return null
+
+        // Parse additionalAttributes strictly and check V2->V3 stripping protection when verifying V2-only.
+        while (attrsBuf.hasRemaining()) {
+            val attr = slicePrefixed(attrsBuf) ?: return null
+            if (attr.remaining() < 4) return null
+            val attrId = attr.getInt()
+            if (rejectV3Stripping && attrId == STRIPPING_PROTECTION_ATTR_ID) {
+                if (attr.remaining() < 4) return null
+                val requiredScheme = attr.getInt()
+                if (requiredScheme >= 3) return null
+            }
+        }
+
         val firstCertBytes = readPrefixedBytes(certsBuf) ?: return null
         val cert = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(firstCertBytes)) as? X509Certificate ?: return null
         if (!cert.publicKey.encoded.contentEquals(pubKeyBytes)) return null
 
-        // Pick a supported signature algorithm present in both signatures and digests.
-        val chosenAlg = signatures.keys.firstOrNull { it in digests && algSpec(it) != null } ?: return null
+        // Select the strongest supported algorithm present in signatures/digests.
+        val chosenAlg = ALG_PRECEDENCE.firstOrNull { it in signatures } ?: return null
         val spec = algSpec(chosenAlg) ?: return null
         val sigBytes = signatures.getValue(chosenAlg)
         val expectedDigest = digests.getValue(chosenAlg)
@@ -230,9 +344,9 @@ internal object ApkSigningBlockVerifier {
     }
 
     private fun algSpec(id: Int): AlgSpec? = when (id) {
-        SIG_RSA_PSS_SHA256 -> AlgSpec("SHA256withRSA/PSS", "SHA-256",
+        SIG_RSA_PSS_SHA256 -> AlgSpec("RSASSA-PSS", "SHA-256",
             PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1))
-        SIG_RSA_PSS_SHA512 -> AlgSpec("SHA512withRSA/PSS", "SHA-512",
+        SIG_RSA_PSS_SHA512 -> AlgSpec("RSASSA-PSS", "SHA-512",
             PSSParameterSpec("SHA-512", "MGF1", MGF1ParameterSpec.SHA512, 64, 1))
         SIG_RSA_PKCS1_SHA256 -> AlgSpec("SHA256withRSA", "SHA-256")
         SIG_RSA_PKCS1_SHA512 -> AlgSpec("SHA512withRSA", "SHA-512")

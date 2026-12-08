@@ -91,8 +91,7 @@ class BbsService : Service() {
             problem = null
             engine = made.also { it.start() }
             network = AndroidNetworkWatch.subscribe(applicationContext, made::networkChanged)
-            current = engine
-            _runningFlow.value = engine
+            publishEngine(engine)
             val notices = BbsNotices(applicationContext)
             val mine = made
             // Watches this engine only, and ends when told: never a watcher left over from an earlier turn-on (INV-306).
@@ -122,8 +121,7 @@ class BbsService : Service() {
         try {
             old?.stop()
         } finally {
-            current = null
-            _runningFlow.value = null
+            publishEngine(null)
             if (old != null) Thread({ old.awaitStopped() }, CLOSER_NAME).apply { isDaemon = true; start() }
             super.onDestroy()
         }
@@ -173,6 +171,11 @@ class BbsService : Service() {
 
         /** Reactive stream of the live BBS engine so UI prompts stay completely idle when BBS is off. */
         val runningFlow: StateFlow<BbsEngine?> = _runningFlow.asStateFlow()
+
+        internal fun publishEngine(next: BbsEngine?) {
+            current = next
+            _runningFlow.value = next
+        }
 
         /**
          * The engine last turned off, until a turn-on finds its worker finished; a turn-on before then is refused

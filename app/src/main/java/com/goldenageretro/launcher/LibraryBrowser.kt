@@ -182,6 +182,21 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy
+import com.goldenageretro.launcher.appearance.ThemeLibraryContent
+import com.goldenageretro.launcher.apps.AndroidGameList
+import com.goldenageretro.launcher.apps.DeviceGameMatches
+import com.goldenageretro.launcher.art.FreeArtBatch
+import com.goldenageretro.launcher.shortcuts.StreamLeftRunning
+import com.goldenageretro.persistence.GameLaunches
+import com.goldenageretro.persistence.LibraryPageSession
+import com.goldenageretro.persistence.LibraryPages
+import com.goldenageretro.persistence.LibraryPlatformGroup
+import com.goldenageretro.persistence.LibrarySelectionSnapshot
+import com.goldenageretro.persistence.UnifiedLibraryGroups
+import com.goldenageretro.persistence.UnifiedLibrarySummary
+import com.goldenageretro.persistence.providers.GameProviderKind
+import com.goldenageretro.theme.LibraryView
 
 /** The return surface recorded with a launch from the browser (IMPLEMENTATION-BASELINE-55). */
 internal const val RETURN_LIBRARY = "library"
@@ -190,9 +205,12 @@ internal const val RETURN_LIBRARY = "library"
 internal const val BROWSER_GRID = "browser-grid"
 
 /**
- * The game browser (IMPLEMENTATION-BASELINE-55, the approved C27 adaptation): the platforms sidebar with counts, and the
- * game cards two to a row, loading more as the list scrolls. Favorites is pinned first in the sidebar. Both lists scroll; the
- * rest of the page does not (INV-175). Counts and cards leave out hidden games and games from a removed folder (INV-181)
+ * The game browser (IMPLEMENTATION-BASELINE-55, the approved C27 adaptation): the platforms sidebar with counts, and
+ * the
+ * game cards two to a row, loading more as the list scrolls. Favorites is pinned first in the sidebar. Both lists
+ * scroll; the
+ * rest of the page does not (INV-175). Counts and cards leave out hidden games and games from a removed folder
+ * (INV-181)
  * or an unticked subfolder (INV-267).
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -225,20 +243,24 @@ internal fun LibraryBrowser(theme: Theme,
     val launcher = remember { GameLauncher.open(context) }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    // The Library's single current Title A–Z order and jump request (255 C3): one owned order job and one owned one-shot
+    // The Library's single current Title A–Z order and jump request (255 C3): one owned order job and one owned
+    // one-shot
     // jump request, each bound to an immutable source identity and invalidated synchronously at every event and
     // lifecycle boundary. It retains the current admitted projection in memory and saves no match list or heard words.
     val jumpOwner = remember(scope) { JumpOrderOwner(scope) }
     // The page's started state, by the existing Voice/Platform lifecycle pattern (frozen Voice unchanged): a stop
-    // cancels the order and drops a pending jump at once, synchronously in the observer, not only through an effect key,
+    // cancels the order and drops a pending jump at once, synchronously in the observer, not only through an effect
+    // key,
     // and disposal does the same, so a resume never replays obsolete sort/jump work (baseline 255 C3).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Step 4 of docs/plans/UNIFIED-LIBRARY-UI.md: Play on a card with no local file starts its provider.
-    val providerPlay = remember { UnifiedProviderPlay(context) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
+    val providerPlay =
+        remember { UnifiedProviderPlay(context) { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } }
     val providerChoices = remember(context) { ProviderPlayWithStore(context) }
     val mixedRoutes = remember(context) { MixedGameRoutes(context) }
     var started by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
-    // The game whose Play with was open from its view, saved with the screen: a view rebuilt by Android (a rotation, dark
+    // The game whose Play with was open from its view, saved with the screen: a view rebuilt by Android (a rotation,
+    // dark
     // mode, font size) opens it again through openPlayWith, with fresh authority, never the old sheet (INV-659).
     val playWithFor = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The one Play with sheet (baseline 260), memory only. While it is open it owns input: nothing underneath opens,
@@ -250,8 +272,10 @@ internal fun LibraryBrowser(theme: Theme,
     val coreAccess by playWithSlot::coreAccess
     var favoriteOpening by remember { mutableStateOf<FavoriteJobsOpening?>(null) }
     var captureOpening by remember { mutableStateOf<CaptureHistoryOpening?>(null) }
-    // Fresh, opaque focus-return requests (260 C3): one per close, to the details' Play with action or to the exact card
-    // the options were opened from; a stop, a new modal or view, a newer request, the window lost after it was owned, or
+    // Fresh, opaque focus-return requests (260 C3): one per close, to the details' Play with action or to the exact
+    // card
+    // the options were opened from; a stop, a new modal or view, a newer request, the window lost after it was owned,
+    // or
     // any explicit input on the page since the request ([pageInput]) cancels them.
     var detailsReturn by remember { mutableStateOf<Any?>(null) }
     var cardReturn by remember { mutableStateOf<CardReturn?>(null) }
@@ -262,7 +286,8 @@ internal fun LibraryBrowser(theme: Theme,
     var proofSearchFocus by remember { mutableStateOf<ProofSearchFocus?>(null) }
     var proofSearchPreview by remember { mutableStateOf<ProofSearchPreview?>(null) }
     val proofCardRenders = remember { mutableMapOf<String, ProofCardRender>() }
-    // Retires the sheet at once (a stop, disposal, or a change of words, scope, platform view or letter): unsent work is
+    // Retires the sheet at once (a stop, disposal, or a change of words, scope, platform view or letter): unsent work
+    // is
     // cancelled; a handoff Android already accepted keeps finishing so its acknowledgment is still reported
     // (retireBeforeDispatch false). Nothing reopens or replays on resume, and no focus return follows.
     fun stopPlayWith(keepCoreAccess: Boolean = false) {
@@ -271,7 +296,8 @@ internal fun LibraryBrowser(theme: Theme,
     DisposableEffect(lifecycle, jumpOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                started = false; jumpOwner.stop(); stopPlayWith(keepCoreAccess = true); detailsReturn = null; cardReturn = null
+                started = false; jumpOwner.stop(); stopPlayWith(keepCoreAccess = true); detailsReturn = null
+                cardReturn = null
                 proofSearchFocus = null
                 proofSearchPreview = null
             }
@@ -343,7 +369,8 @@ internal fun LibraryBrowser(theme: Theme,
     val favoritesKey = reload to favoriteChanges
     // Within a ready game query the alphabet sorts the whole match list Title A–Z and jumps to a group's first match,
     // instead of clearing the words to browse a broader library (baseline 255). These small scalars survive recreation
-    // like [letter]; a new source — different words, scope, view, or a fresh read (Retry, reload, a library change and so
+    // like [letter]; a new source — different words, scope, view, or a fresh read (Retry, reload, a library change
+    // and so
     // new exclusions) — retires the sort back to the relevance ranking (255 C2), aligning the reset with the search
     // source occurrence, not words/scope/view alone. Only the # / A–Z scalar is saved, never heard words or a match
     // list. [matchSorted] is whether Title A–Z is shown in place of the ranking; [matchGroup] is the chosen group.
@@ -386,7 +413,8 @@ internal fun LibraryBrowser(theme: Theme,
     // an empty set of removed and unticked folders' games.
     val ordinaryPlatformsRead by rememberGameRead(gamesShown && ordinary, readKey) { shelf.platforms() }
     val ordinaryFavoritesRead by rememberGameRead(gamesShown && ordinary,
-        readKey to if (localOnly) gameFavoriteChanges else favoriteChanges) { favoriteMetadata1211(context, shelf, null) }
+        readKey to if (localOnly) gameFavoriteChanges else favoriteChanges) { favoriteMetadata1211(context, shelf,
+            null) }
     val ordinaryHiddenRead by rememberGameRead(gamesShown && ordinary, readKey) { shelf.hidden() }
     val selectedPlatformsRead by androidx.compose.runtime.key(selectedCollection) {
         rememberGameRead(gamesShown && !ordinary && !localOnly, readKey) {
@@ -410,24 +438,30 @@ internal fun LibraryBrowser(theme: Theme,
         ?: selectedFavoritesRead.readyFor(readKey to gameFavoriteChanges)?.second
         ?: selectedHiddenRead.readyFor(readKey)?.collection
     SideEffect { if (!liveResourceOnly() && started) firstSelectedProof?.let { collectionFence?.admit(it) } }
-    val platformsRead = if (ordinary) ordinaryPlatformsRead else selectedPlatformsRead.mapCollectionRead(collectionFence) {
-        it.summary.visibleCount to it.groups.sortedWith(compareByDescending<com.goldenageretro.persistence.LibraryPlatformGroup> { group -> group.games }
+    val platformsRead =
+        if (ordinary) ordinaryPlatformsRead else selectedPlatformsRead.mapCollectionRead(collectionFence) {
+        it.summary.visibleCount to it.groups.sortedWith(compareByDescending<LibraryPlatformGroup> { group ->
+            group.games }
             .thenBy { group -> group.platformId }).map { group -> ShelfPlatform(group.platformId, group.games) }
     }
-    val favoritesRead = (if (ordinary) ordinaryFavoritesRead else selectedFavoritesRead).mapFavoriteCount1211(collectionFence)
-    val hiddenRead = if (ordinary) ordinaryHiddenRead else selectedHiddenRead.mapCollectionRead(collectionFence) { it.summary.visibleCount }
+    val favoritesRead =
+        (if (ordinary) ordinaryFavoritesRead else selectedFavoritesRead).mapFavoriteCount1211(collectionFence)
+    val hiddenRead = if (ordinary) ordinaryHiddenRead
+    else selectedHiddenRead.mapCollectionRead(collectionFence) { it.summary.visibleCount }
     val excluded by rememberGameRead(gamesShown, readKey) {
         LibraryBrowseCatalog.open(context).let { c -> try { c.outOfViewGames() } finally { c.close() } }
     }
     val platforms = platformsRead.readyFor(reload)
     // Step 3 of docs/plans/UNIFIED-LIBRARY-UI.md: each provider with games has a row of its own under the retro
     // platforms (a reserved key, never a stored platform key). The kept lists sync on their own job first (INV-551).
-    // The same read's total is what All platforms shows (INV-609): the retro rows count local games only, while All lists
-    // the unified index, other apps' games included. Null until read or when refused, so no number shows, never a short one.
+    // The same read's total is what All platforms shows (INV-609): the retro rows count local games only, while All
+    // lists
+    // the unified index, other apps' games included. Null until read or when refused, so no number shows, never a
+    // short one.
     val unifiedSidebar by produceState(emptyList<Pair<String, Long>>() to (null as Long?), reload, selectedCollection) {
         UnifiedListedGames.start(context)
         value = withContext(Dispatchers.IO) {
-            val read = com.goldenageretro.persistence.UnifiedLibraryGroups.read(context, collection = selectedCollection)
+            val read = UnifiedLibraryGroups.read(context, collection = selectedCollection)
             UnifiedProviderRows.of(read) to UnifiedProviderRows.allGames(read)
         }
     }
@@ -492,21 +526,24 @@ internal fun LibraryBrowser(theme: Theme,
     }
     var gameLaunchNotice by remember { mutableStateOf<LibraryLaunchNotice?>(null) }
     // The cards' source: the unified index (docs/plans/UNIFIED-LIBRARY-UI.md, step 7).
-    val catalog = remember(choiceView, letter, reload, selectionRead) { mutableStateOf<com.goldenageretro.persistence.LibraryPageSession?>(null) }
+    val catalog = remember(choiceView, letter, reload, selectionRead) { mutableStateOf<LibraryPageSession?>(null) }
     DisposableEffect(catalog) { onDispose { catalog.value?.close() } }
     // This composition's browse view (baseline 245 C1): a new occurrence as soon as its exact view, letter, reload or
     // exclusions are replaced, also when an earlier one comes back, before any effect has run.
-    val browseView = remember(choiceView, letter, reload, exclusions, selectionRead) { BrowseView(letter, reload, exclusions, choiceView) }
+    val browseView = remember(choiceView, letter, reload, exclusions, selectionRead) { BrowseView(letter, reload,
+        exclusions, choiceView) }
     // The game search and a go-to's title check read pages.neverBuiltAt as an empty library, never as a failed read.
     // The authority stays with the actual page occurrence which supplied the cards, never a later metadata read.
-    var unifiedDisplayed by remember { mutableStateOf<Pair<BrowseView, com.goldenageretro.persistence.UnifiedLibrarySummary>?>(null) }
+    var unifiedDisplayed by remember { mutableStateOf<DisplayedUnified?>(null) }
     fun accept(view: LibraryBrowseView, into: BrowseView) {
         into.exclusions ?: return
         when (pages.accept(view, into, into.reload) { collectionFence?.admit(it.collection) ?: true }) {
             LibraryBrowsePages.Accepted.CollectionRefused ->
                 if (collectionFence?.invalidate() == true) checkNotNull(retireSelectedInputs).invoke()
             LibraryBrowsePages.Accepted.Added -> {
-                (view as? LibraryBrowseView.Page)?.summary?.unified?.let { unifiedDisplayed = into to it }
+                (view as? LibraryBrowseView.Page)?.summary?.unified?.let {
+                    unifiedDisplayed = DisplayedUnified(into, it)
+                }
             }
             LibraryBrowsePages.Accepted.LetterMissing -> {
                 message = resources.getString(R.string.browser_no_letter, letter.orEmpty())
@@ -546,9 +583,10 @@ internal fun LibraryBrowser(theme: Theme,
         // reach this view; this read then owns the view while its effect is live and its session is the held one
         // (before a session exists, the effect alone: a genuine open failure still says "can't be read").
         restartRead(catalog, close = { it.close() },
-            open = { withContext(Dispatchers.IO) { com.goldenageretro.persistence.LibraryPages.open(context) } },
+            open = { withContext(Dispatchers.IO) { LibraryPages.open(context) } },
             read = { opened ->
-                withContext(Dispatchers.IO) { opened.first(into.choice.scope, into.choice.filter, into.letter, into.choice.collection) }
+                withContext(Dispatchers.IO) { opened.first(into.choice.scope, into.choice.filter, into.letter,
+                    into.choice.collection) }
             }, publish = { accept(it, into) }, fail = { pages.failed = true }, settle = { pages.loading = false })
     }
     // What every consumer of the list uses (baseline 245 C1): the held games, their loading and failure only for the
@@ -559,16 +597,19 @@ internal fun LibraryBrowser(theme: Theme,
     val pageFailed = pages.failedFor(browseView)
     /**
      * The count of exactly the view in force (254 R1): this browse occurrence's own page summary, from the same pinned
-     * read as its cards; while that is unread, the sidebar's count for a plain view (All, Favorites, Hidden, one platform
+     * read as its cards; while that is unread, the sidebar's count for a plain view (All, Favorites, Hidden, one
+     * platform
      * or unclassified); for a scope with a platform, such as Hidden · No system yet, nothing until its own read. Never
      * the whole platform's count standing in for a narrower view.
      */
     fun viewCount(): Long? = pages.countFor(browseView) ?: when {
         view == null && ordinary -> unifiedAll
-        view == null || view == PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, null, view?.collection) -> platforms?.first
+        view == null || view == PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, null,
+            view?.collection) -> platforms?.first
         choiceView.scope == LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE && choiceView.filter == null -> favorites
         choiceView.scope == LibraryBrowseScope.LOCAL_HIDDEN && choiceView.filter == null -> hiddenCount
-        choiceView.scope == LibraryBrowseScope.LIBRARY_VISIBLE && choiceView.filter != null -> platforms?.second?.let { list ->
+        choiceView.scope == LibraryBrowseScope.LIBRARY_VISIBLE && choiceView.filter != null ->
+            platforms?.second?.let { list ->
             list.firstOrNull { it.platformId == choiceView.filter.platformId }?.games ?: 0L
         }
         else -> null
@@ -596,7 +637,8 @@ internal fun LibraryBrowser(theme: Theme,
     // The pool's own producer is the charged operation (baseline 277): its scoped read and pool preparation hold one
     // shared background slot. Consumers awaiting the pool hold none, so no waiter is charged and no permit nests; at
     // capacity the preparation fails like any unreadable one and its consumers say unavailable, never an empty Ready.
-    fun poolRead(at: PlatformLibraryView, operation: String = "selection", request: Long = 0L): suspend () -> ShelfSearch = {
+    fun poolRead(at: PlatformLibraryView, operation: String = "selection",
+        request: Long = 0L): suspend () -> ShelfSearch = {
         val id = SearchStabilityTrace.id()
         SearchStabilityTrace.record { "pool_start component=LibraryBrowser operation=$operation request=$request pool=$id" }
         try {
@@ -620,7 +662,8 @@ internal fun LibraryBrowser(theme: Theme,
     // before the next composition replaces its occurrence.
     var filterTurn by remember { mutableIntStateOf(0) }
     // Games are searched only in a scope that includes them; otherwise there is no game search at all (baseline 248).
-    val queryContext = LibraryQueryContext(if (searchScope.games) words.trim() else "", choiceView.filter?.platformId, reload, genreReload)
+    val queryContext = LibraryQueryContext(if (searchScope.games) words.trim() else "", choiceView.filter?.platformId,
+        reload, genreReload)
     // A new occurrence for every replaced search (baseline 245 C1), so an older answer never returns with its words.
     val queryOccurrence = remember(queryContext, exclusions, choiceView, selectionRead, artRevision) {
         QueryOccurrence(queryContext)
@@ -648,7 +691,8 @@ internal fun LibraryBrowser(theme: Theme,
         }
         SearchStabilityTrace.profile("pool ready")
         // No library ever built at this very reload (baseline 560): an empty library, never "can't be read". Since the
-        // Library reads the unified index (baseline 648) an empty library is a read that succeeded with no games, so the
+        // Library reads the unified index (baseline 648) an empty library is a read that succeeded with no games, so
+        // the
         // same answer holds for a whole-library pool with no games and none hidden at this reload; a failed read stays
         // Unavailable and hidden games keep their own answer (INV-565, October 15, 2026: it said "Nothing matches").
         val noGames = pool != null && pool.empty && ordinary && sought.platform == null &&
@@ -658,7 +702,8 @@ internal fun LibraryBrowser(theme: Theme,
             if (filterTurn == turn) value = LibraryQuery.NoLibrary(asked)
             return@produceState
         }
-        // The interpretation and matching are a separate charged operation, begun only after the pool is in hand. A full
+        // The interpretation and matching are a separate charged operation, begun only after the pool is in hand. A
+        // full
         // background budget ends as Unavailable below, never as "Nothing matches".
         val evaluation = pool?.evaluate(context, sought.words)
         val matches = evaluation?.matches
@@ -714,7 +759,8 @@ internal fun LibraryBrowser(theme: Theme,
         val turn = filterTurn
         // Leave the live matching path free, and cancel this optional read if another search replaces it.
         delay(GENRE_COVERAGE_SETTLE_MS)
-        val pool = pools.await(key, poolRead(choiceView,"genre-coverage",asked.occurrence.traceId)) ?: return@LaunchedEffect
+        val pool = pools.await(key,
+            poolRead(choiceView, "genre-coverage", asked.occurrence.traceId)) ?: return@LaunchedEffect
         if (pool.input.summary !== asked.unified) return@LaunchedEffect
         val verified = resultOrNull { LibraryBackgroundWork.run { withContext(Dispatchers.IO) {
             checkNotNull(LibraryEffectiveGenreSearchInput.refreshOffline(context, pool.input))
@@ -752,12 +798,15 @@ internal fun LibraryBrowser(theme: Theme,
         if (orderWanted) matched?.let { OrderOccurrence(queryOccurrence, it, localeTags) } else null
     }
     // One owned order job computes the Title A–Z projection for exactly this [orderOccurrence] (255 C3): a replaced
-    // occurrence cancels the running job synchronously and it can never publish, and a lifecycle stop cancels it too, so
+    // occurrence cancels the running job synchronously and it can never publish, and a lifecycle stop cancels it too,
+    // so
     // nothing orders or publishes for a stopped page (the resume recomputes, never replays). The outcome is admitted by
-    // occurrence identity, not effect cancellation alone, so a consumer never reads a previous query's order for a frame
+    // occurrence identity, not effect cancellation alone, so a consumer never reads a previous query's order for a
+    // frame
     // (the 255 C2 identity preserved). The helper is CPU work, off the Main thread on Dispatchers.Default; cancellation
     // is rethrown and a fatal Error never caught ([resultOrNull]); a ready empty list stays a KNOWN empty projection.
-    // The order for the current occurrence only; the owner keeps it in step with [orderOccurrence], so it is Loading for
+    // The order for the current occurrence only; the owner keeps it in step with [orderOccurrence], so it is Loading
+    // for
     // a just-replaced occurrence and never the previous query's identities. The relevance list stays [matched].
     val order = jumpOwner.order?.takeIf { it.owner === orderOccurrence }
     val orderedMatches = (order as? MatchOrder.Ready)?.matches
@@ -785,7 +834,8 @@ internal fun LibraryBrowser(theme: Theme,
         searchWords.hear(heard); letter = null
     }
     LaunchedEffect(voice.controller) { talkHooks?.onController?.invoke(voice.controller) }
-    // The same words among Goldenage's pages, settings and help (baseline 248), typed and heard alike; heard words carry
+    // The same words among Goldenage's pages, settings and help (baseline 248), typed and heard alike; heard words
+    // carry
     // their recognizer session, so only that hold's own exact "go to" may open a place by itself.
     fun liveSession(): Long? = voice.controller.heard?.takeIf { it.text == searchWords.heardWords }?.session
     val heardSession = liveSession()
@@ -794,16 +844,20 @@ internal fun LibraryBrowser(theme: Theme,
     // unknown exclusions or a failed pool leave it uncertain, and the rows stay for an explicit choice.
     fun liveTitleSource() = TitleSource(reload, excluded.readyFor(reload), liveChoice())
     val titleSource = TitleSource(reload, exclusions, choiceView)
-    val local = rememberLocalLookup(words, LocalSearchScope.ALL, heardSession, titleSource, settle = true) { occurrence ->
+    val local = rememberLocalLookup(words, LocalSearchScope.ALL, heardSession, titleSource,
+        settle = true) { occurrence ->
         val source = occurrence.evidence as? TitleSource
         val ids = source?.exclusions
         val pool = if (source == null || ids == null) null
             else pools.await(poolKey(source.choice, source.reload), poolRead(source.choice))
-        // The title check is its own charged match operation after the pool wait (baseline 277); a full budget leaves it
-        // uncertain, exactly as a failed pool does, so the rows stay for an explicit choice. A library never built at the
+        // The title check is its own charged match operation after the pool wait (baseline 277); a full budget leaves
+        // it
+        // uncertain, exactly as a failed pool does, so the rows stay for an explicit choice. A library never built at
+        // the
         // occurrence's own reload has no titles at all (baseline 560), so nothing can name one.
         val strong = if (pool == null && source != null && ids != null && pages.neverBuiltAt == source.reload) false
-            else pool?.let { search -> resultOrNull { LibraryBackgroundWork.run { search.strongTitle(occurrence.text) } } }
+            else pool?.let { search ->
+                resultOrNull { LibraryBackgroundWork.run { search.strongTitle(occurrence.text) } } }
         if (strong == false) TitleEvidence.NOT_A_TITLE else TitleEvidence.MAYBE_A_TITLE
     }
     val shell = LocalShellNavigation.current
@@ -815,7 +869,8 @@ internal fun LibraryBrowser(theme: Theme,
     fun openLocal(row: LocalRow, answer: LocalAnswer) {
         val navigation = shell ?: return
         val talking = voice.controller.talk.let { it is TalkState.Listening || it is TalkState.Finishing }
-        val live = LocalLive(liveWords(), LocalSearchScope.ALL, liveSession(), liveTitleSource(), navigation.current(), talking)
+        val live = LocalLive(liveWords(), LocalSearchScope.ALL, liveSession(), liveTitleSource(),
+            navigation.current(), talking)
         if (!local.admits(answer, live)) return
         voice.controller.cancel()
         val admitted = (LocalQueryAdmission.admit(live.text) as? LocalAdmission.Admitted)?.text
@@ -845,7 +900,8 @@ internal fun LibraryBrowser(theme: Theme,
             { pages.next }, { pages.loading }).collect { (last, _, _) ->
             val token = pages.next ?: return@collect
             val session = catalog.value ?: return@collect
-            // After a failed page the list waits for Retry; scrolling never reads it again by itself. A pages, settings or
+            // After a failed page the list waits for Retry; scrolling never reads it again by itself. A pages,
+            // settings or
             // help search reads no further page (baseline 248 C2).
             if (liveLocalOnly() || !pages.holds(into) || pages.loading || pages.failed || last < pages.games.size - 4) {
                 return@collect
@@ -872,7 +928,8 @@ internal fun LibraryBrowser(theme: Theme,
             val next = stepJump(matchGroup, by, orderedMatches?.initials) ?: return
             matchSort.choose(next)
             // An explicit jump request bound to the current search source; it scrolls once the order for this source is
-            // ready and nothing has taken it over (255 C3). Turning the sort on now makes [orderOccurrence] current next
+            // ready and nothing has taken it over (255 C3). Turning the sort on now makes [orderOccurrence] current
+            // next
             // composition; the request is bound to the source, so it waits for that occurrence's order.
             jumpOwner.jump(next, queryOccurrence)
             return
@@ -882,7 +939,8 @@ internal fun LibraryBrowser(theme: Theme,
         // A letter in force is shown: with no search words L1/R1 bring the letters row up (decision 15, October 13).
         matchSort.showLetters()
     }
-    // A phone held upright (narrower than {NARROW}) gets the approved phone layout: the platforms in a pull-down, the letters
+    // A phone held upright (narrower than {NARROW}) gets the approved phone layout: the platforms in a pull-down, the
+    // letters
     // in a scrolling strip, one big card per row (Doug, 2026-09-27: "Adapt the layout"; "yes that design looks good").
     // Everything else, the state and the actions, is the same in both.
     var picking by remember { mutableStateOf(false) }
@@ -902,13 +960,15 @@ internal fun LibraryBrowser(theme: Theme,
     androidx.activity.compose.BackHandler(enabled = lettersMode) {
         jumpOwner.pause(); matchSort.hideLetters(); letter = null
     }
-    // The letters that start a game here, read from the prepared search pool, so a letter with none is dimmed (it can still
+    // The letters that start a game here, read from the prepared search pool, so a letter with none is dimmed (it can
+    // still
     // be chosen; the list then says so). Only letters read for this very occurrence count (baseline 245 C1): a new one
     // each time letters are shown or their platform, reload or exclusions change; unread or failed dims none. This
     // pool-initials read is only for the no-query browse letters; a game query's own match initials are the authority,
     // so no separate pool read starts for it (baseline 255 C2).
     val browseLetters = lettersMode && query == null
-    val lettersView = remember(choiceView, reload, exclusions, browseLetters) { LettersView(reload, exclusions, browseLetters, choiceView) }
+    val lettersView = remember(choiceView, reload, exclusions, browseLetters) { LettersView(reload, exclusions,
+        browseLetters, choiceView) }
     val letters by produceState<Pair<LettersView, Set<String>>?>(null, lettersView) {
         val asked = lettersView
         val ids = asked.exclusions
@@ -918,7 +978,8 @@ internal fun LibraryBrowser(theme: Theme,
             ?.takeIf { filterTurn == turn }?.let { value = asked to it.initials }
     }
     val lettersWithGames = letters?.takeIf { it.first === lettersView }?.second
-    // Scraping many games (approved design 2026-09-28): a platform's menu, picking cards, the chooser, progress and strip.
+    // Scraping many games (approved design 2026-09-28): a platform's menu, picking cards, the chooser, progress and
+    // strip.
     // Saved with the screen, so the menu is still open after a rotation (INV-659); its games are read again.
     var platformMenu by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The person's own platform order and the platforms off the list (INV-826); a change recomposes every list.
@@ -947,7 +1008,8 @@ internal fun LibraryBrowser(theme: Theme,
     val composedSelections = remember(selection) { androidx.compose.runtime.mutableStateMapOf<java.util.UUID,Int>() }
     DisposableEffect(selection) {
         onDispose {
-            // INV-425 (Doug's call, decided as recommended October 13): a capture the page's reset stopped is said, never
+            // INV-425 (Doug's call, decided as recommended October 13): a capture the page's reset stopped is said,
+            // never
             // silent; nothing was added.
             if (selection?.capturing == true) message = resources.getString(R.string.selection425_stopped)
             selection?.retire()
@@ -956,7 +1018,8 @@ internal fun LibraryBrowser(theme: Theme,
     LaunchedEffect(selection,started) {
         val owner=selection ?: return@LaunchedEffect
         if(!started) { owner.stop(); return@LaunchedEffect }
-        kotlinx.coroutines.flow.combine(snapshotFlow { composedSelections.keys.take(145).sortedBy { it.toString() } to owner.token },
+        kotlinx.coroutines.flow.combine(snapshotFlow { composedSelections.keys.take(145)
+            .sortedBy { it.toString() } to owner.token },
             owner.drafts.hints()) { input,_ -> input.first }.catch { failure ->
                 if(failure is kotlinx.coroutines.CancellationException) throw failure
                 owner.unavailable()
@@ -973,14 +1036,16 @@ internal fun LibraryBrowser(theme: Theme,
     val showProgress by batch::progressShown
     val screenScraperReady = com.goldenageretro.launcher.scrape.rememberScreenScraperArtworkReady(
         selecting || platformMenu != null || batch.offeredFor != null || capturedOffer != null)
-    val selectedFreeArt by com.goldenageretro.launcher.art.FreeArtBatch.progress.collectAsState()
+    val selectedFreeArt by FreeArtBatch.progress.collectAsState()
     val selectedFreeArtLabel = stringResource(R.string.freeart_selected_label)
     LaunchedEffect(Unit) { batch.reopensMenu(platformMenu != null)?.let { platformMenu = it } }
-    val run by com.goldenageretro.launcher.scrape.BatchScrape.progress.collectAsState()
-    // The whole view's occurrence, browse and search together: new whenever either is replaced, also A, B, then A again.
+    val run by BatchScrape.progress.collectAsState()
+    // The whole view's occurrence, browse and search together: new whenever either is replaced, also A, B, then A
+    // again.
     val viewOccurrence = remember(browseView, queryOccurrence) { Any() }
     val currentView by rememberUpdatedState(viewOccurrence)
-    // ---- Play with (baseline 260) -------------------------------------------------------------------------------------
+    // ---- Play with (baseline 260)
+    // -------------------------------------------------------------------------------------
     // The games of the view shown now, and their card order, read live after every suspension (membership by the exact
     // rendered object, so an equal game from a newer list never counts).
     // Equal rows from a replacement query still carry new identities for the === guards below.
@@ -1044,9 +1109,10 @@ internal fun LibraryBrowser(theme: Theme,
         captureOpening = null
     }
     androidx.activity.compose.BackHandler(enabled=selecting) { if(hostView.hasWindowFocus())endSelecting() }
-    fun toggle(game:LibraryGamePreview, authority:PlayWithAuthority, expected:com.goldenageretro.persistence.LibrarySelectionSnapshot?) {
+    fun toggle(game:LibraryGamePreview, authority:PlayWithAuthority, expected:LibrarySelectionSnapshot?) {
         val owner=selection ?: return
-        if(expected==null || owner.snapshot!=expected || !liveSelection(owner,authority) || currentGames.none { it===game }) return
+        if (expected == null || owner.snapshot != expected || !liveSelection(owner, authority) ||
+            currentGames.none { it===game }) return
         owner.edit(if(game.gameId in owner.visible)LibrarySelectionAction.Unselect else LibrarySelectionAction.Select,game) {
             liveSelection(owner,authority)
         }
@@ -1059,10 +1125,12 @@ internal fun LibraryBrowser(theme: Theme,
         val ready=query as? LibraryQuery.Ready
         val count=if(mode==LibraryCaptureMode.Selected)draft.selectedCount else ready?.games?.size?.toLong()
         scope.launch {
-            // The physical Platforms read is charged by itself and ends before the capture begins, so no permit nests (baseline
+            // The physical Platforms read is charged by itself and ends before the capture begins, so no permit nests
+            // (baseline
             // 277); a full budget is the existing unavailable line below, and nothing is captured.
             val command = if (owner.query.unified) {
-                val shown = if (ready != null) ready.unified else unifiedDisplayed?.takeIf { it.first === browseView }?.second
+                val shown =
+                    if (ready != null) ready.unified else unifiedDisplayed?.takeIf { it.view === browseView }?.summary
                 if (shown == null || !liveSelection(owner, authority) || owner.snapshot != draft ||
                     collectionFence != null && !collectionFence.admit(shown.stamp.collection)) {
                     message = resources.getString(R.string.selection266_unavailable); return@launch
@@ -1109,8 +1177,10 @@ internal fun LibraryBrowser(theme: Theme,
         }
     }
     /**
-     * True while [sheet] still owns its work: it is the open sheet, not retired, the page is started, the exact authority
-     * its entry was rendered with is still the live one, and its exact game object is still in that view. Checked before
+     * True while [sheet] still owns its work: it is the open sheet, not retired, the page is started, the exact
+     * authority
+     * its entry was rendered with is still the live one, and its exact game object is still in that view. Checked
+     * before
      * and after every suspension and before a choice or a send.
      */
     fun livePlayWith(sheet: LibraryPlayWithSheet): Boolean = playWithSlot.owns(sheet) && started &&
@@ -1125,14 +1195,14 @@ internal fun LibraryBrowser(theme: Theme,
         sheet.mixedProviders = null
         sheet.mixedCommand = null
         val mixed = sheet.game.hasCurrentLocalSource && sheet.game.platformId != null &&
-            sheet.game.providerKinds.any { it != com.goldenageretro.persistence.providers.GameProviderKind.LOCAL }
+            sheet.game.providerKinds.any { it != GameProviderKind.LOCAL }
         if (mixed) {
             val op = sheet.begin(LibraryPlayWithState.Loading)
             sheet.job = scope.launch {
                 val local = launcher.readOptions(LaunchTarget(sheet.game.gameId.toString(), sheet.platformId))
                 if (!livePlayWith(sheet) || !sheet.owns(op) { it == LibraryPlayWithState.Loading }) return@launch
                 val policy = (local as? OptionsOutcome.Ready)?.choices?.preferences ?: resultOrNull {
-                    com.goldenageretro.persistence.GameLaunches.open(context).preferences()
+                    GameLaunches.open(context).preferences()
                         .read(sheet.game.gameId.toString(), sheet.platformId)
                 }
                 val providers = policy?.let { providerChoices.read(sheet.game.gameId, it) }
@@ -1201,14 +1271,15 @@ internal fun LibraryBrowser(theme: Theme,
             val op = sheet.begin(LibraryPlayWithState.Provider(ProviderPlayWithState.Loading))
             sheet.finish(op, LibraryPlayWithState.Provider(ProviderPlayWithState.Ready(providerInitial)))
         } else if (initial == null || game.hasCurrentLocalSource && game.providerKinds.any {
-                it != com.goldenageretro.persistence.providers.GameProviderKind.LOCAL }) readPlayWith(sheet)
+                it != GameProviderKind.LOCAL }) readPlayWith(sheet)
         else {
             val op = sheet.begin(LibraryPlayWithState.Loading)
             sheet.finish(op, LibraryPlayWithState.Ready(initial))
         }
     }
     /** An automatic Play retains its rendered game, authority and actual origin window across the policy read. */
-    fun play(game: LibraryGamePreview, authority: PlayWithAuthority, origin: PlayWithOrigin, window: android.view.View) {
+    fun play(game: LibraryGamePreview, authority: PlayWithAuthority, origin: PlayWithOrigin,
+        window: android.view.View) {
         fun current() = playWithSlot.canOpen(selecting, started && liveStarted(lifecycle)) &&
             authority.matches(liveAuthority()) && currentGames.any { it === game } && window.hasWindowFocus() &&
             (origin != PlayWithOrigin.DETAILS || viewing == game.gameId.toString())
@@ -1219,9 +1290,11 @@ internal fun LibraryBrowser(theme: Theme,
             // device.
             val copyAndPlay = keptCopiesOffered && outcome is LaunchOutcome.Refused &&
                 outcome.reason == LaunchOutcome.Reason.NeedsDeviceStorage
-            // The list's line names the next step: Copy and play is on the game's own page, where this notice opens with
+            // The list's line names the next step: Copy and play is on the game's own page, where this notice opens
+            // with
             // the button (found on the Thor 2026-11-05; a one-screen device shows no game page beside the list).
-            message = if (copyAndPlay && text != null) resources.getString(R.string.copies_open_for_copy_and_play, text) else text
+            message = if (copyAndPlay && text != null) resources.getString(R.string.copies_open_for_copy_and_play,
+                text) else text
             gameLaunchNotice = text?.let { LibraryLaunchNotice(game.gameId.toString(), authority, it,
                 if (outcome is LaunchOutcome.Refused && outcome.reason == LaunchOutcome.Reason.NoEmulator)
                     EmulatorInstallHelp.forPlatform(game.platformId) else null,
@@ -1253,7 +1326,8 @@ internal fun LibraryBrowser(theme: Theme,
                     else launcher.launchCanonical(target, RETURN_LIBRARY, null,
                         canonicalCurrent = { mixedRoutes.currentLocal(canonical) }, ownsInput = ::current)
                 if (sent is LaunchOutcome.Sent) {
-                    if (current() || message == shownBefore) message = launchMessage(resources, sent, SearchLibrary.systemName(platformId))
+                    if (current() || message == shownBefore) message = launchMessage(resources, sent,
+                        SearchLibrary.systemName(platformId))
                 } else if (current()) {
                     if (sent is LaunchOutcome.NeedsChoice) openPlayWith(game, authority, origin, sent.choices)
                     else if (sent is LaunchOutcome.Refused && sent.reason == LaunchOutcome.Reason.NoEmulator)
@@ -1264,7 +1338,7 @@ internal fun LibraryBrowser(theme: Theme,
         }
         val platform = game.platformId ?: return
         val mixed = game.hasCurrentLocalSource &&
-            game.providerKinds.any { it != com.goldenageretro.persistence.providers.GameProviderKind.LOCAL }
+            game.providerKinds.any { it != GameProviderKind.LOCAL }
         if (!mixed) { local(); return }
         scope.launch {
             val shown = mixedRoutes.read(game.gameId, platform)
@@ -1291,26 +1365,33 @@ internal fun LibraryBrowser(theme: Theme,
     }
     /**
      * Closes [sheet]. With [rendered] (Close, Back: the token its press went down on) only the sheet's current
-     * rendering, in its window actually in front, on an actually started page may close it, so an old queued Close never
-     * cancels a later operation. Its unsent work is cancelled; a handoff Android already accepted keeps finishing and is
+     * rendering, in its window actually in front, on an actually started page may close it, so an old queued Close
+     * never
+     * cancels a later operation. Its unsent work is cancelled; a handoff Android already accepted keeps finishing and
+     * is
      * still acknowledged; a save already made stays saved (nothing is rolled back). Then a fresh focus-return request
      * goes to its exact origin, recording the page's input turn so any later explicit input cancels it.
      */
     fun closePlayWith(sheet: LibraryPlayWithSheet, rendered: Any? = null) {
         if (playWith !== sheet) return
-        if (rendered != null && (!started || !liveStarted(lifecycle) || !sheet.inFront() || !sheet.admit(rendered))) return
+        if (rendered != null && (!started || !liveStarted(lifecycle) || !sheet.inFront() ||
+            !sheet.admit(rendered))) return
         playWithSlot.close(sheet) { launcher.retireBeforeDispatch() }
         when (sheet.origin) {
             PlayWithOrigin.DETAILS -> detailsReturn = Any()
-            PlayWithOrigin.OPTIONS -> cardReturn = CardReturn(sheet.game.gameId.toString(), sheet.authority, pageInput.value)
+            PlayWithOrigin.OPTIONS -> cardReturn = CardReturn(sheet.game.gameId.toString(), sheet.authority,
+                pageInput.value)
         }
     }
     /**
-     * Chooses [option] from the exact option set rendered with [rendered] (baseline 260): saved as the game's route first,
+     * Chooses [option] from the exact option set rendered with [rendered] (baseline 260): saved as the game's route
+     * first,
      * durably; only a saved choice is handed over (INV-148, INV-13). Each step publishes only while it is still the
-     * sheet's current operation and state. A failed save sends nothing and keeps the selection for an exact Retry. A save
+     * sheet's current operation and state. A failed save sends nothing and keeps the selection for an exact Retry. A
+     * save
      * that finishes while the sheet's window is no longer in front stays saved and sends nothing
-     * ([LibraryPlayWithState.SavedNotSent], 260 C3). An accepted handoff (Sent, never proof of play, INV-18) is acknowledged even if the sheet closed meanwhile,
+     * ([LibraryPlayWithState.SavedNotSent], 260 C3). An accepted handoff (Sent, never proof of play, INV-18) is
+     * acknowledged even if the sheet closed meanwhile,
      * unless a newer page message has replaced the one shown when the send began.
      */
     fun pickPlayWith(sheet: LibraryPlayWithSheet, rendered: Any, option: RouteOption) {
@@ -1323,7 +1404,8 @@ internal fun LibraryBrowser(theme: Theme,
             else -> return
         }
         sheet.job?.cancel()
-        sheet.begin(LibraryPlayWithState.Review(choices, option, choices.initialScope, choices.preferences.askEveryTime))
+        sheet.begin(LibraryPlayWithState.Review(choices, option, choices.initialScope,
+            choices.preferences.askEveryTime))
     }
     fun editPlayWith(sheet: LibraryPlayWithSheet, rendered: Any, scope: LaunchChoiceScope? = null) {
         if (!livePlayWith(sheet) || !sheet.inFront()) return
@@ -1375,7 +1457,8 @@ internal fun LibraryBrowser(theme: Theme,
             if (!livePlayWith(sheet) ||
                 !sheet.owns(op) { it is LibraryPlayWithState.PendingChoice && it.command === command }) return@launch
             if (result !is LaunchChoiceResult.Durable) {
-                sheet.finish(op, if (result is LaunchChoiceResult.Unknown) LibraryPlayWithState.ChoiceFailed(option, choices, command)
+                sheet.finish(op, if (result is LaunchChoiceResult.Unknown) LibraryPlayWithState.ChoiceFailed(option,
+                    choices, command)
                     else LibraryPlayWithState.ChoiceChanged)
                 return@launch
             }
@@ -1386,7 +1469,8 @@ internal fun LibraryBrowser(theme: Theme,
             }
             sheet.publish(op, LibraryPlayWithState.Dispatching(option, choices, confirmation))
             val shownBefore = message
-            val owns = { livePlayWith(sheet) && sheet.inFront() && sheet.owns(op) { it is LibraryPlayWithState.Dispatching } }
+            val owns = { livePlayWith(sheet) && sheet.inFront() &&
+                sheet.owns(op) { it is LibraryPlayWithState.Dispatching } }
             val target = LaunchTarget(gameId, sheet.platformId)
             val sent = if (mixed == null) launcher.launch(target, RETURN_LIBRARY, null, option.routeId, confirmation,
                 ownsInput = owns) else launcher.launchCanonical(target, RETURN_LIBRARY, null,
@@ -1468,10 +1552,13 @@ internal fun LibraryBrowser(theme: Theme,
     fun requestCoreAccess(sheet: LibraryPlayWithSheet, rendered: Any, request: RetroArchCoreAccessRequest) {
         if (coreAccess != null || !livePlayWith(sheet) || !sheet.inFront()) return
         val choices = (sheet.state as? LibraryPlayWithState.Ready)?.choices ?: return
-        if (choices.coreAccessRequests.none { it === request } || !launcher.retireBeforeDispatch() || !sheet.admit(rendered)) return
+        if (choices.coreAccessRequests.none { it === request } || !launcher.retireBeforeDispatch() ||
+            !sheet.admit(rendered)) return
         playWithSlot.handToCoreAccess(sheet, LibraryCoreAccess(sheet, request, viewing))
     }
-    /** Retire a pending admission on window loss; admitted writes remain truthful and resolve using the same command. */
+    /**
+     * Retire a pending admission on window loss; admitted writes remain truthful and resolve using the same command.
+     */
     fun playWithInputLost(sheet: LibraryPlayWithSheet) {
         if (!livePlayWith(sheet) || !launcher.retireBeforeDispatch()) return
         when (val state = sheet.state) {
@@ -1499,7 +1586,8 @@ internal fun LibraryBrowser(theme: Theme,
         if (sameView) androidx.compose.runtime.key(pending) {
             CoreAccessSelection(theme, pending.request, owns = {
                 coreAccess === pending && liveStarted(lifecycle) && viewing == pending.viewed &&
-                    coreAccessView(pending.sheet.authority, liveAuthority()) && currentGames.any { it === pending.sheet.game }
+                    coreAccessView(pending.sheet.authority,
+                        liveAuthority()) && currentGames.any { it === pending.sheet.game }
             }) { result ->
                 if (playWithSlot.endCoreAccess(pending)) {
                     message = resources.getString(coreAccessMessage(result))
@@ -1507,7 +1595,8 @@ internal fun LibraryBrowser(theme: Theme,
             }
         } else LaunchedEffect(pending) { playWithSlot.endCoreAccess(pending) }
     }
-    // A replaced view occurrence (new words, filter, scope, source or list) retires the sheet; the setters above also do
+    // A replaced view occurrence (new words, filter, scope, source or list) retires the sheet; the setters above also
+    // do
     // it synchronously, and livePlayWith compares the live authority at every step.
     LaunchedEffect(viewOccurrence) { playWith?.let { if (!it.authority.matches(liveAuthority())) stopPlayWith() } }
     /**
@@ -1560,7 +1649,8 @@ internal fun LibraryBrowser(theme: Theme,
     // the same, so the person's platform, letter and words stay and the page is read again whole under the new proofs;
     // it never goes back to All (INV-852, baseline 1162). Select mode ends as for any re-read; its ticks are kept.
     fun liveProofFocusScope() = ProofSearchFocus.Scope(
-        LibraryQueryContext(if (searchScope.games) liveWords().trim() else "", liveChoice().filter?.platformId, reload, genreReload),
+        LibraryQueryContext(if (searchScope.games) liveWords().trim() else "", liveChoice().filter?.platformId,
+            reload, genreReload),
         liveChoice(), gameScopeOwner, selectionRead)
 
     fun proofChanged() {
@@ -1592,7 +1682,7 @@ internal fun LibraryBrowser(theme: Theme,
     retireSelectedInputs = ::libraryChanged
     // A publication of the unified index (PC and Steam, Android games) reloads the open Library (INV-747); the value
     // seen when it opened is its own starting point, never a change.
-    val unifiedSeen by com.goldenageretro.launcher.apps.AndroidGameList.unifiedPublished.collectAsState()
+    val unifiedSeen by AndroidGameList.unifiedPublished.collectAsState()
     var unifiedBase by remember { mutableStateOf(unifiedSeen) }
     LaunchedEffect(unifiedSeen) {
         if (unifiedSeen != unifiedBase) {
@@ -1605,7 +1695,8 @@ internal fun LibraryBrowser(theme: Theme,
     fun liveFiltered(): Boolean = view != null || letter != null || liveWords().isNotBlank()
     // The committed library is watched while the page is shown in a scope with games (baseline 250 C1; a pages,
     // settings or help search reads nothing, baseline 248); Retry and the page's own saves tell it.
-    val changes = rememberLibraryChangeWatch(shelf, active = !searching || searchScope.library, liveActive = { !liveResourceOnly() },
+    val changes = rememberLibraryChangeWatch(shelf, active = !searching || searchScope.library,
+        liveActive = { !liveResourceOnly() },
         includeCollections = choiceView.collection != null, includeGenres = true,
         scopeOwner = gameScopeOwner, liveScopeOwner = { gameScopeOwner }, filtered = ::liveFiltered,
         onProofChanged = { proofChanged() }) { libraryChanged() }
@@ -1619,7 +1710,8 @@ internal fun LibraryBrowser(theme: Theme,
         val load = reload
         val version = genreReload
         fun current() = changes.owner === owner && changes.asks == asked && changes.started && started &&
-            gameScopeOwner === genreWatchScope && liveChoice() == at && reload == load && genreReload == version && !liveResourceOnly()
+            gameScopeOwner === genreWatchScope && liveChoice() == at && reload == load && genreReload == version &&
+                !liveResourceOnly()
         if (asked == 0 || !current()) return@LaunchedEffect
         val authority = if (changes.observeFailed) null else resultOrNull { LibraryBackgroundWork.run {
             withContext(Dispatchers.IO) { checkNotNull(LibraryEffectiveGenreSearchInput.authority(context)) }
@@ -1666,19 +1758,22 @@ internal fun LibraryBrowser(theme: Theme,
     val selectedWatchChoice = choiceView
     val selectedWatchReload = reload
     val selectedWatchScope = gameScopeOwner
-    LaunchedEffect(changes.asks, changes.started, changes.observeFailed, selectedWatchChoice, selectedWatchReload, selectedWatchScope) {
+    LaunchedEffect(changes.asks, changes.started, changes.observeFailed, selectedWatchChoice, selectedWatchReload,
+        selectedWatchScope) {
         val fence = collectionFence ?: return@LaunchedEffect
         val asked = changes.asks
         val owner = changes.owner
         fun current() = changes.owner === owner && changes.asks == asked && changes.started && started &&
-            gameScopeOwner === selectedWatchScope && liveChoice() == selectedWatchChoice && reload == selectedWatchReload && !liveResourceOnly()
+            gameScopeOwner === selectedWatchScope && liveChoice() == selectedWatchChoice &&
+                reload == selectedWatchReload && !liveResourceOnly()
         if (asked == 0 || !current()) return@LaunchedEffect
         if (changes.observeFailed) {
             if (fence.invalidate()) libraryChanged()
             return@LaunchedEffect
         }
         val read = resultOrNull { LibraryBackgroundWork.run { withContext(Dispatchers.IO) {
-            LibrarySearchInput.platforms(context, selectedWatchChoice.scope, selectedWatchChoice.filter, selectedWatchChoice.collection)
+            LibrarySearchInput.platforms(context, selectedWatchChoice.scope, selectedWatchChoice.filter,
+                selectedWatchChoice.collection)
         } } }
         if (!current()) return@LaunchedEffect
         if (fence.observe((read as? LibraryPlatformRead.Ready)?.collection)) libraryChanged()
@@ -1689,7 +1784,8 @@ internal fun LibraryBrowser(theme: Theme,
         val renderedChoice = choiceView
         collectionProbe(LibraryCollectionBrowserProbe(choiceView, viewCount(), collectionFence?.proof,
             choose = ::pick, explicitAll = { pick(null) }, changed = ::libraryChanged,
-            heldCurrent = { renderedReload == reload && renderedChoice == liveChoice() && collectionFence?.blocked != true }))
+            heldCurrent = { renderedReload == reload && renderedChoice == liveChoice() &&
+                collectionFence?.blocked != true }))
     }
     // A landing or Back carries small view/query scalars only; each closes all prior readers/actions first.
     var restoreTaken by remember { mutableStateOf<LocalReturn?>(null) }
@@ -1724,7 +1820,8 @@ internal fun LibraryBrowser(theme: Theme,
     val localShown = section.entries.isNotEmpty()
     // The live authorities a jump is admitted against (255 C3), read at the instant of an issue and again after the
     // scroll suspension: whether the page is started, whether a capture is open now and its revision, and whether any
-    // modal covers the cards (options, game view, scrape offer, platform menu, pull-down, picking, scrape progress). The
+    // modal covers the cards (options, game view, scrape offer, platform menu, pull-down, picking, scrape progress).
+    // The
     // A resolved matching projection may remain behind a modal; unfinished work is retired at takeover.
     fun liveJump(): JumpLive = JumpLive(started,
         voice.controller.captureRevision,
@@ -1733,8 +1830,10 @@ internal fun LibraryBrowser(theme: Theme,
             selecting || picking || showProgress || playWith != null)
     // The owner reads these live each time its jump job runs, so it always validates against the newest state: the live
     // authorities, the grid scroll surface, and the leading-row offset of the combined All grid (the local rows and the
-    // games header before the cards). Picking an alphabet group or an L1/R1 step jumps to that group's first match in the
-    // Title A–Z order (baseline 255); the same grid scrolls, the words, scope and relevance counts are unchanged, no page
+    // games header before the cards). Picking an alphabet group or an L1/R1 step jumps to that group's first match in
+    // the
+    // Title A–Z order (baseline 255); the same grid scrolls, the words, scope and relevance counts are unchanged, no
+    // page
     // is read, and an empty or unknown group does not move.
     jumpOwner.configure(::liveJump, awaitRendered = { expected ->
         snapshotFlow { renderedOrder }.first { it === expected }
@@ -1743,7 +1842,8 @@ internal fun LibraryBrowser(theme: Theme,
     // The leading rows before the cards in the combined All grid, read live for the card focus return (260 C2).
     val cardsLead by rememberUpdatedState(if (query != null && localShown) section.entries.size + 1 else 0)
     // A closed Play with sheet's focus goes back to the exact card its options were opened from (260 C3), once, through
-    // the shared [returnFocus]: only while the request is current, nothing covers the cards (no sheet, options, game view,
+    // the shared [returnFocus]: only while the request is current, nothing covers the cards (no sheet, options, game
+    // view,
     // scrape chooser or progress, platform menu, pull-down, picking, capture or question), the page is actually
     // started, the authority it was opened under is still the live one, that exact card is still in the current cards,
     // and nobody has used the page since the request. It waits only for the page's window; a card scrolled away is
@@ -1769,7 +1869,8 @@ internal fun LibraryBrowser(theme: Theme,
     // through the Library session's own saved holder. Only small scalars are saved: the first shown item's key, its
     // index (a paging bound, never an identity), its offset and the focused game's UUID; never a match list, reader,
     // pending launch or heard words, and no game at all while heard words are in force. A returning page restores them
-    // once, only after the current source's real data is admitted and laid out with its current keys, and only while the
+    // once, only after the current source's real data is admitted and laid out with its current keys, and only while
+    // the
     // page is started with its window; page input, a changed source, a covering modal, capture or disposal ends the
     // request. A game no longer in the current cards falls back to what is shown; recording then resumes from it.
     // [LibraryGridAnchor] holds the four saved scalars and, in memory only, which card holds focus now, which held it
@@ -1811,7 +1912,8 @@ internal fun LibraryBrowser(theme: Theme,
             playWith == null && options == null && viewing == null && batchOffer == null && platformMenu == null &&
             !picking && !selecting && !showProgress && !lettersMode && capturedOffer == null && coreAccess == null &&
             voice.controller.talk.let { !(it is TalkState.Listening || it is TalkState.Finishing) && !it.asking() }
-        fun inFront(): Boolean = started && liveStarted(lifecycle) && windowInfo.isWindowFocused && hostView.hasWindowFocus()
+        fun inFront(): Boolean = started && liveStarted(lifecycle) && windowInfo.isWindowFocused &&
+            hostView.hasWindowFocus()
         try {
             if (key == null) return@LaunchedEffect
             // The saved focused card holds the restore's focus target from the start, so it is attached however that
@@ -1824,19 +1926,23 @@ internal fun LibraryBrowser(theme: Theme,
                         pages.next != null, pages.loading, pages.failed)
                 }, owns = ::owns, inFront = ::inFront)
             if (!restored) return@LaunchedEffect
-            // The exact focused card, through the shared [returnFocus] and its window, placement, frame and screen-reader
-            // rechecks (260 C3), under the authority live now. This restore owns the page's initial focus, so the turn is
+            // The exact focused card, through the shared [returnFocus] and its window, placement, frame and
+            // screen-reader
+            // rechecks (260 C3), under the authority live now. This restore owns the page's initial focus, so the
+            // turn is
             // the page's explicit key and pointer input only: an earlier initial focus (the shell's first-entry steer
             // or the system's) is replaced, while any input from the person ends it and keeps the focus they chose.
             if (focus != null && owns() && currentCards.any { it.gameId.toString() == focus }) {
                 val authority = liveAuthority()
                 focusRestored = true
                 returnFocus(anchorCardFocus, anchorInput, since, windowInfo, hostView,
-                    owns = { owns() && authority.matches(liveAuthority()) && currentCards.any { it.gameId.toString() == focus } },
+                    owns = { owns() && authority.matches(liveAuthority()) &&
+                        currentCards.any { it.gameId.toString() == focus } },
                     placed = { grid.layoutInfo.visibleItemsInfo.any { it.key == focus } })
             }
         } finally {
-            // Removing the requester from the card that now holds the restored focus rebuilds that card's focus chain and
+            // Removing the requester from the card that now holds the restored focus rebuilds that card's focus chain
+            // and
             // drops the focus just restored, so it stays on that card only until focus leaves it (the card's own focus
             // callback below); it is never requested again, so it cannot move focus, scroll or launch later.
             if (anchor.focusedCard != anchorFocusKey) anchorFocusKey = null
@@ -1887,7 +1993,8 @@ internal fun LibraryBrowser(theme: Theme,
             matchSorted && orderedMatches != null && orderedMatches.games.isNotEmpty() && liveJump().active
         }
     }
-    // The Title A–Z ordering is one charged operation (baseline 277); the owner still admits its outcome only for the held
+    // The Title A–Z ordering is one charged operation (baseline 277); the owner still admits its outcome only for the
+    // held
     // occurrence and epoch after the wait. A full budget is the existing "sort unavailable" line, never an empty order.
     jumpOwner.bind(orderOccurrence, liveJump().active) { occ ->
         resultOrNull { LibraryBackgroundWork.run { withContext(Dispatchers.Default) {
@@ -1895,15 +2002,17 @@ internal fun LibraryBrowser(theme: Theme,
         } } }?.let { MatchOrder.Ready(occ, it) } ?: MatchOrder.Unavailable(occ)
     }
     // A microphone hold begun by touch takes over at once too; the key path abandons before it starts capture. Any
-    // capture, any modal, or a stop retires a pending jump at the boundary, before the order it waits for can arrive, so
+    // capture, any modal, or a stop retires a pending jump at the boundary, before the order it waits for can arrive,
+    // so
     // a closed modal or a resume never replays an old jump (baseline 255 C3); the owner also compares the capture
     // revision and re-validates these authorities across the scroll suspension, so a jump never slips through.
     val jumpBlocked = !started || listening || options != null || viewing != null || batchOffer != null ||
         platformMenu != null || selecting || picking || showProgress || playWith != null
-    com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy(
-        com.goldenageretro.launcher.appearance.ThemeLibraryContent(words, searchWords.isHeard, talk,
+    LibraryThemeViewPrivacy(
+        ThemeLibraryContent(words, searchWords.isHeard, talk,
             jumpBlocked || message != null || gameLaunchNotice != null, currentCards, providerRows))
-    LaunchedEffect(jumpBlocked) { if (jumpBlocked) { if (listening) platformOwner.abandonOpening(); jumpOwner.pause() } }
+    LaunchedEffect(jumpBlocked) { if (jumpBlocked) { if (listening) platformOwner.abandonOpening()
+    jumpOwner.pause() } }
 
     // With nothing narrowing the view, an uncertain membership move hides nothing and is taken into the base.
     val filterActive = view != null || letter != null || words.isNotBlank()
@@ -1929,7 +2038,8 @@ internal fun LibraryBrowser(theme: Theme,
                     val revision = change.fieldRevision
                     val generation = change.after?.generation
                     if (shown != null && revision != null && generation != null &&
-                        generation == changes.checkpoint.stamp?.generation && shown.identityLinkRevision == game.identityLinkRevision &&
+                        generation == changes.checkpoint.stamp?.generation &&
+                            shown.identityLinkRevision == game.identityLinkRevision &&
                         shown.favoriteRevision == game.favoriteRevision) {
                         // Field revisions are global committed revisions, never a guessed old+1 (252).
                         pages.games[at] = shown.copy(favorite = want, favoriteRevision = revision)
@@ -1939,23 +2049,28 @@ internal fun LibraryBrowser(theme: Theme,
                     message = null
                     ownChange(change, starting)
                 }
-                ShelfWrite.ChangedElsewhere -> { message = resources.getString(R.string.browser_favorite_changed); reload++ }
+                ShelfWrite.ChangedElsewhere -> { message = resources.getString(R.string.browser_favorite_changed)
+                reload++ }
                 ShelfWrite.NotSaved -> message = resources.getString(R.string.browser_favorite_not_saved)
             }
         }
     }
     /**
-     * Hide (or Show again) from the options [opening] (260 C4). Admitted only while it is still the open options, nothing
-     * else owns input (no Play with sheet, game view, picking, scrape chooser or menu), the page is actually started, the
+     * Hide (or Show again) from the options [opening] (260 C4). Admitted only while it is still the open options,
+     * nothing
+     * else owns input (no Play with sheet, game view, picking, scrape chooser or menu), the page is actually started,
+     * the
      * authority its card was rendered under is still the live one and its exact game is still shown; the options
      * dialog has already checked that its own window is in front. The opening is retired synchronously before the first
      * durable write. The write's durable effects (reload, the page's own change) always apply, also after a stop; its
-     * message is written only if no newer message replaced the one shown at admission. Favorite/hidden semantics are the
+     * message is written only if no newer message replaced the one shown at admission. Favorite/hidden semantics are
+     * the
      * store's own, unchanged.
      */
     fun hideFromOptions(opening: OptionsOpening) {
         if (options !== opening || playWith != null || viewing != null || selecting || batchOffer != null ||
-            platformMenu != null || picking || showProgress || !started || !liveStarted(lifecycle) || !opening.authority.matches(liveAuthority()) ||
+            platformMenu != null || picking || showProgress || !started || !liveStarted(lifecycle) ||
+                !opening.authority.matches(liveAuthority()) ||
             currentGames.none { it === opening.game }) return
         options = null
         val game = opening.game
@@ -2025,7 +2140,8 @@ internal fun LibraryBrowser(theme: Theme,
         Column(modifier.background(if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
             RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            // The pull-down names itself; the sidebar needs no title or platform count (Doug, 2026-11-05: "I dont think we
+            // The pull-down names itself; the sidebar needs no title or platform count (Doug, 2026-11-05: "I dont
+            // think we
             // need to know how many platforms at the top"), so the list keeps the room (INV-610).
             if (sheet) Copy(stringResource(R.string.browser_platforms), theme, weight = 700)
             // Favorites alone is pinned above the scrolling list, so it never scrolls away (INV-610).
@@ -2033,10 +2149,12 @@ internal fun LibraryBrowser(theme: Theme,
             // Favorites · SNES, marks none and is named whole by the active filter line.
             val favView = PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection)
             val hidView = PlatformLibraryView(LibraryBrowseScope.LOCAL_HIDDEN, null, choiceView.collection)
-            EntryRow(theme.label(com.goldenageretro.theme.ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row), favorites, choiceView == favView,
+            EntryRow(theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row), favorites,
+                choiceView == favView,
                 naturalHeights = sidebarPinnedHeights, onMore = {
                     if (started && liveStarted(lifecycle) && hostView.hasWindowFocus() &&
-                        renderedAuthority.matches(liveAuthority()) && favoriteOpening == null && captureOpening == null &&
+                        renderedAuthority.matches(liveAuthority()) && favoriteOpening == null &&
+                            captureOpening == null &&
                         playWith == null && options == null && viewing == null && capturedOffer == null) {
                         favoriteOpening = FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId)
                         picking = false
@@ -2047,24 +2165,33 @@ internal fun LibraryBrowser(theme: Theme,
             val platformList = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(Modifier.weight(1f).clipToBounds().fadeWhenMoreBelow(platformList), state = platformList,
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                // Hidden and All platforms lead the list (INV-479 as amended 2026-11-05): with only Favorites pinned the
+                // Hidden and All platforms lead the list (INV-479 as amended 2026-11-05): with only Favorites pinned
+                // the
                 // list keeps its height in a short landscape panel, so the way back is always composed and reachable.
                 item(key = ROW_VIEWS) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        // Hidden is a durable choice, never a temporary filter. It is offered while games are hidden, while
-                        // its count cannot be read (null shows no invented number, 250/252) and while it is the view shown,
+                        // Hidden is a durable choice, never a temporary filter. It is offered while games are hidden,
+                        // while
+                        // its count cannot be read (null shows no invented number, 250/252) and while it is the view
+                        // shown,
                         // so nobody is left in it; with nothing hidden it is not offered (decision 21, October 13).
                         if (hiddenCount == null || hiddenCount != 0L || choiceView == hidView) {
-                            EntryRow(stringResource(R.string.browser_hidden_row), hiddenCount, choiceView == hidView) { pick(hidView) }
+                            EntryRow(stringResource(R.string.browser_hidden_row), hiddenCount,
+                                choiceView == hidView) { pick(hidView) }
                         }
-                        // All platforms is always drawn: the way back from every view. Its count shows only when this read
-                        // succeeded (baseline 245). Hold or Select on it opens the menu for every game shown (baseline 611).
-                        EntryRow(theme.label(com.goldenageretro.theme.ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
+                        // All platforms is always drawn: the way back from every view. Its count shows only when this
+                        // read
+                        // succeeded (baseline 245). Hold or Select on it opens the menu for every game shown
+                        // (baseline 611).
+                        EntryRow(theme.label(ThemeLabel.ALL_PLATFORMS) ?:
+                            stringResource(R.string.browser_all_platforms),
                             unifiedAll.takeIf { ordinary }, view == null,
-                            onMore = { platformOwner.abandonOpening(); jumpOwner.pause(); platformMenu = ALL_MENU; picking = false }) { pick(null) }
+                            onMore = { platformOwner.abandonOpening(); jumpOwner.pause(); platformMenu = ALL_MENU
+                            picking = false }) { pick(null) }
                     }
                 }
-                // The other places open from the head of the list, never pinned (INV-610): pinned beside Favorites, Hidden
+                // The other places open from the head of the list, never pinned (INV-610): pinned beside Favorites,
+                // Hidden
                 // and All platforms they filled the Thor's panel (3-button navigation, Oct 25), so no platform row was
                 // drawn and the count beneath was cut in half.
                 item(key = ROW_PLACES) {
@@ -2072,29 +2199,39 @@ internal fun LibraryBrowser(theme: Theme,
                         // The optional panels (IMP-26.07), as ordinary rows above the platforms.
                         LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false) { onClick() } }
                         // Random game (IMP-26.04): the slot machine over the playable, unhidden games.
-                        onRandomGame?.let { open -> EntryRow(stringResource(R.string.reel_title), null, false) { open() } }
+                        onRandomGame?.let { open -> EntryRow(stringResource(R.string.reel_title), null,
+                            false) { open() } }
                         // Android (IMP-07.07): the installed Android games, in their own view.
-                        onAndroidGames?.let { open -> EntryRow(stringResource(R.string.android_games_title), null, false) { open() } }
+                        onAndroidGames?.let { open -> EntryRow(stringResource(R.string.android_games_title), null,
+                            false) { open() } }
                         // Collections (IMP-07.03): the person's own groups of games.
-                        onCollections?.let { open -> EntryRow(stringResource(R.string.collections_title), null, false) { open() } }
+                        onCollections?.let { open -> EntryRow(stringResource(R.string.collections_title), null,
+                            false) { open() } }
                         // Discover (IMP-18): releases whether or not they are in the Library.
-                        onDiscover?.let { open -> EntryRow(stringResource(R.string.discover_title), null, false) { open() } }
+                        onDiscover?.let { open -> EntryRow(stringResource(R.string.discover_title), null,
+                            false) { open() } }
                         // PC and Steam (IMP-30.03, IMP-30.04): other apps' game shortcuts.
-                        onShortcuts?.let { open -> EntryRow(stringResource(R.string.shortcuts_title), null, false) { open() } }
+                        onShortcuts?.let { open -> EntryRow(stringResource(R.string.shortcuts_title), null,
+                            false) { open() } }
                     }
                 }
                 // The rows last read, kept while they are read again or cannot be read, but counted only when this read
-                // succeeded (baseline 245). When they could never be read, All and Hidden still stay, so another view is
+                // succeeded (baseline 245). When they could never be read, All and Hidden still stay, so another view
+                // is
                 // always in reach.
                 val list = platformsRead.last
                 if (list != null || platformsRead is LibraryRead.Unavailable) {
                     // The person's own order, and the platforms they took off the list (INV-826).
                     val arranged = PlatformArrangement.arrange(list?.second.orEmpty(), { it.platformId }, arrangement)
                     // Keys are prefixed so a stored platform key can never equal another kind's.
-                    items(arranged.shown, key = { entry -> entry.platformId?.let { ROW_PLATFORM + it } ?: ROW_UNCLASSIFIED }) { entry ->
-                        val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(entry.platformId), choiceView.collection)
-                        EntryRow(platformViewName(rowView), entry.games.takeIf { platforms != null }, choiceView == rowView,
-                            onMore = entry.platformId?.let { { platformOwner.abandonOpening(); jumpOwner.pause(); platformMenu = it; picking = false } }) {
+                    items(arranged.shown,
+                        key = { entry -> entry.platformId?.let { ROW_PLATFORM + it } ?: ROW_UNCLASSIFIED }) { entry ->
+                        val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE,
+                            LibraryPlatformFilter(entry.platformId), choiceView.collection)
+                        EntryRow(platformViewName(rowView), entry.games.takeIf { platforms != null },
+                            choiceView == rowView,
+                            onMore = entry.platformId?.let { { platformOwner.abandonOpening(); jumpOwner.pause()
+                            platformMenu = it; picking = false } }) {
                             if (ordinary || selectedPlatformsRead.readyFor(reload)?.let {
                                 collectionFence?.admits(it.collection) == true
                             } == true) pick(rowView)
@@ -2102,7 +2239,8 @@ internal fun LibraryBrowser(theme: Theme,
                     }
                     // A provider's row has no menu of its own: its games are another app's (step 3).
                     items(providerRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
-                        val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(key), choiceView.collection)
+                        val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE,
+                            LibraryPlatformFilter(key), choiceView.collection)
                         EntryRow(platformViewName(rowView), count, choiceView == rowView) { pick(rowView) }
                     }
                     // The platforms taken off the list, behind one row; opened, each is listed with its games as before
@@ -2112,10 +2250,14 @@ internal fun LibraryBrowser(theme: Theme,
                             EntryRow(stringResource(if (hiddenPlatformsOpen) R.string.arrange_hidden_row_open else R.string.arrange_hidden_row),
                                 arranged.hidden.size.toLong(), false) { hiddenPlatformsOpen = !hiddenPlatformsOpen }
                         }
-                        if (hiddenPlatformsOpen) items(arranged.hidden, key = { entry -> ROW_ARRANGED_HIDDEN + entry.platformId }) { entry ->
-                            val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(entry.platformId), choiceView.collection)
-                            EntryRow(platformViewName(rowView), entry.games.takeIf { platforms != null }, choiceView == rowView,
-                                onMore = entry.platformId?.let { { platformOwner.abandonOpening(); jumpOwner.pause(); platformMenu = it; picking = false } }) {
+                        if (hiddenPlatformsOpen) items(arranged.hidden,
+                            key = { entry -> ROW_ARRANGED_HIDDEN + entry.platformId }) { entry ->
+                            val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE,
+                                LibraryPlatformFilter(entry.platformId), choiceView.collection)
+                            EntryRow(platformViewName(rowView), entry.games.takeIf { platforms != null },
+                                choiceView == rowView,
+                                onMore = entry.platformId?.let { { platformOwner.abandonOpening(); jumpOwner.pause()
+                                platformMenu = it; picking = false } }) {
                                 pick(rowView)
                             }
                         }
@@ -2131,7 +2273,8 @@ internal fun LibraryBrowser(theme: Theme,
             }
         }
     }
-    // The list cannot be shown when its removed and unticked folders, or its own first read, cannot be read; it is still
+    // The list cannot be shown when its removed and unticked folders, or its own first read, cannot be read; it is
+    // still
     // on its way while either is being read. A failed later page keeps the cards and says so.
     val gridFailed = exclusionsFailed || (pageFailed && shownGames.isEmpty())
     val gridLoading = !gridFailed && (pageLoading || exclusions == null)
@@ -2149,7 +2292,8 @@ internal fun LibraryBrowser(theme: Theme,
         choiceView.filter == null && letter == null && pages.countFor(browseView) == 0L
     val emptyLibraryCopy = if (publishedEmptyLibrary) R.string.browser_empty_published else R.string.browser_empty
     // The one action the page offers (baseline 179), decided once, by the cards' own branches in their order (the cards
-    // below use it): shown at the head of the footer, never inside the cards' fixed reserve. A truly empty library keeps
+    // below use it): shown at the head of the footer, never inside the cards' fixed reserve. A truly empty library
+    // keeps
     // its own action; anything unread offers Retry (baseline 245).
     fun offer(): Offer? = when {
         talk.asking() -> null
@@ -2159,7 +2303,8 @@ internal fun LibraryBrowser(theme: Theme,
         query is LibraryQuery.NoLibrary -> Offer.ADD_FOLDERS
         query != null -> Offer.RETRY.takeIf { query is LibraryQuery.Unavailable || partlyFailed || changesUnknown }
         gridFailed -> Offer.RETRY
-        shownGames.isEmpty() && (gridLoading || platforms == null) -> Offer.RETRY.takeIf { platformsRead.failedFor(reload) }
+        shownGames.isEmpty() && (gridLoading || platforms == null) ->
+            Offer.RETRY.takeIf { platformsRead.failedFor(reload) }
         shownGames.isEmpty() && platforms?.first == 0L && !hiddenOnly && hiddenCount == null ->
             Offer.RETRY.takeIf { hiddenRead.failedFor(reload) }
         shownGames.isEmpty() && platforms?.first == 0L && !hiddenOnly && (hiddenCount ?: 0L) > 0L -> Offer.OPEN_HIDDEN
@@ -2172,7 +2317,8 @@ internal fun LibraryBrowser(theme: Theme,
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { Copy(text, theme, color = color) }
     val preview = proofSearchPreview
     val previewPicture = preview?.pictureFor(liveProofFocusScope(), letter, anchorInput.value, query,
-        readHealthy = started && windowInfo.isWindowFocused && !proofFocusCovered && !genreRefreshPending && !changesUnknown &&
+        readHealthy = started && windowInfo.isWindowFocused && !proofFocusCovered && !genreRefreshPending &&
+            !changesUnknown &&
             changes.uncertain == null && !gridFailed && !partlyFailed)
     val primaryActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
     DisposableEffect(primaryActivity, preview, previewPicture != null) {
@@ -2198,17 +2344,19 @@ internal fun LibraryBrowser(theme: Theme,
         // No title line over the cards: the sidebar already names and counts the platform (Doug, 2026-09-27).
         talkLine(talk)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
         // A PC still streaming a title Goldenage sent through Moonlight, with Quit it (baseline 1149, INV-838).
-        com.goldenageretro.launcher.shortcuts.StreamLeftRunning(theme)
+        StreamLeftRunning(theme)
         message?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
         // Cards shown while part of the library could not be read say so; Retry is in the footer (baseline 245).
         if (partlyFailed && !gridFailed && query !is LibraryQuery.Unavailable) {
-            Copy(stringResource(R.string.browser_partly_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2)
+            Copy(stringResource(R.string.browser_partly_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT,
+                maxLines = 2)
         }
         if (changesUnknown) Copy(stringResource(R.string.browser_changes_unavailable), theme, MetricRole.CAPTION,
             ColorRole.ACCENT, maxLines = 2)
         // Broader membership-only movement (including scan staging) proves no published change (252);
         // each narrowing is undone by its own control (owner 397): All platforms, Clear, the chosen letter.
-        if (changes.uncertain != null && filterActive && !localOnly) Copy(stringResource(R.string.browser_changes_uncertain),
+        if (changes.uncertain != null && filterActive &&
+            !localOnly) Copy(stringResource(R.string.browser_changes_uncertain),
             theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2)
         val freshGenreCoverage = genreSearch?.genres as? GenreSearchCoverage.Coverage.Counted
         val genreCoverage = freshGenreCoverage ?: lastCount?.takeIf { it.first === genreSearch?.occurrence }?.second
@@ -2228,7 +2376,7 @@ internal fun LibraryBrowser(theme: Theme,
             Copy(stringResource(R.string.browser_genre_coverage_pending), theme, MetricRole.CAPTION, ColorRole.MUTED)
         }
         // Typed or heard words also find the device's own Android games and PC and Steam shortcuts (baseline 612).
-        if (words.isNotBlank() && !selecting) com.goldenageretro.launcher.apps.DeviceGameMatches(theme, words)
+        if (words.isNotBlank() && !selecting) DeviceGameMatches(theme, words)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val cardHeight = if (narrow) NARROW_CARD else maxHeight
             // The Library view the look keeps for the platform shown, else its default (IMP-32.05, INV-690). Favorites,
@@ -2275,7 +2423,8 @@ internal fun LibraryBrowser(theme: Theme,
                     // Only the card of the current focus-return request holds the focus target (260 C2).
                     val focusChain = Modifier
                         .then(if (gameKey == cardReturn?.gameKey) Modifier.focusRequester(cardFocus) else Modifier)
-                        // The restored anchor's focus target, only on its saved card while that return is pending or that
+                        // The restored anchor's focus target, only on its saved card while that return is pending or
+                        // that
                         // card still holds the focus it restored (327).
                         .then(if (gameKey == anchorFocusKey) Modifier.focusRequester(anchorCardFocus) else Modifier)
                         // Which card holds focus, for the session's saved anchor (closure 327, INV-21).
@@ -2290,7 +2439,9 @@ internal fun LibraryBrowser(theme: Theme,
                     // the shell's first-entry target, so that steer cannot take the restored focus (327).
                     val primaryCard = index == 0 && !searchFirst && !focusRestored && anchorSettled
                     val cardSelection = if(selecting)selection?.token ?: renderedAuthority else null
-                    val cardTicked = if (selecting && game.gameId in selection?.knownIds.orEmpty()) game.gameId in selection?.visible.orEmpty() else null
+                    val cardTicked = if (selecting &&
+                        game.gameId in selection?.knownIds.orEmpty()) game.gameId in selection?.visible.orEmpty()
+                    else null
                     // A dialog or game view takes over the page: a pending platform opening ends first (254 R1), and so
                     // does any pending focus return. Nothing opens underneath an open Play with sheet (260 C2). The
                     // options open as one exact opening under the authority this card was rendered with, only while
@@ -2317,7 +2468,7 @@ internal fun LibraryBrowser(theme: Theme,
                     }
                     // The list keeps its own card; the grid and the carousel draw covers (IMP-32.05).
                     val isViewingThis = gameKey == viewing
-                    if (layout == com.goldenageretro.theme.LibraryView.LIST) ShelfCard(theme, game, art, coverStyle,
+                    if (layout == LibraryView.LIST) ShelfCard(theme, game, art, coverStyle,
                         index.toLong() + 1L, Modifier.height(cardHeight).then(focusChain), primary = primaryCard,
                         footerHeights = cardFooterHeights, selectionOccurrence = cardSelection,
                         ticked = cardTicked, active = isViewingThis, onOptions = cardOptions, onOpen = cardOpen,
@@ -2330,18 +2481,23 @@ internal fun LibraryBrowser(theme: Theme,
                 }
             when {
                 // A microphone or network question takes the cards' place, so its answers are in view (INV-175).
-                talk.asking() -> Column(Modifier.fillMaxSize().background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-                    .padding(theme.metric(MetricRole.GAP).dp), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                talk.asking() -> Column(Modifier.fillMaxSize().background(theme.glass(),
+                    RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
+                    .padding(theme.metric(MetricRole.GAP).dp),
+                        verticalArrangement = Arrangement.spacedBy(theme.tight())) {
                     TalkQuestion(theme, talk, voice.controller, voice.allow)
                 }
-                // Pages, settings or help only (baseline 248): their own lazy list, at most 48 rows; no game is searched.
-                localOnly && localShown -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                // Pages, settings or help only (baseline 248): their own lazy list, at most 48 rows; no game is
+                // searched.
+                localOnly && localShown -> LazyColumn(Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(gap)) {
                     localItems(theme, section)
                 }
                 localOnly && local.lookup == null -> Placeholder(stringResource(R.string.browser_searching))
                 localOnly -> Placeholder(stringResource(R.string.browser_no_matches, words.trim()))
                 // All (baseline 248): the places found head the same grid as full-width rows, the games follow, still
-                // counted, numbered and selected on their own; a game search still on its way or unreadable says so there.
+                // counted, numbered and selected on their own; a game search still on its way or unreadable says so
+                // there.
                 previewPicture != null -> ProofRefreshPicture(theme, previewPicture)
                  query != null && localShown -> LazyVerticalGrid(GridCells.Fixed(if (narrow) 1 else 2),
                     Modifier.testTag(BROWSER_GRID), state = grid, horizontalArrangement = Arrangement.spacedBy(gap),
@@ -2356,16 +2512,20 @@ internal fun LibraryBrowser(theme: Theme,
                             if (query is LibraryQuery.Unavailable) ColorRole.ACCENT else ColorRole.MUTED)
                     } else gameCards(cards)
                 }
-                // Never a blank area while something is on its way (found on the Flip 2 2026-09-28: 2,543 games took over ten
+                // Never a blank area while something is on its way (found on the Flip 2 2026-09-28: 2,543 games took
+                // over ten
                 // seconds to appear with nothing on screen).
                 query is LibraryQuery.Loading -> Placeholder(stringResource(R.string.browser_searching))
-                query is LibraryQuery.Unavailable -> Placeholder(stringResource(R.string.browser_unavailable), ColorRole.ACCENT)
+                query is LibraryQuery.Unavailable -> Placeholder(stringResource(R.string.browser_unavailable),
+                    ColorRole.ACCENT)
                 query is LibraryQuery.NoLibrary -> Placeholder(stringResource(emptyLibraryCopy))
                 query != null && cards.isEmpty() -> Placeholder(checkNotNull(gameStatus))
-                query == null && gridFailed -> Placeholder(stringResource(R.string.browser_unavailable), ColorRole.ACCENT)
+                query == null && gridFailed -> Placeholder(stringResource(R.string.browser_unavailable),
+                    ColorRole.ACCENT)
                 query == null && shownGames.isEmpty() && (gridLoading || countsLoading) ->
                     Placeholder(stringResource(R.string.browser_loading))
-                // Every game hidden is not "no games": it says so and opens Hidden (found 2026-09-28 after Hide platform on the only
+                // Every game hidden is not "no games": it says so and opens Hidden (found 2026-09-28 after Hide
+                // platform on the only
                 // platform: the page asked the user to add game folders).
                 // Its action is at the head of the footer (baseline 179), so the cards keep their reserve.
                 offer() == Offer.OPEN_HIDDEN -> Placeholder(stringResource(R.string.browser_all_hidden), ColorRole.TEXT)
@@ -2374,15 +2534,17 @@ internal fun LibraryBrowser(theme: Theme,
                     favoritesOnly -> R.string.browser_no_favorites
                     hiddenOnly -> R.string.browser_no_hidden
                     else -> R.string.browser_none_here }))
-                // The view the look keeps for this platform (IMP-32.05): the same grid state in each, so the place, focus
+                // The view the look keeps for this platform (IMP-32.05): the same grid state in each, so the place,
+                // focus
                 // returns and picking carry over when the view changes.
-                layout == com.goldenageretro.theme.LibraryView.CAROUSEL -> LazyHorizontalGrid(GridCells.Fixed(1),
+                layout == LibraryView.CAROUSEL -> LazyHorizontalGrid(GridCells.Fixed(1),
                     Modifier.testTag(BROWSER_GRID).align(Alignment.Center).fillMaxWidth()
                         .height(carouselHeight(maxWidth, maxHeight)).padding(vertical = gap), state = grid,
-                    horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap)) {
                     gameCards(cards)
                 }
-                layout == com.goldenageretro.theme.LibraryView.GRID -> LazyVerticalGrid(GridCells.Adaptive(GRID_CELL_MIN),
+                layout == LibraryView.GRID -> LazyVerticalGrid(GridCells.Adaptive(GRID_CELL_MIN),
                     Modifier.testTag(BROWSER_GRID), state = grid, horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalArrangement = Arrangement.spacedBy(gap)) {
                     gameCards(cards)
@@ -2401,9 +2563,13 @@ internal fun LibraryBrowser(theme: Theme,
                 }
             }
         }
-        viewing?.let { id -> (if (query != null) matched.orEmpty() else shownGames).firstOrNull { it.gameId.toString() == id } }?.let { game ->
-            // The details' Play with entry carries the exact rendered game and authority (260 C3): one callback object per
-            // game and authority, so GameView can hold an armed X to that exact entry; it focuses its Play with action again
+        viewing?.let { id ->
+            (if (query != null) matched.orEmpty() else shownGames)
+                .firstOrNull { it.gameId.toString() == id } }?.let { game ->
+            // The details' Play with entry carries the exact rendered game and authority (260 C3): one callback
+            // object per
+            // game and authority, so GameView can hold an armed X to that exact entry; it focuses its Play with
+            // action again
             // only for a fresh return request.
             val entryAuthority = renderedAuthority
             val entry = remember(game, entryAuthority) {
@@ -2422,12 +2588,15 @@ internal fun LibraryBrowser(theme: Theme,
                 onClose = {
                     if (playWith == null) { detailsReturn = null; viewing = null; gameLaunchNotice = null }
                 },
-                onPlayWith = entry, playWithOpen = playWith != null, playWithOwner = entryAuthority, playWithReturn = detailsReturn,
+                onPlayWith = entry, playWithOpen = playWith != null, playWithOwner = entryAuthority,
+                    playWithReturn = detailsReturn,
                 onLaunch = { window -> play(game, entryAuthority, PlayWithOrigin.DETAILS, window) },
-                launchStatus = launchNotice?.text, installHelp = launchNotice?.help, copyAndPlay = launchNotice?.copyAndPlay == true)
+                launchStatus = launchNotice?.text, installHelp = launchNotice?.help,
+                    copyAndPlay = launchNotice?.copyAndPlay == true)
         }
         options?.let { opening ->
-            // Play with and Hide from exactly this opening (260 C4): its own game and the authority its card was rendered
+            // Play with and Hide from exactly this opening (260 C4): its own game and the authority its card was
+            // rendered
             // under; each acts only for this opening while its window is in front.
             val game = opening.game
             val entry = remember(opening) {
@@ -2475,7 +2644,8 @@ internal fun LibraryBrowser(theme: Theme,
                             }, onCoreAccess = { token, request -> requestCoreAccess(sheet, token, request) })
                     }
                     val state = (sheet.state as? LibraryPlayWithState.Provider)?.value ?:
-                        mixed?.let { ProviderPlayWithState.Ready(it, hideLocal = true) } ?: ProviderPlayWithState.Loading
+                        mixed?.let { ProviderPlayWithState.Ready(it,
+                            hideLocal = true) } ?: ProviderPlayWithState.Loading
                     ProviderPlayWithBody(theme, state, rendered,
                         onPick = { token, option -> providerPick(sheet, token, option) },
                         onAsk = { token -> providerAsk(sheet, token) },
@@ -2490,80 +2660,40 @@ internal fun LibraryBrowser(theme: Theme,
         }
     }
     @Composable fun SelectionBar() {
-        // As many as Select all would tick, from the same current outcome; unknown offers no Select all (baseline 245),
-        // and a pages, settings or help search offers none (baseline 248).
         val all = when {
             localOnly -> null
             query != null -> matched?.size?.toLong()
             else -> viewCount()?.takeIf { exclusions != null }
         }
-        // It wraps where a phone cannot hold it on one line, so Done is always in reach (found on the 392 dp emulator).
-        // Match intrinsic row packing to placement before the footer receives its viewport (INV-568; baseline 689).
-        WrapRow(gap = 8.dp, lineGap = 4.dp, modifier = Modifier.fillMaxWidth()
-            .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.95f), RoundedCornerShape(10.dp))
-            .border(1.dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(10.dp))
-            .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)) {
-            val owner=selection
-            val amount=owner?.snapshot?.selectedCount
-            val selected=(amount?:0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val token=owner?.token ?: renderedAuthority
-            fun owned(at:Any, act:()->Unit) {
-                if(owner!=null && at===owner.token && liveSelection(owner,renderedAuthority))act()
-            }
-            Copy(if(amount==null)stringResource(R.string.selection266_loading) else
-                pluralStringResource(R.plurals.batch_selected, selected, numbers.format(amount)), theme, color = ColorRole.ACCENT,
-                weight = 700, maxLines = 1)
-            if(owner?.busy==true) {
-                Copy(stringResource(R.string.selection266_copying,numbers.format(owner.copied)),theme,MetricRole.CAPTION,ColorRole.MUTED)
-                OwnedAction(stringResource(R.string.selection266_stop),theme,token,compact=true) { at -> owned(at) { owner.stop() } }
-            } else if(owner?.uncertain==true) {
-                OwnedAction(stringResource(R.string.play_with_retry),theme,token,compact=true) { at ->
-                    owned(at) { owner.resolve { liveSelection(owner,renderedAuthority) } }
-                }
-            } else if(owner!=null && amount!=null) {
-                if(all!=null && all>0)OwnedAction(stringResource(R.string.batch_select_all,numbers.format(all)),theme,token,compact=true) { at ->
-                    owned(at) { captureSelection(LibraryCaptureMode.AllMatches,true) }
-                }
-                if(amount>0) {
-                    if(LibraryFavoriteWork.active==null && !LibraryFavoriteWork.pending)
-                        OwnedAction(stringResource(R.string.favorite266_add_selected),theme,token,compact=true) { at ->
-                            owned(at) { captureSelection(LibraryCaptureMode.Selected,false,favorite=true) }
-                        }
-                    OwnedAction(stringResource(R.string.freeart_selected),theme,token,primary=true,compact=true) { at ->
-                        owned(at) { captureSelection(LibraryCaptureMode.Selected,false,freeArt=true) }
-                    }
-                    if (screenScraperReady) {
-                        OwnedAction(stringResource(R.string.batch_scrape_titles),theme,token,compact=true) { at ->
-                            owned(at) { captureSelection(LibraryCaptureMode.Selected,false) }
-                        }
-                    }
-                    OwnedAction(stringResource(R.string.selection266_clear),theme,token,compact=true) { at ->
-                        owned(at) { owner.edit(LibrarySelectionAction.Clear,live={liveSelection(owner,renderedAuthority)}) }
-                    }
-                }
-                if(all!=null && all>0 && LibraryFavoriteWork.active==null && !LibraryFavoriteWork.pending)
-                    OwnedAction(stringResource(R.string.favorite266_add_all,numbers.format(all)),theme,token,compact=true) { at ->
-                        owned(at) { captureSelection(LibraryCaptureMode.AllMatches,false,favorite=true) }
-                    }
-            }
-            OwnedAction(stringResource(R.string.favorite266_jobs),theme,renderedAuthority,compact=true) { at ->
-                if(at===renderedAuthority && started && hostView.hasWindowFocus() &&
-                    renderedAuthority.matches(liveAuthority()) && favoriteOpening==null && captureOpening==null) {
-                    owner?.let { LibraryFavoriteWork.abandon(it) }
-                    favoriteOpening = FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId)
-                }
-            }
-            if(owner != null && !owner.busy && !owner.uncertain)
-                OwnedAction(stringResource(R.string.capture276_history),theme,token,compact=true) { at ->
-                    owned(at) { captureOpening = CaptureHistoryOpening(Any(), owner, renderedAuthority) }
-                }
-            OwnedAction(stringResource(R.string.batch_done), theme, token, compact = true) { at ->
-                if(at===token && currentSelection===owner && selecting && started && hostView.hasWindowFocus() &&
-                    renderedAuthority.matches(liveAuthority()))endSelecting()
-            }
-            owner?.note?.let { Copy(stringResource(it),theme,MetricRole.CAPTION,ColorRole.MUTED,maxLines=2) }
-            if (!narrow) Copy(stringResource(R.string.batch_select_keys), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
-        }
+        LibrarySelectionBar(
+            theme = theme,
+            owner = selection,
+            renderedAuthority = renderedAuthority,
+            allCount = all,
+            numbers = numbers,
+            narrow = narrow,
+            screenScraperReady = screenScraperReady,
+            liveSelection = ::liveSelection,
+            canOpenFavoriteJobs = { at ->
+                at === renderedAuthority && started && hostView.hasWindowFocus() &&
+                    renderedAuthority.matches(liveAuthority()) && favoriteOpening == null && captureOpening == null
+            },
+            canEndSelecting = { at ->
+                val owner = selection
+                val token = owner?.token ?: renderedAuthority
+                at === token && currentSelection === owner && selecting && started &&
+                    hostView.hasWindowFocus() && renderedAuthority.matches(liveAuthority())
+            },
+            onCapture = ::captureSelection,
+            onOpenFavoriteJobs = {
+                selection?.let { LibraryFavoriteWork.abandon(it) }
+                favoriteOpening = FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId)
+            },
+            onOpenCaptureHistory = { owner ->
+                captureOpening = CaptureHistoryOpening(Any(), owner, renderedAuthority)
+            },
+            onEndSelecting = ::endSelecting,
+        )
     }
     // The offered action's and the platform button's measured heights (baseline 179): each is one indivisible target.
     var offered by remember { mutableIntStateOf(0) }
@@ -2580,12 +2710,13 @@ internal fun LibraryBrowser(theme: Theme,
             Copy(com.goldenageretro.launcher.scrape.freeArtProgressLine(progress, numbers), theme, MetricRole.CAPTION)
             if (progress.running) {
                 Action(stringResource(R.string.batch_stop), theme, compact = true,
-                    action = com.goldenageretro.launcher.art.FreeArtBatch::stop)
+                    action = FreeArtBatch::stop)
             }
         }
         // A narrow page keeps only its count. Wide pages put it beneath the platform list.
         if (narrow) ResultCount()
     }
+    val keyboardShown = rememberKeyboardShown()
     @Composable fun Footer() = Column(verticalArrangement = Arrangement.spacedBy(STACK_GAP)) {
         when (offer()) {
             Offer.ADD_FOLDERS -> Box(Modifier.onSizeChanged { offered = it.height }) {
@@ -2609,6 +2740,9 @@ internal fun LibraryBrowser(theme: Theme,
             null -> Unit
         }
         FooterLine()
+        if (!narrow && offer() == null && !selecting && !keyboardShown) {
+            GamepadHintBar(theme, stringResource(R.string.hint_library_bar))
+        }
     }
     // The top chrome and the footer keep their natural heights while they fit; on a page too short for them they become
     // separate scrolling viewports, and the cards always keep at least a touch target's height (baseline 176 C2).
@@ -2628,7 +2762,8 @@ internal fun LibraryBrowser(theme: Theme,
                 // Within a game query the letters sort the whole match list Title A–Z and jump to a group, keeping the
                 // words (baseline 255). For a game query the match initials are the authority: a known-empty group is
                 // dimmed AND disabled, so it cannot be picked (255 C2); while the order is still unknown nothing is
-                // dimmed or disabled, so loading/unavailable is never shown as all-empty. With no query the letters stay
+                // dimmed or disabled, so loading/unavailable is never shown as all-empty. With no query the letters
+                // stay
                 // the existing indexed browse seek, clearing stray words, and every key stays pickable as before.
                 val activeKey = if (query != null) matchGroup else letter
                 val known = if (query != null) orderedMatches?.initials else lettersWithGames
@@ -2659,7 +2794,8 @@ internal fun LibraryBrowser(theme: Theme,
             // The narrow button names the same exact view and counts exactly it; unknown shows no number.
             if (narrow) Box(Modifier.onSizeChanged { platformTall = it.height }) {
                 val count = viewCount()
-                PlatformButton(theme, platformViewName(view) to count?.let { pluralStringResource(R.plurals.browser_platform_games,
+                PlatformButton(theme,
+                    platformViewName(view) to count?.let { pluralStringResource(R.plurals.browser_platform_games,
                     it.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), numbers.format(it)) }) {
                     if (!picking) {
                         platformOwner.abandonOpening(); jumpOwner.pause(); pickerEpoch = Any(); picking = true
@@ -2673,8 +2809,12 @@ internal fun LibraryBrowser(theme: Theme,
     val reportFloor = LocalPageFloor.current
     val density = LocalDensity.current
     val topUnit = if (narrow) maxOf(reserve, with(density) { platformTall.toDp() }) else reserve
-    val footerNeeded = narrow || offer() != null || selecting || (run != null && !showProgress)
-    val footerUnit = if (!footerNeeded) 0.dp else if (offer() != null) maxOf(reserve, with(density) { offered.toDp() }) else reserve
+    val fullBleedOnboarding = offer() == Offer.ADD_FOLDERS && !publishedEmptyLibrary &&
+        onOpenEmulators != null && words.isBlank() && !lettersMode && !selecting && !picking
+    val footerNeeded = !fullBleedOnboarding && (narrow || offer() != null || selecting ||
+        (run != null && !showProgress) || (!narrow && !keyboardShown))
+    val footerUnit = if (!footerNeeded) 0.dp else if (offer() != null) maxOf(reserve,
+        with(density) { offered.toDp() }) else reserve
     // A real footer and one real sidebar row must fit, not only the unscaled ACTION metric (1206).
     // Round each actual inset/gap before adding, as their padding/spacing modifiers do.
     val bodyReserve = with(density) {
@@ -2686,8 +2826,6 @@ internal fun LibraryBrowser(theme: Theme,
     }
     val floor = topUnit + bodyReserve + footerUnit + chromeGap * (if (footerNeeded) 2 else 1)
     SideEffect { reportFloor(floor) }
-    // Read from the window's own insets (INV-557): Compose's isImeVisible stayed false on the Odin and the Thor.
-    val keyboardShown = rememberKeyboardShown()
     @Composable fun Body() {
         if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) { Cards() }
         else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -2696,82 +2834,74 @@ internal fun LibraryBrowser(theme: Theme,
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) { Cards() }
         }
     }
-    // Publish live read-only snapshot + existing callbacks to the Thor Lower Command Deck (Library400).
-    if (deckBus != null) {
-        val deckPlatforms = platformsRead.last?.second.orEmpty().map { entry ->
-            val filter = LibraryPlatformFilter(entry.platformId)
-            val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, filter, choiceView.collection)
-            ThorDeckPlatform(
-                id = entry.platformId,
-                name = platformViewName(rowView),
-                count = entry.games.takeIf { platforms != null },
-                selected = choiceView == rowView,
-            )
-        }
-        val activeCards = if (query != null) matched.orEmpty() else shownGames
-        val highlighted = activeCards.firstOrNull { it.gameId.toString() == focusedGameKey }
-            ?: activeCards.firstOrNull()
-        val deckHighlight = highlighted?.let { g ->
-            val clean = GameTitles.release(g.title ?: "", null)
-            ThorDeckHighlight(
-                title = clean.title,
-                system = libraryGameSourceLabel(resources, g),
-                subtitle = clean.qualifiers,
-                favorite = g.favorite == true,
-                onOpen = {
-                    if (playWith == null && !selecting) {
-                        platformOwner.abandonOpening(); jumpOwner.pause(); cardReturn = null; detailsReturn = null
-                        viewing = g.gameId.toString()
-                    }
-                },
-                onPlay = { play(g, renderedAuthority, PlayWithOrigin.OPTIONS, hostView) },
-            )
-        }
-        val deckViewName = platformViewName(view)
-        val deckTotal = if (query != null) matched?.size?.toLong() else viewCount()
-        SideEffect {
-            deckBus.library = ThorLibraryDeckState(
-                viewName = deckViewName,
-                searchWords = words,
-                shownCount = activeCards.size,
-                totalCount = deckTotal,
-                favoritesCount = favorites,
-                lettersMode = lettersMode,
-                platforms = deckPlatforms,
-                highlight = deckHighlight,
-                onSelectAll = { pick(null) },
-                onSelectFavorites = {
-                    pick(PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection))
-                },
-                onSelectPlatform = { pid ->
-                    val filter = LibraryPlatformFilter(pid)
-                    pick(PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, filter, choiceView.collection))
-                },
-                onClearSearch = { setWords(""); letter = null },
-                onToggleLetters = {
-                    if (lettersMode) {
-                        jumpOwner.pause(); matchSort.hideLetters(); letter = null
-                    } else {
-                        platformOwner.abandonOpening(); preparePool(); if (query == null) setWords("")
-                        matchSort.showLetters()
-                    }
-                },
-                onOpenRandom = onRandomGame,
-                onOpenCollections = onCollections,
-                onOpenDiscover = onDiscover,
-                onOpenAndroidGames = onAndroidGames,
-                onOpenShortcuts = onShortcuts,
-            )
-        }
-    }
+    PublishLibraryDeckState(
+        deckBus = deckBus,
+        resources = resources,
+        platformsList = platformsRead.last?.second.orEmpty(),
+        platformsKnown = platforms != null,
+        choiceView = choiceView,
+        activeCards = if (query != null) matched.orEmpty() else shownGames,
+        focusedGameKey = focusedGameKey,
+        deckViewName = platformViewName(view),
+        deckTotal = if (query != null) matched?.size?.toLong() else viewCount(),
+        words = words,
+        favoritesCount = favorites,
+        lettersMode = lettersMode,
+        platformViewName = { platformViewName(it) },
+        onOpenGame = { g ->
+            if (playWith == null && !selecting) {
+                platformOwner.abandonOpening(); jumpOwner.pause(); cardReturn = null; detailsReturn = null
+                viewing = g.gameId.toString()
+            }
+        },
+        onPlayGame = { g -> play(g, renderedAuthority, PlayWithOrigin.OPTIONS, hostView) },
+        onSelectAll = { pick(null) },
+        onSelectFavorites = {
+            pick(PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection))
+        },
+        onSelectPlatform = { pid ->
+            pick(PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(pid),
+                choiceView.collection))
+        },
+        onClearSearch = { setWords(""); letter = null },
+        onToggleLetters = {
+            if (lettersMode) {
+                jumpOwner.pause(); matchSort.hideLetters(); letter = null
+            } else {
+                platformOwner.abandonOpening(); preparePool(); if (query == null) setWords("")
+                matchSort.showLetters()
+            }
+        },
+        onOpenRandom = onRandomGame,
+        onOpenCollections = onCollections,
+        onOpenDiscover = onDiscover,
+        onOpenAndroidGames = onAndroidGames,
+        onOpenShortcuts = onShortcuts,
+    )
     // Every key, pointer and focus entry on the page is explicit input a pending card focus return must not override
-    // (260 C3); counted first, never consumed. A saved anchor's restore counts key and pointer input alone, and the page's
+    // (260 C3); counted first, never consumed. A saved anchor's restore counts key and pointer input alone, and the
+    // page's
     // own focus is observed for that anchor (327).
     // While a saved anchor's restore is pending, or its card still holds the focus it restored, the page offers the
     // shell's first-entry steer no target: its own primary controls attach to an inert requester nothing ever requests.
     // On recreation the restored focus is the first to enter the shell, so that steer would otherwise move it one frame
     // later; on Settings/Back the shell already held focus and never steered (327).
-    androidx.compose.runtime.CompositionLocalProvider(
+    if (fullBleedOnboarding) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                LibraryEmptyOnboarding(
+                    theme = theme,
+                    onOpenFolders = onOpenFolders,
+                    onOpenEmulators = onOpenEmulators,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
+            GamepadHintBar(theme, stringResource(R.string.hint_onboarding_bar))
+        }
+    } else androidx.compose.runtime.CompositionLocalProvider(
         LocalPrimary provides (if (!anchorSettled || anchorFocusKey != null) anchorPrimary else LocalPrimary.current)) {
     ChromeViewports(Modifier.fillMaxSize().countsInput(pageInput)
         .onPreviewKeyEvent {
@@ -2797,8 +2927,10 @@ internal fun LibraryBrowser(theme: Theme,
             if (playWith != null) return@onPreviewKeyEvent true
             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
                 // A new capture ends a pending platform opening before it starts (254 R1).
-                // Before this capture path starts (255 C3): abandon a platform opening and retire a pending jump, so the
-                // sort never scrolls behind a capture; the owner also compares the capture revision across its own work.
+                // Before this capture path starts (255 C3): abandon a platform opening and retire a pending jump, so
+                // the
+                // sort never scrolls behind a capture; the owner also compares the capture revision across its own
+                // work.
                 platformOwner.abandonOpening(); jumpOwner.pause(); preparePool(); voice.down()
             }
             if (event.type == KeyEventType.KeyUp) voice.controller.release()
@@ -2828,187 +2960,76 @@ internal fun LibraryBrowser(theme: Theme,
         }
     }
     platformMenu?.let { id ->
-        val name = if (id == ALL_MENU) stringResource(R.string.browser_all_platforms) else SearchLibrary.systemName(id)
-        // Read only with the current removed and unticked folders known, so Scrape and Hide platform never reach a game
-        // taken out of the library (baseline 245); until then, or when it cannot be read, the menu has no games. The games
-        // are kept with the occurrence they were read for (245 C1) and used only while it is this menu's current one and
-        // the live platform menu, reload and exclusions still match it, checked again at the moment of each action.
-        val menuView = remember(id, reload, exclusions, choiceView, collectionFence?.proof) {
-            MenuView(id, reload, exclusions, choiceView, collectionFence?.proof)
-        }
-        val menuRead by produceState<Pair<MenuView, List<LibraryGamePreview>?>?>(null, menuView) {
-            val asked = menuView
-            val ids = asked.exclusions ?: return@produceState
-            value = asked to resultOrNull { readView(context, asked, ids) }
-        }
-        fun menuTarget(): List<LibraryGamePreview>? = menuRead?.takeIf { (view, _) ->
-            view === menuView && platformMenu == view.id && reload == view.reload &&
-                excluded.readyFor(reload) === view.exclusions && liveChoice() == view.choice &&
-                (view.choice.collection == null || collectionFence?.admits(view.proof) == true)
-        }?.second
-        val reopening = menuTarget()
-        LaunchedEffect(reopening, batch.offeredFor, screenScraperReady) {
-            if (screenScraperReady && batch.reopens(id) && reopening != null) {
-                batch.offer(BatchScrapeOffer(name, reopening, counted = true), id); platformMenu = null
-            }
-        }
-        // The view kept in the look for this platform, or the default on All platforms (IMP-32.05).
-        val viewPlatform = if (id == ALL_MENU) null else id
-        // Where this platform sits in the person's own order, and whether it is off the list (INV-826).
-        val arrangedNow = PlatformArrangement.arrange(platformsRead.last?.second.orEmpty().filter { it.platformId != null },
-            { it.platformId }, arrangement)
-        val shownKeys = arrangedNow.shown.mapNotNull { it.platformId }
-        com.goldenageretro.launcher.scrape.PlatformMenu(theme, name, menuTarget(),
-            arrange = viewPlatform?.let { platform ->
-                com.goldenageretro.launcher.scrape.PlatformArrange(hidden = platform in arrangement.hidden,
-                    first = shownKeys.firstOrNull() == platform, last = shownKeys.lastOrNull() == platform) { change ->
-                    platformMenu = null
-                    val kept = when (change) {
-                        null -> PlatformArrangement.setHidden(context, platform, platform !in arrangement.hidden)
-                        else -> PlatformArrangement.move(context, shownKeys, platform, change)
-                    }
-                    if (!kept) message = resources.getString(R.string.arrange_not_saved)
-                }
-            },
-            view = theme.view(viewPlatform), ownsView = viewPlatform?.let(theme::ownsView) ?: false,
-            allPlatforms = viewPlatform == null,
-            onView = { chosen ->
-                platformMenu = null
-                val kept = com.goldenageretro.launcher.appearance.Appearance.set(
-                    com.goldenageretro.theme.ThemeResolver.viewKey(viewPlatform), chosen?.key)
-                if (!kept) message = resources.getString(R.string.views1075_not_saved)
-            },
-            hasIntro = viewPlatform?.let { PlatformIntros.video(context, it) } != null,
-            customSystem = viewPlatform,
-            onIntro = viewPlatform?.let { platform -> { uri: android.net.Uri? ->
-                platformMenu = null
-                if (!PlatformIntros.set(context.applicationContext, platform, uri)) {
-                    message = resources.getString(R.string.intro1085_not_saved)
-                }
-            } },
-            hasOverlay = viewPlatform?.let(theme::overlay) != null,
-            onOverlay = viewPlatform?.let { platform -> { uri: android.net.Uri? ->
-                platformMenu = null
-                scope.launch {
-                    val refusal = withContext(Dispatchers.IO) { PlatformOverlays.set(context.applicationContext, platform, uri) }
-                    message = refusal?.let { resources.getString(overlayRefusal(it)) }
-                }
-            } },
-            onScrape = {
-                menuTarget()?.let { batch.offer(BatchScrapeOffer(name, it, counted = true), id) }
-                platformMenu = null
-            },
-            onHide = if (id == ALL_MENU) null else ({
-                val hide = menuTarget()
-                platformMenu = null
-                val starting = changes.checkpoint.stamp
-                if (hide != null) scope.launch {
-                    // Hide platform: every game on it is hidden through the store's own revision-checked write, as Hide does
-                    // for one; no file is touched. A big platform takes a while, so the line says how far it is.
-                    val results = hide.mapIndexed { index, game ->
-                        if (index % HIDE_REPORT == 0) message = resources.getString(R.string.batch_hiding, name, numbers.format(index), numbers.format(hide.size))
-                        resultOrNull { withContext(Dispatchers.IO) { shelf.hideStamped(game, true) } } ?: ShelfChange(ShelfWrite.NotSaved)
-                    }
-                    message = if (results.all { it.write == ShelfWrite.Saved }) null else resources.getString(R.string.batch_hide_not_saved)
-                    reload++
-                    // Any game hidden is a library change of the page's own (baseline 250).
-                    results.lastOrNull { it.write == ShelfWrite.Saved && (it.before == null || it.after == null ||
-                        it.before?.gameState != it.after?.gameState) }?.let { ownChange(it, starting) }
-                }
-            }),
-            onDismiss = { platformMenu = null }, screenScraperReady = screenScraperReady,
-            onRescan = {
-                platformMenu = null
-                val beforeAccepted = ScanSession.accepted.get()
-                val beforeSeq = ScanSession.finished.value?.sequence ?: 0L
-                val isAll = viewPlatform == null
-                val startedText = if (isAll) resources.getString(R.string.batch_rescan_all_started)
-                    else resources.getString(R.string.batch_rescan_started, name)
-                if (viewPlatform != null) ScanSession.startPlatform(context, viewPlatform)
-                else ScanSession.start(context, fresh = false)
-                if (ScanSession.accepted.get() > beforeAccepted) {
-                    message = startedText
-                    rescanWatch = RescanWatch(name, isAll, beforeSeq, startedText)
-                } else {
-                    showTransientMessage(resources.getString(R.string.batch_rescan_running))
-                }
-            })
+        LibraryPlatformMenuModal(
+            theme = theme,
+            context = context,
+            resources = resources,
+            scope = scope,
+            numbers = numbers,
+            id = id,
+            reload = reload,
+            exclusions = exclusions,
+            excluded = excluded,
+            choiceView = choiceView,
+            liveChoice = ::liveChoice,
+            collectionFence = collectionFence,
+            platformsList = platformsRead.last?.second.orEmpty(),
+            arrangement = arrangement,
+            batch = batch,
+            screenScraperReady = screenScraperReady,
+            shelf = shelf,
+            changes = changes,
+            onOwnChange = ::ownChange,
+            onMessage = { message = it },
+            onTransientMessage = ::showTransientMessage,
+            onReload = { reload++ },
+            onRescanStarted = { rescanWatch = it },
+            onDismiss = { platformMenu = null },
+        )
     }
-    batchOffer?.takeIf { screenScraperReady }?.let { (label, offered, count) ->
-        ScrapeChooser(theme, if (count) label + " · " + pluralStringResource(R.plurals.batch_games, offered.size,
-            numbers.format(offered.size)) else label, SCRAPE_ORDER, emptyMap(), hasDetails = true, file = null,
-            onGet = { choice ->
-                batch.closeOffer()
-                if (BatchScrape.start(context, label, offered, choice)) {
-                    batch.started(); endSelecting()
-                }
-                else message = resources.getString(R.string.batch_busy)
-            }, onCancel = { batch.closeOffer() })
-    }
-    capturedOffer?.takeIf { it.freeArt || screenScraperReady }?.let { offered ->
-        val (owner, sealed, offeredAuthority, freeArt) = offered
-        val count = Math.toIntExact(sealed.expectedCount)
-        val label = resources.getQuantityString(R.plurals.batch_picked_games, count, numbers.format(count))
-        val close = { batch.closeCaptured(offered) }
-        val allowed = {
-            capturedOffer === offered && currentSelection === owner && selecting && started && liveStarted(lifecycle) &&
-                offeredAuthority.matches(liveAuthority()) && playWith == null && options == null && viewing == null &&
-                captureOpening == null
-        }
-        if (freeArt) androidx.compose.ui.window.Dialog(onDismissRequest = close,
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            com.goldenageretro.launcher.scrape.MenuCard(theme, close) {
-                Copy(label, theme, weight = 700)
-                Copy(stringResource(R.string.freeart_batch_line), theme, MetricRole.CAPTION)
-                Action(stringResource(R.string.freeart_selected), theme, primary = true) {
-                    if (allowed()) {
-                        batch.dropCaptured()
-                        val input = com.goldenageretro.launcher.scrape.CapturedScrapeInput(owner.captures, sealed)
-                        if (com.goldenageretro.launcher.art.FreeArtBatch.start(context, input, selectedFreeArtLabel)) {
-                            endSelecting()
-                        } else message = resources.getString(R.string.batch_busy)
-                    }
-                }
-            }
-        } else ScrapeChooser(theme, label, SCRAPE_ORDER, emptyMap(), hasDetails = true, file = null,
-            inputOwner = offered, allowed = allowed, onGet = { choice ->
-                if (!allowed()) return@ScrapeChooser
-                batch.dropCaptured()
-                val input = com.goldenageretro.launcher.scrape.CapturedScrapeInput(owner.captures, sealed)
-                if (BatchScrape.start(context, label, input, choice)) {
-                    batch.started()
-                    endSelecting()
-                } else message = resources.getString(R.string.batch_busy)
-            }, onCancel = close)
-    }
+    LibraryBatchModalsHost(
+        theme = theme,
+        context = context,
+        resources = resources,
+        numbers = numbers,
+        batch = batch,
+        batchOffer = batchOffer,
+        capturedOffer = capturedOffer,
+        screenScraperReady = screenScraperReady,
+        selectedFreeArtLabel = selectedFreeArtLabel,
+        run = run,
+        showProgress = showProgress,
+        allowCaptured = { offered ->
+            capturedOffer === offered && currentSelection === offered.owner && selecting && started &&
+                liveStarted(lifecycle) && offered.authority.matches(liveAuthority()) && playWith == null &&
+                options == null && viewing == null && captureOpening == null
+        },
+        onEndSelecting = ::endSelecting,
+        onMessage = { message = it },
+    )
     favoriteOpening?.let { opening ->
         FavoriteJobsPanel(theme, shelf, opening.token, opening.job,
-            allowed={ favoriteOpening===opening && liveStarted(lifecycle) && playWith==null && options==null &&
-                viewing==null && capturedOffer==null && captureOpening==null },onClose={
-                if(favoriteOpening===opening) { favoriteOpening=null; selectionRead++ }
-            })
+            allowed = {
+                favoriteOpening === opening && liveStarted(lifecycle) && playWith == null && options == null &&
+                    viewing == null && capturedOffer == null && captureOpening == null
+            },
+            onClose = { if (favoriteOpening === opening) { favoriteOpening = null; selectionRead++ } })
     }
     captureOpening?.let { opening ->
         CaptureHistoryPanel(theme, shelf, opening.owner.query, opening.token,
-            allowed={ captureOpening===opening && currentSelection===opening.owner && selecting &&
-                liveStarted(lifecycle) && opening.authority.matches(liveAuthority()) && favoriteOpening==null &&
-                playWith==null && options==null && viewing==null && capturedOffer==null },
-            onClose={
-                if(captureOpening===opening) { captureOpening=null; selectionRead++ }
-            })
-    }
-    val current = run
-    if (showProgress && current != null) {
-        val names = com.goldenageretro.launcher.scrape.batchChoiceNames(current)
-        com.goldenageretro.launcher.scrape.BatchProgressPanel(theme, current, names,
-            onKeepBrowsing = { batch.hideProgress() }, onStop = BatchScrape::stop,
-            onClose = { batch.hideProgress(); BatchScrape.dismiss() })
+            allowed = {
+                captureOpening === opening && currentSelection === opening.owner && selecting &&
+                    liveStarted(lifecycle) && opening.authority.matches(liveAuthority()) && favoriteOpening == null &&
+                    playWith == null && options == null && viewing == null && capturedOffer == null
+            },
+            onClose = { if (captureOpening === opening) { captureOpening = null; selectionRead++ } })
     }
     // The narrow layout's platform pull-down: the same list, Favorites pinned first, over the page.
     if (narrow && picking) androidx.compose.ui.window.Dialog(onDismissRequest = { picking = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         androidx.compose.runtime.key(pickerEpoch) {
-            PlatformPanel(Modifier.fillMaxWidth().fillMaxHeight(PICKER_HEIGHT).padding(horizontal = 12.dp), sheet = true)
+            PlatformPanel(Modifier.fillMaxWidth().fillMaxHeight(PICKER_HEIGHT).padding(horizontal = 12.dp),
+                sheet = true)
         }
     }
     }

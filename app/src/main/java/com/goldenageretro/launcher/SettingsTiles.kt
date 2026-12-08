@@ -46,6 +46,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
@@ -261,6 +263,10 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     }
     var selectorHeight by remember { mutableIntStateOf(0) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    val emulatorsFocus = remember { FocusRequester() }
+    LaunchedEffect(returnTile) {
+        if (returnTile == "emulators") runCatching { emulatorsFocus.requestFocus() }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         if (event.nativeKeyEvent.action != KeyEvent.ACTION_UP || aboutOpen) return@onPreviewKeyEvent false
         val idx = categories.indexOf(selected)
@@ -313,7 +319,8 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                         onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
                     }
                 }
-                Action(stringResource(R.string.emulators_tile), theme, compact = true) {
+                Action(stringResource(R.string.emulators_tile), theme,
+                    Modifier.focusRequester(emulatorsFocus), primary = true, compact = true) {
                     onOpened("emulators"); onSection("emulators")
                 }
                 // The list says what it is, not the group already chosen, and fits whole in two columns where it

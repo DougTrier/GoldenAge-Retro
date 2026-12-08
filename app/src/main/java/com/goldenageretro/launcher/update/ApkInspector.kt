@@ -60,8 +60,12 @@ internal object ApkInspector {
                 null
             }
             val legacyModern = legacy?.signingInfo?.apkContentsSigners?.map { sha256(it.toByteArray()) }.orEmpty()
-            if (legacyModern.isNotEmpty()) legacyModern
+            val legacyRaw = if (legacyModern.isNotEmpty()) legacyModern
             else legacy?.signatures?.map { sha256(it.toByteArray()) }.orEmpty()
+            if (legacyRaw.isNotEmpty()) legacyRaw
+            else info.applicationInfo?.sourceDir
+                ?.let { ApkSigningBlockVerifier.verifiedCertificates(File(it)).map(::sha256) }
+                .orEmpty()
         }
         if (signers.isEmpty()) return null
         return InstalledApp(context.packageName, info.longVersionCode, signers, releaseBuild = !BuildConfig.DEBUG)

@@ -941,10 +941,7 @@ internal fun GameDetailsContent(theme: Theme, game: LibraryGamePreview, art: Gam
                         // of width there; a narrower column gives it a full row above them (October 15, 2026: at 411 dp
                         // portrait the details column left Play a sliver, its name unreadable).
                         GameDetailsActions1198(theme, { Play(it) }, { Others() })
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            Copy(stringResource(R.string.view_keys), theme, MetricRole.CAPTION, ColorRole.MUTED,
-                                maxLines = 1, scale = HINT)
-                        }
+                        GamepadHintBar(theme, stringResource(R.string.view_keys))
                     }
                 }), Modifier.fillMaxSize()) { (heading, details, controls, actions), constraints ->
                     val width = constraints.maxWidth

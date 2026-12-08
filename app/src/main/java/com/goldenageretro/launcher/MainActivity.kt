@@ -1182,7 +1182,7 @@ private const val BRAND_UNIT = "brand"
 /** The phone design's header: the wordmark at 0.4 of its size and the tabs at 14 sp (the default theme's body is 18 sp), so
  * both share one row at 360 dp; at larger text they still wrap rather than clip (INV-44). */
 private const val NARROW_BRAND = 0.4f
-private const val NARROW_TAB = 14f / 18f
+internal const val NARROW_TAB = 14f / 18f
 
 /** A short landscape window (a phone held sideways): the wordmark at 0.55 of its size so it shares the tabs' row. */
 private const val SHORT_BRAND = 0.55f
@@ -1279,30 +1279,6 @@ private fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
             }
             LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         }
-    }
-}
-
-@Composable
-internal fun HeaderTab(label: String, theme: Theme, role: Page, page: Page, narrow: Boolean,
-    themeLabel: ThemeLabel, onClick: () -> Unit) {
-    val current = role == page
-    var focused by remember { mutableStateOf(false) }
-    // The tab element and the person's own words for it (baseline 1052); the original name stays the accessible one, so
-    // screen readers, voice commands and search are unchanged (INV-636).
-    val style = theme.element(ThemeElement.TAB)
-    val shown = theme.label(themeLabel) ?: label
-    val ink = if (current || focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT)
-    // Its whole target's measured height feeds the shell's header floor under its page, never its label, for as
-    // long as it is shown (baseline 179C1).
-    val unit = rememberHeaderUnit(role)
-    Column(Modifier.onSizeChanged { unit(it.height) }.onFocusChanged { focused = it.isFocused }
-        .semantics { selected = current; if (shown != label) contentDescription = label }
-        .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
-        .defaultMinSize(minHeight = style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp)
-        .then(if (style.fill != null) Modifier.background(Color(style.fill!!), elementShape(theme, style.round)) else Modifier)
-        .padding(horizontal = theme.tight() / 3), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Copy(shown, theme, ink = ink, weight = if (current) 600 else null, maxLines = 1, scale = if (narrow) NARROW_TAB else 1f)
-        Box(Modifier.padding(top = 2.dp).height(3.dp).width(if (current || focused) 32.dp else 0.dp).background(theme.ink(ColorRole.FOCUS)))
     }
 }
 
@@ -1502,83 +1478,17 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
                 ManualSettingsViewport(theme, section, { state.back() }, glassFrame = true) {
                     if (section.isEmpty()) ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection = { chosen ->
                         if (chosen in ManualSettingLinks.IN_PLACE) state.opened(chosen) else openSection(chosen)
-                    }) else ManualContextHelpHost(theme, state) { WorkspaceSection(theme, section, openHomeSettings) }
+                    }) else ManualContextHelpHost(theme, state) {
+                        WorkspaceSection(theme, section, openHomeSettings) { next ->
+                            state.opened(next)
+                        }
+                    }
                 }
             }, active = state.active, onActive = { state.active = it },
                 dualScreen = dualScreen, showSettingsPane = !dualScreen || dualSettingsOpen)
         }
     }
     }
-    }
-}
-
-/** One Settings section shown in place in the workspace's Settings pane (IMP-13.02). */
-@Composable
-private fun WorkspaceSection(theme: Theme, section: String, openHomeSettings: () -> Boolean) {
-    when (section) {
-        "scraper" -> com.goldenageretro.launcher.scrape.ScraperPage(theme)
-        "cover-style" -> CoverStylePage(theme)
-        "history" -> PlayHistoryPage(theme)
-        "graphics" -> com.goldenageretro.launcher.graphics.GraphicsPage(theme)
-        "panels" -> PanelsPage(theme)
-        "retroachievements" -> com.goldenageretro.launcher.keys.RetroAchievementsPage(theme)
-        "steam" -> com.goldenageretro.launcher.keys.SteamPage(theme)
-        "storage" -> com.goldenageretro.launcher.storage.StoragePage(theme)
-        "bios" -> com.goldenageretro.launcher.bios.BiosPage(theme)
-        "share" -> com.goldenageretro.launcher.share.SharePage(theme)
-        else -> SettingsPanel(theme, openHomeSettings, section = section)
-    }
-}
-
-/** The Manual pane, with a topic local navigation asked for, if any (baseline 248). */
-@Composable
-private fun ManualPanel(theme: Theme, reading: ManualReading, request: ManualTopicRequest?,
-    onRequestTaken: (ManualTopicRequest) -> Unit, embedded: Boolean = false,
-    onOpenTopicTitle: (String?) -> Unit = {}, onOpenTopic: (String?) -> Unit = {}) =
-    ManualSearchPane(theme, reading, request, onRequestTaken, embedded, onOpenTopicTitle, onOpenTopic)
-
-/** Glass Settings companion panel inside the Manual workspace (preserves INV-437 & ManualWideSettingsTest labels). */
-@Composable
-private fun ManualWorkspaceSettingsPanel(theme: Theme, openHomeSettings: () -> Boolean,
-    onSection: (String) -> Unit) {
-    var unavailable by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Copy(stringResource(R.string.settings), theme, MetricRole.TITLE)
-        Copy(stringResource(R.string.settings_message), theme, MetricRole.CAPTION, ColorRole.MUTED)
-        ManualGlassSettingsTile(theme, "⌂", stringResource(R.string.system_home)) {
-            unavailable = !openHomeSettings()
-        }
-        if (unavailable) Copy(stringResource(R.string.home_unavailable), theme, color = ColorRole.ACCENT)
-        ManualGlassSettingsTile(theme, "⊞", stringResource(R.string.arrange_title)) { onSection("arrange") }
-        ManualGlassSettingsTile(theme, "◎", stringResource(R.string.voice_title)) { onSection("voice") }
-        ManualGlassSettingsTile(theme, "⚙", stringResource(R.string.advanced)) { onSection("advanced") }
-        GamepadHintBar(theme, stringResource(R.string.hint_manual_bar))
-        Spacer(Modifier.height(10.dp))
-    }
-}
-
-@Composable
-private fun SettingsPanel(theme: Theme, openHomeSettings: () -> Boolean, review: NeedsReviewService? = null,
-    scans: LibraryScanController? = null, section: String = "",
-    reviewRead880: (suspend () -> NeedsReviewService.Load)? = null,
-    onLibrary880: (() -> Unit)? = null, onSection: (String) -> Unit = {}) = Panel(theme) {
-    if (section == "arrange") {
-        ScreenSetupPanel(theme)
-    } else if (section == "advanced") {
-        val context = LocalContext.current
-        val clear = remember { LibraryClear.open(context).choices() }
-        // A scan left unfinished by an ended process is adopted first (recover() only reads), so the person's clear
-        // stops it as it would a running one; otherwise "A scan is still finishing" never ends (October 14).
-        ClearDatabasePanel(theme, clear) {
-            scans?.let { if (!ScanSession.running.value) it.recover(); it.stop() }
-        }
-    } else if (section.isNotEmpty() && review != null) {
-        NeedsReviewPanel(theme, review, scans, ignoredOnly = section == "ignored",
-            readReview = reviewRead880 ?: { review.load(groupIgnored = section == "ignored") },
-            onLibrary880 = onLibrary880)
-    } else {
-        ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection)
     }
 }
 

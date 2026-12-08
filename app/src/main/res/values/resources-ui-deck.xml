@@ -210,11 +210,12 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="other">%1$d installed</item>
     </plurals>
     <string name="emulators_hub_title">Emulators &amp; Cores</string>
-    <string name="emulators_hub_intro">GoldenAge Retro automatically detects installed standalone emulators and RetroArch builds. Refresh anytime, verify BIOS files, or open App Sources to install more.</string>
-    <string name="emulators_hub_refresh">↻ Refresh emulators</string>
-    <string name="emulators_hub_sources">↓ App Sources (Obtainium)</string>
-    <string name="emulators_hub_bios">⊞ BIOS Files</string>
-    <string name="emulators_hub_none_installed">No supported emulators were detected yet. Open App Sources (Obtainium) or install emulators from the Play Store or GitHub, then tap Refresh.</string>
+    <string name="emulators_hub_tab_installed">Installed</string>
+    <string name="emulators_hub_tab_systems">By System</string>
+    <string name="emulators_hub_refresh">↻ Refresh</string>
+    <string name="emulators_hub_sources">↓ Sources</string>
+    <string name="emulators_hub_bios">⊞ BIOS</string>
+    <string name="emulators_hub_none_installed">No supported emulators were detected yet. Open Sources (Obtainium) or install emulators from the Play Store or GitHub, then tap Refresh.</string>
     <plurals name="emulators_hub_systems_count">
         <item quantity="one">%1$d system</item>
         <item quantity="other">%1$d systems</item>
@@ -225,16 +226,43 @@ SPDX-License-Identifier: Apache-2.0
     </plurals>
     <string name="emulators_hub_cores_unverified">Core folder access not granted yet</string>
     <string name="emulators_hub_standalone">Standalone emulator</string>
-    <string name="emulators_hub_open_app">▶ Open</string>
-    <string name="emulators_hub_app_info">App info</string>
+    <string name="emulators_hub_app_info">Info</string>
     <string name="emulators_hub_cannot_open">Could not open %1$s</string>
+    <string name="emulators_hub_default_auto">Auto (first installed)</string>
+    <string name="emulators_hub_default_none">No emulator installed</string>
+    <string name="emulators_hub_default_label">Default: %1$s</string>
+    <string name="emulators_hub_pick_title">Default player · %1$s</string>
+    <string name="emulators_hub_saved_default">Default for %1$s set to %2$s</string>
+    <string name="emulators_hub_save_failed">Could not save default for %1$s</string>
+    <plurals name="emulators_hub_players_available">
+        <item quantity="one">%1$d player ready</item>
+        <item quantity="other">%1$d players ready</item>
+    </plurals>
     <plurals name="emulators_hub_more_systems">
         <item quantity="one">+%1$d more</item>
         <item quantity="other">+%1$d more</item>
     </plurals>
 
+    <!-- Apps & Discover Localized Category Labels -->
+    <string name="apps_cat_all">All</string>
+    <string name="apps_cat_emulators">Emulators</string>
+    <string name="apps_cat_games">Games</string>
+    <string name="apps_cat_tools">Tools</string>
+    <string name="discover_era_all">All</string>
+    <string name="discover_era_8bit">8-Bit</string>
+    <string name="discover_era_16bit">16-Bit</string>
+    <string name="discover_era_32_64bit">32/64-Bit</string>
+    <string name="discover_era_128bit">128-Bit+</string>
+    <string name="discover_era_handhelds">Handhelds</string>
+    <string name="cover_open_badge">OPEN</string>
+
     <!-- Persistent Gamepad Hint Bars -->
     <string name="hint_settings_bar">L1/R1 Switch Category · A Open Tile · B Back</string>
     <string name="hint_manual_bar">L1 Guide · R1 Settings · D-Pad Scroll · B Back</string>
-    <string name="hint_emulators_bar">A Open Emulator · D-Pad Browse · B Back</string>
+    <string name="hint_emulators_bar">A Open Emulator · X App Info · L1/R1 View · B Back</string>
+    <string name="hint_emulators_systems_bar">A Set Default · L1/R1 View · B Back</string>
+    <string name="hint_library_bar">A Open Game · L1/R1 Jump · Hold Y Voice · D-Pad Browse</string>
+    <string name="hint_onboarding_bar">A Select Step · D-Pad Navigate</string>
+    <string name="hint_collections_bar">A Open Collection · D-Pad Browse · B Back</string>
+    <string name="hint_discover_bar">A Jump to System · D-Pad Browse · B Back</string>
 </resources>

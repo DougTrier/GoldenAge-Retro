@@ -65,6 +65,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.goldenageretro.launcher.GamepadHintBar
 
 /** What Discover shows of a platform's catalog. */
 private enum class CatalogFilter { All, NotInLibrary, InLibrary, Uncertain, Rated }
@@ -73,7 +74,8 @@ private enum class CatalogFilter { All, NotInLibrary, InLibrary, Uncertain, Rate
  * Discover (IMP-18.01 to IMP-18.04; DISCOVERY-CATALOG.md): every release Wikidata lists for a platform, whether or not
  * it is in the Library, each with a text status (In Library, Not in Library, Storage offline, Match uncertain,
  * Checking library), its year and any review score with its reviewer, or "No rating" when none is sourced. Platforms
- * are in a labelled Starter order, never claimed as most played. A platform's catalog is read only when the person asks,
+ * are in a labelled Starter order, never claimed as most played. A platform's catalog is read only when the person
+ * asks,
  * kept on the device with its date, and browsed offline afterwards with filters, a decade choice and a letter jump.
  * Discovery-only releases have no Play; a catalog favorite links to the Library's Favorite once the game is there.
  * Nothing is ever downloaded or acquired.
@@ -94,16 +96,21 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
     var faved by remember { mutableStateOf(favorites.read()) }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var activeEra by remember { mutableStateOf("All") }
-    val eras = listOf("All", "8-Bit", "16-Bit", "32/64-Bit", "128-Bit+", "Handhelds")
+    var activeEra by remember { mutableStateOf(DiscoverEra.ALL) }
+    val eras = DiscoverEra.entries
+    val eraLabels = eras.map { resources.getString(it.labelRes) }
+    val activeEraLabel = resources.getString(activeEra.labelRes)
     val listState = rememberLazyListState()
     val deckBus = LocalThorDeckBus.current
     SideEffect {
         deckBus?.discover = ThorDiscoverDeckState(
             selectedPlatformName = platform?.let(SearchLibrary::systemName),
-            activeEra = activeEra,
-            eras = eras,
-            onSelectEra = { activeEra = it },
+            activeEra = activeEraLabel,
+            eras = eraLabels,
+            onSelectEra = { picked ->
+                val idx = eraLabels.indexOf(picked)
+                if (idx >= 0) activeEra = eras[idx]
+            },
             onAllPlatforms = { platform = null; list = null; refresh++ },
             onClose = onClose,
         )
@@ -120,7 +127,8 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
         reading = 0 to 0; status = null
         scope.launch {
             val fetched = withContext(Dispatchers.IO) {
-                try { WikidataCatalog.fetch(AppProviderPauses.client(context), p) { done, total -> reading = done to total } }
+                try { WikidataCatalog.fetch(AppProviderPauses.client(context), p) { done,
+                    total -> reading = done to total } }
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
             }
             reading = null
@@ -133,7 +141,8 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
         LibraryDialogInput()
         Column(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp)
             .themedSurface(theme)
-            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
+            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT),
+                RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val chosen = platform
             Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
@@ -142,11 +151,13 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     eras.forEach { era ->
-                        Action(era, theme, compact = true, primary = era == activeEra) { activeEra = era }
+                        Action(stringResource(era.labelRes), theme, compact = true, primary = era == activeEra) {
+                            activeEra = era
+                        }
                     }
                 }
                 val filteredPlatforms = WikidataCatalog.PLATFORMS.keys.toList().filter { p ->
-                    activeEra == "All" || discoverPlatformEra(p) == activeEra
+                    activeEra == DiscoverEra.ALL || discoverPlatformEra(p) == activeEra
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val cols = when {
@@ -188,7 +199,7 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                                             MetricRole.CAPTION,
                                             if (cardFocused) ColorRole.FOCUS else ColorRole.TEXT,
                                             weight = 700, maxLines = 1)
-                                        Copy(era, theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                                        Copy(stringResource(era.labelRes), theme, MetricRole.CAPTION, ColorRole.FOCUS,
                                             maxLines = 1, scale = 0.82f)
                                     }
                                 }
@@ -201,18 +212,24 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                 val shown = list
                 if (shown == null) {
                     Copy(stringResource(R.string.discover_not_read), theme, MetricRole.CAPTION)
-                    Action(stringResource(R.string.discover_read), theme, Modifier.fillMaxWidth(), primary = true) { read(chosen) }
+                    Action(stringResource(R.string.discover_read), theme, Modifier.fillMaxWidth(),
+                        primary = true) { read(chosen) }
                 } else {
                     Copy(stringResource(R.string.discover_source, shown.releases.size, shown.total,
-                        DateUtils.getRelativeTimeSpanString(shown.fetchedAt)), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DateUtils.getRelativeTimeSpanString(shown.fetchedAt)), theme, MetricRole.CAPTION,
+                            ColorRole.MUTED)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         CatalogFilter.entries.forEach { f ->
-                            Action(stringResource(filterName(f)), theme, compact = true, primary = f == filter) { filter = f }
+                            Action(stringResource(filterName(f)), theme, compact = true,
+                                primary = f == filter) { filter = f }
                         }
-                        Action(decade?.let { stringResource(R.string.discover_decade, it) } ?: stringResource(R.string.discover_any_decade),
+                        Action(decade?.let { stringResource(R.string.discover_decade,
+                            it) } ?: stringResource(R.string.discover_any_decade),
                             theme, compact = true) {
                             val decades = shown.releases.mapNotNull { it.year?.div(10)?.times(10) }.distinct().sorted()
-                            decade = if (decades.isEmpty()) null else decades.getOrNull(decades.indexOf(decade ?: -1) + 1)
+                            decade = if (decades.isEmpty()) null else decades.getOrNull(decades.indexOf(decade ?:
+                                -1) + 1)
                         }
                     }
                     val m = matcher
@@ -222,7 +239,8 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                             when (filter) {
                                 CatalogFilter.All -> true
                                 CatalogFilter.NotInLibrary -> s.first == MatchState.NotInLibrary
-                                CatalogFilter.InLibrary -> s.first == MatchState.InLibrary || s.first == MatchState.StorageOffline
+                                CatalogFilter.InLibrary -> s.first == MatchState.InLibrary ||
+                                    s.first == MatchState.StorageOffline
                                 CatalogFilter.Uncertain -> s.first == MatchState.Uncertain
                                 CatalogFilter.Rated -> r.scores.isNotEmpty()
                             }
@@ -240,7 +258,8 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                     LazyColumn(Modifier.heightIn(max = 420.dp), state = listState) {
                         itemsIndexed(rows, key = { _, row -> row.first.qid }) { _, (release, match) ->
                             val (state, local) = match
-                            val score = release.scores.firstOrNull()?.let { (value, by) -> stringResource(R.string.discover_score, value, by) }
+                            val score = release.scores.firstOrNull()?.let { (value,
+                                by) -> stringResource(R.string.discover_score, value, by) }
                                 ?: stringResource(R.string.discover_no_rating)
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Copy(release.title + (release.year?.let { " ($it)" } ?: ""), theme, maxLines = 2)
@@ -252,11 +271,13 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                                         if (favorites.set(release.qid, !isFav)) faved = favorites.read()
                                     }
                                     // A catalog favorite becomes a Library Favorite once the game is there (IMP-18.04).
-                                    if (isFav && local != null && state == MatchState.InLibrary && local.favorite != true) {
+                                    if (isFav && local != null && state == MatchState.InLibrary &&
+                                        local.favorite != true) {
                                         Action(stringResource(R.string.discover_link_favorite), theme, compact = true) {
                                             scope.launch {
                                                 val write = withContext(Dispatchers.IO) {
-                                                    runCatching { LibraryShelf.open(context).favorite(local, true) }.getOrNull()
+                                                    runCatching { LibraryShelf.open(context).favorite(local,
+                                                        true) }.getOrNull()
                                                 }
                                                 status = resources.getString(if (write == ShelfWrite.Saved) R.string.discover_linked
                                                     else R.string.discover_not_linked)
@@ -270,10 +291,13 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                     }
                     Action(stringResource(R.string.discover_refresh), theme, compact = true) { read(chosen) }
                 }
-                reading?.let { (done, total) -> Copy(stringResource(R.string.discover_reading, done, total), theme, MetricRole.CAPTION, ColorRole.MUTED) }
-                Action(stringResource(R.string.discover_platforms), theme, compact = true) { platform = null; list = null; refresh++ }
+                reading?.let { (done, total) -> Copy(stringResource(R.string.discover_reading, done, total), theme,
+                    MetricRole.CAPTION, ColorRole.MUTED) }
+                Action(stringResource(R.string.discover_platforms), theme, compact = true) { platform = null
+                list = null; refresh++ }
             }
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            GamepadHintBar(theme, stringResource(R.string.hint_discover_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
     }
@@ -295,12 +319,21 @@ private fun stateName(state: MatchState): Int = when (state) {
     MatchState.Checking -> R.string.discover_checking
 }
 
-private fun discoverPlatformEra(platformId: String): String = when (platformId) {
+private enum class DiscoverEra(@param:androidx.annotation.StringRes val labelRes: Int) {
+    ALL(R.string.discover_era_all),
+    BIT_8(R.string.discover_era_8bit),
+    BIT_16(R.string.discover_era_16bit),
+    BIT_32_64(R.string.discover_era_32_64bit),
+    BIT_128(R.string.discover_era_128bit),
+    HANDHELDS(R.string.discover_era_handhelds),
+}
+
+private fun discoverPlatformEra(platformId: String): DiscoverEra = when (platformId) {
     "gameboy", "gameboy-color", "gameboy-advance", "game-gear", "atari-lynx",
     "neo-geo-pocket", "neo-geo-pocket-color", "wonderswan", "wonderswan-color",
-    "nintendo-ds", "nintendo-3ds", "psp", "ps-vita" -> "Handhelds"
-    "atari-2600", "atari-7800", "nes", "famicom-disk", "master-system", "sg-1000" -> "8-Bit"
-    "super-nintendo", "mega-drive", "pc-engine", "pc-engine-cd", "sega-cd" -> "16-Bit"
-    "playstation", "saturn", "nintendo-64", "sega-32x", "atari-jaguar", "virtual-boy" -> "32/64-Bit"
-    else -> "128-Bit+"
+    "nintendo-ds", "nintendo-3ds", "psp", "ps-vita" -> DiscoverEra.HANDHELDS
+    "atari-2600", "atari-7800", "nes", "famicom-disk", "master-system", "sg-1000" -> DiscoverEra.BIT_8
+    "super-nintendo", "mega-drive", "pc-engine", "pc-engine-cd", "sega-cd" -> DiscoverEra.BIT_16
+    "playstation", "saturn", "nintendo-64", "sega-32x", "atari-jaguar", "virtual-boy" -> DiscoverEra.BIT_32_64
+    else -> DiscoverEra.BIT_128
 }

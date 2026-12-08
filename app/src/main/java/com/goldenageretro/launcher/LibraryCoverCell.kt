@@ -140,7 +140,7 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
             if (active) Box(Modifier.align(Alignment.TopStart).padding(4.dp)
                 .background(theme.ink(ColorRole.FOCUS), RoundedCornerShape(6.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                Copy("OPEN", theme, MetricRole.CAPTION, ColorRole.BACKGROUND,
+                Copy(stringResource(R.string.cover_open_badge), theme, MetricRole.CAPTION, ColorRole.BACKGROUND,
                     weight = 700, maxLines = 1, scale = 0.72f)
             }
             if (game.favorite == true) Box(Modifier.align(Alignment.TopEnd).padding(4.dp)

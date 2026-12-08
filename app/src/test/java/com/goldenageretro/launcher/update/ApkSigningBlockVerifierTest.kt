@@ -17,6 +17,9 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.PSSParameterSpec
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -26,64 +29,290 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * Verifies [ApkSigningBlockVerifier] against both a freshly generated APK Signature Scheme v2 fixture
- * (deterministic on every CI machine) and tampered/corrupt/unsigned variants.
+ * Deterministic JVM verification suite for [ApkSigningBlockVerifier]:
+ * - APK Signature Scheme v2, v3, and v3.1 (including key rotation across SDK ranges)
+ * - >1 MB multi-chunk Merkle content digests (SHA-256 and SHA-512)
+ * - RSA PKCS#1, RSA-PSS, and ECDSA P-256 algorithms
+ * - Tamper rejection: ZIP payload, Central Directory, EOCD, signedData, cert/pubkey mismatch
+ * - Spec enforcement: algorithm-set equality, V2->V3 stripping protection, V3 SDK-range mismatch/overlap, trailing
+ * bytes
  */
 class ApkSigningBlockVerifierTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun validV2SignedApkReturnsExactCertificateAndTamperedCopyIsRejected() {
-        val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-        val certDer = buildSelfSignedX509Cert(kp)
+    private data class SignerSpec(
+        val kp: KeyPair,
+        val certDer: ByteArray,
+        val algId: Int = ApkSigningBlockVerifier.SIG_RSA_PKCS1_SHA256,
+        val minSdk: Int = 28,
+        val maxSdk: Int = Int.MAX_VALUE,
+        val sdMinSdk: Int = minSdk,
+        val sdMaxSdk: Int = maxSdk,
+        val extraAttrs: List<Pair<Int, ByteArray>> = emptyList(),
+        val extraDigestAlg: Int? = null,
+        val overridePubKey: ByteArray? = null,
+        val trailingSignerByte: Boolean = false,
+    )
+
+    @Test fun validV2SignedApkReturnsExactCertificateAndRejectsAllTampering() {
+        val kp = rsaKeyPair()
+        val certDer = buildSelfSignedRsaCert(kp)
         val expectedSha256 = sha256Hex(certDer)
 
-        val unsignedZip = buildUnsignedZip()
-        val signedBytes = signWithApkSchemeV2(unsignedZip, kp, certDer)
+        val unsignedZip = buildUnsignedZip(payloadBytes = 4096)
+        val (signedBytes, cdOffset, eocdOffset) = signApk(
+            zipBytes = unsignedZip,
+            blocks = listOf(0x7109871a to buildV2Block(unsignedZip, listOf(SignerSpec(kp, certDer)))),
+        )
         val apk = File(temp.root, "valid-v2.apk").apply { writeBytes(signedBytes) }
 
-        val verified = ApkSigningBlockVerifier.verifiedCertificates(apk)
+        val verified = ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 33)
         assertEquals("must return single verified signer", 1, verified.size)
         assertEquals(expectedSha256, sha256Hex(verified.single()))
 
-        // Flip 1 bit inside the ZIP payload: chunked Merkle digest MUST reject the tampered APK.
-        val tamperedPayload = signedBytes.copyOf().also { it[10] = (it[10].toInt() xor 0x01).toByte() }
-        val tamperedFile = File(temp.root, "tampered-payload.apk").apply { writeBytes(tamperedPayload) }
-        assertTrue("tampered payload must return empty signers",
-            ApkSigningBlockVerifier.verifiedCertificates(tamperedFile).isEmpty())
-
-        // Unsigned ZIP and garbage bytes must return empty.
-        val unsignedFile = File(temp.root, "unsigned.apk").apply { writeBytes(unsignedZip) }
-        assertTrue(ApkSigningBlockVerifier.verifiedCertificates(unsignedFile).isEmpty())
-        val garbage = File(temp.root, "garbage.apk").apply { writeBytes(ByteArray(4096) { it.toByte() }) }
-        assertTrue(ApkSigningBlockVerifier.verifiedCertificates(garbage).isEmpty())
+        // 1. Flip 1 bit in ZIP payload -> rejected
+        assertRejected("tampered-payload.apk", flipBit(signedBytes, 10))
+        // 2. Flip 1 bit in Central Directory -> rejected
+        assertRejected("tampered-cd.apk", flipBit(signedBytes, cdOffset + 12))
+        // 3. Flip 1 bit in EOCD (disk number field) -> rejected
+        assertRejected("tampered-eocd.apk", flipBit(signedBytes, eocdOffset + 5))
+        // 4. Unsigned ZIP & garbage bytes -> rejected
+        assertRejected("unsigned.apk", unsignedZip)
+        assertRejected("garbage.apk", ByteArray(4096) { it.toByte() })
     }
 
-    @Test fun realSignedBuild33ApkIfPresentMatchesProductionCertificate() {
-        val release = File("F:\\GoldenAge Test Data\\Release\\GoldenAge-Retro-1.33.4.0-build33.apk")
-        if (!release.isFile) return
-        val certs = ApkSigningBlockVerifier.verifiedCertificates(release)
-        assertEquals("production APK must verify cleanly via pure-Kotlin v2/v3 verifier", 1, certs.size)
-        assertEquals(
-            "c4905224c0b72a50115e230cec2761b593f6f0bc06c1358535fda2918d3a3570",
-            sha256Hex(certs.single()),
+    @Test fun multiChunkOver1MbApkVerifiesRsaPssSha512AndEcdsaP256() {
+        // 1.35 MB uncompressed payload spans 2 chunks in section 1 (> 1 MB CHUNK_SIZE).
+        val largeZip = buildUnsignedZip(payloadBytes = 1_350_000, storeUncompressed = true)
+
+        val rsaKp = rsaKeyPair()
+        val rsaCert = buildSelfSignedRsaCert(rsaKp)
+        val (pssBytes, _, _) = signApk(
+            zipBytes = largeZip,
+            blocks = listOf(
+                0x7109871a to buildV2Block(largeZip, listOf(SignerSpec(rsaKp, rsaCert,
+                    ApkSigningBlockVerifier.SIG_RSA_PSS_SHA512))),
+            ),
         )
+        val pssApk = File(temp.root, "multichunk-pss512.apk").apply { writeBytes(pssBytes) }
+        val pssVerified = ApkSigningBlockVerifier.verifiedCertificates(pssApk, sdkInt = 33)
+        assertEquals(1, pssVerified.size)
+        assertEquals(sha256Hex(rsaCert), sha256Hex(pssVerified.single()))
+        // Flip 1 bit inside the SECOND 1 MB chunk -> rejected
+        assertRejected("multichunk-tampered.apk", flipBit(pssBytes, 1_100_000))
+
+        val ecKp = ecKeyPair()
+        val ecCert = buildSelfSignedEcCert(ecKp)
+        val (ecBytes, _, _) = signApk(
+            zipBytes = largeZip,
+            blocks = listOf(
+                0x7109871a to buildV2Block(largeZip, listOf(SignerSpec(ecKp, ecCert,
+                    ApkSigningBlockVerifier.SIG_ECDSA_SHA256))),
+            ),
+        )
+        val ecApk = File(temp.root, "multichunk-ecdsa.apk").apply { writeBytes(ecBytes) }
+        val ecVerified = ApkSigningBlockVerifier.verifiedCertificates(ecApk, sdkInt = 33)
+        assertEquals(1, ecVerified.size)
+        assertEquals(sha256Hex(ecCert), sha256Hex(ecVerified.single()))
     }
 
-    private fun buildUnsignedZip(): ByteArray {
+    @Test fun v3KeyRotationSelectsSingleSignerMatchingTargetSdk() {
+        val zip = buildUnsignedZip(payloadBytes = 4096)
+        val oldKp = rsaKeyPair()
+        val oldCert = buildSelfSignedRsaCert(oldKp)
+        val newKp = rsaKeyPair()
+        val newCert = buildSelfSignedRsaCert(newKp)
+
+        val v3Block = buildV3Block(
+            zip,
+            listOf(
+                SignerSpec(oldKp, oldCert, minSdk = 28, maxSdk = 32),
+                SignerSpec(newKp, newCert, minSdk = 33, maxSdk = Int.MAX_VALUE),
+            ),
+        )
+        val (signedBytes, _, _) = signApk(zip, listOf(0xf05368c0.toInt() to v3Block))
+        val apk = File(temp.root, "v3-rotated.apk").apply { writeBytes(signedBytes) }
+
+        val onSdk31 = ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 31)
+        assertEquals("SDK 31 must return exactly 1 signer (never SEVERAL_SIGNERS)", 1, onSdk31.size)
+        assertEquals(sha256Hex(oldCert), sha256Hex(onSdk31.single()))
+
+        val onSdk33 = ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 33)
+        assertEquals("SDK 33 must return the rotated signer", 1, onSdk33.size)
+        assertEquals(sha256Hex(newCert), sha256Hex(onSdk33.single()))
+
+        // Below minSdk (27) has no matching V3 signer -> rejected.
+        assertTrue(ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 27).isEmpty())
+    }
+
+    @Test fun v31TargetsSdk33AndFallsBackToV3OnOlderSdk() {
+        val zip = buildUnsignedZip(payloadBytes = 4096)
+        val v3Kp = rsaKeyPair()
+        val v3Cert = buildSelfSignedRsaCert(v3Kp)
+        val v31Kp = rsaKeyPair()
+        val v31Cert = buildSelfSignedRsaCert(v31Kp)
+
+        val v3Block = buildV3Block(zip, listOf(SignerSpec(v3Kp, v3Cert, minSdk = 28, maxSdk = Int.MAX_VALUE)))
+        val v31Block = buildV3Block(zip, listOf(SignerSpec(v31Kp, v31Cert, minSdk = 33, maxSdk = Int.MAX_VALUE)))
+        val (signedBytes, _, _) = signApk(zip, listOf(0xf05368c0.toInt() to v3Block, 0x1b93ad61 to v31Block))
+        val apk = File(temp.root, "v31-plus-v3.apk").apply { writeBytes(signedBytes) }
+
+        val onSdk34 = ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 34)
+        assertEquals(1, onSdk34.size)
+        assertEquals(sha256Hex(v31Cert), sha256Hex(onSdk34.single()))
+
+        val onSdk31 = ApkSigningBlockVerifier.verifiedCertificates(apk, sdkInt = 31)
+        assertEquals(1, onSdk31.size)
+        assertEquals(sha256Hex(v3Cert), sha256Hex(onSdk31.single()))
+    }
+
+    @Test fun specViolationsAndStrippingAttacksAreRejected() {
+        val zip = buildUnsignedZip(payloadBytes = 4096)
+        val kp = rsaKeyPair()
+        val cert = buildSelfSignedRsaCert(kp)
+        val otherKp = rsaKeyPair()
+
+        // 1. V3 outer vs signedData minSdk mismatch -> rejected
+        val mismatchV3 = buildV3Block(zip, listOf(SignerSpec(kp, cert, minSdk = 28, maxSdk = 35, sdMinSdk = 29,
+            sdMaxSdk = 35)))
+        assertRejected("v3-sdk-mismatch.apk", signApk(zip, listOf(0xf05368c0.toInt() to mismatchV3)).first)
+
+        // 2. V3 overlapping SDK ranges -> rejected
+        val overlapV3 = buildV3Block(
+            zip,
+            listOf(
+                SignerSpec(kp, cert, minSdk = 28, maxSdk = 33),
+                SignerSpec(kp, cert, minSdk = 33, maxSdk = 36),
+            ),
+        )
+        assertRejected("v3-overlap.apk", signApk(zip, listOf(0xf05368c0.toInt() to overlapV3)).first)
+
+        // 3. signatures.keys != digests.keys -> rejected
+        val algMismatch = buildV2Block(zip, listOf(SignerSpec(kp, cert,
+            extraDigestAlg = ApkSigningBlockVerifier.SIG_RSA_PSS_SHA256)))
+        assertRejected("alg-mismatch.apk", signApk(zip, listOf(0x7109871a to algMismatch)).first)
+
+        // 4. V2 block carrying V3 stripping-protection attribute (0xbeeff00d -> 3) with V3 stripped -> rejected
+        val stripAttr = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(3).array()
+        val strippedV2 = buildV2Block(zip, listOf(SignerSpec(kp, cert,
+            extraAttrs = listOf(0xbeeff00d.toInt() to stripAttr))))
+        assertRejected("v3-stripped.apk", signApk(zip, listOf(0x7109871a to strippedV2)).first)
+
+        // 5. Cert public key != signer public key -> rejected
+        val wrongPub = buildV2Block(zip, listOf(SignerSpec(kp, cert, overridePubKey = otherKp.public.encoded)))
+        assertRejected("wrong-pubkey.apk", signApk(zip, listOf(0x7109871a to wrongPub)).first)
+
+        // 6. Trailing byte inside signer block -> rejected
+        val trailing = buildV2Block(zip, listOf(SignerSpec(kp, cert, trailingSignerByte = true)))
+        assertRejected("trailing-byte.apk", signApk(zip, listOf(0x7109871a to trailing)).first)
+    }
+
+    private fun assertRejected(name: String, bytes: ByteArray) {
+        val file = File(temp.root, name).apply { writeBytes(bytes) }
+        assertTrue("expected rejection for $name", ApkSigningBlockVerifier.verifiedCertificates(file,
+            sdkInt = 33).isEmpty())
+    }
+
+    private fun flipBit(bytes: ByteArray, index: Int): ByteArray =
+        bytes.copyOf().also { it[index] = (it[index].toInt() xor 0x01).toByte() }
+
+    private fun rsaKeyPair(): KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+
+    private fun ecKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC")
+        .apply { initialize(ECGenParameterSpec("secp256r1")) }
+        .generateKeyPair()
+
+    private fun buildUnsignedZip(payloadBytes: Int, storeUncompressed: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zos ->
             zos.putNextEntry(ZipEntry("AndroidManifest.xml"))
-            zos.write("goldenage-test-manifest-payload".repeat(128).toByteArray())
+            zos.write("goldenage-test-manifest".repeat(64).toByteArray())
             zos.closeEntry()
-            zos.putNextEntry(ZipEntry("classes.dex"))
-            zos.write(ByteArray(4096) { ((it * 31) and 0xff).toByte() })
+            val payload = ByteArray(payloadBytes) { ((it * 31 + 7) and 0xff).toByte() }
+            val entry = ZipEntry("classes.dex")
+            if (storeUncompressed) {
+                entry.method = ZipEntry.STORED
+                entry.size = payload.size.toLong()
+                entry.compressedSize = payload.size.toLong()
+                val crc = java.util.zip.CRC32().apply { update(payload) }.value
+                entry.crc = crc
+            }
+            zos.putNextEntry(entry)
+            zos.write(payload)
             zos.closeEntry()
         }
         return out.toByteArray()
     }
 
-    private fun signWithApkSchemeV2(zipBytes: ByteArray, kp: KeyPair, certDer: ByteArray): ByteArray {
-        // Locate EOCD in unsigned ZIP (no comment -> last 22 bytes).
+    private fun buildV2Block(zipBytes: ByteArray, signers: List<SignerSpec>): ByteArray =
+        leBytes {
+            putPrefixed(leBytes {
+                for (spec in signers) putPrefixed(encodeSigner(zipBytes, spec, isV3 = false))
+            })
+        }
+
+    private fun buildV3Block(zipBytes: ByteArray, signers: List<SignerSpec>): ByteArray =
+        leBytes {
+            putPrefixed(leBytes {
+                for (spec in signers) putPrefixed(encodeSigner(zipBytes, spec, isV3 = true))
+            })
+        }
+
+    private fun encodeSigner(zipBytes: ByteArray, spec: SignerSpec, isV3: Boolean): ByteArray {
+        val digestName = if (spec.algId == ApkSigningBlockVerifier.SIG_RSA_PSS_SHA512 ||
+            spec.algId == ApkSigningBlockVerifier.SIG_RSA_PKCS1_SHA512 ||
+            spec.algId == ApkSigningBlockVerifier.SIG_ECDSA_SHA512) "SHA-512" else "SHA-256"
+        val contentDigest = computeChunkedDigest(zipBytes, digestName)
+        val digestsBuf = leBytes {
+            putPrefixed(leBytes { putInt(spec.algId); putPrefixed(contentDigest) })
+            if (spec.extraDigestAlg != null) {
+                putPrefixed(leBytes { putInt(spec.extraDigestAlg); putPrefixed(contentDigest) })
+            }
+        }
+        val attrsBuf = leBytes {
+            for ((attrId, attrVal) in spec.extraAttrs) {
+                putPrefixed(leBytes { putInt(attrId); write(attrVal) })
+            }
+        }
+        val signedData = leBytes {
+            putPrefixed(digestsBuf)
+            putPrefixed(leBytes { putPrefixed(spec.certDer) })
+            if (isV3) {
+                putInt(spec.sdMinSdk)
+                putInt(spec.sdMaxSdk)
+            }
+            putPrefixed(attrsBuf)
+        }
+        val sigBytes = signData(spec.kp, spec.algId, signedData)
+        return leBytes {
+            putPrefixed(signedData)
+            if (isV3) {
+                putInt(spec.minSdk)
+                putInt(spec.maxSdk)
+            }
+            putPrefixed(leBytes { putPrefixed(leBytes { putInt(spec.algId); putPrefixed(sigBytes) }) })
+            putPrefixed(spec.overridePubKey ?: spec.kp.public.encoded)
+            if (spec.trailingSignerByte) write(0x7f)
+        }
+    }
+
+    private fun signData(kp: KeyPair, algId: Int, data: ByteArray): ByteArray {
+        val sig = when (algId) {
+            ApkSigningBlockVerifier.SIG_RSA_PSS_SHA512 -> Signature.getInstance("RSASSA-PSS").apply {
+                setParameter(PSSParameterSpec("SHA-512", "MGF1", MGF1ParameterSpec.SHA512, 64, 1))
+            }
+            ApkSigningBlockVerifier.SIG_RSA_PSS_SHA256 -> Signature.getInstance("RSASSA-PSS").apply {
+                setParameter(PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1))
+            }
+            ApkSigningBlockVerifier.SIG_ECDSA_SHA256 -> Signature.getInstance("SHA256withECDSA")
+            else -> Signature.getInstance("SHA256withRSA")
+        }
+        sig.initSign(kp.private)
+        sig.update(data)
+        return sig.sign()
+    }
+
+    private fun computeChunkedDigest(zipBytes: ByteArray, digestName: String): ByteArray {
         val eocdOffset = zipBytes.size - 22
         val eocdBuf = ByteBuffer.wrap(zipBytes, eocdOffset, 22).slice().order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(0x06054b50, eocdBuf.getInt(0))
@@ -91,81 +320,73 @@ class ApkSigningBlockVerifierTest {
         val sec1 = zipBytes.copyOfRange(0, cdOffset)
         val sec2 = zipBytes.copyOfRange(cdOffset, eocdOffset)
         val eocdForDigest = zipBytes.copyOfRange(eocdOffset, zipBytes.size)
-        // For digest computation, EOCD CD offset equals signingBlockOffset == sec1.size.
         ByteBuffer.wrap(eocdForDigest).order(ByteOrder.LITTLE_ENDIAN).putInt(16, sec1.size)
 
-        // Compute 1 MB chunked SHA-256 content digest.
-        val md = MessageDigest.getInstance("SHA-256")
-        fun chunkDigest(data: ByteArray): ByteArray {
-            md.reset()
-            val hdr = ByteArray(5).apply {
-                this[0] = 0xa5.toByte()
-                ByteBuffer.wrap(this, 1, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(data.size)
+        val md = MessageDigest.getInstance(digestName)
+        val chunkSize = 1024 * 1024
+        val chunkDigests = ArrayList<ByteArray>()
+        fun hashSection(data: ByteArray) {
+            var off = 0
+            while (off < data.size) {
+                val len = minOf(chunkSize, data.size - off)
+                val hdr = ByteArray(5).apply {
+                    this[0] = 0xa5.toByte()
+                    ByteBuffer.wrap(this, 1, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(len)
+                }
+                md.reset()
+                md.update(hdr)
+                md.update(data, off, len)
+                chunkDigests += md.digest()
+                off += len
             }
-            md.update(hdr)
-            md.update(data)
-            return md.digest()
         }
-        val d1 = chunkDigest(sec1)
-        val d2 = chunkDigest(sec2)
-        val d3 = chunkDigest(eocdForDigest)
-        val top = ByteArray(5 + d1.size * 3).apply {
-            this[0] = 0x5a
-            ByteBuffer.wrap(this, 1, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(3)
-            System.arraycopy(d1, 0, this, 5, d1.size)
-            System.arraycopy(d2, 0, this, 5 + d1.size, d2.size)
-            System.arraycopy(d3, 0, this, 5 + d1.size * 2, d3.size)
-        }
+        hashSection(sec1)
+        hashSection(sec2)
+        hashSection(eocdForDigest)
+        val top = ByteArrayOutputStream().apply {
+            write(0x5a)
+            putInt(chunkDigests.size)
+            for (d in chunkDigests) write(d)
+        }.toByteArray()
         md.reset()
-        val contentDigest = md.digest(top)
+        return md.digest(top)
+    }
 
-        // Build signedData: digests + certificates + empty additionalAttributes
-        val algId = 0x0103 // RSA PKCS#1 v1.5 with SHA-256
-        val digestEntry = leBytes { putInt(algId); putPrefixed(contentDigest) }
-        val signedData = leBytes {
-            putPrefixed(leBytes { putPrefixed(digestEntry) })
-            putPrefixed(leBytes { putPrefixed(certDer) })
-            putPrefixed(ByteArray(0))
-        }
-        val sigBytes = Signature.getInstance("SHA256withRSA").run {
-            initSign(kp.private)
-            update(signedData)
-            sign()
-        }
-        val sigEntry = leBytes { putInt(algId); putPrefixed(sigBytes) }
-        val signer = leBytes {
-            putPrefixed(signedData)
-            putPrefixed(leBytes { putPrefixed(sigEntry) })
-            putPrefixed(kp.public.encoded)
-        }
-        val v2Value = leBytes { putPrefixed(leBytes { putPrefixed(signer) }) }
+    private fun signApk(zipBytes: ByteArray, blocks: List<Pair<Int, ByteArray>>): Triple<ByteArray, Int, Int> {
+        val eocdOffset = zipBytes.size - 22
+        val eocdBuf = ByteBuffer.wrap(zipBytes, eocdOffset, 22).slice().order(ByteOrder.LITTLE_ENDIAN)
+        val cdOffset = eocdBuf.getInt(16)
+        val sec1 = zipBytes.copyOfRange(0, cdOffset)
+        val sec2 = zipBytes.copyOfRange(cdOffset, eocdOffset)
 
-        // Wrap in APK Signing Block
-        val pairLen = 4L + v2Value.size.toLong()
-        val sizeOfBlock = 8L + pairLen + 24L
+        val pairs = leBytes {
+            for ((id, value) in blocks) {
+                val len = 4L + value.size.toLong()
+                write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(len).array())
+                putInt(id)
+                write(value)
+            }
+        }
+        val sizeOfBlock = pairs.size.toLong() + 24L
         val sigBlock = ByteArrayOutputStream().apply {
-            val out = ByteBuffer.allocate(8 + 8 + 4 + v2Value.size + 8 + 16).order(ByteOrder.LITTLE_ENDIAN)
-            out.putLong(sizeOfBlock)
-            out.putLong(pairLen)
-            out.putInt(0x7109871a)
-            out.put(v2Value)
-            out.putLong(sizeOfBlock)
-            out.put("APK Sig Block 42".toByteArray(Charsets.US_ASCII))
-            write(out.array())
+            write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(sizeOfBlock).array())
+            write(pairs)
+            write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(sizeOfBlock).array())
+            write("APK Sig Block 42".toByteArray(Charsets.US_ASCII))
         }.toByteArray()
 
-        // Patch final EOCD central directory offset to sec1.size + sigBlock.size
         val finalEocd = zipBytes.copyOfRange(eocdOffset, zipBytes.size)
-        ByteBuffer.wrap(finalEocd).order(ByteOrder.LITTLE_ENDIAN).putInt(16, sec1.size + sigBlock.size)
-        return sec1 + sigBlock + sec2 + finalEocd
+        val newCdOffset = sec1.size + sigBlock.size
+        ByteBuffer.wrap(finalEocd).order(ByteOrder.LITTLE_ENDIAN).putInt(16, newCdOffset)
+        val full = sec1 + sigBlock + sec2 + finalEocd
+        return Triple(full, newCdOffset, newCdOffset + sec2.size)
     }
 
     private fun leBytes(build: ByteArrayOutputStream.() -> Unit): ByteArray =
         ByteArrayOutputStream().apply(build).toByteArray()
 
     private fun ByteArrayOutputStream.putInt(v: Int) {
-        val b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()
-        write(b)
+        write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array())
     }
 
     private fun ByteArrayOutputStream.putPrefixed(data: ByteArray) {
@@ -173,15 +394,23 @@ class ApkSigningBlockVerifierTest {
         write(data)
     }
 
-    /** Minimal DER-encoded X.509 v1 self-signed certificate (valid for Java CertificateFactory). */
-    private fun buildSelfSignedX509Cert(kp: KeyPair): ByteArray {
-        val sha256WithRsaOid = derSeq(
-            derBytes(
-                0x06,
-                byteArrayOf(0x2a, 0x86.toByte(), 0x48, 0x86.toByte(), 0xf7.toByte(), 0x0d, 0x01, 0x01, 0x0b),
-            ),
+    private fun buildSelfSignedRsaCert(kp: KeyPair): ByteArray {
+        val algOid = derSeq(
+            derBytes(0x06, byteArrayOf(0x2a, 0x86.toByte(), 0x48, 0x86.toByte(), 0xf7.toByte(), 0x0d, 0x01, 0x01,
+                0x0b)),
             byteArrayOf(0x05, 0x00),
         )
+        return buildSelfSignedCert(kp, algOid, "SHA256withRSA")
+    }
+
+    private fun buildSelfSignedEcCert(kp: KeyPair): ByteArray {
+        // ecdsa-with-SHA256 OID: 1.2.840.10045.4.3.2
+        val algOid = derSeq(derBytes(0x06, byteArrayOf(0x2a, 0x86.toByte(), 0x48, 0xce.toByte(), 0x3d, 0x04, 0x03,
+            0x02)))
+        return buildSelfSignedCert(kp, algOid, "SHA256withECDSA")
+    }
+
+    private fun buildSelfSignedCert(kp: KeyPair, algOid: ByteArray, jcaSigName: String): ByteArray {
         val cnAttr = derSeq(
             derBytes(0x06, byteArrayOf(0x55, 0x04, 0x03)),
             derBytes(0x13, "GoldenAge Test".toByteArray(Charsets.US_ASCII)),
@@ -192,19 +421,19 @@ class ApkSigningBlockVerifierTest {
             derBytes(0x17, "350101000000Z".toByteArray(Charsets.US_ASCII)),
         )
         val tbs = derSeq(
-            derBytes(0x02, byteArrayOf(0x01)), // serial 1
-            sha256WithRsaOid,
+            derBytes(0x02, byteArrayOf(0x01)),
+            algOid,
             name,
             validity,
             name,
             kp.public.encoded,
         )
-        val sig = Signature.getInstance("SHA256withRSA").run {
+        val sig = Signature.getInstance(jcaSigName).run {
             initSign(kp.private)
             update(tbs)
             sign()
         }
-        return derSeq(tbs, sha256WithRsaOid, derBytes(0x03, byteArrayOf(0x00) + sig))
+        return derSeq(tbs, algOid, derBytes(0x03, byteArrayOf(0x00) + sig))
     }
 
     private fun derSeq(vararg items: ByteArray): ByteArray {

@@ -242,13 +242,14 @@ class AuditFixes1044Test {
             "GlobalSettingsVoice.kt" to "CompanionLaunches.start(context, request)",
             "MainActivity.kt" to "CompanionLaunches.start(this, Intent(Settings.ACTION_HOME_SETTINGS))",
             "transfer/TransferScreen.kt" to "CompanionLaunches.start(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))",
-            "VoicePanel.kt" to "CompanionLaunches.start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
+            "VoiceResultsUi.kt" to
+                "CompanionLaunches.start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS",
             "recovery/RecoveryEscapes.kt" to "CompanionLaunches.start(context, settingsIntent)",
         )
         for ((path, call) in sites) assertTrue("$path names the companion", source(path).contains(call))
         assertTrue("Home settings from the Apps page", source("apps/AppManagement.kt").contains("CompanionLaunches.start(app, dispatchIntent)"))
-        for (path in listOf("apps/AppLibraryActions.kt", "GlobalSettingsVoice.kt", "transfer/TransferScreen.kt", "VoicePanel.kt",
-            "recovery/RecoveryEscapes.kt")) {
+        for (path in listOf("apps/AppLibraryActions.kt", "GlobalSettingsVoice.kt", "transfer/TransferScreen.kt",
+            "VoicePanel.kt", "VoiceResultsUi.kt", "recovery/RecoveryEscapes.kt")) {
             assertTrue("$path starts nothing past the helper", !source(path).contains("context.startActivity("))
         }
         assertTrue("an app tile never starts without the screen's options",

@@ -30,7 +30,7 @@ class ManualWorkspaceScrollTest {
         assertEquals("one Manual reading owner", 1, Regex("\\.manualReading\\(reading\\)").findAll(main).count())
         val page = body("Page.MANUAL -> {", "// An incoming BBS call")
         assertFalse("the whole workspace must not borrow Manual scrolling", page.contains("manualReading(reading)"))
-        val workspace = body("private fun ManualWorkspace(", "private fun WorkspaceSection(")
+        val workspace = body("private fun ManualWorkspace(", "private val VOLUME_KEYS")
         // Since 75b1ef73 the workspace's header and body go through ManualViewport945, whose ShellViewports measures the
         // body with a fixed remaining height; the body fills exactly that allocation.
         assertTrue("the workspace allots its body through the bounded Manual viewport",

@@ -12,10 +12,13 @@ package com.goldenageretro.launcher.launch
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.KeyEvent
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,13 +40,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,9 +74,11 @@ import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 
 /**
- * Interactive Settings hub for Emulators & Cores, backed by [EmulatorsHubViewModel]:
- * displays installed emulators, their actual supported systems, verified RetroArch core counts,
- * one-tap direct emulator launch & Android App Info, plus Obtainium App Sources and BIOS Files.
+ * Interactive Emulators & Cores Settings Hub backed by [EmulatorsHubViewModel]:
+ * - `Installed` view: auto-detected standalone emulators & RetroArch builds with verified core counts,
+ *   direct launch (`A`) and Android App Info (`X` or touch `Info` button, zero dead focus stops).
+ * - `By System` view: per-system readiness and durable default emulator/RetroArch core picker (`A`).
+ * - `L1`/`R1` switches tabs; compact single-row header fits 2+ full card rows on 1080p handhelds.
  */
 @Composable
 internal fun EmulatorsHubPage(
@@ -85,7 +96,8 @@ internal fun EmulatorsHubPage(
     val bridge = remember(context) { ObtainiumBridge(context) }
     val uiState by vm.state.collectAsState()
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
-    var launchFeedback by remember { mutableStateOf<String?>(null) }
+    var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
+    var feedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(context) { vm.ensureLoaded(context) }
 
@@ -111,13 +123,33 @@ internal fun EmulatorsHubPage(
         )
     }
 
+    val pickedSystem = pickingSystem
+    if (pickedSystem != null) {
+        SystemDefaultPickerDialog(
+            theme = theme,
+            system = pickedSystem,
+            onChoose = { option ->
+                pickingSystem = null
+                val chosenName = option?.label ?: resources.getString(R.string.emulators_hub_default_auto)
+                vm.setSystemDefault(context, pickedSystem.platformId, option?.routeId) { ok ->
+                    feedback = if (ok) {
+                        resources.getString(R.string.emulators_hub_saved_default, pickedSystem.displayName, chosenName)
+                    } else {
+                        resources.getString(R.string.emulators_hub_save_failed, pickedSystem.displayName)
+                    }
+                }
+            },
+            onDismiss = { pickingSystem = null },
+        )
+    }
+
     fun openEmulatorApp(item: InstalledEmulatorSummary) {
         val intent = context.packageManager.getLaunchIntentForPackage(item.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent != null && runCatching { context.startActivity(intent) }.isSuccess) {
-            launchFeedback = null
+            feedback = null
         } else {
-            launchFeedback = resources.getString(R.string.emulators_hub_cannot_open, item.label)
+            feedback = resources.getString(R.string.emulators_hub_cannot_open, item.label)
         }
     }
 
@@ -128,41 +160,66 @@ internal fun EmulatorsHubPage(
     }
 
     val cardShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    val gap = theme.metric(MetricRole.GAP).dp
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown &&
+                (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_L1 ||
+                    event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_R1)
+            ) {
+                vm.toggleTab()
+                true
+            } else false
+        },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Compact single-row header so 2+ full card rows fit cleanly on 1080p handheld screens.
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Copy(stringResource(R.string.emulators_hub_title), theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700)
+            if (!uiState.loading) {
+                val n = uiState.installed.size
+                ManualGlassBadge(theme, pluralStringResource(R.plurals.emulators_tile_state, n, n))
+            }
+            Action(
+                stringResource(R.string.emulators_hub_tab_installed),
+                theme,
+                primary = uiState.tab == EmulatorsHubTab.INSTALLED,
+                compact = true,
+            ) { vm.selectTab(EmulatorsHubTab.INSTALLED) }
+            Action(
+                stringResource(R.string.emulators_hub_tab_systems),
+                theme,
+                primary = uiState.tab == EmulatorsHubTab.BY_SYSTEM,
+                compact = true,
+            ) { vm.selectTab(EmulatorsHubTab.BY_SYSTEM) }
+            Action(stringResource(R.string.emulators_hub_sources), theme, compact = true) {
+                sourcesModal = ObtainiumModal()
+            }
+            Action(stringResource(R.string.emulators_hub_bios), theme, compact = true, action = onOpenBios)
+            Action(stringResource(R.string.emulators_hub_refresh), theme, compact = true) {
+                feedback = null
+                vm.refresh(context)
+            }
+        }
+        feedback?.let { msg ->
+            Copy(msg, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 1)
+        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Panel(theme) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Copy(stringResource(R.string.emulators_hub_title), theme, MetricRole.HEAD, ColorRole.ACCENT,
-                        weight = 700)
-                    if (!uiState.loading) {
-                        val n = uiState.installed.size
-                        ManualGlassBadge(theme, pluralStringResource(R.plurals.emulators_tile_state, n, n))
-                    }
+            when {
+                uiState.loading -> Panel(theme) {
+                    Copy(stringResource(R.string.tile_counting), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap / 2),
-                    verticalArrangement = Arrangement.spacedBy(gap / 2)) {
-                    Action(stringResource(R.string.emulators_hub_refresh), theme, primary = true, compact = true) {
-                        launchFeedback = null
-                        vm.refresh(context)
-                    }
-                    Action(stringResource(R.string.emulators_hub_sources), theme, compact = true) {
-                        sourcesModal = ObtainiumModal()
-                    }
-                    Action(stringResource(R.string.emulators_hub_bios), theme, compact = true, action = onOpenBios)
-                }
-                Copy(stringResource(R.string.emulators_hub_intro), theme, MetricRole.CAPTION, ColorRole.MUTED,
-                    scale = 0.88f)
-                launchFeedback?.let { msg ->
-                    Copy(msg, theme, MetricRole.CAPTION, ColorRole.ACCENT)
-                }
-                when {
-                    uiState.loading -> Copy(stringResource(R.string.tile_counting), theme,
-                        MetricRole.CAPTION, ColorRole.MUTED)
-                    uiState.installed.isEmpty() -> Copy(stringResource(R.string.emulators_hub_none_installed), theme,
-                        MetricRole.CAPTION, ColorRole.MUTED)
-                    else -> {
+                uiState.tab == EmulatorsHubTab.INSTALLED -> {
+                    if (uiState.installed.isEmpty()) {
+                        Panel(theme) {
+                            Copy(stringResource(R.string.emulators_hub_none_installed), theme,
+                                MetricRole.CAPTION, ColorRole.MUTED)
+                        }
+                    } else {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val cols = if (maxWidth >= 520.dp) 2 else 1
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,9 +242,39 @@ internal fun EmulatorsHubPage(
                         }
                     }
                 }
+                else -> {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val cols = if (maxWidth >= 520.dp) 2 else 1
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            uiState.systems.chunked(cols).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { sys ->
+                                        SystemDefaultCard(
+                                            theme = theme,
+                                            system = sys,
+                                            shape = cardShape,
+                                            saving = uiState.savingPlatformId == sys.platformId,
+                                            modifier = Modifier.weight(1f),
+                                            onPick = {
+                                                if (sys.availablePlayers.isNotEmpty()) pickingSystem = sys
+                                                else sourcesModal = ObtainiumModal()
+                                            },
+                                        )
+                                    }
+                                    if (cols == 2 && row.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        GamepadHintBar(theme, stringResource(R.string.hint_emulators_bar))
+        val hintRes = if (uiState.tab == EmulatorsHubTab.INSTALLED) {
+            R.string.hint_emulators_bar
+        } else {
+            R.string.hint_emulators_systems_bar
+        }
+        GamepadHintBar(theme, stringResource(hintRes))
     }
 }
 
@@ -213,20 +300,48 @@ private fun EmulatorCard(
         "$systemsPreview ${pluralStringResource(R.plurals.emulators_hub_more_systems, moreCount, moreCount)}"
     } else systemsPreview
 
-    Column(modifier
-        .onFocusChanged { focused = it.hasFocus }
-        .focusable()
-        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.86f), shape)
-        .border(if (focused) 2.dp else 1.dp, borderColor, shape)
-        .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Copy(item.label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
-            weight = 700, maxLines = 1)
-        Copy(systemsLine, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.86f)
+    // Single crisp gamepad focus stop per card: A opens the emulator, X opens App Info.
+    // Touch users can also tap the card to open or the non-focusable Info pill directly.
+    Column(
+        modifier
+            .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+                    onInfo()
+                    true
+                } else false
+            }
+            .clickable(onClick = onOpen)
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
+            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.weight(1f)) {
+                Copy(item.label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
+                    weight = 700, maxLines = 1)
+            }
+            Row(
+                Modifier.padding(start = 6.dp)
+                    .focusProperties { canFocus = false }
+                    .clip(shape)
+                    .clickable(onClick = onInfo)
+                    .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), shape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Copy(stringResource(R.string.emulators_hub_app_info), theme, MetricRole.CAPTION,
+                    ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.82f)
+            }
+        }
+        Copy(systemsLine, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.85f)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Copy(
                 pluralStringResource(R.plurals.emulators_hub_systems_count, item.systems.size, item.systems.size),
-                theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 600, maxLines = 1,
+                theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 600, maxLines = 1, scale = 0.86f,
             )
             val statusText = when (val cs = item.coreStatus) {
                 is RetroArchCoreStatus.Verified -> pluralStringResource(
@@ -239,12 +354,111 @@ private fun EmulatorCard(
                 is RetroArchCoreStatus.Verified -> ColorRole.FOCUS
                 else -> ColorRole.MUTED
             }
-            Copy("· $statusText", theme, MetricRole.CAPTION, statusRole, weight = 600, maxLines = 1, scale = 0.86f)
+            Copy("· $statusText", theme, MetricRole.CAPTION, statusRole, weight = 600, maxLines = 1, scale = 0.85f)
         }
-        FlowRow(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action(stringResource(R.string.emulators_hub_open_app), theme, compact = true, action = onOpen)
-            Action(stringResource(R.string.emulators_hub_app_info), theme, compact = true, action = onInfo)
+    }
+}
+
+@Composable
+private fun SystemDefaultCard(
+    theme: Theme,
+    system: SystemDefaultSummary,
+    shape: androidx.compose.ui.graphics.Shape,
+    saving: Boolean,
+    onPick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val ready = system.availablePlayers.isNotEmpty()
+    val borderColor = when {
+        focused -> theme.ink(ColorRole.FOCUS)
+        system.activePlayerLabel != null -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
+        ready -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.35f)
+        else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
+    }
+    val defaultText = when {
+        saving -> stringResource(R.string.tile_counting)
+        !ready -> stringResource(R.string.emulators_hub_default_none)
+        system.activePlayerLabel != null -> stringResource(
+            R.string.emulators_hub_default_label,
+            system.activePlayerLabel!!,
+        )
+        else -> stringResource(
+            R.string.emulators_hub_default_label,
+            stringResource(R.string.emulators_hub_default_auto),
+        )
+    }
+    Column(
+        modifier
+            .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onPick)
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
+            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                Copy(system.displayName, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
+                    weight = 700, maxLines = 1)
+            }
+            val badgeText = if (ready) {
+                pluralStringResource(
+                    R.plurals.emulators_hub_players_available,
+                    system.availablePlayers.size,
+                    system.availablePlayers.size,
+                )
+            } else stringResource(R.string.emulators_hub_sources)
+            Copy(badgeText, theme, MetricRole.CAPTION, if (ready) ColorRole.FOCUS else ColorRole.MUTED,
+                weight = 600, maxLines = 1, scale = 0.82f)
+        }
+        Copy(
+            defaultText,
+            theme,
+            MetricRole.CAPTION,
+            if (system.activePlayerLabel != null) ColorRole.ACCENT else ColorRole.MUTED,
+            weight = 600,
+            maxLines = 1,
+            scale = 0.86f,
+        )
+    }
+}
+
+@Composable
+private fun SystemDefaultPickerDialog(
+    theme: Theme,
+    system: SystemDefaultSummary,
+    onChoose: (SystemPlayerOption?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Panel(theme) {
+            Copy(stringResource(R.string.emulators_hub_pick_title, system.displayName), theme,
+                MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Action(
+                    stringResource(R.string.emulators_hub_default_auto),
+                    theme,
+                    primary = system.activeRouteId == null,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { onChoose(null) }
+                system.availablePlayers.forEach { option ->
+                    Action(
+                        option.label,
+                        theme,
+                        primary = system.activeRouteId == option.routeId,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { onChoose(option) }
+                }
+            }
+            Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
         }
     }
 }

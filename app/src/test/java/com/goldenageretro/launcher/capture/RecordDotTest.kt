@@ -38,7 +38,7 @@ class RecordDotTest {
         val bbs = main.indexOf("HeaderTab(stringResource(R.string.bbs_tab)")
         assertTrue("the dot is in the header", dot > 0)
         assertTrue("left of the BBS tab", dot < bbs)
-        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("internal fun HeaderTab("))
+        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("private fun ManualWorkspace("))
         assertTrue("it opens Android's consent", body.contains("CaptureConsentActivity"))
         assertTrue("it never starts capture itself", !body.contains("Capture.start("))
     }
@@ -47,7 +47,7 @@ class RecordDotTest {
     @Test fun theMenuOpensInsideTheDotNeverAsAHeaderItem() {
         val main = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/MainActivity.kt",
             until = "phase 4: MainActivity's state holder (Q09)")
-        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("internal fun HeaderTab("))
+        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("private fun ManualWorkspace("))
         val dot = body.indexOf("Box(Modifier.onFocusChanged")
         val menu = body.indexOf("Popup(")
         assertTrue("the dot is drawn", dot > 0)

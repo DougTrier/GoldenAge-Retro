@@ -868,7 +868,7 @@ internal class GameLauncher(
     }
 
     /** Current identity and actual core bytes, read only on the IO lane; no metadata-only proof reuse. */
-    private suspend fun routeFingerprint(route: EmulatorRoute): String? = inspectRoute(route).proof?.fingerprint
+    internal suspend fun routeFingerprint(route: EmulatorRoute): String? = inspectRoute(route).proof?.fingerprint
 
     private data class RouteProof(val identity: String, val fingerprint: String, val corePath: String?,
         val mappingDigest: String? = null)

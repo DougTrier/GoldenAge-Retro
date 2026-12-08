@@ -131,4 +131,29 @@ class LaunchPreferences internal constructor(private val store: DurableStore) {
             LaunchChoiceResult.Unknown(command.operationId)
         }
     }
+
+    /** Read all saved per-system default routes (keyed by canonical platformId). */
+    suspend fun allSystemDefaults(): Map<String, LaunchPreference> {
+        currentCoroutineContext().ensureActive()
+        return store.assetTransaction { LaunchChoiceRows.allSystemDefaults(this) }
+    }
+
+    /** Durably set (or clear when [routeId] is null) a system's default emulator route. */
+    suspend fun setSystemDefault(platformId: String, routeId: String?, routeFingerprint: String?): Boolean {
+        val canonical = SearchLibrary.canonicalSystem(platformId)
+        if (!canonical.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) return false
+        if (routeId == null && routeFingerprint != null) return false
+        if (routeId != null && (routeId.length !in 1..64 || !routeId.all { it.isLetterOrDigit() || it in "._:-" } ||
+                routeFingerprint?.matches(Regex("[0-9a-f]{64}")) != true)) return false
+        currentCoroutineContext().ensureActive()
+        return try {
+            store.callerBoundTransaction {
+                LaunchChoiceRows.setSystemDefault(this, canonical, routeId, routeFingerprint)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
 }

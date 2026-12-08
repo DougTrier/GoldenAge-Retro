@@ -168,4 +168,32 @@ internal object LaunchChoiceRows {
         write(db, "game_emulator_choice", "gameId", gameId, routeId, null,
             if (routeId == null) null else old.askEveryTime, old.revision + 1)
     }
+
+    /** Read all saved per-system default route choices for the Emulators & Cores hub. */
+    suspend fun allSystemDefaults(db: PooledConnection): Map<String, LaunchPreference> {
+        val out = LinkedHashMap<String, LaunchPreference>()
+        db.usePrepared(
+            "SELECT platformId,routeId,routeFingerprint,askEveryTime,revision FROM system_emulator_choice"
+        ) { stmt ->
+            while (stmt.step()) {
+                val platformId = stmt.getText(0)
+                val route = if (stmt.isNull(1)) null else stmt.getText(1)
+                val fp = if (stmt.isNull(2)) null else stmt.getText(2)
+                val ask = if (stmt.isNull(3)) null else stmt.getLong(3) == 1L
+                val rev = stmt.getLong(4)
+                out[platformId] = LaunchPreference(route, fp, ask, rev)
+            }
+        }
+        return out
+    }
+
+    /** Save or clear a single system's default route atomically with a monotonic revision. */
+    suspend fun setSystemDefault(db: PooledConnection, platformId: String, routeId: String?,
+        routeFingerprint: String?): Boolean {
+        val current = preference(db, "system_emulator_choice", "platformId", platformId)
+        if (current.revision == Long.MAX_VALUE) return false
+        write(db, "system_emulator_choice", "platformId", platformId, routeId, routeFingerprint,
+            if (routeId == null) null else false, current.revision + 1)
+        return true
+    }
 }

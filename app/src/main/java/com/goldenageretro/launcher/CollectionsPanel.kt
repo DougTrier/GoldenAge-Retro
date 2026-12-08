@@ -372,6 +372,7 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                 }
             }
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            GamepadHintBar(theme, stringResource(R.string.hint_collections_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
     }
@@ -425,6 +426,7 @@ internal fun GameCollectionsDialog(theme: Theme, game: LibraryGamePreview, onClo
                 }
             }
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            GamepadHintBar(theme, stringResource(R.string.hint_collections_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
     }
