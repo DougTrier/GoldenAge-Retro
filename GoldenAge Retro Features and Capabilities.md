@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.4.0 · build 33**. The [release notes](docs/releases/v1.33.4.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.5.0 · build 34**. The [release notes](docs/releases/v1.33.5.0.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.5.0 · build 34.** See the [build notes](docs/releases/build34.md) for the Android 13 cryptographic APK Signing Block verifier (v3.1 / v3 / v2), dedicated **Emulators Hub** (`Installed` / `By System` `L1`/`R1` tabs, duplicate label disambiguation, and RetroArch core access), full-bleed 3-step first-run onboarding, Galaxy S25 portrait & Midnight Glass polish, reactive BBS lifecycle gating, and major `LibraryBrowser` / `MainActivity` / `Appearance` architecture decomposition. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
