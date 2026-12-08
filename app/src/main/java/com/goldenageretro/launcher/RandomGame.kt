@@ -198,8 +198,9 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // The library, the machine, each system's status, the Systems panel, the last launch message and the open chooser.
     val state = remember { RandomGamePanelState() }
+    val vm = remember { RandomGameViewModel() }
+    val ui by vm.state.collectAsState()
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) state.retirePlay()
@@ -207,149 +208,45 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    // The person's switches (baseline 682, INV-585): read-only until a switch; null while reading, false when unreadable.
-    // Which opening, the editor once opened, and whether they could be read, with Retry's rule (INV-869).
     val switches = remember { ReelSwitchesRead<ReelSystemsEditor>() }
     val reelsRead by switches::readable
-    LaunchedEffect(switches.attempt) {
-        var acquired: ReelSystemsEditor? = null
-        var adopted = false
-        try {
-            withContext(Dispatchers.IO) {
-                val opened = ReelSystemsEditor.open(app)
-                if (opened is ReelSystemsOpen.Opened) acquired = opened.editor
-            }
-            ensureActive()
-            switches.opened(acquired)
-            adopted = true
-        } finally {
-            if (!adopted) acquired?.close()
-        }
-    }
-    val reelEditor = switches.editor
-    DisposableEffect(reelEditor) { onDispose { reelEditor?.close() } }
-    val reelView: ReelSystemsView? = reelEditor?.state?.collectAsState()?.value
-    // The shown set, saved or not: a spin follows what the person sees; unreadable switches leave every system on, and say so.
+    val reelView: ReelSystemsView? = switches.editor?.state?.collectAsState()?.value
     val off = reelView?.off.orEmpty()
     val exclusions = remember { ReelExclusions(app) }
     val exclusionChanges = remember { Mutex() }
-    var pendingExclusionWrites by remember { mutableIntStateOf(0) }
-    var recovery by remember { mutableStateOf<ReelGame?>(null) }
-    var viewing by remember { mutableStateOf<LibraryGamePreview?>(null) }
-    var exclusionsReady by remember { mutableStateOf(false) }
-    var exclusionsWarning by remember { mutableStateOf(false) }
-    var exclusionsAttempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(exclusionsAttempt) {
-        exclusionChanges.withLock {
-            val read = withContext(Dispatchers.IO) { exclusions.read() }
-            exclusionsWarning = read == null
-            if (read != null) state.exclusions = read
-            exclusionsReady = true
-        }
-    }
-
-    fun saveExclusion(system: String, problem: PlatformLaunchProblem?) {
-        pendingExclusionWrites++
-        scope.launch {
-            try {
-                exclusionChanges.withLock {
-                    val updated = withContext(Dispatchers.IO) { exclusions.change(system, problem) }
-                    if (updated != null) state.exclusions = updated
-                    exclusionsWarning = updated == null
-                }
-            } finally {
-                pendingExclusionWrites--
-            }
-        }
-    }
-    LaunchedEffect(off, state.exclusions) { state.machine?.clearExhaustedSelection() }
     val drums = remember { Reel.entries.associateWith { Drum() } }
     val launcher = remember { GameLauncher.open(context) }
     val art = remember(app) { GameArt.shared(app) }
     var sounds by remember { mutableStateOf<SlotSounds?>(null) }
-    DisposableEffect(Unit) {
-        val making = scope.launch {
-            val made = withContext(NonCancellable + Dispatchers.IO) { runCatching { SlotSounds(app) }.getOrNull() }
-            if (isActive) sounds = made else made?.close()
-        }
-        onDispose { making.cancel(); sounds?.close(); sounds = null; launcher.close() }
-    }
     val handle = remember { Animatable(0f) }
     val spinFocus = remember { FocusRequester() }
     val reduceMotion = LocalReducedMotion.current
-    // The library, read whole or said to be unreadable (INV-887); Spin reads it again after a failed read.
-    LaunchedEffect(state.readAttempt) {
-        val outcome = withContext(Dispatchers.IO) {
-            try { RandomGameEngine.census(app) } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { CensusRead.Unavailable }
-        }
-        val read = (outcome as? CensusRead.Read)?.census ?: return@LaunchedEffect state.readFailed()
-        val games = read.pool
-        state.ready(read, SlotMachine(games, genreOf = { RandomGameEngine.genreLabel(app, resources, it) }))
-        val pictures = withContext(Dispatchers.IO) {
-            (ReelSymbols.generationLabels.map(ReelSymbols::generation) + GenreLabels.rows.map { ReelSymbols.genre(it.id) } +
-                ReelSymbols.genre(null) + listOf(R.drawable.slot_badge_red, R.drawable.slot_badge_blue, R.drawable.slot_badge_black) +
-                ReelFiller.SPRITES.values.flatten())
-                .distinct().associateWith { runCatching { ImageBitmap.imageResource(resources, it) }.getOrNull() }
-        }
-        val generations = ReelSymbols.generationLabels.associateBy { resources.getString(it) }
-        val genreIds = GenreLabels.rows.associate { resources.getString(it.resource) to it.id }
-        val unknown = resources.getString(R.string.reel_unknown_genre)
-        val systems = games.associate { ReelLabels.platform(it.platformId) to it.platformId }
-        drums.getValue(Reel.Generation).look = { text ->
-            generations[text]?.let { label -> pictures[ReelSymbols.generation(label)]?.let { RowArt(symbol = it, caption = text) } }
-        }
-        drums.getValue(Reel.Genre).centerOnly = { it == unknown }
-        drums.getValue(Reel.Genre).look = { text ->
-            if (text == unknown || text in genreIds) pictures[ReelSymbols.genre(genreIds[text])]?.let {
-                // Keep the unknown label for reel identity and accessibility; the retro question gem needs no caption.
-                RowArt(symbol = it, caption = if (text == unknown) "" else text)
-            }
-            else null
-        }
-        drums.getValue(Reel.Platform).look = { text ->
-            systems[text]?.let { id -> pictures[ReelSymbols.badge(id)]?.let { RowArt(badge = it, caption = ReelLabels.shortPlatform(id)) } }
-        }
-        // Every reel carries Doug's period sprites as filler between its real values (INV-582).
-        fun filler(text: String): RowArt? = ReelFiller.sprite(text)?.let { (decade, index) ->
-            pictures[ReelFiller.SPRITES.getValue(decade)[index]]?.let { RowArt(symbol = it, caption = "") }
-        }
-        Reel.entries.forEach { reel ->
-            val drum = drums.getValue(reel)
-            val own = drum.look
-            drum.look = { text -> filler(text) ?: own?.invoke(text) }
-            // At rest: a star on the payline between two different sprites, until the first pull.
-            val (under, over) = ReelFiller.around(Decade.entries.random(), Random.Default)
-            drum.strip = ReelStrip.resting(under, REST_SYMBOL, over)
-        }
-    }
-    @Composable
-    fun systemsPanel(read: LibraryCensus, immersive: Boolean) {
-        val done = { state.systemsOpen = false }
-        SystemsModalWindow(immersive, done) {
-            SystemsPanel(theme, read, shown(state.statuses, off), off, reelView, unreadable = reelsRead == false,
-                exclusionsWarning = exclusionsWarning, recheckExclusions = { exclusionsAttempt++ },
-                onReEnable = { system -> saveExclusion(system, null) },
-                onSwitch = { system, on -> reelEditor?.let { scope.launch { it.switch(system, on) } } },
-                onRetry = {
-                    if (switches.retry() == ReelRetry.RetryEditor) reelEditor?.let { scope.launch { it.retry() } }
-                },
-                onUseSaved = { reelEditor?.let { scope.launch { it.useCurrent() } } }, onClose = done)
-        }
-    }
 
-    fun shownOn(reel: Reel, landed: SpinResult.Landed): String = when (reel) {
-        Reel.Generation -> resources.getString(landed.generation)
-        Reel.Platform -> ReelLabels.platform(landed.game.platformId)
-        Reel.Genre -> landed.genre ?: resources.getString(R.string.reel_unknown_genre)
-        Reel.Title -> ReelLabels.title(landed.game.title)
+    RandomGameSetupEffects(
+        app = app, resources = resources, scope = scope, state = state, vm = vm, ui = ui,
+        switches = switches, off = off, exclusions = exclusions, exclusionChanges = exclusionChanges,
+        drums = drums, launcher = launcher, onSoundsChanged = { sounds = it }, getSounds = { sounds },
+    )
+
+    fun saveExclusion(system: String, problem: PlatformLaunchProblem?) {
+        vm.beginExclusionWrite()
+        scope.launch {
+            var saved = false
+            try {
+                exclusionChanges.withLock {
+                    val updated = withContext(Dispatchers.IO) { exclusions.change(system, problem) }
+                    if (updated != null) { state.exclusions = updated; saved = true }
+                }
+            } finally {
+                vm.finishExclusionWrite(saved)
+            }
+        }
     }
 
     fun spin() {
-        if (!exclusionsReady || pendingExclusionWrites != 0) return
+        if (!vm.current.canSpinExclusions) return
         val slot = when (val gate = state.spinGate(reelsRead)) {
             SpinGate.NotReady -> return
-            // The library could not be read: Spin reads it again (INV-887).
             SpinGate.ReadAgain -> { state.readAgain(); return }
             SpinGate.Bounce -> {
                 scope.launch { handle.animateTo(0f, spring(dampingRatio = 0.32f, stiffness = 260f)) }
@@ -357,83 +254,24 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             }
             is SpinGate.Go -> gate.slot
         }
-        // One pull at a time, admitted here on the main thread (INV-908), and counted before it starts elsewhere: an
-        // older Play is retired at once (INV-888).
         if (!slot.claim()) return
         slot.off = off
         slot.excluded = state.exclusions.keys.toSet()
         state.spinBegun()
         val admittedSpin = state.spins
         state.status = null
-        recovery = null
+        vm.onSpinBegun()
         scope.launch {
-            sounds?.play(SlotCue.Ratchet)
-            // The handle swings and springs back on its own; the result never waits for it.
-            launch {
-                if (reduceMotion) return@launch
-                handle.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
-                handle.animateTo(0f, spring(dampingRatio = 0.32f, stiffness = 260f))
-            }
-            try {
-                val shown = withContext(Dispatchers.IO) { slot.pull(claimed = true) } ?: return@launch
-                val landed = shown as? SpinResult.Landed
-                if (landed != null) {
-                    // Every reel kicks back, rolls and stops, left to right.
-                    coroutineScope {
-                        Reel.entries.forEach { reel ->
-                            launch {
-                                val drum = drums.getValue(reel)
-                                val now = drum.shown
-                                val rows = if (reduceMotion) 0 else REEL_STOPS_MS[reel.ordinal] * PASSING_PER_SECOND / 1000
-                                drum.strip = ReelFiller.strip(drum.strip.rows.getOrElse(drum.position.value.roundToInt() - 1) { "" },
-                                    now, shownOn(reel, landed), Decade.of(landed.game.platformId), rows, Random.Default)
-                                drum.position.snapTo(1f)
-                                drum.cover = null
-                                // The cover is read alongside; the reels never wait for it.
-                                if (reel == Reel.Title) scope.launch {
-                                val picture = art.cardOrEmpty(landed.game.id, COVER_PX).picture
-                                if (state.spins == admittedSpin) drum.cover = picture
-                            }
-                                val landing = drum.strip.landing.toFloat()
-                                if (reduceMotion) {
-                                    drum.position.snapTo(landing)
-                                    return@launch
-                                }
-                                drum.rolling = true
-                                drum.position.animateTo(1f - KICK_ROWS, tween(KICK_MS, easing = FastOutSlowInEasing))
-                                // Each row that passes the payline ticks, as a reel strip's edge clicks past the window.
-                                var row = 1
-                                drum.position.animateTo(landing + OVERSHOOT_ROWS,
-                                    tween(REEL_STOPS_MS[reel.ordinal], easing = CubicBezierEasing(0.45f, 0f, 0.2f, 1f))) {
-                                    val now = value.toInt()
-                                    if (now != row) {
-                                        row = now
-                                        // Loudness, not pitch, varies: a changed rate loses the low-latency path.
-                                        sounds?.play(SlotCue.Tick, volume = 0.28f + Random.nextFloat() * 0.14f)
-                                    }
-                                }
-                                drum.rolling = false
-                                sounds?.play(SlotCue.Clunk, volume = 0.9f)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                drum.position.animateTo(landing, spring(dampingRatio = 0.42f, stiffness = 520f))
-                            }
-                        }
-                    }
-                }
-                if (landed != null) sounds?.play(SlotCue.Chime, volume = 0.7f)
-                slot.settle(shown)
-            } finally {
-                slot.cancelSpin()
-            }
+            executeRandomGameSpin(
+                slot = slot, admittedSpin = admittedSpin, state = state, resources = resources, scope = scope,
+                drums = drums, art = art, handle = handle, reduceMotion = reduceMotion, haptics = haptics,
+                sounds = { sounds },
+            )
         }
     }
 
-    /** An owned failure may change future choices while leaving this game's selection in place. */
     fun said(outcome: LaunchOutcome?, game: ReelGame) {
-        if (outcome is LaunchOutcome.Sent) {
-            onClose()
-            return
-        }
+        if (outcome is LaunchOutcome.Sent) { onClose(); return }
         val problem = (outcome as? LaunchOutcome.Refused)?.platformProblem
         if (problem != null) saveExclusion(SearchLibrary.canonicalSystem(game.platformId), problem)
         state.status = when {
@@ -443,26 +281,21 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             outcome != null -> launchMessage(resources, outcome, ReelLabels.platform(game.platformId))
             else -> null
         }
-        if (state.status != null) recovery = game
+        if (state.status != null) vm.showRecovery(game)
     }
 
     fun play() {
-        // While the reels turn, the payline shows a passing value, never the result (INV-43: motion is never the input).
         val landed = state.landed() ?: return
         val game = landed.game
         if (state.playWith != null) return
-        // This press owns its launch only while its landing is still the one shown and Goldenage is in front: a newer
-        // spin (counted at the press), the Systems panel or the chooser retires it before it is sent, closing the panel
-        // cancels it, and a late answer is not shown (INV-888).
         val turnAtPress = state.playTurn
-        // Once lost, ownership stays lost (INV-909): closing Systems or coming back does not revive an older press.
         val owns = stickyOwnership {
             state.owns(landed, turnAtPress) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         scope.launch {
-            // The emulator the person chose is used (INV-841); with none chosen, the chooser opens over the cabinet.
-            val outcome = launcher.launch(LaunchTarget(game.id, game.platformId), RETURN_LIBRARY, null,
-                ownsInput = owns)
+            val outcome = launcher.launch(
+                LaunchTarget(game.id, game.platformId), RETURN_LIBRARY, null, ownsInput = owns,
+            )
             if (outcome is LaunchOutcome.Sent) said(outcome, game)
             else if (!owns()) return@launch
             else if (outcome is LaunchOutcome.NeedsChoice && outcome.choices.options.isNotEmpty()) {
@@ -470,7 +303,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             } else said(outcome, game)
         }
     }
-    fun closePlayWith() = state.closePlayWith()
+
     fun confirmPlayWith(sheet: SlotPlayWith, rendered: Any) {
         if (state.playWith !== sheet || sheet.job?.isActive == true) return
         val target = LaunchTarget(sheet.game.id, sheet.game.platformId)
@@ -480,19 +313,68 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         sheet.job = scope.launch {
-            confirmSlotChoice(sheet, rendered, choose = { launcher.choose(it) },
+            confirmSlotChoice(
+                sheet, rendered, choose = { launcher.choose(it) },
                 send = { option, confirmation ->
-                    // The chooser's own launch is owned only while that chooser is the open one and Goldenage is
-                    // in front.
-                    launcher.launch(target, RETURN_LIBRARY, null, option.routeId, confirmation,
-                        ownsInput = owns)
-                }) { sent ->
+                    launcher.launch(target, RETURN_LIBRARY, null, option.routeId, confirmation, ownsInput = owns)
+                },
+            ) { sent ->
                 val accepted = sent is LaunchOutcome.Sent || owns()
                 if (!state.finishPlayWith(sheet)) return@confirmSlotChoice
                 if (accepted) said(sent, sheet.game)
             }
         }
     }
+
+    PublishRandomGameDeckState(
+        state = state, off = off, resources = resources, art = art,
+        onSpin = ::spin, onPlay = ::play, onClose = onClose,
+    )
+    val modals: @Composable (Boolean) -> Unit = { immersive ->
+        RandomGameModalsHost(
+            theme = theme, immersive = immersive, state = state, ui = ui, vm = vm, switches = switches,
+            reelView = reelView, off = off, art = art, scope = scope, onSaveExclusion = ::saveExclusion,
+            onSpin = ::spin, onPlay = ::play, onConfirmPlayWith = ::confirmPlayWith,
+            onClosePlayWith = state::closePlayWith, onSaid = ::said, onHelp = onHelp,
+        )
+    }
+    val window = LocalWindowInfo.current.containerSize
+    val photo = theme.image(ImageRole.CABINET) == "neon" && CabinetArt.fits(window.width, window.height)
+    if (photo) {
+        Dialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            RegisterLocalCompanionInput()
+            LibraryDialogInput()
+            FullScreen()
+            val notice = state.notice?.let { stringResource(it) } ?: state.status
+            PhotoCabinet(
+                theme, drums, state.machine, state.pool?.size, notice, art, handle, motion = !reduceMotion, spinFocus,
+                systems = state.systemsOn(off) to state.census?.systems?.size,
+                onSystems = { state.systemsOpen = true }, onSpin = ::spin, onPlay = ::play, onClose = onClose,
+            )
+            modals(true)
+        }
+        return
+    }
+    RandomGameStandardCabinetDialog(
+        theme = theme, state = state, drums = drums, art = art, handle = handle, reduceMotion = reduceMotion,
+        spinFocus = spinFocus, onSpin = ::spin, onPlay = ::play, onOpenSystems = { state.systemsOpen = true },
+        onClose = onClose, modals = { modals(false) },
+    )
+}
+
+@Composable
+private fun PublishRandomGameDeckState(
+    state: RandomGamePanelState,
+    off: Set<String>,
+    resources: Resources,
+    art: GameArt,
+    onSpin: () -> Unit,
+    onPlay: () -> Unit,
+    onClose: () -> Unit,
+) {
     val deckBus = LocalThorDeckBus.current
     val landedGame = state.landed()
     val poolSize = state.census?.pool?.size ?: 0
@@ -505,184 +387,15 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     }
     androidx.compose.runtime.SideEffect {
         deckBus?.random = ThorRandomDeckState(
-            poolSize = poolSize,
-            activeSystemsText = systemsSummary,
-            spinning = isSpinning,
-            winnerGameId = landedGame?.game?.id,
-            winnerPlatformId = landedGame?.game?.platformId,
+            poolSize = poolSize, activeSystemsText = systemsSummary, spinning = isSpinning,
+            winnerGameId = landedGame?.game?.id, winnerPlatformId = landedGame?.game?.platformId,
             winnerTitle = landedGame?.let { ReelLabels.title(it.game.title) },
             winnerSystem = landedGame?.let { ReelLabels.platform(it.game.platformId) },
-            winnerMeta = winnerMeta,
-            art = art,
-            onSpin = { spin() },
-            onPlayWinner = if (landedGame != null && !isSpinning) ({ play() }) else null,
-            onExit = onClose,
+            winnerMeta = winnerMeta, art = art, onSpin = onSpin,
+            onPlayWinner = if (landedGame != null && !isSpinning) onPlay else null, onExit = onClose,
         )
     }
     DisposableEffect(deckBus) { onDispose { deckBus?.random = null } }
-    @Composable
-    fun playWithDialog() {
-        val sheet = state.playWith ?: return
-        SlotPlayWithDialog(theme, ReelLabels.title(sheet.game.title), sheet,
-            onPick = { rendered, option -> sheet.pick(rendered, option)?.let(sheet::show) },
-            onConfirm = { rendered -> confirmPlayWith(sheet, rendered) },
-            onScope = { rendered, scope -> (sheet.state as? LibraryPlayWithState.Review)?.takeIf { rendered === sheet.token }
-                ?.let { sheet.show(it.copy(scope = scope)) } },
-            onAsk = { rendered -> (sheet.state as? LibraryPlayWithState.Review)?.takeIf { rendered === sheet.token }
-                ?.let { sheet.show(it.copy(askEveryTime = !it.askEveryTime)) } },
-            // Refresh reads the emulators again from the start, as a fresh Play.
-            onRetryRead = { rendered -> if (rendered === sheet.token) { closePlayWith(); play() } },
-            // Verifying RetroArch's cores asks Android's folder picker from the game's Play with in the Library.
-            onCoreAccess = { rendered -> if (rendered === sheet.token) {
-                closePlayWith()
-                said(LaunchOutcome.Refused(LaunchOutcome.Reason.CoreUnknown), sheet.game)
-            } },
-            onClose = { closePlayWith() })
-    }
-
-    @Composable
-    fun recoveryDialog() {
-        val game = recovery ?: return
-        val close = { recovery = null }
-        CompanionDialog(onDismissRequest = close) {
-            LibraryDialogInput()
-            val focus = remember { FocusRequester() }
-            Column(Modifier.widthIn(max = 600.dp).themedSurface(theme).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Copy(ReelLabels.title(game.title), theme, color = ColorRole.TEXT, weight = 700)
-                state.status?.let { Copy(it, theme, color = ColorRole.ACCENT) }
-                if (exclusionsWarning) {
-                    Copy(stringResource(R.string.reels_exclusions_unreadable), theme, color = ColorRole.ACCENT)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (pendingExclusionWrites == 0) {
-                        CabinetButton(stringResource(R.string.reels_spin_again), theme, ColorRole.LEVER, ColorRole.REEL) {
-                            close()
-                            spin()
-                        }
-                    }
-                    game.preview?.let { preview ->
-                        CabinetButton(stringResource(R.string.reels_view_game), theme, ColorRole.TRIM, ColorRole.CABINET) {
-                            close()
-                            viewing = preview
-                        }
-                    }
-                    CabinetButton(stringResource(R.string.help_resources), theme, ColorRole.TRIM, ColorRole.CABINET) {
-                        close()
-                        onHelp("manual.game_launch")
-                    }
-                    CabinetButton(stringResource(R.string.reel_close), theme, ColorRole.CHROME, ColorRole.CABINET,
-                        Modifier.focusRequester(focus), action = close)
-                }
-            }
-            LaunchedEffect(focus) { runCatching { focus.requestFocus() } }
-        }
-    }
-
-    @Composable
-    fun pickedGameDialog() {
-        val game = viewing ?: return
-        val close = { viewing = null }
-        CompanionDialog(onDismissRequest = close) {
-            LibraryDialogInput()
-            val focus = remember { FocusRequester() }
-            Column(Modifier.widthIn(max = 700.dp).themedSurface(theme).padding(12.dp)) {
-                // Details already scrolls its own controls and needs the remaining viewport height.
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    GameDetailsPreview(theme, game, art, showControls = false)
-                }
-                CabinetButton(stringResource(R.string.reel_close), theme, ColorRole.CHROME, ColorRole.CABINET,
-                    Modifier.focusRequester(focus), action = close)
-            }
-            LaunchedEffect(focus) { runCatching { focus.requestFocus() } }
-        }
-    }
-
-    val window = LocalWindowInfo.current.containerSize
-    val photo = theme.image(ImageRole.CABINET) == "neon" && CabinetArt.fits(window.width, window.height)
-    if (photo) {
-        Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false)) {
-            RegisterLocalCompanionInput()
-            LibraryDialogInput()
-            FullScreen()
-            val slot = state.machine
-            val notice = state.notice?.let { stringResource(it) } ?: state.status
-            val on = state.systemsOn(off)
-            PhotoCabinet(theme, drums, slot, state.pool?.size, notice, art, handle, motion = !reduceMotion, spinFocus,
-                systems = on to state.census?.systems?.size, onSystems = { state.systemsOpen = true },
-                onSpin = { spin() }, onPlay = { play() }, onClose = onClose)
-            BackHandler(enabled = state.systemsOpen) { state.systemsOpen = false }
-            state.census?.takeIf { state.systemsOpen }?.let { systemsPanel(it, immersive = true) }
-            playWithDialog()
-            recoveryDialog()
-            pickedGameDialog()
-        }
-        return
-    }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        RegisterLocalCompanionInput()
-        LibraryDialogInput()
-        BoxWithConstraints(Modifier.widthIn(max = 880.dp).padding(6.dp)) {
-            val narrow = maxWidth < DECK_WIDTH
-            val belly = maxHeight >= BELLY_HEIGHT
-            val side = maxWidth >= SIDE_PANEL_WIDTH
-            val slot = state.machine
-            // The button deck: Spin, then Play once a game has landed, Systems, and Close.
-            val deck: @Composable (Modifier) -> Unit = { each ->
-                CabinetButton(stringResource(R.string.reel_spin), theme, ColorRole.LEVER, ColorRole.REEL,
-                    each.focusRequester(spinFocus), big = true) { spin() }
-                LaunchedEffect(spinFocus) { runCatching { spinFocus.requestFocus() } }
-                if (slot?.playable() != null) {
-                    CabinetButton(stringResource(R.string.reel_play), theme, ColorRole.TRIM, ColorRole.CABINET, each) { play() }
-                }
-                CabinetButton(stringResource(R.string.reels_systems), theme, ColorRole.REEL, ColorRole.CABINET, each) {
-                    state.systemsOpen = true
-                }
-                CabinetButton(stringResource(R.string.reel_close), theme, ColorRole.CHROME, ColorRole.CABINET, each,
-                    action = onClose)
-            }
-            Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Cabinet(theme, Modifier.weight(1f)) {
-                    Marquee(theme, narrow = narrow)
-                    state.notice?.let { Notice(theme, stringResource(it)) }
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (side) {
-                            SidePanel(theme, chasing = slot?.spinning == true && !reduceMotion,
-                                Modifier.width(92.dp).fillMaxHeight())
-                        }
-                        ReelBank(theme, drums, narrow, Modifier.weight(1f))
-                        if (!narrow) {
-                            Column(Modifier.width(132.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                deck(Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                    if (narrow) {
-                        // Wraps on a phone held upright: in one row the last button, Close, was cut to "CLOS" and, once
-                        // Play joined, squeezed toward nothing (INV-880).
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            deck(Modifier)
-                        }
-                    }
-                    state.status?.let { Notice(theme, it) }
-                    if (belly) BellyGlass(theme, art, slot?.playable(), motion = !reduceMotion, narrow = narrow)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Handle(theme, handle, enabled = !state.pool.isNullOrEmpty(), narrow = narrow, onPull = { spin() })
-                    if (!narrow) HandlePlate(theme)
-                }
-            }
-            BackHandler(enabled = state.systemsOpen) { state.systemsOpen = false }
-            state.census?.takeIf { state.systemsOpen }?.let { systemsPanel(it, immersive = false) }
-            playWithDialog()
-            recoveryDialog()
-            pickedGameDialog()
-        }
-    }
 }
 
 /**

@@ -217,63 +217,36 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
         return
     }
     when (step) {
-        SetupStep.Unavailable -> {
-            // A device with one usable screen is not missing its second (the Odin, October 14, read "Screen 2 isn't
-            // available" and a saved layout it never had); a second screen that is away or refused keeps INV-496's words.
-            val oneAllAlong = second == null && !sawSecond
-            Copy(res.getString(if (oneAllAlong) R.string.arrange_one_screen_only else R.string.arrange_unavailable), theme,
-                color = ColorRole.ACCENT)
-            Copy(res.getString(if (oneAllAlong) R.string.arrange_one_screen_only_body else R.string.arrange_unavailable_body), theme)
-            // With one usable screen there is nothing to arrange: this screen is already the one in use.
-            Action(res.getString(R.string.arrange_one_screen), theme) { oneScreen = true }
-            Action(res.getString(R.string.arrange_try_again), theme) { oneScreen = false; refusedOn = null; attempt++ }
-            Copy(res.getString(R.string.arrange_nothing_changed), theme, color = if (oneScreen) ColorRole.ACCENT else ColorRole.MUTED)
-        }
-        SetupStep.Identify -> {
-            Copy(res.getString(R.string.arrange_look), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-            Copy(res.getString(R.string.arrange_numbers_shown) + " " + res.getString(R.string.arrange_numbers_nothing),
-                theme, MetricRole.CAPTION, ColorRole.MUTED)
-            Copy(res.getString(R.string.arrange_which_top), theme, color = ColorRole.ACCENT, weight = 600)
-            val choices = listOf(
-                R.string.arrange_one_top to LayoutChoice.OneOnTop,
-                R.string.arrange_two_top to LayoutChoice.TwoOnTop,
-                R.string.arrange_side to LayoutChoice.SideBySide,
-                R.string.arrange_one_screen to LayoutChoice.OneScreen,
-            )
-            androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxWidth()) {
-                val twoCols = maxWidth >= 480.dp
-                androidx.compose.foundation.layout.Column(
-                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight()),
-                ) {
-                    choices.chunked(if (twoCols) 2 else 1).forEach { row ->
-                        val rowGap = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight())
-                        androidx.compose.foundation.layout.Row(
-                            androidx.compose.ui.Modifier.fillMaxWidth(),
-                            horizontalArrangement = rowGap,
-                        ) {
-                            row.forEach { (label, value) ->
-                                Action(res.getString(label), theme,
-                                    androidx.compose.ui.Modifier.weight(1f), compact = true) {
-                                    choice = value
-                                    gamesFirstPosition = true
-                                    libraryFirstPosition = value == LayoutChoice.OneScreen
-                                    step = SetupStep.Arrange
-                                }
-                            }
-                            if (twoCols && row.size == 1) {
-                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
-                            }
-                        }
+        SetupStep.Unavailable -> ScreenSetupUnavailableStep(
+            theme = theme, res = res, oneAllAlong = second == null && !sawSecond, oneScreen = oneScreen,
+            onUseOneScreen = { oneScreen = true },
+            onTryAgain = { oneScreen = false; refusedOn = null; attempt++ },
+        )
+        SetupStep.Identify -> ScreenSetupIdentifyStep(
+            theme = theme, res = res,
+            onChoose = { value ->
+                choice = value
+                gamesFirstPosition = true
+                libraryFirstPosition = value == LayoutChoice.OneScreen
+                step = SetupStep.Arrange
+            },
+        )
+        SetupStep.Arrange -> {
+            TopCheck(candidate())
+            ArrangeStep(
+                theme, res, candidate(), choice,
+                onGames = { gamesFirstPosition = it }, onLibrary = { libraryFirstPosition = it },
+                onIdentify = { step = SetupStep.Identify; presentation?.showIdentify(2) },
+                onSwap = {
+                    choice = when (choice) {
+                        LayoutChoice.TwoOnTop -> LayoutChoice.OneOnTop
+                        LayoutChoice.OneOnTop -> LayoutChoice.TwoOnTop
+                        else -> choice
                     }
-                }
-            }
-            Copy(res.getString(R.string.arrange_again_hint), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                },
+                onKeep = { if (owner.propose(candidate())) step = SetupStep.Preview },
+            )
         }
-        SetupStep.Arrange -> { TopCheck(candidate()); ArrangeStep(theme, res, candidate(), choice,
-            onGames = { gamesFirstPosition = it }, onLibrary = { libraryFirstPosition = it },
-            onIdentify = { step = SetupStep.Identify; presentation?.showIdentify(2) },
-            onSwap = { choice = when (choice) { LayoutChoice.TwoOnTop -> LayoutChoice.OneOnTop; LayoutChoice.OneOnTop -> LayoutChoice.TwoOnTop; else -> choice } },
-            onKeep = { if (owner.propose(candidate())) step = SetupStep.Preview }) }
         SetupStep.Preview -> {
             val preview = owner.preview as? ArrangementState.Previewing
             Copy(res.getString(R.string.arrange_keep_question), theme, MetricRole.TITLE, ColorRole.ACCENT)
@@ -287,9 +260,79 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
         SetupStep.Restored -> {
             Copy(res.getString(R.string.arrange_restored), theme, color = ColorRole.ACCENT)
             (owner.preview as? ArrangementState.Settled)?.confirmed?.let { Copy(rolesText(it), theme) }
-            Action(res.getString(R.string.arrange_try_again), theme) { step = SetupStep.Identify; presentation?.showIdentify(2) }
+            Action(res.getString(R.string.arrange_try_again), theme) {
+                step = SetupStep.Identify; presentation?.showIdentify(2)
+            }
         }
     }
+}
+
+@Composable
+private fun ScreenSetupUnavailableStep(
+    theme: Theme,
+    res: Resources,
+    oneAllAlong: Boolean,
+    oneScreen: Boolean,
+    onUseOneScreen: () -> Unit,
+    onTryAgain: () -> Unit,
+) {
+    Copy(
+        res.getString(if (oneAllAlong) R.string.arrange_one_screen_only else R.string.arrange_unavailable),
+        theme, color = ColorRole.ACCENT,
+    )
+    Copy(
+        res.getString(if (oneAllAlong) R.string.arrange_one_screen_only_body else R.string.arrange_unavailable_body),
+        theme,
+    )
+    Action(res.getString(R.string.arrange_one_screen), theme, action = onUseOneScreen)
+    Action(res.getString(R.string.arrange_try_again), theme, action = onTryAgain)
+    Copy(
+        res.getString(R.string.arrange_nothing_changed), theme,
+        color = if (oneScreen) ColorRole.ACCENT else ColorRole.MUTED,
+    )
+}
+
+@Composable
+private fun ScreenSetupIdentifyStep(
+    theme: Theme,
+    res: Resources,
+    onChoose: (LayoutChoice) -> Unit,
+) {
+    Copy(res.getString(R.string.arrange_look), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+    Copy(
+        res.getString(R.string.arrange_numbers_shown) + " " + res.getString(R.string.arrange_numbers_nothing),
+        theme, MetricRole.CAPTION, ColorRole.MUTED,
+    )
+    Copy(res.getString(R.string.arrange_which_top), theme, color = ColorRole.ACCENT, weight = 600)
+    val choices = listOf(
+        R.string.arrange_one_top to LayoutChoice.OneOnTop,
+        R.string.arrange_two_top to LayoutChoice.TwoOnTop,
+        R.string.arrange_side to LayoutChoice.SideBySide,
+        R.string.arrange_one_screen to LayoutChoice.OneScreen,
+    )
+    androidx.compose.foundation.layout.BoxWithConstraints(androidx.compose.ui.Modifier.fillMaxWidth()) {
+        val twoCols = maxWidth >= 480.dp
+        androidx.compose.foundation.layout.Column(
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight()),
+        ) {
+            choices.chunked(if (twoCols) 2 else 1).forEach { row ->
+                val rowGap = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.tight())
+                androidx.compose.foundation.layout.Row(
+                    androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = rowGap,
+                ) {
+                    row.forEach { (label, value) ->
+                        Action(
+                            res.getString(label), theme, androidx.compose.ui.Modifier.weight(1f), compact = true,
+                        ) { onChoose(value) }
+                    }
+                    if (twoCols && row.size == 1) {
+                        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+    Copy(res.getString(R.string.arrange_again_hint), theme, MetricRole.CAPTION, ColorRole.MUTED)
 }
 
 /** The note's text, or null when there is none. */

@@ -135,44 +135,13 @@ internal fun ColumnScope.LibraryCardsArea(
     data: LibraryCardsData,
     actions: LibraryCardsActions,
 ) {
-    talkLine(data.talk)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
-    StreamLeftRunning(theme)
-    data.message?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
-    if (data.partlyFailed && !data.gridFailed && data.query !is LibraryQuery.Unavailable) {
-        Copy(stringResource(R.string.browser_partly_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT,
-            maxLines = 2)
-    }
-    if (data.changesUnknown) {
-        Copy(stringResource(R.string.browser_changes_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT,
-            maxLines = 2)
-    }
-    if (data.changesUncertain && data.filterActive && !data.localOnly) {
-        Copy(stringResource(R.string.browser_changes_uncertain), theme, MetricRole.CAPTION, ColorRole.ACCENT,
-            maxLines = 2)
-    }
     val freshGenreCoverage = data.genreSearch?.genres as? GenreSearchCoverage.Coverage.Counted
     val genreCoverage = freshGenreCoverage ?: data.lastCount?.takeIf {
         it.first === data.genreSearch?.occurrence
     }?.second
     val genreUnknown = freshGenreCoverage != null && freshGenreCoverage.missing > 0 &&
         freshGenreCoverage.missing == freshGenreCoverage.eligible && data.matched?.isEmpty() == true
-    if (genreCoverage != null && genreCoverage.missing > 0) {
-        val count = NumberFormat.getIntegerInstance().format(genreCoverage.missing)
-        Copy(
-            pluralStringResource(
-                when {
-                    genreUnknown -> R.plurals.voice_genre_all_missing
-                    freshGenreCoverage != null -> R.plurals.voice_genre_some_missing
-                    else -> R.plurals.browser_genre_last_checked
-                },
-                genreCoverage.missing, count,
-            ),
-            theme, MetricRole.CAPTION, ColorRole.MUTED,
-        )
-    } else if (data.genreSearch != null && genreCoverage == null) {
-        Copy(stringResource(R.string.browser_genre_coverage_pending), theme, MetricRole.CAPTION, ColorRole.MUTED)
-    }
-    if (data.words.isNotBlank() && !data.selecting) DeviceGameMatches(theme, data.words)
+    LibraryCardsStatusBanners(theme, data, freshGenreCoverage, genreCoverage, genreUnknown)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
         val cardHeight = if (data.narrow) NARROW_CARD else maxHeight
         val layout = theme.view(data.view?.filter?.platformId)
@@ -192,87 +161,14 @@ internal fun ColumnScope.LibraryCardsArea(
                 stringResource(R.string.browser_no_matches, data.query.context.words)
             else -> null
         }
-
-        fun LazyGridScope.gameCards(shown: List<LibraryGamePreview>) =
-            itemsIndexed(shown, key = { _, g -> g.gameId.toString() }) { index, game ->
-                val gameKey = game.gameId.toString()
-                val renderOccurrence = (data.query as? LibraryQuery.Ready)?.occurrence
-                val proofRender = remember(renderOccurrence, gameKey) { renderOccurrence?.let(::ProofCardRender) }
-                DisposableEffect(proofRender, gameKey) {
-                    if (proofRender != null) data.proofCardRenders[gameKey] = proofRender
-                    onDispose {
-                        if (data.proofCardRenders[gameKey] === proofRender) data.proofCardRenders.remove(gameKey)
-                    }
-                }
-                val selectionSnapshot = data.selection?.snapshot
-                DisposableEffect(data.selection, game.gameId, data.selecting) {
-                    if (data.selecting) {
-                        data.composedSelections[game.gameId] = (data.composedSelections[game.gameId] ?: 0) + 1
-                    }
-                    onDispose {
-                        if (data.selecting) {
-                            val count = (data.composedSelections[game.gameId] ?: 1) - 1
-                            if (count <= 0) data.composedSelections.remove(game.gameId)
-                            else data.composedSelections[game.gameId] = count
-                        }
-                    }
-                }
-                val focusChain = Modifier
-                    .then(if (gameKey == data.cardReturnGameKey) Modifier.focusRequester(data.cardFocus) else Modifier)
-                    .then(
-                        if (gameKey == data.anchorFocusKey) Modifier.focusRequester(data.anchorCardFocus)
-                        else Modifier,
-                    )
-                    .onFocusChanged { actions.onCardFocus(gameKey, it.isFocused, it.hasFocus) }
-                val primaryCard = index == 0 && !data.searchFirst && !data.focusRestored && data.anchorSettled
-                val cardSelection = if (data.selecting) data.selection?.token ?: data.renderedAuthority else null
-                val cardTicked = if (data.selecting && game.gameId in data.selection?.knownIds.orEmpty()) {
-                    game.gameId in data.selection?.visible.orEmpty()
-                } else null
-                val cardOptions: () -> Unit = { actions.onCardOptions(game, selectionSnapshot) }
-                val cardOpen: () -> Unit = { actions.onCardOpen(game, selectionSnapshot) }
-                val isViewingThis = gameKey == data.viewing
-                if (layout == LibraryView.LIST) {
-                    ShelfCard(
-                        theme, game, data.art, data.coverStyle, index.toLong() + 1L,
-                        Modifier.height(cardHeight).then(focusChain),
-                        primary = primaryCard,
-                        footerHeights = data.cardFooterHeights,
-                        selectionOccurrence = cardSelection,
-                        ticked = cardTicked,
-                        active = isViewingThis,
-                        onOptions = cardOptions,
-                        onOpen = cardOpen,
-                        onPlay = { actions.onPlay(game) },
-                        onFavorite = { actions.onFavorite(game) },
-                        proofRender = proofRender,
-                    )
-                } else {
-                    CoverCell(
-                        theme, game, data.art, data.coverStyle, index.toLong() + 1L, layout,
-                        Modifier.coverCellSize(layout).then(focusChain),
-                        primary = primaryCard,
-                        ticked = cardTicked,
-                        selectionOccurrence = cardSelection,
-                        active = isViewingThis,
-                        onOptions = cardOptions,
-                        onOpen = cardOpen,
-                        proofRender = proofRender,
-                    )
-                }
-            }
-
         when {
             data.talk.asking() -> Column(
                 Modifier.fillMaxSize().background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
                     .padding(theme.metric(MetricRole.GAP).dp),
                 verticalArrangement = Arrangement.spacedBy(theme.tight()),
-            ) {
-                TalkQuestion(theme, data.talk, data.voice.controller, data.voice.allow)
-            }
+            ) { TalkQuestion(theme, data.talk, data.voice.controller, data.voice.allow) }
             data.localOnly && data.localShown -> LazyColumn(
-                Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(data.gap),
+                Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(data.gap),
             ) { localItems(theme, data.section) }
             data.localOnly && !data.localLookupReady ->
                 LibraryPlaceholder(theme, stringResource(R.string.browser_searching))
@@ -280,9 +176,7 @@ internal fun ColumnScope.LibraryCardsArea(
                 LibraryPlaceholder(theme, stringResource(R.string.browser_no_matches, data.words.trim()))
             data.previewPicture != null -> ProofRefreshPicture(theme, data.previewPicture)
             data.query != null && data.localShown -> LazyVerticalGrid(
-                GridCells.Fixed(if (data.narrow) 1 else 2),
-                Modifier.testTag(BROWSER_GRID),
-                state = data.grid,
+                GridCells.Fixed(if (data.narrow) 1 else 2), Modifier.testTag(BROWSER_GRID), state = data.grid,
                 horizontalArrangement = Arrangement.spacedBy(data.gap),
                 verticalArrangement = Arrangement.spacedBy(data.gap),
             ) {
@@ -301,7 +195,7 @@ internal fun ColumnScope.LibraryCardsArea(
                         gameStatus, theme, MetricRole.CAPTION,
                         if (data.query is LibraryQuery.Unavailable) ColorRole.ACCENT else ColorRole.MUTED,
                     )
-                } else gameCards(cards)
+                } else libraryGameCards(theme, data, actions, layout, cardHeight, cards)
             }
             data.query is LibraryQuery.Loading -> LibraryPlaceholder(theme, stringResource(R.string.browser_searching))
             data.query is LibraryQuery.Unavailable ->
@@ -330,17 +224,14 @@ internal fun ColumnScope.LibraryCardsArea(
                 GridCells.Fixed(1),
                 Modifier.testTag(BROWSER_GRID).align(Alignment.Center).fillMaxWidth()
                     .height(carouselHeight(maxWidth, maxHeight)).padding(vertical = data.gap),
-                state = data.grid,
-                horizontalArrangement = Arrangement.spacedBy(data.gap),
+                state = data.grid, horizontalArrangement = Arrangement.spacedBy(data.gap),
                 verticalArrangement = Arrangement.spacedBy(data.gap),
-            ) { gameCards(cards) }
+            ) { libraryGameCards(theme, data, actions, layout, cardHeight, cards) }
             layout == LibraryView.GRID -> LazyVerticalGrid(
-                GridCells.Adaptive(GRID_CELL_MIN),
-                Modifier.testTag(BROWSER_GRID),
-                state = data.grid,
+                GridCells.Adaptive(GRID_CELL_MIN), Modifier.testTag(BROWSER_GRID), state = data.grid,
                 horizontalArrangement = Arrangement.spacedBy(data.gap),
                 verticalArrangement = Arrangement.spacedBy(data.gap),
-            ) { gameCards(cards) }
+            ) { libraryGameCards(theme, data, actions, layout, cardHeight, cards) }
             else -> {
                 val listCols = when {
                     data.narrow -> 1
@@ -348,13 +239,115 @@ internal fun ColumnScope.LibraryCardsArea(
                     else -> 2
                 }
                 LazyVerticalGrid(
-                    GridCells.Fixed(listCols),
-                    Modifier.testTag(BROWSER_GRID),
-                    state = data.grid,
+                    GridCells.Fixed(listCols), Modifier.testTag(BROWSER_GRID), state = data.grid,
                     horizontalArrangement = Arrangement.spacedBy(data.gap),
                     verticalArrangement = Arrangement.spacedBy(data.gap),
-                ) { gameCards(cards) }
+                ) { libraryGameCards(theme, data, actions, layout, cardHeight, cards) }
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryCardsStatusBanners(
+    theme: Theme,
+    data: LibraryCardsData,
+    freshGenreCoverage: GenreSearchCoverage.Coverage.Counted?,
+    genreCoverage: GenreSearchCoverage.Coverage.Counted?,
+    genreUnknown: Boolean,
+) {
+    talkLine(data.talk)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
+    StreamLeftRunning(theme)
+    data.message?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 2) }
+    if (data.partlyFailed && !data.gridFailed && data.query !is LibraryQuery.Unavailable) {
+        Copy(
+            stringResource(R.string.browser_partly_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT,
+            maxLines = 2,
+        )
+    }
+    if (data.changesUnknown) {
+        Copy(
+            stringResource(R.string.browser_changes_unavailable), theme, MetricRole.CAPTION, ColorRole.ACCENT,
+            maxLines = 2,
+        )
+    }
+    if (data.changesUncertain && data.filterActive && !data.localOnly) {
+        Copy(
+            stringResource(R.string.browser_changes_uncertain), theme, MetricRole.CAPTION, ColorRole.ACCENT,
+            maxLines = 2,
+        )
+    }
+    if (genreCoverage != null && genreCoverage.missing > 0) {
+        val count = NumberFormat.getIntegerInstance().format(genreCoverage.missing)
+        Copy(
+            pluralStringResource(
+                when {
+                    genreUnknown -> R.plurals.voice_genre_all_missing
+                    freshGenreCoverage != null -> R.plurals.voice_genre_some_missing
+                    else -> R.plurals.browser_genre_last_checked
+                },
+                genreCoverage.missing, count,
+            ),
+            theme, MetricRole.CAPTION, ColorRole.MUTED,
+        )
+    } else if (data.genreSearch != null && genreCoverage == null) {
+        Copy(stringResource(R.string.browser_genre_coverage_pending), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    }
+    if (data.words.isNotBlank() && !data.selecting) DeviceGameMatches(theme, data.words)
+}
+
+private fun LazyGridScope.libraryGameCards(
+    theme: Theme,
+    data: LibraryCardsData,
+    actions: LibraryCardsActions,
+    layout: LibraryView,
+    cardHeight: androidx.compose.ui.unit.Dp,
+    shown: List<LibraryGamePreview>,
+) = itemsIndexed(shown, key = { _, g -> g.gameId.toString() }) { index, game ->
+    val gameKey = game.gameId.toString()
+    val renderOccurrence = (data.query as? LibraryQuery.Ready)?.occurrence
+    val proofRender = remember(renderOccurrence, gameKey) { renderOccurrence?.let(::ProofCardRender) }
+    DisposableEffect(proofRender, gameKey) {
+        if (proofRender != null) data.proofCardRenders[gameKey] = proofRender
+        onDispose { if (data.proofCardRenders[gameKey] === proofRender) data.proofCardRenders.remove(gameKey) }
+    }
+    val selectionSnapshot = data.selection?.snapshot
+    DisposableEffect(data.selection, game.gameId, data.selecting) {
+        if (data.selecting) data.composedSelections[game.gameId] = (data.composedSelections[game.gameId] ?: 0) + 1
+        onDispose {
+            if (data.selecting) {
+                val count = (data.composedSelections[game.gameId] ?: 1) - 1
+                if (count <= 0) data.composedSelections.remove(game.gameId)
+                else data.composedSelections[game.gameId] = count
+            }
+        }
+    }
+    val focusChain = Modifier
+        .then(if (gameKey == data.cardReturnGameKey) Modifier.focusRequester(data.cardFocus) else Modifier)
+        .then(if (gameKey == data.anchorFocusKey) Modifier.focusRequester(data.anchorCardFocus) else Modifier)
+        .onFocusChanged { actions.onCardFocus(gameKey, it.isFocused, it.hasFocus) }
+    val primaryCard = index == 0 && !data.searchFirst && !data.focusRestored && data.anchorSettled
+    val cardSelection = if (data.selecting) data.selection?.token ?: data.renderedAuthority else null
+    val cardTicked = if (data.selecting && game.gameId in data.selection?.knownIds.orEmpty()) {
+        game.gameId in data.selection?.visible.orEmpty()
+    } else null
+    val cardOptions: () -> Unit = { actions.onCardOptions(game, selectionSnapshot) }
+    val cardOpen: () -> Unit = { actions.onCardOpen(game, selectionSnapshot) }
+    val isViewingThis = gameKey == data.viewing
+    if (layout == LibraryView.LIST) {
+        ShelfCard(
+            theme, game, data.art, data.coverStyle, index.toLong() + 1L,
+            Modifier.height(cardHeight).then(focusChain),
+            primary = primaryCard, footerHeights = data.cardFooterHeights, selectionOccurrence = cardSelection,
+            ticked = cardTicked, active = isViewingThis, onOptions = cardOptions, onOpen = cardOpen,
+            onPlay = { actions.onPlay(game) }, onFavorite = { actions.onFavorite(game) }, proofRender = proofRender,
+        )
+    } else {
+        CoverCell(
+            theme, game, data.art, data.coverStyle, index.toLong() + 1L, layout,
+            Modifier.coverCellSize(layout).then(focusChain),
+            primary = primaryCard, ticked = cardTicked, selectionOccurrence = cardSelection, active = isViewingThis,
+            onOptions = cardOptions, onOpen = cardOpen, proofRender = proofRender,
+        )
     }
 }

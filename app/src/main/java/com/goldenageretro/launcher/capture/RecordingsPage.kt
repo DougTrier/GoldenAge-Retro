@@ -308,66 +308,100 @@ internal fun RecordingsPage(theme: Theme) {
             RecordingArea874.Control -> control.content()
             RecordingArea874.Setup -> streaming.setup()
             RecordingArea874.Destinations -> streaming.destinations()
-            RecordingArea874.Recovery -> {
-                if (recovery == null) Copy(stringResource(R.string.recordings874_no_recovery), theme,
-                    MetricRole.CAPTION, ColorRole.MUTED)
-                else {
-            val outcome = checkNotNull(recovery)
-            val message = when {
-                outcome.empty -> stringResource(R.string.capture_nothing)
-                !outcome.recovered -> stringResource(R.string.capture_recovery_failed)
-                outcome.millis > 0 -> stringResource(R.string.capture_recovered_extent,
-                    DateUtils.formatElapsedTime(outcome.millis / 1000))
-                else -> stringResource(R.string.capture_recovered)
-            }
-            Copy(message, theme, color = ColorRole.ACCENT)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-                if (!outcome.recovered && !outcome.empty) Action(
-                    stringResource(R.string.capture_recovery_retry), theme, compact = true,
-                ) {
-                    if (Capture.busy) return@Action
-                    recoveryAttempt?.cancel()
-                    recoveryAttempt = recoveryScope.launch {
+            RecordingArea874.Recovery -> RecordingsRecoverySection(
+                theme = theme, app = app, recovery = recovery, recoveryScope = recoveryScope,
+                onCancelAttempt = { recoveryAttempt?.cancel() },
+                onSetAttempt = { recoveryAttempt = it },
+            )
+            RecordingArea874.Clips -> RecordingsClipsSection(
+                theme = theme, context = context, clips = clips, clip = clip,
+                onSelectClip = { selectedClip = it }, onStatus = { status = it },
+                onLaunchDelete = { deleting.launch(it) }, onRefresh = { refresh++ },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordingsRecoverySection(
+    theme: Theme,
+    app: android.content.Context,
+    recovery: CaptureRecoveryNotice?,
+    recoveryScope: kotlinx.coroutines.CoroutineScope,
+    onCancelAttempt: () -> Unit,
+    onSetAttempt: (Job) -> Unit,
+) {
+    if (recovery == null) {
+        Copy(stringResource(R.string.recordings874_no_recovery), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        return
+    }
+    val message = when {
+        recovery.empty -> stringResource(R.string.capture_nothing)
+        !recovery.recovered -> stringResource(R.string.capture_recovery_failed)
+        recovery.millis > 0 -> stringResource(
+            R.string.capture_recovered_extent, DateUtils.formatElapsedTime(recovery.millis / 1000),
+        )
+        else -> stringResource(R.string.capture_recovered)
+    }
+    Copy(message, theme, color = ColorRole.ACCENT)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+        if (!recovery.recovered && !recovery.empty) {
+            Action(stringResource(R.string.capture_recovery_retry), theme, compact = true) {
+                if (Capture.busy) return@Action
+                onCancelAttempt()
+                onSetAttempt(
+                    recoveryScope.launch {
                         withContext(Dispatchers.IO) {
                             val job = currentCoroutineContext()
                             runCatching { CaptureRecovery.recover(app) { job.ensureActive() } }
                                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                         }
-                    }
-                }
-                Action(stringResource(R.string.capture_recovery_dismiss), theme, compact = true) {
-                    recoveryScope.launch(Dispatchers.IO) { runCatching { CaptureRecovery.dismiss(app) } }
-                }
+                    },
+                )
             }
+        }
+        Action(stringResource(R.string.capture_recovery_dismiss), theme, compact = true) {
+            recoveryScope.launch(Dispatchers.IO) { runCatching { CaptureRecovery.dismiss(app) } }
+        }
+    }
+}
+
+@Composable
+private fun RecordingsClipsSection(
+    theme: Theme,
+    context: android.content.Context,
+    clips: List<Clip>,
+    clip: Clip?,
+    onSelectClip: (String) -> Unit,
+    onStatus: (Int) -> Unit,
+    onLaunchDelete: (androidx.activity.result.IntentSenderRequest) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    if (clip == null) {
+        Copy(stringResource(R.string.capture_no_clips), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    } else {
+        LookDropdown872(
+            theme, clip.name, clips.map { LookOption872(it.uri.toString(), it.name) },
+            clip.uri.toString(), clips, onPick = onSelectClip,
+        )
+        androidx.compose.runtime.key(clip.uri, clip) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+                Action(stringResource(R.string.capture_play), theme, compact = true) {
+                    if (!Clips.play(context, clip)) onStatus(R.string.capture_no_player)
                 }
-            }
-            RecordingArea874.Clips -> {
-                if (clip == null) Copy(stringResource(R.string.capture_no_clips), theme,
-                    MetricRole.CAPTION, ColorRole.MUTED)
-                else {
-                    LookDropdown872(theme, clip.name,
-                        clips.map { LookOption872(it.uri.toString(), it.name) }, clip.uri.toString(), clips) { selectedClip = it }
-                    androidx.compose.runtime.key(clip.uri, clip) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-                    Action(stringResource(R.string.capture_play), theme, compact = true) {
-                        if (!Clips.play(context, clip)) status = R.string.capture_no_player
-                    }
-                    Action(stringResource(R.string.capture_share), theme, compact = true) {
-                        if (!Clips.share(context, clip)) status = R.string.capture_no_share
-                    }
-                    // Delete is last, so it is never the first choice pressed (INV-558, INV-560).
-                    Action(stringResource(R.string.capture_delete), theme, compact = true) {
-                        val ask = Clips.deleteRequest(context, clip)
-                        if (ask == null) status = R.string.capture_delete_failed
-                        else deleting.launch(androidx.activity.result.IntentSenderRequest.Builder(ask).build())
-                    }
+                Action(stringResource(R.string.capture_share), theme, compact = true) {
+                    if (!Clips.share(context, clip)) onStatus(R.string.capture_no_share)
                 }
-                    }
+                // Delete is last, so it is never the first choice pressed (INV-558, INV-560).
+                Action(stringResource(R.string.capture_delete), theme, compact = true) {
+                    val ask = Clips.deleteRequest(context, clip)
+                    if (ask == null) onStatus(R.string.capture_delete_failed)
+                    else onLaunchDelete(androidx.activity.result.IntentSenderRequest.Builder(ask).build())
                 }
-                Action(stringResource(R.string.capture_refresh), theme, compact = true) { refresh++ }
             }
         }
     }
+    Action(stringResource(R.string.capture_refresh), theme, compact = true, action = onRefresh)
 }
 
 /** The recording shortcut: none by default; Assign takes the next button pressed, refusing the launcher's own. */

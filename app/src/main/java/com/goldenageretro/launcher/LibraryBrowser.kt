@@ -472,9 +472,6 @@ private fun LibraryBrowserHostWiring(
         currentScreenScraperReady = currentScreenScraperReady, onShowAll = onShowAll,
         onLibraryChanged = onLibraryChanged,
     )
-    val playWithController = controllers.playWith
-    val shelfActions = controllers.shelfActions
-    val ownChange = controllers.ownChange
     if (collectionProbe != null) SideEffect {
         val renderedReload = ui.reload; val renderedChoice = s.choiceView
         collectionProbe(
@@ -499,6 +496,84 @@ private fun LibraryBrowserHostWiring(
         scrollTo = { at -> s.grid.scrollToItem(at) },
         lead = { if (localNav.localShown) localNav.section.entries.size + 1 else 0 },
     )
+    LibraryBrowserRenderHost(
+        theme = theme, s = s, vm = vm, ui = ui, meta = meta, catalog = catalog, browseView = browseView,
+        collectionFence = collectionFence, ordinary = ordinary, query = query, queryOccurrence = queryOccurrence,
+        matched = matched, genreSearch = genreSearch, lastCount = lastCount, orderOccurrence = orderOccurrence,
+        order = order, orderedMatches = orderedMatches, lettersWithGames = lettersWithGames,
+        primaryLocaleTag = primaryLocaleTag, voice = voice, localNav = localNav, sel = sel, changes = changes,
+        controllers = controllers, shownGames = shownGames, currentGames = currentGames, currentCards = currentCards,
+        renderedAuthority = renderedAuthority, viewCount = viewCount, liveAuthority = liveAuthority,
+        liveSelection = liveSelection, liveProofFocusScope = liveProofFocusScope,
+        liveJumpActive = { liveJump().active },
+        poolKey = poolKey, poolRead = poolRead, onShowAll = onShowAll, onSetWords = ::setWords,
+        onPreparePool = ::preparePool, onPick = ::pick, onStepLetter = ::step, onStartSelecting = ::startSelecting,
+        onEndSelecting = onEndSelecting, onLibraryChanged = onLibraryChanged, restore = restore, landing = landing,
+        onLandingTaken = onLandingTaken, onRestoreTaken = onRestoreTaken, onRandomGame = onRandomGame,
+        onAndroidGames = onAndroidGames, onCollections = onCollections, onDiscover = onDiscover,
+        onShortcuts = onShortcuts, onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings,
+        onOpenFolders = onOpenFolders,
+    )
+}
+
+@Composable
+private fun LibraryBrowserRenderHost(
+    theme: Theme,
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    ui: LibraryBrowserUiState,
+    meta: LibraryMetadataSnapshot,
+    catalog: MutableState<LibraryPageSession?>,
+    browseView: BrowseView,
+    collectionFence: LibraryCollectionInputFence?,
+    ordinary: Boolean,
+    query: LibraryQuery?,
+    queryOccurrence: QueryOccurrence,
+    matched: List<LibraryGamePreview>?,
+    genreSearch: LibraryQuery.Ready?,
+    lastCount: Pair<QueryOccurrence, GenreSearchCoverage.Coverage.Counted>?,
+    orderOccurrence: OrderOccurrence?,
+    order: MatchOrder?,
+    orderedMatches: LibraryOrderedMatches?,
+    lettersWithGames: Set<String>?,
+    primaryLocaleTag: String,
+    voice: TalkHold,
+    localNav: LibraryLocalNavState,
+    sel: LibrarySelectionSession,
+    changes: LibraryChangeWatch,
+    controllers: LibraryBrowserControllers,
+    shownGames: List<LibraryGamePreview>,
+    currentGames: List<LibraryGamePreview>,
+    currentCards: () -> List<LibraryGamePreview>,
+    renderedAuthority: PlayWithAuthority,
+    viewCount: () -> Long?,
+    liveAuthority: () -> PlayWithAuthority,
+    liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
+    liveProofFocusScope: () -> ProofSearchFocus.Scope,
+    liveJumpActive: () -> Boolean,
+    poolKey: (PlatformLibraryView) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    poolRead: (PlatformLibraryView, String, Long) -> suspend () -> ShelfSearch,
+    onShowAll: (Boolean) -> Unit,
+    onSetWords: (String) -> Unit,
+    onPreparePool: () -> Unit,
+    onPick: (PlatformLibraryView?) -> Unit,
+    onStepLetter: (Int) -> Unit,
+    onStartSelecting: (Any) -> Unit,
+    onEndSelecting: () -> Unit,
+    onLibraryChanged: () -> Unit,
+    restore: LocalReturn?,
+    landing: PlatformLibraryRequest?,
+    onLandingTaken: (PlatformLibraryRequest) -> Unit,
+    onRestoreTaken: (LocalReturn) -> Unit,
+    onRandomGame: (() -> Unit)?,
+    onAndroidGames: (() -> Unit)?,
+    onCollections: (() -> Unit)?,
+    onDiscover: (() -> Unit)?,
+    onShortcuts: (() -> Unit)?,
+    onOpenEmulators: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
+    onOpenFolders: () -> Unit,
+) {
     val cardsLead by rememberUpdatedState(
         if (query != null && localNav.localShown) localNav.section.entries.size + 1 else 0,
     )
@@ -551,8 +626,8 @@ private fun LibraryBrowserHostWiring(
         landing = landing, restore = restore, scanRunning = scanRunning, scanFinished = scanFinished,
         anchorReady = { anchorReady }, anchorBrowse = { anchorBrowse }, cardsLead = { cardsLead },
         currentCards = currentCards, providerRows = meta.providerRows, previewPicture = previewPicture, sel = sel,
-        liveAuthority = liveAuthority, liveProofFocusScope = liveProofFocusScope,
-        liveJumpActive = { liveJump().active }, poolKey = poolKey, poolRead = poolRead,
+        liveAuthority = liveAuthority, liveProofFocusScope = liveProofFocusScope, liveJumpActive = liveJumpActive,
+        poolKey = poolKey, poolRead = poolRead,
         accept = { view, into ->
             into.exclusions ?: return@LibraryBrowserEffectsHost
             when (s.pages.accept(view, into, into.reload) { collectionFence?.admit(it.collection) ?: true }) {
@@ -581,15 +656,15 @@ private fun LibraryBrowserHostWiring(
     )
     LibraryBrowserViewportAndModals(
         theme = theme, s = s, vm = vm, ui = ui, meta = meta, changes = changes, sel = sel,
-        playWithController = playWithController, shelfActions = shelfActions, voice = voice, talk = talk,
+        playWithController = controllers.playWith, shelfActions = controllers.shelfActions, voice = voice, talk = talk,
         localNav = localNav, order = order, orderedMatches = orderedMatches, lettersWithGames = lettersWithGames,
         ordinary = ordinary, filterActive = filterActive, query = query, queryOccurrence = queryOccurrence,
         matched = matched, genreSearch = genreSearch, lastCount = lastCount, shownGames = shownGames,
         currentGames = currentGames, pageLoading = pageLoading, status = status, previewPicture = previewPicture,
         renderedAuthority = renderedAuthority, collectionFence = collectionFence, deckBus = deckBus,
-        viewCount = viewCount, liveAuthority = liveAuthority, liveSelection = liveSelection, onSetWords = ::setWords,
-        onPreparePool = ::preparePool, onPick = ::pick, onStepLetter = ::step, onStartSelecting = ::startSelecting,
-        onEndSelecting = onEndSelecting, onOwnChange = ownChange,
+        viewCount = viewCount, liveAuthority = liveAuthority, liveSelection = liveSelection, onSetWords = onSetWords,
+        onPreparePool = onPreparePool, onPick = onPick, onStepLetter = onStepLetter,
+        onStartSelecting = onStartSelecting, onEndSelecting = onEndSelecting, onOwnChange = controllers.ownChange,
         onRetry = { s.jumpOwner.pause(); vm.bumpReload(); changes.retry() }, onRandomGame = onRandomGame,
         onAndroidGames = onAndroidGames, onCollections = onCollections, onDiscover = onDiscover,
         onShortcuts = onShortcuts, onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings,

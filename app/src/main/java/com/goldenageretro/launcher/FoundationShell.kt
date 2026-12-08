@@ -68,6 +68,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.goldenageretro.launcher.appearance.LocalThemeContextHost
 import com.goldenageretro.launcher.appearance.Scanlines
 import com.goldenageretro.launcher.appearance.ScreenScope
+import com.goldenageretro.launcher.appearance.ThemeContext
+import com.goldenageretro.launcher.appearance.ThemeContextHost
 import com.goldenageretro.launcher.appearance.ThemeViewSurface
 import com.goldenageretro.launcher.appearance.appearanceBackdrop
 import com.goldenageretro.launcher.appearance.rememberThemeContextRoot
@@ -309,140 +311,176 @@ internal fun FoundationShell(
         LocalThorDeckBus provides thorDeckBus,
         LocalReducedMotion provides reducedMotion,
     ) {
-        val pageOwnsCapture = when (page) {
-            Page.LIBRARY, Page.APPS -> true
-            Page.SETTINGS -> router.section == "voice"
-            else -> false
-        }
-        val globalHold = if (!pageOwnsCapture) {
-            key(router.pageName, router.section) {
-                rememberTalkHold(enabled = globalVoice.allowed) { heard ->
-                    if (heard.isNotBlank() && !libraryPaused) router.openGlobalVoiceSearch(heard)
-                }
+        FoundationShellSurface(
+            theme = theme, page = page, router = router, settingsDeps = settingsDeps,
+            librarySession = librarySession, appContext = appContext, shellActivity = shellActivity,
+            captureShortcut = captureShortcut, gap = gap, padding = padding, primary = primary,
+            steered = steered, onSteered = { steered = true }, input = input, steer = steer,
+            thorDeckBus = thorDeckBus, globalVoice = globalVoice, themeContext = themeContext,
+            themeNavigation = themeNavigation, libraryPaused = libraryPaused, voiceReturn = voiceReturn,
+            voiceHooks = voiceHooks, openHomeSettings = openHomeSettings,
+        )
+    }
+}
+
+@Composable
+private fun FoundationShellSurface(
+    theme: Theme,
+    page: Page,
+    router: ShellRouterState,
+    settingsDeps: ShellSettingsDeps,
+    librarySession: androidx.compose.runtime.saveable.SaveableStateHolder,
+    appContext: android.content.Context,
+    shellActivity: MainActivity?,
+    captureShortcut: Int?,
+    gap: androidx.compose.ui.unit.Dp,
+    padding: androidx.compose.ui.unit.Dp,
+    primary: FocusRequester,
+    steered: Boolean,
+    onSteered: () -> Unit,
+    input: androidx.compose.ui.input.InputModeManager,
+    steer: kotlinx.coroutines.CoroutineScope,
+    thorDeckBus: ThorDeckBus,
+    globalVoice: GlobalSettingsVoice,
+    themeContext: ThemeContext?,
+    themeNavigation: ThemeContextHost,
+    libraryPaused: Boolean,
+    voiceReturn: VoiceReturn?,
+    voiceHooks: VoiceShellHooks?,
+    openHomeSettings: () -> Boolean,
+) {
+    val pageOwnsCapture = when (page) {
+        Page.LIBRARY, Page.APPS -> true
+        Page.SETTINGS -> router.section == "voice"
+        else -> false
+    }
+    val globalHold = if (!pageOwnsCapture) {
+        key(router.pageName, router.section) {
+            rememberTalkHold(enabled = globalVoice.allowed) { heard ->
+                if (heard.isNotBlank() && !libraryPaused) router.openGlobalVoiceSearch(heard)
             }
-        } else null
-        DisposableEffect(shellActivity) {
-            val dismiss: () -> Unit = { router.dismissOverlays() }
-            shellActivity?.onGlobalVoiceStart = dismiss
-            onDispose { if (shellActivity?.onGlobalVoiceStart === dismiss) shellActivity.onGlobalVoiceStart = null }
         }
-        ThemeViewSurface(
-            theme, ScreenScope.MAIN, "library", stringResource(R.string.library),
-            Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)),
-            enabled = themeNavigation.recordsLibrary(themeContext), privacy = themeNavigation.libraryPrivacy,
-        ) { _ ->
-            val (updateForeground, updateResumed) = rememberUpdateNoticeForeground()
-            UpdateNoticeObserver(updateForeground)
-            val updateNotice by UpdateNotices.state.collectAsState()
-            if (!appearanceBackdrop(theme, ScreenScope.MAIN) && theme.image(ImageRole.BACKDROP) == "arcade") {
-                Image(
-                    painterResource(R.drawable.backdrop_arcade), contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                )
-                theme.overlay().let { (shade, strength) ->
-                    Box(Modifier.fillMaxSize().background(Color(shade).copy(alpha = strength)))
-                }
-            }
-            ShellModalsHost(theme, router, appContext)
-            val pageInset = if (page == Page.BBS) padding / 3 else padding
-            ShellViewports(
-                Modifier.fillMaxSize()
-                    .onPreviewKeyEvent {
-                        val code = it.nativeKeyEvent.keyCode
-                        if (code == captureShortcut) {
-                            if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
-                                if (Capture.busy) Capture.stop(appContext)
-                                else router.openSettingsSection("recordings")
-                            }
-                            return@onPreviewKeyEvent true
-                        }
-                        if (code != KeyEvent.KEYCODE_BUTTON_START && code != KeyEvent.KEYCODE_MENU) {
-                            return@onPreviewKeyEvent false
-                        }
-                        if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP && !router.quickOpen && !router.randomOpen) {
-                            router.quickOpen = true
-                        }
-                        true
-                    }
-                    .globalVoiceKeys(globalHold)
-                    .onFocusChanged {
-                        if (it.hasFocus && !steered && input.inputMode == InputMode.Keyboard) {
-                            steered = true
-                            steer.launch {
-                                repeat(10) {
-                                    withFrameNanos { }
-                                    if (runCatching { primary.requestFocus() }.getOrDefault(false)) return@launch
-                                }
-                            }
-                        }
-                    }
-                    .focusGroup()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(
-                        start = pageInset, end = pageInset,
-                        bottom = if (page == Page.MANUAL) 0.dp else pageInset,
-                        top = if (page == Page.MANUAL) 0.dp else padding / 2,
-                    ),
-                gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
-                least = theme.metric(MetricRole.ACTION).dp,
-                key = page,
-                wholePageWhenTight = mainWholePageWhenTight(page, router.section),
-                topPadding = if (page == Page.MANUAL) padding / 2 else 0.dp,
-                bottomPadding = if (page == Page.MANUAL) padding else 0.dp,
-                header = {
-                    val keyboardOpen = rememberKeyboardShown()
-                    if (headerKept(page == Page.BBS, keyboardOpen)) {
-                        ShellHeaderBar(
-                            theme, page, router, gap, padding - pageInset,
-                            updateForeground, updateResumed, updateNotice, appContext,
-                        )
-                    }
-                    GlobalVoiceFeedback(theme, globalHold, globalVoice.message)
-                },
-                page = {
-                    Box(Modifier.fillMaxSize()) {
-                        when (page) {
-                            Page.BBS -> OpenPrivateBoard(theme)
-                            Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
-                                librarySession.SaveableStateProvider(Page.LIBRARY.name) {
-                                    LibraryBrowser(
-                                        theme,
-                                        onRandomGame = { router.randomOpen = true },
-                                        onAndroidGames = { router.androidOpen = true },
-                                        onCollections = { router.collectionsOpen = true },
-                                        onDiscover = { router.discoverOpen = true },
-                                        onShortcuts = { router.shortcutsOpen = true },
-                                        restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
-                                        landing = router.platformRequest,
-                                        onLandingTaken = router::consumePlatformRequest,
-                                        talkHooks = voiceHooks?.talk,
-                                        onRestoreTaken = router::consumeHandedBack,
-                                        onOpenEmulators = { router.openSettingsSection("emulators") },
-                                        onOpenSettings = { router.openSettingsSection("") },
-                                    ) { router.openSettingsSection("folders") }
-                                }
-                            }
-                            Page.APPS -> AppsPage(theme)
-                            Page.SETTINGS -> ShellSettingsHost(theme, router, settingsDeps, voiceReturn, voiceHooks)
-                            Page.MANUAL -> {
-                                val reading = rememberManualReading()
-                                ManualWorkspace(
-                                    theme, openHomeSettings, reading, router.manualRequest,
-                                    onRequestTaken = router::consumeManualRequest,
-                                    resources = router.manualResources,
-                                    onResources = { router.manualResources = it },
-                                    onClose = { router.pageName = Page.LIBRARY.name },
-                                ) { router.openSettingsSection(it) }
-                            }
-                        }
-                        ShowIncomingBoard(theme)
-                    }
-                },
+    } else null
+    DisposableEffect(shellActivity) {
+        val dismiss: () -> Unit = { router.dismissOverlays() }
+        shellActivity?.onGlobalVoiceStart = dismiss
+        onDispose { if (shellActivity?.onGlobalVoiceStart === dismiss) shellActivity.onGlobalVoiceStart = null }
+    }
+    ThemeViewSurface(
+        theme, ScreenScope.MAIN, "library", stringResource(R.string.library),
+        Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)),
+        enabled = themeNavigation.recordsLibrary(themeContext), privacy = themeNavigation.libraryPrivacy,
+    ) { _ ->
+        val (updateForeground, updateResumed) = rememberUpdateNoticeForeground()
+        UpdateNoticeObserver(updateForeground)
+        val updateNotice by UpdateNotices.state.collectAsState()
+        if (!appearanceBackdrop(theme, ScreenScope.MAIN) && theme.image(ImageRole.BACKDROP) == "arcade") {
+            Image(
+                painterResource(R.drawable.backdrop_arcade), contentDescription = null,
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             )
-            Scanlines(theme)
-            BackHandler(enabled = thorDeckBus.cinemaMedia != null) { thorDeckBus.cinemaMedia?.onClose() }
-            ThorUpperCinemaOverlay(theme, thorDeckBus)
+            theme.overlay().let { (shade, strength) ->
+                Box(Modifier.fillMaxSize().background(Color(shade).copy(alpha = strength)))
+            }
         }
+        ShellModalsHost(theme, router, appContext)
+        val pageInset = if (page == Page.BBS) padding / 3 else padding
+        ShellViewports(
+            Modifier.fillMaxSize()
+                .onPreviewKeyEvent {
+                    val code = it.nativeKeyEvent.keyCode
+                    if (code == captureShortcut) {
+                        if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
+                            if (Capture.busy) Capture.stop(appContext) else router.openSettingsSection("recordings")
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (code != KeyEvent.KEYCODE_BUTTON_START && code != KeyEvent.KEYCODE_MENU) {
+                        return@onPreviewKeyEvent false
+                    }
+                    if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP && !router.quickOpen && !router.randomOpen) {
+                        router.quickOpen = true
+                    }
+                    true
+                }
+                .globalVoiceKeys(globalHold)
+                .onFocusChanged {
+                    if (it.hasFocus && !steered && input.inputMode == InputMode.Keyboard) {
+                        onSteered()
+                        steer.launch {
+                            repeat(10) {
+                                withFrameNanos { }
+                                if (runCatching { primary.requestFocus() }.getOrDefault(false)) return@launch
+                            }
+                        }
+                    }
+                }
+                .focusGroup()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(
+                    start = pageInset, end = pageInset,
+                    bottom = if (page == Page.MANUAL) 0.dp else pageInset,
+                    top = if (page == Page.MANUAL) 0.dp else padding / 2,
+                ),
+            gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
+            least = theme.metric(MetricRole.ACTION).dp,
+            key = page,
+            wholePageWhenTight = mainWholePageWhenTight(page, router.section),
+            topPadding = if (page == Page.MANUAL) padding / 2 else 0.dp,
+            bottomPadding = if (page == Page.MANUAL) padding else 0.dp,
+            header = {
+                val keyboardOpen = rememberKeyboardShown()
+                if (headerKept(page == Page.BBS, keyboardOpen)) {
+                    ShellHeaderBar(
+                        theme, page, router, gap, padding - pageInset,
+                        updateForeground, updateResumed, updateNotice, appContext,
+                    )
+                }
+                GlobalVoiceFeedback(theme, globalHold, globalVoice.message)
+            },
+            page = {
+                Box(Modifier.fillMaxSize()) {
+                    when (page) {
+                        Page.BBS -> OpenPrivateBoard(theme)
+                        Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
+                            librarySession.SaveableStateProvider(Page.LIBRARY.name) {
+                                LibraryBrowser(
+                                    theme,
+                                    onRandomGame = { router.randomOpen = true },
+                                    onAndroidGames = { router.androidOpen = true },
+                                    onCollections = { router.collectionsOpen = true },
+                                    onDiscover = { router.discoverOpen = true },
+                                    onShortcuts = { router.shortcutsOpen = true },
+                                    restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
+                                    landing = router.platformRequest,
+                                    onLandingTaken = router::consumePlatformRequest,
+                                    talkHooks = voiceHooks?.talk,
+                                    onRestoreTaken = router::consumeHandedBack,
+                                    onOpenEmulators = { router.openSettingsSection("emulators") },
+                                    onOpenSettings = { router.openSettingsSection("") },
+                                ) { router.openSettingsSection("folders") }
+                            }
+                        }
+                        Page.APPS -> AppsPage(theme)
+                        Page.SETTINGS -> ShellSettingsHost(theme, router, settingsDeps, voiceReturn, voiceHooks)
+                        Page.MANUAL -> {
+                            val reading = rememberManualReading()
+                            ManualWorkspace(
+                                theme, openHomeSettings, reading, router.manualRequest,
+                                onRequestTaken = router::consumeManualRequest,
+                                resources = router.manualResources,
+                                onResources = { router.manualResources = it },
+                                onClose = { router.pageName = Page.LIBRARY.name },
+                            ) { router.openSettingsSection(it) }
+                        }
+                    }
+                    ShowIncomingBoard(theme)
+                }
+            },
+        )
+        Scanlines(theme)
+        BackHandler(enabled = thorDeckBus.cinemaMedia != null) { thorDeckBus.cinemaMedia?.onClose() }
+        ThorUpperCinemaOverlay(theme, thorDeckBus)
     }
 }
 

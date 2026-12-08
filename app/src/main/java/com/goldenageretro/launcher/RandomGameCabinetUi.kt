@@ -270,96 +270,25 @@ internal fun ReelDrum(theme: Theme, drum: Drum, name: String, narrow: Boolean, m
     val onBadge = theme.ink(ColorRole.REEL)
     val landedSymbolPaint = remember { Paint() }
     var last by remember { mutableStateOf(drum.position.value) }
-    /**
-     * One row with art: a symbol (larger and glowing on the payline once landed, its name beneath), or a badge with the
-     * short name on it. It turns with the drum like any row.
-     */
-    fun DrawScope.rowArt(look: RowArt, centreY: Float, squash: Float, landed: Boolean, fade: Float) {
-        scale(1f, squash, Offset(size.width / 2, centreY)) {
-            val badge = look.badge
-            val symbol = look.symbol
-            if (badge != null) {
-                val w = size.width * if (landed) 0.96f else 0.88f
-                val h = w * badge.height / badge.width
-                val at = Offset((size.width - w) / 2, centreY - h / 2)
-                if (landed) drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.55f), Color.Transparent),
-                    Offset(size.width / 2, centreY), w * 0.62f), w * 0.62f, Offset(size.width / 2, centreY),
-                        alpha = fade)
-                drawImage(badge, dstOffset = IntOffset(at.x.roundToInt(), at.y.roundToInt()),
-                    dstSize = IntSize(w.roundToInt(), h.roundToInt()), alpha = fade,
-                        filterQuality = FilterQuality.Medium)
-                if (landed) {
-                    val room = (size.width * 0.74f).toInt()
-                    val natural = measurer.measure(look.caption, caption, maxLines = 1, softWrap = false)
-                    val style = if (natural.size.width <= room) caption else caption.copy(
-                        fontSize = caption.fontSize * maxOf(0.6f, room.toFloat() / natural.size.width))
-                    val label = measurer.measure(look.caption, style, TextOverflow.Ellipsis, maxLines = 1,
-                        constraints = Constraints(maxWidth = room))
-                    drawText(label, color = onBadge, alpha = fade,
-                        topLeft = Offset((size.width - label.size.width) / 2, centreY - label.size.height / 2f))
-                }
-            } else if (symbol != null) {
-                val artSide = minOf(size.width * 0.6f, size.height * 0.33f)
-                val middle = Offset(size.width / 2, centreY)
-                val label = if (landed && look.caption.isNotEmpty())
-                    measurer.measure(look.caption, caption, maxLines = 1, softWrap = false) else null
-                val pad = Offset(5.dp.toPx(), 1.dp.toPx())
-                val plate = if (label == null) Size.Zero else Size(label.size.width + pad.x * 2,
-                    label.size.height + pad.y * 2)
-                // Fit the symbol and padded caption together between the halfway points to the adjacent rows.
-                val rowHeight = size.height * DrumGeometry.offset(0.5f)
-                val labelScale = if (label == null) 0f else
-                    minOf(1f, rowHeight * 0.45f / plate.height, size.width * 0.92f / plate.width)
-                val gap = if (label == null) 0f else minOf(1.dp.toPx(), rowHeight * 0.05f)
-                val captionHeight = plate.height * labelScale
-                val belowSymbol = gap + captionHeight
-                val side = if (label == null) artSide else minOf(artSide, rowHeight - belowSymbol)
-                val symbolY = centreY - belowSymbol / 2
-                if (landed) drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.6f), Color.Transparent), middle,
-                    artSide * 0.8f), artSide * 0.8f, middle, alpha = fade)
-                fun DrawScope.drawSymbol() {
-                    val at = IntOffset((middle.x - side / 2).roundToInt(), (symbolY - side / 2).roundToInt())
-                    drawImage(symbol, dstOffset = at, dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-                        alpha = fade, filterQuality = FilterQuality.Medium)
-                    if (label != null) {
-                        val plateCenter = Offset(middle.x, symbolY + side / 2 + gap + captionHeight / 2)
-                        scale(labelScale, labelScale, plateCenter) {
-                            val plateTopLeft = plateCenter - Offset(plate.width / 2, plate.height / 2)
-                            drawRoundRect(paper.copy(alpha = 0.94f), plateTopLeft, plate, CornerRadius(5.dp.toPx()))
-                            drawText(label, color = ink, alpha = fade, topLeft = plateTopLeft + pad)
-                        }
-                    }
-                }
-                if (landed) {
-                    // Adjacent sprites keep their own draw operations when the stopped caption changes.
-                    val band = Rect(0f, centreY - rowHeight / 2, size.width, centreY + rowHeight / 2)
-                    clipRect(band.left, band.top, band.right, band.bottom) {
-                        drawContext.canvas.withSaveLayer(band, landedSymbolPaint) { drawSymbol() }
-                    }
-                } else {
-                    drawSymbol()
-                }
-            }
-        }
-    }
     val shown = if (drum.rolling) "" else drum.shown
-    // Each row's text, measured once per size: the payline row whole, at the body size when every word fits, else the
-    // caption size on up to three lines; the rows above and below one caption line, so they never crowd the payline.
     val layouts = remember(theme) { HashMap<String, TextLayoutResult>() }
     fun measured(text: String, payline: Boolean, width: Int): TextLayoutResult {
         if (layouts.size > LAYOUT_CACHE) layouts.clear()
         return layouts.getOrPut("$payline|$width|$text") {
             val bounds = Constraints(maxWidth = width)
-            if (!payline) return@getOrPut measurer.measure(text, caption, TextOverflow.Ellipsis, softWrap = false,
-                maxLines = 1, constraints = bounds)
+            if (!payline) return@getOrPut measurer.measure(
+                text, caption, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = bounds,
+            )
             val big = measurer.measure(text, body, constraints = bounds, maxLines = BODY_LINES + 1)
             val wordsFit = text.split(' ').all { measurer.measure(it, body).size.width <= width }
             if (wordsFit && big.lineCount <= BODY_LINES) big
             else measurer.measure(text, caption, TextOverflow.Ellipsis, maxLines = LONG_LINES, constraints = bounds)
         }
     }
-    Canvas(modifier.then(if (painted) Modifier else Modifier.height(if (narrow) 104.dp else 116.dp)).clipToBounds()
-        .semantics { contentDescription = if (shown.isEmpty()) name else "$name: $shown" }) {
+    Canvas(
+        modifier.then(if (painted) Modifier else Modifier.height(if (narrow) 104.dp else 116.dp)).clipToBounds()
+            .semantics { contentDescription = if (shown.isEmpty()) name else "$name: $shown" },
+    ) {
         if (!painted) drawRect(paper)
         val position = drum.position.value
         val speed = kotlin.math.abs(position - last)
@@ -368,90 +297,209 @@ internal fun ReelDrum(theme: Theme, drum: Drum, name: String, narrow: Boolean, m
         val first = kotlin.math.floor(position).toInt() - 2
         for (index in first..first + 4) {
             val raw = drum.strip.rows.getOrNull(index) ?: continue
-            val text = if ((drum.rolling || index != drum.strip.landing) && drum.centerOnly?.invoke(raw) == true)
-                ReelFiller.standIn(index) else raw
+            val text = if ((drum.rolling || index != drum.strip.landing) && drum.centerOnly?.invoke(raw) == true) {
+                ReelFiller.standIn(index)
+            } else raw
             val p = position - index
             if (text.isEmpty() || !DrumGeometry.visible(p)) continue
             val centreY = size.height / 2 + DrumGeometry.offset(p) * size.height / 2
             val squash = DrumGeometry.scale(p)
             if (drum.look != null && text != REST_SYMBOL) {
                 drum.look?.invoke(text)?.let { look ->
-                    rowArt(look, centreY, squash, landed = !drum.rolling && index == drum.strip.landing,
-                        fade = if (painted) squash * squash else 1f)
+                    drawReelRowArt(
+                        look = look, centreY = centreY, squash = squash,
+                        landed = !drum.rolling && index == drum.strip.landing,
+                        fade = if (painted) squash * squash else 1f, glow = glow, paper = paper, ink = ink,
+                        onBadge = onBadge, caption = caption, measurer = measurer,
+                        landedSymbolPaint = landedSymbolPaint,
+                    )
                     continue
                 }
             }
-            // Missing decoration art must not become a metadata label; the real center retains its fallback.
             if ((drum.rolling || index != drum.strip.landing) && text != REST_SYMBOL) continue
             val layout = measured(text, payline = !drum.rolling && kotlin.math.abs(p) < 0.5f, width = width)
             val topLeft = Offset((size.width - layout.size.width) / 2, centreY - layout.size.height / 2f)
             val cover = drum.cover
             if (game && cover != null && index == drum.strip.landing) {
-                // The landed game's own cover, framed in gold, turning in with the drum.
                 val fit = minOf(size.width * 0.84f / cover.width, size.height * 0.64f / cover.height)
-                val w = cover.width * fit
-                val h = cover.height * fit
+                val w = cover.width * fit; val h = cover.height * fit
                 scale(1f, squash, Offset(size.width / 2, centreY)) {
                     val at = Offset((size.width - w) / 2, centreY - h / 2)
                     drawRect(Color.Black.copy(alpha = 0.35f), at + Offset(0f, 3.dp.toPx()), Size(w, h))
-                    drawImage(cover, dstOffset = IntOffset(at.x.roundToInt(), at.y.roundToInt()),
-                        dstSize = IntSize(w.roundToInt(), h.roundToInt()))
+                    drawImage(
+                        cover, dstOffset = IntOffset(at.x.roundToInt(), at.y.roundToInt()),
+                        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+                    )
                     drawRect(trim, at, Size(w, h), style = Stroke(2.dp.toPx()))
                 }
                 continue
             }
             if (game && !drum.rolling && index == drum.strip.landing && text != REST_SYMBOL) {
-                // No cover: the title in chrome lettering on a night badge with a neon rim.
                 val pad = Offset(6.dp.toPx(), 4.dp.toPx())
                 val box = Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2)
                 drawRoundRect(night, topLeft - pad, box, CornerRadius(8.dp.toPx()))
                 drawRoundRect(neon, topLeft - pad, box, CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
                 val line = layout.size.height.toFloat() / layout.lineCount
-                val shine = Brush.verticalGradient(0f to Color.White, 0.44f to chromeTop, 0.5f to lerp(chromeTop,
-                    night, 0.5f),
-                    0.56f to chromeLow, 1f to neon, startY = 0f, endY = line, tileMode = TileMode.Repeated)
+                val shine = Brush.verticalGradient(
+                    0f to Color.White, 0.44f to chromeTop, 0.5f to lerp(chromeTop, night, 0.5f),
+                    0.56f to chromeLow, 1f to neon, startY = 0f, endY = line, tileMode = TileMode.Repeated,
+                )
                 drawText(layout, brush = shine, topLeft = topLeft)
                 continue
             }
             if (!drum.rolling && index == drum.strip.landing && text != REST_SYMBOL) {
-                // The landed value lights up on the payline as a badge, as a winning line does.
                 val pad = Offset(6.dp.toPx(), 3.dp.toPx())
-                drawRoundRect(lerp(badge, Color.Black, 0.4f), topLeft - pad + Offset(0f, 2.dp.toPx()),
-                    Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2), CornerRadius(10.dp.toPx()))
-                drawRoundRect(Brush.verticalGradient(listOf(lerp(badge, Color.White, 0.25f), badge), topLeft.y - pad.y,
-                    topLeft.y + layout.size.height + pad.y), topLeft - pad,
-                    Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2), CornerRadius(10.dp.toPx()))
+                drawRoundRect(
+                    lerp(badge, Color.Black, 0.4f), topLeft - pad + Offset(0f, 2.dp.toPx()),
+                    Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2), CornerRadius(10.dp.toPx()),
+                )
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        listOf(lerp(badge, Color.White, 0.25f), badge),
+                        topLeft.y - pad.y, topLeft.y + layout.size.height + pad.y,
+                    ),
+                    topLeft - pad, Size(layout.size.width + pad.x * 2, layout.size.height + pad.y * 2),
+                    CornerRadius(10.dp.toPx()),
+                )
                 drawText(layout, color = lit, topLeft = topLeft)
                 continue
             }
-            // Fast rows streak: faint copies trail the row in the direction it turns.
             val streaks = if (speed > 0.12f) 2 else 0
             for (streak in streaks downTo 0) {
                 val trail = streak * speed * size.height * 0.12f
-                // On a painted drum a row dims as it turns away, the way the paint's own shading darkens.
                 val turn = if (painted) squash * squash else 1f
                 scale(1f, squash, Offset(size.width / 2, centreY)) {
-                    drawText(layout, topLeft = topLeft - Offset(0f, trail),
-                        alpha = (if (streak == 0) 1f else 0.22f) * turn)
+                    drawText(
+                        layout, topLeft = topLeft - Offset(0f, trail),
+                        alpha = (if (streak == 0) 1f else 0.22f) * turn,
+                    )
                 }
             }
         }
-        // The drum's curve: dark where it turns away at the top and bottom, a soft highlight across its middle. A
-        // painted drum already has its curve, so the rows only fade into it.
         if (painted) return@Canvas
-        drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.24f to Color.Transparent,
-            0.76f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f)))
-        drawRect(Brush.verticalGradient(0.3f to Color.Transparent, 0.44f to Color.White.copy(alpha = 0.16f),
-            0.56f to Color.Transparent))
-        drawRect(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.07f to Color.Transparent,
-            0.93f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.25f)))
-        // The payline's arrows, pointing in from both sides of the drum.
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.62f), 0.24f to Color.Transparent,
+                0.76f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f),
+            ),
+        )
+        drawRect(
+            Brush.verticalGradient(
+                0.3f to Color.Transparent, 0.44f to Color.White.copy(alpha = 0.16f), 0.56f to Color.Transparent,
+            ),
+        )
+        drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Black.copy(alpha = 0.25f), 0.07f to Color.Transparent,
+                0.93f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.25f),
+            ),
+        )
         val y = size.height / 2
         val point = 7.dp.toPx()
         drawPath(Path().apply { moveTo(0f, y - point); lineTo(point, y); lineTo(0f, y + point); close() }, payline)
-        drawPath(Path().apply { moveTo(size.width, y - point); lineTo(size.width - point, y)
-        lineTo(size.width, y + point); close() },
-            payline)
+        drawPath(
+            Path().apply {
+                moveTo(size.width, y - point); lineTo(size.width - point, y); lineTo(size.width, y + point); close()
+            },
+            payline,
+        )
+    }
+}
+
+/** Draws one reel row's badge or symbol art on a turning drum cylinder. */
+private fun DrawScope.drawReelRowArt(
+    look: RowArt,
+    centreY: Float,
+    squash: Float,
+    landed: Boolean,
+    fade: Float,
+    glow: Color,
+    paper: Color,
+    ink: Color,
+    onBadge: Color,
+    caption: TextStyle,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    landedSymbolPaint: Paint,
+) {
+    scale(1f, squash, Offset(size.width / 2, centreY)) {
+        val badge = look.badge
+        val symbol = look.symbol
+        if (badge != null) {
+            val w = size.width * if (landed) 0.96f else 0.88f
+            val h = w * badge.height / badge.width
+            val at = Offset((size.width - w) / 2, centreY - h / 2)
+            if (landed) drawCircle(
+                Brush.radialGradient(
+                    listOf(glow.copy(alpha = 0.55f), Color.Transparent),
+                    Offset(size.width / 2, centreY), w * 0.62f,
+                ),
+                w * 0.62f, Offset(size.width / 2, centreY), alpha = fade,
+            )
+            drawImage(
+                badge, dstOffset = IntOffset(at.x.roundToInt(), at.y.roundToInt()),
+                dstSize = IntSize(w.roundToInt(), h.roundToInt()), alpha = fade, filterQuality = FilterQuality.Medium,
+            )
+            if (landed) {
+                val room = (size.width * 0.74f).toInt()
+                val natural = measurer.measure(look.caption, caption, maxLines = 1, softWrap = false)
+                val style = if (natural.size.width <= room) caption else caption.copy(
+                    fontSize = caption.fontSize * maxOf(0.6f, room.toFloat() / natural.size.width),
+                )
+                val label = measurer.measure(
+                    look.caption, style, TextOverflow.Ellipsis, maxLines = 1,
+                    constraints = Constraints(maxWidth = room),
+                )
+                drawText(
+                    label, color = onBadge, alpha = fade,
+                    topLeft = Offset((size.width - label.size.width) / 2, centreY - label.size.height / 2f),
+                )
+            }
+        } else if (symbol != null) {
+            val artSide = minOf(size.width * 0.6f, size.height * 0.33f)
+            val middle = Offset(size.width / 2, centreY)
+            val label = if (landed && look.caption.isNotEmpty()) {
+                measurer.measure(look.caption, caption, maxLines = 1, softWrap = false)
+            } else null
+            val pad = Offset(5.dp.toPx(), 1.dp.toPx())
+            val plate = if (label == null) Size.Zero
+            else Size(label.size.width + pad.x * 2, label.size.height + pad.y * 2)
+            val rowHeight = size.height * DrumGeometry.offset(0.5f)
+            val labelScale = if (label == null) 0f else {
+                minOf(1f, rowHeight * 0.45f / plate.height, size.width * 0.92f / plate.width)
+            }
+            val gap = if (label == null) 0f else minOf(1.dp.toPx(), rowHeight * 0.05f)
+            val captionHeight = plate.height * labelScale
+            val belowSymbol = gap + captionHeight
+            val side = if (label == null) artSide else minOf(artSide, rowHeight - belowSymbol)
+            val symbolY = centreY - belowSymbol / 2
+            if (landed) drawCircle(
+                Brush.radialGradient(listOf(glow.copy(alpha = 0.6f), Color.Transparent), middle, artSide * 0.8f),
+                artSide * 0.8f, middle, alpha = fade,
+            )
+            fun DrawScope.drawSymbol() {
+                val at = IntOffset((middle.x - side / 2).roundToInt(), (symbolY - side / 2).roundToInt())
+                drawImage(
+                    symbol, dstOffset = at, dstSize = IntSize(side.roundToInt(), side.roundToInt()),
+                    alpha = fade, filterQuality = FilterQuality.Medium,
+                )
+                if (label != null) {
+                    val plateCenter = Offset(middle.x, symbolY + side / 2 + gap + captionHeight / 2)
+                    scale(labelScale, labelScale, plateCenter) {
+                        val plateTopLeft = plateCenter - Offset(plate.width / 2, plate.height / 2)
+                        drawRoundRect(paper.copy(alpha = 0.94f), plateTopLeft, plate, CornerRadius(5.dp.toPx()))
+                        drawText(label, color = ink, alpha = fade, topLeft = plateTopLeft + pad)
+                    }
+                }
+            }
+            if (landed) {
+                val band = Rect(0f, centreY - rowHeight / 2, size.width, centreY + rowHeight / 2)
+                clipRect(band.left, band.top, band.right, band.bottom) {
+                    drawContext.canvas.withSaveLayer(band, landedSymbolPaint) { drawSymbol() }
+                }
+            } else {
+                drawSymbol()
+            }
+        }
     }
 }
 

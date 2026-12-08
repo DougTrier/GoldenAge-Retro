@@ -233,149 +233,192 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
             val current = list?.firstOrNull { it.collectionId == open }
             Copy(current?.name ?: stringResource(R.string.collections_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
             when {
-                list == null -> Copy(stringResource(R.string.collections_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                current == null -> {
-                    val active = list.filter { it.active }
-                    val templates = listOf(
-                        stringResource(R.string.collection_tpl_classics),
-                        stringResource(R.string.collection_tpl_pickups),
-                        stringResource(R.string.collection_tpl_coop),
-                        stringResource(R.string.collection_tpl_playing),
-                    )
-                    val existingNames = active.map { it.name.lowercase() }.toSet()
-                    val remainingTemplates = templates.filter { it.lowercase() !in existingNames }
-                    val tileShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-                    if (active.isEmpty()) {
-                        Copy(stringResource(R.string.collections_none), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    } else {
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val cols = if (maxWidth >= 480.dp) 2 else 1
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                active.chunked(cols).forEach { pair ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        pair.forEach { item ->
-                                            var tileFocused by remember { mutableStateOf(false) }
-                                            val tileBg = if (tileFocused) {
-                                                theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
-                                            } else {
-                                                theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
-                                            }
-                                            val tileEdge = if (tileFocused) {
-                                                theme.ink(ColorRole.FOCUS)
-                                            } else {
-                                                theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
-                                            }
-                                            val rowLabel = stringResource(
-                                                R.string.collections_row, item.name, item.memberCount,
-                                            )
-                                            Column(Modifier.weight(1f)
-                                                .onFocusChanged { tileFocused = it.isFocused }
-                                                .semantics(mergeDescendants = true) {
-                                                    contentDescription = rowLabel
-                                                }
-                                                .background(tileBg, tileShape)
-                                                .border(
-                                                    if (tileFocused) 2.dp else 1.dp,
-                                                    tileEdge,
-                                                    tileShape,
-                                                )
-                                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                                                    open = item.collectionId; rename = item.name; refresh++
-                                                }
-                                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Copy(item.name, theme, MetricRole.BODY,
-                                                    if (tileFocused) ColorRole.FOCUS else ColorRole.TEXT,
-                                                    weight = 700, maxLines = 1)
-                                                val countText = stringResource(
-                                                    R.string.deck_games_count, item.memberCount.toString(),
-                                                )
-                                                Copy(countText, theme, MetricRole.CAPTION, ColorRole.ACCENT,
-                                                    maxLines = 1)
-                                            }
-                                        }
-                                        if (cols == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (remainingTemplates.isNotEmpty()) {
-                        Copy(stringResource(R.string.deck_collections_templates), theme,
-                            MetricRole.CAPTION, ColorRole.FOCUS, weight = 700)
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            remainingTemplates.forEach { tpl ->
-                                Action("+ $tpl", theme, compact = true) { createTemplate(tpl) }
-                            }
-                        }
-                    }
-                    SignInField(theme, stringResource(R.string.collections_new_name), newName, secret = false) { newName = it }
-                    Action(stringResource(R.string.collections_new), theme, primary = true) {
+                list == null -> Copy(
+                    stringResource(R.string.collections_reading), theme, MetricRole.CAPTION, ColorRole.MUTED,
+                )
+                current == null -> CollectionsListSection(
+                    theme = theme, list = list, newName = newName, onNewNameChange = { newName = it },
+                    onOpenCollection = { item -> open = item.collectionId; rename = item.name; refresh++ },
+                    onCreateTemplate = ::createTemplate,
+                    onCreateNew = { active ->
                         val name = newName.trim()
-                        if (name.isEmpty()) return@Action
+                        if (name.isEmpty()) return@CollectionsListSection
                         val entered = newName
                         change(onSaved = { if (newName == entered) newName = "" }) {
                             CollectionAccess.create(context, name, (active.maxOfOrNull { it.position } ?: 0L) + 1)
                         }
-                    }
-                    list.filter { !it.active }.takeIf { it.isNotEmpty() }?.let { deleted ->
-                        Copy(stringResource(R.string.collections_deleted), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        deleted.forEach { item ->
-                            Action(stringResource(R.string.collections_recover, item.name), theme, Modifier.fillMaxWidth()) {
-                                change { CollectionAccess.edit(context, item) { it.setActive(true) } }
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    if (members.isEmpty()) Copy(stringResource(R.string.collections_empty), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    members.forEach { id ->
-                        val game = games[id]
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Action(game?.title ?: stringResource(R.string.collections_missing_game), theme, compact = true) {
-                                val platform = game?.platformId ?: return@Action
-                                scope.launch {
-                                    val outcome = launcher.launch(LaunchTarget(id.toString(), platform), RETURN_LIBRARY, null)
-                                    status = when (outcome) {
-                                        is LaunchOutcome.Sent -> { onClose(); null }
-                                        is LaunchOutcome.NeedsChoice -> resources.getString(R.string.reel_needs_choice)
-                                        else -> launchMessage(resources, outcome, platform)
-                                    }
-                                }
-                            }
-                            if (game != null) Action(stringResource(R.string.collections_remove_game), theme, compact = true) {
-                                change { CollectionAccess.setMember(context, current.collectionId, game, false) }
-                            }
-                        }
-                    }
-                    SignInField(theme, stringResource(R.string.collections_name), rename, secret = false) { rename = it }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Action(stringResource(R.string.collections_rename), theme, compact = true) {
-                            val name = rename.trim()
-                            if (name.isNotEmpty()) change { CollectionAccess.edit(context, current) { it.rename(name) } }
-                        }
-                        val active = list.filter { it.active }
-                        val index = active.indexOf(current)
-                        if (index > 0) Action(stringResource(R.string.collections_up), theme, compact = true) {
-                            change { CollectionAccess.edit(context, current) { it.reposition(active[index - 1].position - 1) } }
-                        }
-                        if (index in 0 until active.lastIndex) Action(stringResource(R.string.collections_down), theme, compact = true) {
-                            change { CollectionAccess.edit(context, current) { it.reposition(active[index + 1].position + 1) } }
-                        }
-                        Action(stringResource(R.string.collections_delete), theme, compact = true) {
-                            change(onSaved = { if (open == current.collectionId) open = null }) {
-                                CollectionAccess.edit(context, current) { it.setActive(false) }
-                            }
-                        }
-                        Action(stringResource(R.string.collections_back), theme, compact = true) { open = null; refresh++ }
-                    }
-                }
+                    },
+                    onRecover = { item -> change { CollectionAccess.edit(context, item) { it.setActive(true) } } },
+                )
+                else -> CollectionDetailSection(
+                    theme = theme, context = context, resources = resources, scope = scope, launcher = launcher,
+                    list = list, current = current, members = members, games = games, rename = rename,
+                    onRenameChange = { rename = it }, onStatus = { status = it }, onClose = onClose,
+                    onChange = ::change, onBack = { open = null; refresh++ },
+                    onClearedOpen = { if (open == current.collectionId) open = null },
+                )
             }
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             GamepadHintBar(theme, stringResource(R.string.hint_collections_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
+    }
+}
+
+@Composable
+private fun CollectionsListSection(
+    theme: Theme,
+    list: List<LibraryCollectionView>,
+    newName: String,
+    onNewNameChange: (String) -> Unit,
+    onOpenCollection: (LibraryCollectionView) -> Unit,
+    onCreateTemplate: (String) -> Unit,
+    onCreateNew: (List<LibraryCollectionView>) -> Unit,
+    onRecover: (LibraryCollectionView) -> Unit,
+) {
+    val active = list.filter { it.active }
+    val templates = listOf(
+        stringResource(R.string.collection_tpl_classics),
+        stringResource(R.string.collection_tpl_pickups),
+        stringResource(R.string.collection_tpl_coop),
+        stringResource(R.string.collection_tpl_playing),
+    )
+    val existingNames = active.map { it.name.lowercase() }.toSet()
+    val remainingTemplates = templates.filter { it.lowercase() !in existingNames }
+    val tileShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    if (active.isEmpty()) {
+        Copy(stringResource(R.string.collections_none), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    } else {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cols = if (maxWidth >= 480.dp) 2 else 1
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                active.chunked(cols).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { item ->
+                            var tileFocused by remember { mutableStateOf(false) }
+                            val tileBg = if (tileFocused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
+                            else theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
+                            val tileEdge = if (tileFocused) theme.ink(ColorRole.FOCUS)
+                            else theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
+                            val rowLabel = stringResource(R.string.collections_row, item.name, item.memberCount)
+                            Column(
+                                Modifier.weight(1f).onFocusChanged { tileFocused = it.isFocused }
+                                    .semantics(mergeDescendants = true) { contentDescription = rowLabel }
+                                    .background(tileBg, tileShape)
+                                    .border(if (tileFocused) 2.dp else 1.dp, tileEdge, tileShape)
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                        onOpenCollection(item)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Copy(
+                                    item.name, theme, MetricRole.BODY,
+                                    if (tileFocused) ColorRole.FOCUS else ColorRole.TEXT, weight = 700, maxLines = 1,
+                                )
+                                Copy(
+                                    stringResource(R.string.deck_games_count, item.memberCount.toString()),
+                                    theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1,
+                                )
+                            }
+                        }
+                        if (cols == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+    if (remainingTemplates.isNotEmpty()) {
+        Copy(
+            stringResource(R.string.deck_collections_templates), theme,
+            MetricRole.CAPTION, ColorRole.FOCUS, weight = 700,
+        )
+        FlowRow(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            remainingTemplates.forEach { tpl ->
+                Action("+ $tpl", theme, compact = true) { onCreateTemplate(tpl) }
+            }
+        }
+    }
+    SignInField(
+        theme, stringResource(R.string.collections_new_name), newName, secret = false, onValue = onNewNameChange,
+    )
+    Action(stringResource(R.string.collections_new), theme, primary = true) { onCreateNew(active) }
+    list.filter { !it.active }.takeIf { it.isNotEmpty() }?.let { deleted ->
+        Copy(stringResource(R.string.collections_deleted), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        deleted.forEach { item ->
+            Action(stringResource(R.string.collections_recover, item.name), theme, Modifier.fillMaxWidth()) {
+                onRecover(item)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionDetailSection(
+    theme: Theme,
+    context: android.content.Context,
+    resources: android.content.res.Resources,
+    scope: kotlinx.coroutines.CoroutineScope,
+    launcher: GameLauncher,
+    list: List<LibraryCollectionView>,
+    current: LibraryCollectionView,
+    members: List<UUID>,
+    games: Map<UUID, LibraryGamePreview>,
+    rename: String,
+    onRenameChange: (String) -> Unit,
+    onStatus: (String?) -> Unit,
+    onClose: () -> Unit,
+    onChange: (() -> Unit, suspend () -> Boolean) -> Unit,
+    onBack: () -> Unit,
+    onClearedOpen: () -> Unit,
+) {
+    if (members.isEmpty()) Copy(stringResource(R.string.collections_empty), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    members.forEach { id ->
+        val game = games[id]
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action(game?.title ?: stringResource(R.string.collections_missing_game), theme, compact = true) {
+                val platform = game?.platformId ?: return@Action
+                scope.launch {
+                    val outcome = launcher.launch(LaunchTarget(id.toString(), platform), RETURN_LIBRARY, null)
+                    onStatus(
+                        when (outcome) {
+                            is LaunchOutcome.Sent -> { onClose(); null }
+                            is LaunchOutcome.NeedsChoice -> resources.getString(R.string.reel_needs_choice)
+                            else -> launchMessage(resources, outcome, platform)
+                        },
+                    )
+                }
+            }
+            if (game != null) Action(stringResource(R.string.collections_remove_game), theme, compact = true) {
+                onChange({}) { CollectionAccess.setMember(context, current.collectionId, game, false) }
+            }
+        }
+    }
+    SignInField(theme, stringResource(R.string.collections_name), rename, secret = false, onValue = onRenameChange)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Action(stringResource(R.string.collections_rename), theme, compact = true) {
+            val name = rename.trim()
+            if (name.isNotEmpty()) onChange({}) { CollectionAccess.edit(context, current) { it.rename(name) } }
+        }
+        val active = list.filter { it.active }
+        val index = active.indexOf(current)
+        if (index > 0) Action(stringResource(R.string.collections_up), theme, compact = true) {
+            onChange({}) { CollectionAccess.edit(context, current) { it.reposition(active[index - 1].position - 1) } }
+        }
+        if (index in 0 until active.lastIndex) {
+            Action(stringResource(R.string.collections_down), theme, compact = true) {
+                onChange({}) {
+                    CollectionAccess.edit(context, current) { it.reposition(active[index + 1].position + 1) }
+                }
+            }
+        }
+        Action(stringResource(R.string.collections_delete), theme, compact = true) {
+            onChange(onClearedOpen) { CollectionAccess.edit(context, current) { it.setActive(false) } }
+        }
+        Action(stringResource(R.string.collections_back), theme, compact = true, action = onBack)
     }
 }
 

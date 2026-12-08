@@ -147,173 +147,216 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
             val chosen = platform
             Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
             if (chosen == null) {
-                Copy(stringResource(R.string.discover_starter_order), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    eras.forEach { era ->
-                        Action(stringResource(era.labelRes), theme, compact = true, primary = era == activeEra) {
-                            activeEra = era
-                        }
-                    }
-                }
-                val filteredPlatforms = WikidataCatalog.PLATFORMS.keys.toList().filter { p ->
-                    activeEra == DiscoverEra.ALL || discoverPlatformEra(p) == activeEra
-                }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val cols = when {
-                        maxWidth >= 660.dp -> 3
-                        maxWidth >= 420.dp -> 2
-                        else -> 1
-                    }
-                    val rows = filteredPlatforms.chunked(cols)
-                    LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        itemsIndexed(rows) { _, row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { p ->
-                                    val era = discoverPlatformEra(p)
-                                    var cardFocused by remember { mutableStateOf(false) }
-                                    val cardBg = if (cardFocused) {
-                                        theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
-                                    } else {
-                                        theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
-                                    }
-                                    val cardEdge = if (cardFocused) {
-                                        theme.ink(ColorRole.FOCUS)
-                                    } else {
-                                        theme.ink(ColorRole.MUTED).copy(alpha = 0.35f)
-                                    }
-                                    Column(Modifier.weight(1f)
-                                        .onFocusChanged { cardFocused = it.isFocused }
-                                        .background(cardBg, RoundedCornerShape(12.dp))
-                                        .border(
-                                            if (cardFocused) 2.dp else 1.dp,
-                                            cardEdge,
-                                            RoundedCornerShape(12.dp),
-                                        )
-                                        .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                                            platform = p; filter = CatalogFilter.All; decade = null
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Copy(SearchLibrary.systemName(p), theme,
-                                            MetricRole.CAPTION,
-                                            if (cardFocused) ColorRole.FOCUS else ColorRole.TEXT,
-                                            weight = 700, maxLines = 1)
-                                        Copy(stringResource(era.labelRes), theme, MetricRole.CAPTION, ColorRole.FOCUS,
-                                            maxLines = 1, scale = 0.82f)
-                                    }
-                                }
-                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
-                }
+                DiscoverPlatformGrid(
+                    theme = theme, eras = eras, activeEra = activeEra,
+                    onSelectEra = { activeEra = it },
+                    onPickPlatform = { p -> platform = p; filter = CatalogFilter.All; decade = null },
+                )
             } else {
-                val shown = list
-                if (shown == null) {
-                    Copy(stringResource(R.string.discover_not_read), theme, MetricRole.CAPTION)
-                    Action(stringResource(R.string.discover_read), theme, Modifier.fillMaxWidth(),
-                        primary = true) { read(chosen) }
-                } else {
-                    Copy(stringResource(R.string.discover_source, shown.releases.size, shown.total,
-                        DateUtils.getRelativeTimeSpanString(shown.fetchedAt)), theme, MetricRole.CAPTION,
-                            ColorRole.MUTED)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CatalogFilter.entries.forEach { f ->
-                            Action(stringResource(filterName(f)), theme, compact = true,
-                                primary = f == filter) { filter = f }
-                        }
-                        Action(decade?.let { stringResource(R.string.discover_decade,
-                            it) } ?: stringResource(R.string.discover_any_decade),
-                            theme, compact = true) {
-                            val decades = shown.releases.mapNotNull { it.year?.div(10)?.times(10) }.distinct().sorted()
-                            decade = if (decades.isEmpty()) null else decades.getOrNull(decades.indexOf(decade ?:
-                                -1) + 1)
-                        }
-                    }
-                    val m = matcher
-                    val rows = shown.releases.filter { r -> decade == null || r.year?.div(10)?.times(10) == decade }
-                        .map { r -> r to (m?.match(shown.platform, r) ?: (MatchState.Checking to null)) }
-                        .filter { (r, s) ->
-                            when (filter) {
-                                CatalogFilter.All -> true
-                                CatalogFilter.NotInLibrary -> s.first == MatchState.NotInLibrary
-                                CatalogFilter.InLibrary -> s.first == MatchState.InLibrary ||
-                                    s.first == MatchState.StorageOffline
-                                CatalogFilter.Uncertain -> s.first == MatchState.Uncertain
-                                CatalogFilter.Rated -> r.scores.isNotEmpty()
-                            }
-                        }
-                    // The letter jump seeks within the shown, alphabetical list.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ('A'..'Z').forEach { letter ->
-                            Action(letter.toString(), theme, compact = true) {
-                                val at = rows.indexOfFirst { it.first.title.uppercase().startsWith(letter) }
-                                if (at >= 0) scope.launch { listState.scrollToItem(at) }
-                            }
-                        }
-                    }
-                    Copy(stringResource(R.string.discover_count, rows.size), theme, MetricRole.CAPTION)
-                    LazyColumn(Modifier.heightIn(max = 420.dp), state = listState) {
-                        itemsIndexed(rows, key = { _, row -> row.first.qid }) { _, (release, match) ->
-                            val (state, local) = match
-                            val score = release.scores.firstOrNull()?.let { (value,
-                                by) -> stringResource(R.string.discover_score, value, by) }
-                                ?: stringResource(R.string.discover_no_rating)
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Copy(release.title + (release.year?.let { " ($it)" } ?: ""), theme, maxLines = 2)
-                                Copy("${stringResource(stateName(state))} · $score", theme, MetricRole.CAPTION,
-                                    if (state == MatchState.InLibrary) ColorRole.ACCENT else ColorRole.MUTED)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    val isFav = release.qid in faved
-                                    Action(stringResource(if (isFav) R.string.discover_unfavorite else R.string.discover_favorite), theme, compact = true) {
-                                        if (favorites.set(release.qid, !isFav)) faved = favorites.read()
-                                    }
-                                    // A catalog favorite becomes a Library Favorite once the game is there (IMP-18.04).
-                                    if (isFav && local != null && state == MatchState.InLibrary &&
-                                        local.favorite != true) {
-                                        Action(stringResource(R.string.discover_link_favorite), theme, compact = true) {
-                                            scope.launch {
-                                                val write = withContext(Dispatchers.IO) {
-                                                    try {
-                                                        LibraryShelf.open(context).favorite(local, true)
-                                                    } catch (cancelled: CancellationException) {
-                                                        throw cancelled
-                                                    } catch (_: Exception) {
-                                                        null
-                                                    }
-                                                }
-                                                status = resources.getString(if (write == ShelfWrite.Saved) R.string.discover_linked
-                                                    else R.string.discover_not_linked)
-                                                matcher = withContext(Dispatchers.IO) {
-                                                    try {
-                                                        LibraryMatcher.load(context)
-                                                    } catch (cancelled: CancellationException) {
-                                                        throw cancelled
-                                                    } catch (_: Exception) {
-                                                        null
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Action(stringResource(R.string.discover_refresh), theme, compact = true) { read(chosen) }
-                }
-                reading?.let { (done, total) -> Copy(stringResource(R.string.discover_reading, done, total), theme,
-                    MetricRole.CAPTION, ColorRole.MUTED) }
-                Action(stringResource(R.string.discover_platforms), theme, compact = true) { platform = null
-                list = null; refresh++ }
+                DiscoverCatalogView(
+                    theme = theme, context = context, resources = resources, scope = scope, chosen = chosen,
+                    shown = list, matcher = matcher, filter = filter, decade = decade, faved = faved,
+                    favorites = favorites, listState = listState, reading = reading,
+                    onFilterChange = { filter = it }, onDecadeChange = { decade = it },
+                    onRead = ::read, onFavedChange = { faved = it }, onStatus = { status = it },
+                    onMatcherReloaded = { matcher = it },
+                    onBackToPlatforms = { platform = null; list = null; refresh++ },
+                )
             }
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             GamepadHintBar(theme, stringResource(R.string.hint_discover_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
     }
+}
+
+@Composable
+private fun DiscoverPlatformGrid(
+    theme: Theme,
+    eras: List<DiscoverEra>,
+    activeEra: DiscoverEra,
+    onSelectEra: (DiscoverEra) -> Unit,
+    onPickPlatform: (String) -> Unit,
+) {
+    Copy(stringResource(R.string.discover_starter_order), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    FlowRow(
+        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        eras.forEach { era ->
+            Action(stringResource(era.labelRes), theme, compact = true, primary = era == activeEra) {
+                onSelectEra(era)
+            }
+        }
+    }
+    val filteredPlatforms = WikidataCatalog.PLATFORMS.keys.toList().filter { p ->
+        activeEra == DiscoverEra.ALL || discoverPlatformEra(p) == activeEra
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = when {
+            maxWidth >= 660.dp -> 3
+            maxWidth >= 420.dp -> 2
+            else -> 1
+        }
+        val rows = filteredPlatforms.chunked(cols)
+        LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(rows) { _, row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { p ->
+                        val era = discoverPlatformEra(p)
+                        var cardFocused by remember { mutableStateOf(false) }
+                        val cardBg = if (cardFocused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
+                        else theme.ink(ColorRole.INSET).copy(alpha = 0.85f)
+                        val cardEdge = if (cardFocused) theme.ink(ColorRole.FOCUS)
+                        else theme.ink(ColorRole.MUTED).copy(alpha = 0.35f)
+                        Column(
+                            Modifier.weight(1f).onFocusChanged { cardFocused = it.isFocused }
+                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .border(if (cardFocused) 2.dp else 1.dp, cardEdge, RoundedCornerShape(12.dp))
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPickPlatform(p) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Copy(
+                                SearchLibrary.systemName(p), theme, MetricRole.CAPTION,
+                                if (cardFocused) ColorRole.FOCUS else ColorRole.TEXT, weight = 700, maxLines = 1,
+                            )
+                            Copy(
+                                stringResource(era.labelRes), theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                                maxLines = 1, scale = 0.82f,
+                            )
+                        }
+                    }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverCatalogView(
+    theme: Theme,
+    context: android.content.Context,
+    resources: android.content.res.Resources,
+    scope: kotlinx.coroutines.CoroutineScope,
+    chosen: String,
+    shown: CatalogList?,
+    matcher: LibraryMatcher?,
+    filter: CatalogFilter,
+    decade: Int?,
+    faved: Set<String>,
+    favorites: CatalogFavorites,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    reading: Pair<Int, Int>?,
+    onFilterChange: (CatalogFilter) -> Unit,
+    onDecadeChange: (Int?) -> Unit,
+    onRead: (String) -> Unit,
+    onFavedChange: (Set<String>) -> Unit,
+    onStatus: (String?) -> Unit,
+    onMatcherReloaded: (LibraryMatcher?) -> Unit,
+    onBackToPlatforms: () -> Unit,
+) {
+    if (shown == null) {
+        Copy(stringResource(R.string.discover_not_read), theme, MetricRole.CAPTION)
+        Action(
+            stringResource(R.string.discover_read), theme, Modifier.fillMaxWidth(), primary = true,
+        ) { onRead(chosen) }
+    } else {
+        Copy(
+            stringResource(
+                R.string.discover_source, shown.releases.size, shown.total,
+                DateUtils.getRelativeTimeSpanString(shown.fetchedAt),
+            ),
+            theme, MetricRole.CAPTION, ColorRole.MUTED,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CatalogFilter.entries.forEach { f ->
+                Action(
+                    stringResource(filterName(f)), theme, compact = true, primary = f == filter,
+                ) { onFilterChange(f) }
+            }
+            Action(
+                decade?.let { stringResource(R.string.discover_decade, it) }
+                    ?: stringResource(R.string.discover_any_decade),
+                theme, compact = true,
+            ) {
+                val decades = shown.releases.mapNotNull { it.year?.div(10)?.times(10) }.distinct().sorted()
+                onDecadeChange(if (decades.isEmpty()) null else decades.getOrNull(decades.indexOf(decade ?: -1) + 1))
+            }
+        }
+        val rows = shown.releases.filter { r -> decade == null || r.year?.div(10)?.times(10) == decade }
+            .map { r -> r to (matcher?.match(shown.platform, r) ?: (MatchState.Checking to null)) }
+            .filter { (r, s) ->
+                when (filter) {
+                    CatalogFilter.All -> true
+                    CatalogFilter.NotInLibrary -> s.first == MatchState.NotInLibrary
+                    CatalogFilter.InLibrary -> s.first == MatchState.InLibrary || s.first == MatchState.StorageOffline
+                    CatalogFilter.Uncertain -> s.first == MatchState.Uncertain
+                    CatalogFilter.Rated -> r.scores.isNotEmpty()
+                }
+            }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ('A'..'Z').forEach { letter ->
+                Action(letter.toString(), theme, compact = true) {
+                    val at = rows.indexOfFirst { it.first.title.uppercase().startsWith(letter) }
+                    if (at >= 0) scope.launch { listState.scrollToItem(at) }
+                }
+            }
+        }
+        Copy(stringResource(R.string.discover_count, rows.size), theme, MetricRole.CAPTION)
+        LazyColumn(Modifier.heightIn(max = 420.dp), state = listState) {
+            itemsIndexed(rows, key = { _, row -> row.first.qid }) { _, (release, match) ->
+                val (state, local) = match
+                val score = release.scores.firstOrNull()?.let { (value, by) ->
+                    stringResource(R.string.discover_score, value, by)
+                } ?: stringResource(R.string.discover_no_rating)
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Copy(release.title + (release.year?.let { " ($it)" } ?: ""), theme, maxLines = 2)
+                    Copy(
+                        "${stringResource(stateName(state))} · $score", theme, MetricRole.CAPTION,
+                        if (state == MatchState.InLibrary) ColorRole.ACCENT else ColorRole.MUTED,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val isFav = release.qid in faved
+                        Action(
+                            stringResource(if (isFav) R.string.discover_unfavorite else R.string.discover_favorite),
+                            theme, compact = true,
+                        ) { if (favorites.set(release.qid, !isFav)) onFavedChange(favorites.read()) }
+                        if (isFav && local != null && state == MatchState.InLibrary && local.favorite != true) {
+                            Action(stringResource(R.string.discover_link_favorite), theme, compact = true) {
+                                scope.launch {
+                                    val write = withContext(Dispatchers.IO) {
+                                        try { LibraryShelf.open(context).favorite(local, true) }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { null }
+                                    }
+                                    onStatus(
+                                        resources.getString(
+                                            if (write == ShelfWrite.Saved) R.string.discover_linked
+                                            else R.string.discover_not_linked,
+                                        ),
+                                    )
+                                    onMatcherReloaded(
+                                        withContext(Dispatchers.IO) {
+                                            try { LibraryMatcher.load(context) }
+                                            catch (cancelled: CancellationException) { throw cancelled }
+                                            catch (_: Exception) { null }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Action(stringResource(R.string.discover_refresh), theme, compact = true) { onRead(chosen) }
+    }
+    reading?.let { (done, total) ->
+        Copy(stringResource(R.string.discover_reading, done, total), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    }
+    Action(stringResource(R.string.discover_platforms), theme, compact = true, action = onBackToPlatforms)
 }
 
 private fun filterName(filter: CatalogFilter): Int = when (filter) {

@@ -171,127 +171,198 @@ internal fun GameEditDialog(theme: Theme, game: LibraryGamePreview, art: GameArt
 
     fun close() { latestCommit(); open.value = false; drafts.clear() }
 
+    Dialog(
+        onDismissRequest = ::close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        OwnedDialogInput()
+        BoxWithConstraints(Modifier.systemBarsPadding().imePadding()) {
+            val wide = maxWidth >= WIDE_DP.dp
+            val roomy = maxHeight >= ROOMY_DP.dp
+            Column(
+                Modifier.widthIn(max = 760.dp).padding(12.dp).themedSurface(theme)
+                    .border(
+                        theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT),
+                        RoundedCornerShape(theme.metric(MetricRole.CORNER).dp),
+                    )
+                    .then(if (roomy) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Copy(
+                    stringResource(R.string.edit1073_heading), theme,
+                    MetricRole.TITLE, ColorRole.ACCENT, weight = 700, maxLines = 1,
+                )
+                Column(
+                    Modifier.editBodyModifier1185(roomy, this),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GameEditBodySection(
+                        theme = theme, loaded = loaded, wide = wide, viewportHeight = this@BoxWithConstraints.maxHeight,
+                        art = art, found = found, own = own, label = label, drafts = drafts,
+                        coverRevision = coverRevision, coverWorking = coverWorking, hasOverlay = hasOverlay,
+                        coverLine = coverLine,
+                        onChooseCover = { if (!coverWorking) picker.launch(arrayOf("image/*")) },
+                        onRemoveCover = {
+                            if (coverWorking) return@GameEditBodySection
+                            coverWorking = true
+                            val change = GameEditWrites.changeCover(context, id) {
+                                if (it.removeCover(id)) null else CoverRefusal.NotSaved
+                            }
+                            scope.launch {
+                                val refusal = change.await()
+                                coverWorking = false
+                                coverLine = if (refusal == null) R.string.edit1073_cover_removed
+                                else coverRefusalLine(refusal)
+                                if (refusal == null) { coverRevision++; onCoverChanged() }
+                            }
+                        },
+                        onChooseOverlay = { if (!coverWorking) overlayPicker.launch(arrayOf("image/*")) },
+                        onRemoveOverlay = {
+                            if (coverWorking) return@GameEditBodySection
+                            coverWorking = true
+                            val change = GameEditWrites.changeCover(context, id) {
+                                if (it.removeOverlay(id)) null else CoverRefusal.NotSaved
+                            }
+                            scope.launch {
+                                val refusal = change.await()
+                                coverWorking = false
+                                coverLine = if (refusal == null) R.string.overlays1077_removed
+                                else coverRefusalLine(refusal)
+                                if (refusal == null) { coverRevision++; onCoverChanged() }
+                            }
+                        },
+                    )
+                }
+                saveLine(drafts.dirty.value, ticket, states[id])?.let {
+                    Copy(
+                        stringResource(it), theme, MetricRole.CAPTION,
+                        if (it == R.string.edit1073_not_saved) ColorRole.ACCENT else ColorRole.MUTED, maxLines = 3,
+                    )
+                }
+                Action(
+                    stringResource(R.string.edit1073_close), theme, Modifier.fillMaxWidth(),
+                    primary = true, action = ::close,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameEditBodySection(
+    theme: Theme,
+    loaded: Boolean,
+    wide: Boolean,
+    viewportHeight: Dp,
+    art: GameArt,
+    found: GameMedia?,
+    own: GameMedia?,
+    label: String,
+    drafts: GameEditDrafts,
+    coverRevision: Int,
+    coverWorking: Boolean,
+    hasOverlay: Boolean,
+    coverLine: Int?,
+    onChooseCover: () -> Unit,
+    onRemoveCover: () -> Unit,
+    onChooseOverlay: () -> Unit,
+    onRemoveOverlay: () -> Unit,
+) {
     @Composable
     fun Cover(thumbnail: Boolean) {
         val shown = own?.ownCover ?: found?.kinds?.get(com.goldenageretro.launcher.art.MediaKind.BOX) ?: found?.image
         val picture by produceState<ImageBitmap?>(null, shown, coverRevision) {
             value = shown?.let { art.picture(it, COVER_WIDTH * 3) }
         }
-        Box(Modifier.width((if (thumbnail) THUMBNAIL_WIDTH else COVER_WIDTH).dp).aspectRatio(COVER_ASPECT)
-            .background(theme.ink(ColorRole.INSET), RoundedCornerShape(theme.tight())), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.width((if (thumbnail) THUMBNAIL_WIDTH else COVER_WIDTH).dp).aspectRatio(COVER_ASPECT)
+                .background(theme.ink(ColorRole.INSET), RoundedCornerShape(theme.tight())),
+            contentAlignment = Alignment.Center,
+        ) {
             picture?.let { Image(it, null, Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit) }
-                ?: Copy(stringResource(R.string.edit1073_no_cover), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2, centred = true)
+                ?: Copy(
+                    stringResource(R.string.edit1073_no_cover), theme,
+                    MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2, centred = true,
+                )
         }
     }
 
     @Composable
     fun CoverActions() {
-        Action(stringResource(R.string.edit1073_choose), theme, Modifier.fillMaxWidth(), compact = true) {
-            if (!coverWorking) picker.launch(arrayOf("image/*"))
+        Action(
+            stringResource(R.string.edit1073_choose), theme, Modifier.fillMaxWidth(),
+            compact = true, action = onChooseCover,
+        )
+        if (own?.ownCover != null) {
+            Action(
+                stringResource(R.string.edit1073_found_cover), theme, Modifier.fillMaxWidth(),
+                compact = true, action = onRemoveCover,
+            )
         }
-        if (own?.ownCover != null) Action(stringResource(R.string.edit1073_found_cover), theme, Modifier.fillMaxWidth(), compact = true) {
-            if (coverWorking) return@Action
-            coverWorking = true
-            val change = GameEditWrites.changeCover(context, id) { if (it.removeCover(id)) null else CoverRefusal.NotSaved }
-            scope.launch {
-                val refusal = change.await()
-                coverWorking = false
-                coverLine = if (refusal == null) R.string.edit1073_cover_removed else coverRefusalLine(refusal)
-                if (refusal == null) { coverRevision++; onCoverChanged() }
-            }
-        }
-        // This game's own cartridge or case overlay, drawn over its cover before its platform's (IMP-32.09).
-        Action(stringResource(R.string.overlays1077_choose_game), theme, Modifier.fillMaxWidth(), compact = true) {
-            if (!coverWorking) overlayPicker.launch(arrayOf("image/*"))
-        }
-        if (hasOverlay) Action(stringResource(R.string.overlays1077_remove), theme, Modifier.fillMaxWidth(), compact = true) {
-            if (coverWorking) return@Action
-            coverWorking = true
-            val change = GameEditWrites.changeCover(context, id) { if (it.removeOverlay(id)) null else CoverRefusal.NotSaved }
-            scope.launch {
-                val refusal = change.await()
-                coverWorking = false
-                coverLine = if (refusal == null) R.string.overlays1077_removed else coverRefusalLine(refusal)
-                if (refusal == null) { coverRevision++; onCoverChanged() }
-            }
+        Action(
+            stringResource(R.string.overlays1077_choose_game), theme, Modifier.fillMaxWidth(),
+            compact = true, action = onChooseOverlay,
+        )
+        if (hasOverlay) {
+            Action(
+                stringResource(R.string.overlays1077_remove), theme, Modifier.fillMaxWidth(),
+                compact = true, action = onRemoveOverlay,
+            )
         }
         coverLine?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 4) }
     }
 
     @Composable
-    fun Fields(viewportHeight: Dp) {
+    fun Fields() {
         val foundTitle = found?.title ?: label
-        EditField(theme, stringResource(R.string.edit1073_title), drafts.title.value.orEmpty(), foundTitle,
-            GameEdits.MAX_TITLE, singleLine = true, viewportHeight = viewportHeight) {
-                drafts.title.value = it; drafts.dirty.value = true
-            }
-        if (drafts.title.value?.let(GameEdits::cleanTitle) != GameEdits.cleanTitle(foundTitle))
+        EditField(
+            theme, stringResource(R.string.edit1073_title), drafts.title.value.orEmpty(), foundTitle,
+            GameEdits.MAX_TITLE, singleLine = true, viewportHeight = viewportHeight,
+        ) { drafts.title.value = it; drafts.dirty.value = true }
+        if (drafts.title.value?.let(GameEdits::cleanTitle) != GameEdits.cleanTitle(foundTitle)) {
             FoundLine(theme, foundTitle, R.string.edit1073_found_title) {
                 drafts.title.value = foundTitle; drafts.dirty.value = true
             }
-        val foundDescription = found?.description
-        EditField(theme, stringResource(R.string.edit1073_description), drafts.description.value.orEmpty(),
-            stringResource(R.string.edit1073_description_empty), GameEdits.MAX_DESCRIPTION,
-            singleLine = false, viewportHeight = viewportHeight) {
-            drafts.description.value = it; drafts.dirty.value = true
         }
-        if (foundDescription != null && drafts.description.value?.let(GameEdits::cleanDescription) !=
-            GameEdits.cleanDescription(foundDescription))
+        val foundDescription = found?.description
+        EditField(
+            theme, stringResource(R.string.edit1073_description), drafts.description.value.orEmpty(),
+            stringResource(R.string.edit1073_description_empty), GameEdits.MAX_DESCRIPTION,
+            singleLine = false, viewportHeight = viewportHeight,
+        ) { drafts.description.value = it; drafts.dirty.value = true }
+        if (foundDescription != null &&
+            drafts.description.value?.let(GameEdits::cleanDescription) != GameEdits.cleanDescription(foundDescription)
+        ) {
             FoundLine(theme, foundDescription, R.string.edit1073_found_description) {
                 drafts.description.value = foundDescription; drafts.dirty.value = true
             }
-    }
-
-    @Composable
-    fun Body(wide: Boolean, viewportHeight: Dp) {
-        Copy(stringResource(R.string.edit1073_intro), theme, MetricRole.CAPTION, ColorRole.MUTED)
-        when {
-            !loaded -> Copy(stringResource(R.string.edit1073_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
-            // Side by side where there is room: the cover at a size to judge it, the fields beside it.
-            wide -> Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Column(Modifier.width(COVER_WIDTH.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Copy(stringResource(R.string.edit1073_cover), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
-                    Cover(thumbnail = false)
-                    CoverActions()
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { Fields(viewportHeight) }
-            }
-            // A narrow screen: the fields first, and a small cover beside its own buttons.
-            else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Fields(viewportHeight)
-                Copy(stringResource(R.string.edit1073_cover), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Cover(thumbnail = true)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { CoverActions() }
-                }
-            }
         }
     }
 
-    // The window draws under the system bars and the keyboard and pads itself for them, so the save line and Close stay
-    // in sight above the on-screen keyboard while typing.
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        OwnedDialogInput()
-        BoxWithConstraints(Modifier.systemBarsPadding().imePadding()) {
-            val wide = maxWidth >= WIDE_DP.dp
-            // With room, the fields scroll and the save line and Close below them are always shown whole. In a short
-            // window (a landscape screen with the keyboard up) the whole window scrolls instead, so the field being
-            // typed in keeps its room and is brought into view.
-            val roomy = maxHeight >= ROOMY_DP.dp
-            Column(Modifier.widthIn(max = 760.dp).padding(12.dp)
-                .themedSurface(theme)
-                .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-                .then(if (roomy) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                .padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Copy(stringResource(R.string.edit1073_heading), theme, MetricRole.TITLE, ColorRole.ACCENT, weight = 700, maxLines = 1)
-                // One Body location preserves each field's typing state when the IME changes the available height.
-                Column(Modifier.editBodyModifier1185(roomy, this),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) { Body(wide, this@BoxWithConstraints.maxHeight) }
-                saveLine(drafts.dirty.value, ticket, states[id])?.let {
-                    Copy(stringResource(it), theme, MetricRole.CAPTION,
-                        if (it == R.string.edit1073_not_saved) ColorRole.ACCENT else ColorRole.MUTED, maxLines = 3)
-                }
-                Action(stringResource(R.string.edit1073_close), theme, Modifier.fillMaxWidth(), primary = true, action = ::close)
+    Copy(stringResource(R.string.edit1073_intro), theme, MetricRole.CAPTION, ColorRole.MUTED)
+    when {
+        !loaded -> Copy(stringResource(R.string.edit1073_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        wide -> Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(Modifier.width(COVER_WIDTH.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Copy(
+                    stringResource(R.string.edit1073_cover), theme,
+                    MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1,
+                )
+                Cover(thumbnail = false)
+                CoverActions()
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { Fields() }
+        }
+        else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Fields()
+            Copy(
+                stringResource(R.string.edit1073_cover), theme,
+                MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Cover(thumbnail = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) { CoverActions() }
             }
         }
     }

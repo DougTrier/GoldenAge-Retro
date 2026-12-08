@@ -250,136 +250,157 @@ internal fun CaptureHistoryScopePanel(theme: CompiledTheme, shelf: LibraryShelf,
             }
         }
 
-        val numbers = remember { NumberFormat.getIntegerInstance() }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)) {
-            val pinTitle = maxHeight >= PINNED_TITLE_ROOM * LocalDensity.current.fontScale
-            val heading: @Composable () -> Unit = {
-                Copy(stringResource(R.string.capture276_history), theme, color = ColorRole.ACCENT, weight = 700)
-            }
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                    .themedSurface(theme)
-                    .padding(theme.metric(MetricRole.GAP).dp),
-                verticalArrangement = Arrangement.spacedBy(theme.tight())
-            ) {
-                if (pinTitle) heading()
-                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-                    if (!pinTitle) {
-                        item { heading() }
+        CaptureHistoryDialogBody(
+            theme = theme, inputOwner = inputOwner, bulkCapture = bulkCapture, captures = captures,
+            authority = authority, selectedId = selectedId, selected = selected, confirming = confirming,
+            reading = reading, readNote = readNote, hasPrevious = cursorHistory.isNotEmpty(), nextCursor = nextCursor,
+            live = ::live,
+            onSelectCapture = { capture ->
+                if (selectedId != capture.operationId) {
+                    confirming = null; selectedId = capture.operationId; selected = null
+                }
+            },
+            onRefresh = { confirming = null; cursor = null; cursorHistory = emptyList(); refresh++ },
+            onPrevious = {
+                confirming = null; selectedId = null; selected = null
+                val prev = cursorHistory.last()
+                cursorHistory = cursorHistory.dropLast(1)
+                cursor = prev
+            },
+            onNext = { next ->
+                if (nextCursor === next) {
+                    confirming = null; selectedId = null; selected = null
+                    cursorHistory = cursorHistory + cursor; cursor = next
+                }
+            },
+            onStartConfirm = { snap, auth -> confirming = CaptureConfirmation(snap, auth) },
+            onCancelConfirm = { confirming = null },
+            onClose = { confirming = null; LibraryCaptureHistoryWork.abandon(inputOwner); onClose() },
+        )
+    }
+}
+
+@Composable
+private fun CaptureHistoryDialogBody(
+    theme: CompiledTheme,
+    inputOwner: Any,
+    bulkCapture: LibraryBulkCapture,
+    captures: List<LibraryCapturedSnapshot>,
+    authority: LibraryCaptureHistoryAuthority?,
+    selectedId: UUID?,
+    selected: LibraryCapturedSnapshot?,
+    confirming: CaptureConfirmation?,
+    reading: Boolean,
+    readNote: Int?,
+    hasPrevious: Boolean,
+    nextCursor: LibraryCaptureHistoryCursor?,
+    live: () -> Boolean,
+    onSelectCapture: (LibraryCapturedSnapshot) -> Unit,
+    onRefresh: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: (LibraryCaptureHistoryCursor) -> Unit,
+    onStartConfirm: (LibraryCapturedSnapshot, LibraryCaptureHistoryAuthority) -> Unit,
+    onCancelConfirm: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)) {
+        val pinTitle = maxHeight >= PINNED_TITLE_ROOM * LocalDensity.current.fontScale
+        val heading: @Composable () -> Unit = {
+            Copy(stringResource(R.string.capture276_history), theme, color = ColorRole.ACCENT, weight = 700)
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight)
+                .themedSurface(theme).padding(theme.metric(MetricRole.GAP).dp),
+            verticalArrangement = Arrangement.spacedBy(theme.tight()),
+        ) {
+            if (pinTitle) heading()
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                if (!pinTitle) item { heading() }
+                item {
+                    Copy(stringResource(R.string.capture276_inspection), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    if (reading) Copy(stringResource(R.string.capture276_loading), theme, MetricRole.CAPTION)
+                    readNote?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+                    if (captures.isEmpty() && !reading && readNote == null) {
+                        Copy(stringResource(R.string.capture276_empty), theme)
                     }
-                    item {
-                        Copy(stringResource(R.string.capture276_inspection), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        if (reading) Copy(stringResource(R.string.capture276_loading), theme, MetricRole.CAPTION)
-                        readNote?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
-                        if (captures.isEmpty() && !reading && readNote == null) Copy(stringResource(R.string.capture276_empty), theme)
-                    }
-                    items(captures, key = { it.operationId }) { capture ->
-                        val isSelected = capture.operationId == selectedId
-                        OwnedRow(theme, capture, onPress = { at ->
-                            // Equal, not the same object, as in the Favorite jobs panel (INV-426).
-                            if (at === capture && live() && captures.any { it == capture }) {
-                                if (selectedId != capture.operationId) {
-                                    confirming = null
-                                    selectedId = capture.operationId
-                                    selected = null
-                                }
-                            }
-                        }, primary = isSelected) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-                                Copy(stringResource(R.string.capture276_capture, capture.operationId.toString()), theme, maxLines = 2)
-                                Copy(
-                                    stringResource(
-                                        R.string.capture276_counts,
-                                        numbers.format(capture.capturedCount),
-                                        numbers.format(capture.expectedCount),
-                                        numbers.format(capture.visitedCount)
-                                    ),
-                                    theme,
-                                    MetricRole.CAPTION,
-                                    ColorRole.MUTED
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OwnedAction(stringResource(R.string.capture276_refresh), theme, inputOwner, compact = true) { at ->
-                                if (at === inputOwner && live()) {
-                                    confirming = null
-                                    cursor = null
-                                    cursorHistory = emptyList()
-                                    refresh++
-                                }
-                            }
-                            if (cursorHistory.isNotEmpty()) {
-                                OwnedAction(stringResource(R.string.capture276_previous), theme, inputOwner, compact = true) { at ->
-                                    if (at === inputOwner && live() && cursorHistory.isNotEmpty()) {
-                                        confirming = null
-                                        // The new page selects its own first capture: the last page's selection is not
-                                        // missing, only elsewhere (INV-422).
-                                        selectedId = null; selected = null
-                                        val prev = cursorHistory.last()
-                                        cursorHistory = cursorHistory.dropLast(1)
-                                        cursor = prev
-                                    }
-                                }
-                            }
-                            nextCursor?.let { next ->
-                                OwnedAction(stringResource(R.string.capture276_next), theme, next, compact = true) { at ->
-                                    if (at === next && live() && nextCursor === next) {
-                                        confirming = null
-                                        selectedId = null; selected = null // INV-422, as for Previous
-                                        cursorHistory = cursorHistory + cursor
-                                        cursor = next
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    selected?.let { snapshot ->
-                        item {
-                            CaptureDetails(
-                                theme = theme,
-                                snapshot = snapshot,
-                                authority = authority,
-                                inputOwner = inputOwner,
-                                live = ::live,
-                                numbers = numbers,
-                                bulkCapture = bulkCapture,
-                                confirming = confirming,
-                                reading = reading,
-                                readNote = readNote,
-                                onStartConfirm = { snap, auth -> confirming = CaptureConfirmation(snap, auth) },
-                                onCancelConfirm = { confirming = null }
+                }
+                items(captures, key = { it.operationId }) { capture ->
+                    OwnedRow(
+                        theme, capture,
+                        onPress = { at ->
+                            if (at === capture && live() && captures.any { it == capture }) onSelectCapture(capture)
+                        },
+                        primary = capture.operationId == selectedId,
+                    ) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                            Copy(
+                                stringResource(R.string.capture276_capture, capture.operationId.toString()),
+                                theme, maxLines = 2,
+                            )
+                            Copy(
+                                stringResource(
+                                    R.string.capture276_counts, numbers.format(capture.capturedCount),
+                                    numbers.format(capture.expectedCount), numbers.format(capture.visitedCount),
+                                ),
+                                theme, MetricRole.CAPTION, ColorRole.MUTED,
                             )
                         }
                     }
-                    item {
-                        if (LibraryCaptureHistoryWork.pending) {
-                            Copy(stringResource(R.string.capture276_uncertain), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                            OwnedAction(stringResource(R.string.capture276_resolve), theme, inputOwner, compact = true) { at ->
-                                if (at === inputOwner && live()) LibraryCaptureHistoryWork.resolve(bulkCapture, inputOwner, ::live)
+                }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OwnedAction(
+                            stringResource(R.string.capture276_refresh), theme, inputOwner, compact = true,
+                        ) { at ->
+                            if (at === inputOwner && live()) onRefresh()
+                        }
+                        if (hasPrevious) {
+                            OwnedAction(
+                                stringResource(R.string.capture276_previous), theme, inputOwner, compact = true,
+                            ) { at -> if (at === inputOwner && live()) onPrevious() }
+                        }
+                        nextCursor?.let { next ->
+                            OwnedAction(stringResource(R.string.capture276_next), theme, next, compact = true) { at ->
+                                if (at === next && live()) onNext(next)
                             }
                         }
-                        val result = LibraryCaptureHistoryWork.result
-                        if (result != null && (LibraryCaptureHistoryWork.resultCaptureId == selectedId ||
-                            (result is LibraryCaptureRetireResult.Retired && captures.none { it.operationId == result.captureId }))) {
-                            captureResultText(result)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+                    }
+                }
+                selected?.let { snapshot ->
+                    item {
+                        CaptureDetails(
+                            theme = theme, snapshot = snapshot, authority = authority, inputOwner = inputOwner,
+                            live = live, numbers = numbers, bulkCapture = bulkCapture, confirming = confirming,
+                            reading = reading, readNote = readNote, onStartConfirm = onStartConfirm,
+                            onCancelConfirm = onCancelConfirm,
+                        )
+                    }
+                }
+                item {
+                    if (LibraryCaptureHistoryWork.pending) {
+                        Copy(stringResource(R.string.capture276_uncertain), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        OwnedAction(
+                            stringResource(R.string.capture276_resolve), theme, inputOwner, compact = true,
+                        ) { at ->
+                            if (at === inputOwner && live()) {
+                                LibraryCaptureHistoryWork.resolve(bulkCapture, inputOwner, live)
+                            }
+                        }
+                    }
+                    val result = LibraryCaptureHistoryWork.result
+                    val showResult = result != null && (LibraryCaptureHistoryWork.resultCaptureId == selectedId ||
+                        (result is LibraryCaptureRetireResult.Retired &&
+                            captures.none { it.operationId == result.captureId }))
+                    if (showResult) {
+                        captureResultText(result)?.let {
+                            Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED)
                         }
                     }
                 }
-                OwnedAction(
-                    stringResource(R.string.capture276_close),
-                    theme,
-                    inputOwner,
-                    compact = true
-                ) { at ->
-                    if (at === inputOwner && live()) {
-                        confirming = null
-                        LibraryCaptureHistoryWork.abandon(inputOwner)
-                        onClose()
-                    }
-                }
+            }
+            OwnedAction(stringResource(R.string.capture276_close), theme, inputOwner, compact = true) { at ->
+                if (at === inputOwner && live()) onClose()
             }
         }
     }

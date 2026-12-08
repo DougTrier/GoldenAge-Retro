@@ -35,7 +35,7 @@ class ManualWorkspaceScrollTest {
         // body with a fixed remaining height; the body fills exactly that allocation.
         val compact = workspace.replace(Regex("\\s+"), " ")
         val expectedHeader =
-            "header = { Box(Modifier.onSizeChanged { workspaceBarHeight = it.height }) { ManualWorkspaceBar("
+            "header = { Box(Modifier.onSizeChanged { onWorkspaceBarHeight(it.height) }) { ManualWorkspaceBar("
         assertTrue(
             "the workspace allots its body through the bounded Manual viewport",
             compact.contains("ManualViewport945( theme, \"workspace\"") && compact.contains(expectedHeader),

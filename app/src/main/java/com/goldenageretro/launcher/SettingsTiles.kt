@@ -125,109 +125,15 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     val raStatus = accounts?.retroAchievements
     val steamStatus = accounts?.steam
     val numbers = remember { NumberFormat.getIntegerInstance() }
-    @Composable
-    fun count(of: (NeedsReviewService.Snapshot) -> Int): String = when (val state = read) {
-        null -> stringResource(R.string.tile_counting)
-        is NeedsReviewService.Load.Ready -> of(state.snapshot).let { pluralStringResource(R.plurals.tile_files, it, numbers.format(it)) }
-        NeedsReviewService.Load.NoLibrary -> stringResource(R.string.library_head_empty)
-        NeedsReviewService.Load.Unavailable -> stringResource(R.string.tile_count_failed)
-    }
-    fun accountTone(statusRes: Int?): TileStatusTone = when (statusRes) {
-        R.string.scraper_tile_on -> TileStatusTone.ACTIVE
-        R.string.scraper_tile_off -> TileStatusTone.MUTED
-        else -> TileStatusTone.ACCENT
-    }
-    fun countTone(of: (NeedsReviewService.Snapshot) -> Int): TileStatusTone = when (val state = read) {
-        is NeedsReviewService.Load.Ready -> if (of(state.snapshot) == 0) TileStatusTone.MUTED else TileStatusTone.ACCENT
-        NeedsReviewService.Load.NoLibrary -> TileStatusTone.MUTED
-        else -> TileStatusTone.ACCENT
-    }
     val screens = remember { UsableSurfaces.usable(AndroidCapabilityObserver(context).observe()).size }
     val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val voiceOn = VoiceSwitch.on(context)
-    val built = buildList {
-        // Game folders: the folder and scan page, moved here from the header when the browser became the Library (baseline 55).
-        add(Tile(stringResource(R.string.folders_tile), stringResource(R.string.folders_tile_line), null,
-            key = SettingsTileKey.FOLDERS) { onSection("folders") })
-        add(Tile(stringResource(R.string.arrange_title), stringResource(R.string.tile_arrange_line),
-            if (screens >= 2) stringResource(R.string.tile_two_screens) else stringResource(R.string.tile_one_screen),
-            key = SettingsTileKey.ARRANGE,
-            tone = if (screens >= 2) TileStatusTone.ACTIVE else TileStatusTone.ACCENT) { onSection("arrange") })
-        val voiceState = if (!voiceOn) R.string.voice_switch_off
-            else if (microphone) R.string.tile_microphone_allowed else R.string.voice_mic_off
-        add(Tile(stringResource(R.string.voice_title), stringResource(R.string.tile_voice_line),
-            stringResource(voiceState), key = SettingsTileKey.VOICE,
-            tone = if (voiceOn && microphone) TileStatusTone.ACTIVE else TileStatusTone.MUTED) { onSection("voice") })
-        if (load != null) {
-            add(Tile(stringResource(R.string.review_title), stringResource(R.string.tile_review_line),
-                count { it.unresolvedCount + it.disputedCount + it.mismatchCount }, key = SettingsTileKey.REVIEW,
-                tone = countTone { it.unresolvedCount + it.disputedCount + it.mismatchCount }) { onSection("review") })
-            add(Tile(stringResource(R.string.ignored_open), stringResource(R.string.tile_ignored_line),
-                count { it.ignoredCount }, key = SettingsTileKey.IGNORED,
-                tone = countTone { it.ignoredCount }) { onSection("ignored") })
-        }
-        add(Tile(stringResource(R.string.tile_home), stringResource(R.string.tile_home_line),
-            stringResource(if (homeUnavailable) R.string.home_unavailable else R.string.tile_home_state),
-            key = SettingsTileKey.HOME,
-            tone = if (homeUnavailable) TileStatusTone.MUTED else TileStatusTone.ACCENT) {
-            homeUnavailable = !openHomeSettings()
-        })
-        // ScreenScraper (IMP-09.06): optional; its state is only whether a login is kept, read without any request, and
-        // not at all on a navigation-only landing.
-        add(Tile(stringResource(R.string.scraper_title), stringResource(R.string.scraper_tile_line),
-            scraperStatus?.let { stringResource(it) }, artwork = artworkFirst, key = SettingsTileKey.SCRAPER,
-            tone = accountTone(scraperStatus)) { onSection("scraper") })
-        add(Tile(stringResource(R.string.cover_style_tile_title_283), stringResource(R.string.cover_style_tile_line_283),
-            null, key = SettingsTileKey.COVER_STYLE) { onSection("cover-style") })
-        // Updates (IMP-17.04, baseline 495): only in a build made with a release source. The tile shows the installed
-        // version; the tile opens the explicit updater. Header availability checks are separate (owner
-        // direction, December 1).
-        if (com.goldenageretro.launcher.update.UpdateFeed.available) {
-            add(Tile(stringResource(R.string.update495_tile), stringResource(R.string.update495_tile_line),
-                stringResource(R.string.update495_tile_state, BuildConfig.VERSION_NAME), key = SettingsTileKey.UPDATES) { onSection("updates") })
-        }
-        // Play history and My most played (baseline 497): local playtime only, read when its page opens.
-        add(Tile(stringResource(R.string.history497_tile_title), stringResource(R.string.history497_tile_line),
-            null, key = SettingsTileKey.HISTORY) { onSection("history") })
-        // Graphics (IMP-04; decision 17e): the GPU, each emulator's own driver setting, results and package checks.
-        add(Tile(stringResource(R.string.graphics550_tile), stringResource(R.string.graphics550_tile_line),
-            null, key = SettingsTileKey.GRAPHICS) { onSection("graphics") })
-        // Appearance (IMP-08.02 to IMP-08.05): the person's look over the bundled theme.
-        add(Tile(stringResource(R.string.look_title), stringResource(R.string.look_tile_line),
-            null, key = SettingsTileKey.APPEARANCE) { onSection("appearance") })
-        // Panels (IMP-26.07): what the Library shows above its platforms; all off until turned on.
-        add(Tile(stringResource(R.string.panels_title), stringResource(R.string.panels_tile_line),
-            null, key = SettingsTileKey.PANELS) { onSection("panels") })
-        // RetroAchievements (IMP-26.06) and PC and Steam (IMP-26.05): optional, with the person's own keys.
-        add(Tile(stringResource(R.string.ra_title), stringResource(R.string.ra_tile_line),
-            raStatus?.let { stringResource(it) }, key = SettingsTileKey.RETRO_ACHIEVEMENTS,
-            tone = accountTone(raStatus)) { onSection("retroachievements") })
-        add(Tile(stringResource(R.string.steam_title), stringResource(R.string.steam_tile_line),
-            steamStatus?.let { stringResource(it) }, key = SettingsTileKey.STEAM,
-            tone = accountTone(steamStatus)) { onSection("steam") })
-        // Share Goldenage (IMP-32.17, baseline 1062): Goldenage itself, to another Android device, no internet needed.
-        add(Tile(stringResource(R.string.share1062_title), stringResource(R.string.share1062_tile_line),
-            null, key = SettingsTileKey.SHARE) { onSection("share") })
-        // BIOS files (baseline 1051): which BIOS files the device has for the Library's systems, and RetroArch's folder.
-        add(Tile(stringResource(R.string.bios1051_title), stringResource(R.string.bios1051_tile_line),
-            null, key = SettingsTileKey.BIOS) { onSection("bios") })
-        // Storage (IMP-14.01): what Goldenage's own data uses, and the safe ways to reclaim it.
-        add(Tile(stringResource(R.string.storage_title), stringResource(R.string.storage_tile_line),
-            null, key = SettingsTileKey.STORAGE) { onSection("storage") })
-        // Custom art source (IMP-09.04): advanced; opening it sends nothing.
-        add(Tile(stringResource(R.string.custom_title), stringResource(R.string.custom_tile_line),
-            null, key = SettingsTileKey.CUSTOM_SOURCE) { onSection("custom-source") })
-        // File Transfer (IMP-16): opening it opens nothing; receiving starts only on Start receiving.
-        add(Tile(stringResource(R.string.transfer_title), stringResource(R.string.transfer_tile_line),
-            null, key = SettingsTileKey.TRANSFER) { onSection("transfer") })
-        // Recordings (IMP-24): opening it records nothing; Android asks before each recording.
-        add(Tile(stringResource(R.string.capture_title), stringResource(R.string.capture_tile_line),
-            null, key = SettingsTileKey.RECORDINGS) { onSection("recordings") })
-        // Backup (IMP-11.01 to IMP-11.04): opening it reads nothing; each action is the person's press.
-        add(Tile(stringResource(R.string.backup_title), stringResource(R.string.backup_tile_line),
-            null, key = SettingsTileKey.BACKUP) { onSection("backup") })
-        add(Tile(stringResource(R.string.advanced), stringResource(R.string.tile_advanced_line), null, key = SettingsTileKey.ADVANCED) { onSection("advanced") })
-    }
+    val built = buildSettingsTiles(
+        read = read, numbers = numbers, hasReviewLoad = load != null, homeUnavailable = homeUnavailable,
+        artworkFirst = artworkFirst, scraperStatus = scraperStatus, raStatus = raStatus, steamStatus = steamStatus,
+        screens = screens, microphone = microphone, voiceOn = voiceOn,
+        onOpenHome = { homeUnavailable = !openHomeSettings() }, onSection = onSection,
+    )
     // Opening a tile is remembered first, so Back from its section comes back to it (INV-639).
     val tiles = built.map { tile ->
         Tile(tile.title, tile.line, tile.state, tile.artwork, tile.key, tile.tone) {
@@ -236,13 +142,18 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     }
     // A controller starts on the tile local navigation highlighted, the game art and details tile when Look up details
     // asked for it, the tile last opened when coming back from it, or the first tile.
-    val returned = tiles.firstOrNull { highlight == null && !artworkFirst && returnTile != null && it.key.key == returnTile }
+    val returned = tiles.firstOrNull {
+        highlight == null && !artworkFirst && returnTile != null && it.key.key == returnTile
+    }
     val start = tiles.firstOrNull { highlight != null && it.key.key == highlight } ?: returned
         ?: tiles[tiles.indexOfFirst { it.artwork }.coerceAtLeast(0)]
     val gap = theme.metric(MetricRole.GAP).dp
     val categories = SettingsCategory882.entries.filter { category -> tiles.any { it.key.category882() == category } }
     val category = rememberSaveable(highlight, artworkFirst, returnTile) {
-        mutableStateOf(if (highlight == null && !artworkFirst && returned == null && group != null) group else start.key.category882().name)
+        mutableStateOf(
+            if (highlight == null && !artworkFirst && returned == null && group != null) group
+            else start.key.category882().name,
+        )
     }
     var appliedGroup by remember(highlight, artworkFirst, returnTile) { mutableStateOf(group) }
     var appliedNonce by remember(highlight, artworkFirst, returnTile) { mutableIntStateOf(groupNonce) }
@@ -259,10 +170,6 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     val visible = tiles.filter { it.key.category882() == selected }
     val first = visible.firstOrNull { it.key == start.key } ?: visible.first()
     val options = categories.map { LookOption872(it.name, stringResource(it.label)) }
-    // A group with one page opens that page at once: its lone card filled the screen with a title and read as blank
-    // (Doug, on the Thor, 2026-11-03: "the card is blank ... No one will know to tap a blank card"; INV-771).
-    // The handler stays the same object across redraws: the group menu treats a new one as a new menu and closes, and
-    // the tiles are rebuilt on every redraw (seen on the Thor, whose counting tiles redraw often). It reads them live.
     val liveTiles by rememberUpdatedState(tiles)
     val choose = remember(category) {
         { value: String ->
@@ -277,6 +184,139 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     LaunchedEffect(returnTile) {
         if (returnTile == "emulators") runCatching { emulatorsFocus.requestFocus() }
     }
+    SettingsTilesViewport(
+        theme = theme, gap = gap, categories = categories, selected = selected, category = category,
+        options = options, choose = choose, visible = visible, first = first, highlight = highlight,
+        returnTile = returnTile, selectorHeight = selectorHeight, onSelectorHeight = { selectorHeight = it },
+        aboutOpen = aboutOpen, onAboutOpen = { aboutOpen = it }, emulatorsFocus = emulatorsFocus,
+        onGroup = onGroup, onOpened = onOpened, onSection = onSection,
+    )
+}
+
+@Composable
+private fun buildSettingsTiles(
+    read: NeedsReviewService.Load?,
+    numbers: NumberFormat,
+    hasReviewLoad: Boolean,
+    homeUnavailable: Boolean,
+    artworkFirst: Boolean,
+    scraperStatus: Int?,
+    raStatus: Int?,
+    steamStatus: Int?,
+    screens: Int,
+    microphone: Boolean,
+    voiceOn: Boolean,
+    onOpenHome: () -> Unit,
+    onSection: (String) -> Unit,
+): List<Tile> {
+    @Composable
+    fun count(of: (NeedsReviewService.Snapshot) -> Int): String = when (val state = read) {
+        null -> stringResource(R.string.tile_counting)
+        is NeedsReviewService.Load.Ready -> of(state.snapshot).let {
+            pluralStringResource(R.plurals.tile_files, it, numbers.format(it))
+        }
+        NeedsReviewService.Load.NoLibrary -> stringResource(R.string.library_head_empty)
+        NeedsReviewService.Load.Unavailable -> stringResource(R.string.tile_count_failed)
+    }
+    fun accountTone(statusRes: Int?): TileStatusTone = when (statusRes) {
+        R.string.scraper_tile_on -> TileStatusTone.ACTIVE
+        R.string.scraper_tile_off -> TileStatusTone.MUTED
+        else -> TileStatusTone.ACCENT
+    }
+    fun countTone(of: (NeedsReviewService.Snapshot) -> Int): TileStatusTone = when (val state = read) {
+        is NeedsReviewService.Load.Ready -> if (of(state.snapshot) == 0) TileStatusTone.MUTED else TileStatusTone.ACCENT
+        NeedsReviewService.Load.NoLibrary -> TileStatusTone.MUTED
+        else -> TileStatusTone.ACCENT
+    }
+    return buildList {
+        add(Tile(stringResource(R.string.folders_tile), stringResource(R.string.folders_tile_line), null,
+            key = SettingsTileKey.FOLDERS) { onSection("folders") })
+        add(Tile(stringResource(R.string.arrange_title), stringResource(R.string.tile_arrange_line),
+            if (screens >= 2) stringResource(R.string.tile_two_screens) else stringResource(R.string.tile_one_screen),
+            key = SettingsTileKey.ARRANGE,
+            tone = if (screens >= 2) TileStatusTone.ACTIVE else TileStatusTone.ACCENT) { onSection("arrange") })
+        val voiceState = if (!voiceOn) R.string.voice_switch_off
+        else if (microphone) R.string.tile_microphone_allowed else R.string.voice_mic_off
+        add(Tile(stringResource(R.string.voice_title), stringResource(R.string.tile_voice_line),
+            stringResource(voiceState), key = SettingsTileKey.VOICE,
+            tone = if (voiceOn && microphone) TileStatusTone.ACTIVE else TileStatusTone.MUTED) { onSection("voice") })
+        if (hasReviewLoad) {
+            add(Tile(stringResource(R.string.review_title), stringResource(R.string.tile_review_line),
+                count { it.unresolvedCount + it.disputedCount + it.mismatchCount }, key = SettingsTileKey.REVIEW,
+                tone = countTone { it.unresolvedCount + it.disputedCount + it.mismatchCount }) { onSection("review") })
+            add(Tile(stringResource(R.string.ignored_open), stringResource(R.string.tile_ignored_line),
+                count { it.ignoredCount }, key = SettingsTileKey.IGNORED,
+                tone = countTone { it.ignoredCount }) { onSection("ignored") })
+        }
+        add(Tile(stringResource(R.string.tile_home), stringResource(R.string.tile_home_line),
+            stringResource(if (homeUnavailable) R.string.home_unavailable else R.string.tile_home_state),
+            key = SettingsTileKey.HOME,
+            tone = if (homeUnavailable) TileStatusTone.MUTED else TileStatusTone.ACCENT, open = onOpenHome))
+        add(Tile(stringResource(R.string.scraper_title), stringResource(R.string.scraper_tile_line),
+            scraperStatus?.let { stringResource(it) }, artwork = artworkFirst, key = SettingsTileKey.SCRAPER,
+            tone = accountTone(scraperStatus)) { onSection("scraper") })
+        add(Tile(stringResource(R.string.cover_style_tile_title_283), stringResource(R.string.cover_style_tile_line_283),
+            null, key = SettingsTileKey.COVER_STYLE) { onSection("cover-style") })
+        if (UpdateFeed.available) {
+            add(Tile(stringResource(R.string.update495_tile), stringResource(R.string.update495_tile_line),
+                stringResource(R.string.update495_tile_state, BuildConfig.VERSION_NAME),
+                key = SettingsTileKey.UPDATES) { onSection("updates") })
+        }
+        add(Tile(stringResource(R.string.history497_tile_title), stringResource(R.string.history497_tile_line),
+            null, key = SettingsTileKey.HISTORY) { onSection("history") })
+        add(Tile(stringResource(R.string.graphics550_tile), stringResource(R.string.graphics550_tile_line),
+            null, key = SettingsTileKey.GRAPHICS) { onSection("graphics") })
+        add(Tile(stringResource(R.string.look_title), stringResource(R.string.look_tile_line),
+            null, key = SettingsTileKey.APPEARANCE) { onSection("appearance") })
+        add(Tile(stringResource(R.string.panels_title), stringResource(R.string.panels_tile_line),
+            null, key = SettingsTileKey.PANELS) { onSection("panels") })
+        add(Tile(stringResource(R.string.ra_title), stringResource(R.string.ra_tile_line),
+            raStatus?.let { stringResource(it) }, key = SettingsTileKey.RETRO_ACHIEVEMENTS,
+            tone = accountTone(raStatus)) { onSection("retroachievements") })
+        add(Tile(stringResource(R.string.steam_title), stringResource(R.string.steam_tile_line),
+            steamStatus?.let { stringResource(it) }, key = SettingsTileKey.STEAM,
+            tone = accountTone(steamStatus)) { onSection("steam") })
+        add(Tile(stringResource(R.string.share1062_title), stringResource(R.string.share1062_tile_line),
+            null, key = SettingsTileKey.SHARE) { onSection("share") })
+        add(Tile(stringResource(R.string.bios1051_title), stringResource(R.string.bios1051_tile_line),
+            null, key = SettingsTileKey.BIOS) { onSection("bios") })
+        add(Tile(stringResource(R.string.storage_title), stringResource(R.string.storage_tile_line),
+            null, key = SettingsTileKey.STORAGE) { onSection("storage") })
+        add(Tile(stringResource(R.string.custom_title), stringResource(R.string.custom_tile_line),
+            null, key = SettingsTileKey.CUSTOM_SOURCE) { onSection("custom-source") })
+        add(Tile(stringResource(R.string.transfer_title), stringResource(R.string.transfer_tile_line),
+            null, key = SettingsTileKey.TRANSFER) { onSection("transfer") })
+        add(Tile(stringResource(R.string.capture_title), stringResource(R.string.capture_tile_line),
+            null, key = SettingsTileKey.RECORDINGS) { onSection("recordings") })
+        add(Tile(stringResource(R.string.backup_title), stringResource(R.string.backup_tile_line),
+            null, key = SettingsTileKey.BACKUP) { onSection("backup") })
+        add(Tile(stringResource(R.string.advanced), stringResource(R.string.tile_advanced_line), null,
+            key = SettingsTileKey.ADVANCED) { onSection("advanced") })
+    }
+}
+
+@Composable
+private fun SettingsTilesViewport(
+    theme: Theme,
+    gap: androidx.compose.ui.unit.Dp,
+    categories: List<SettingsCategory882>,
+    selected: SettingsCategory882,
+    category: androidx.compose.runtime.MutableState<String>,
+    options: List<LookOption872>,
+    choose: (String) -> Unit,
+    visible: List<Tile>,
+    first: Tile,
+    highlight: String?,
+    returnTile: String?,
+    selectorHeight: Int,
+    onSelectorHeight: (Int) -> Unit,
+    aboutOpen: Boolean,
+    onAboutOpen: (Boolean) -> Unit,
+    emulatorsFocus: FocusRequester,
+    onGroup: (String) -> Unit,
+    onOpened: (String) -> Unit,
+    onSection: (String) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN || aboutOpen) return@onPreviewKeyEvent false
         val idx = categories.indexOf(selected)
@@ -297,18 +337,15 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         val textWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
         val shortNarrow = maxWidth < NARROW && maxHeight < 480.dp
         val columns = (if (shortNarrow) 1 else if (textWidth >= FOUR_ACROSS) 4 else if (textWidth >= 600.dp) 3
-            else if (textWidth >= TWO_ACROSS) 2 else 1).coerceAtMost(visible.size)
+        else if (textWidth >= TWO_ACROSS) 2 else 1).coerceAtMost(visible.size)
         val heights = remember(columns, maxWidth, theme, LocalDensity.current.fontScale, selected) {
             mutableStateMapOf<SettingsTileKey, Int>()
         }
         val report = LocalPageFloor.current
         val ordinaryFloor = theme.metric(MetricRole.ACTION).dp
-        DisposableEffect(report, ordinaryFloor) {
-            onDispose { report(ordinaryFloor) }
-        }
+        DisposableEffect(report, ordinaryFloor) { onDispose { report(ordinaryFloor) } }
         val measured = with(LocalDensity.current) { (visible.maxOfOrNull { heights[it.key] ?: 0 } ?: 0).toDp() }
         val selector = with(LocalDensity.current) { selectorHeight.toDp() }
-        // One indivisible card or category control needs the viewport; the other content can scroll away.
         SideEffect { report(maxOf(ordinaryFloor, measured, selector)) }
         val showHint = boxMaxHeight >= 250.dp && !shortNarrow && LocalDensity.current.fontScale <= 1.25f
         val hintReserve = if (showHint) 36.dp else 0.dp
@@ -319,22 +356,18 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                 scrollModifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
-                // About, then Update, then the group list (baseline 1235); wraps rather than clipping (INV-44).
                 FlowRow(
-                    Modifier.fillMaxWidth().onSizeChanged { selectorHeight = it.height },
+                    Modifier.fillMaxWidth().onSizeChanged { onSelectorHeight(it.height) },
                     horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalArrangement = Arrangement.spacedBy(gap),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Action(stringResource(R.string.about1235_button), theme, compact = true) { aboutOpen = true }
-                    // Update opens the manual updater; enabled header notices can check availability separately.
+                    Action(stringResource(R.string.about1235_button), theme, compact = true) { onAboutOpen(true) }
                     if (UpdateFeed.available) {
                         Action(stringResource(R.string.about1235_update), theme, compact = true) {
                             onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
                         }
                     }
-                    // The list says what it is, not the group already chosen, and fits whole in two columns where it
-                    // can (baseline 1137; Doug, 2026-11-04: no scrolling where there is room).
                     LookDropdown872(
                         theme, stringResource(selected.label), options, selected.name, category,
                         title = stringResource(R.string.settings), wide = true, onPick = choose,
@@ -342,11 +375,9 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     Action(
                         stringResource(R.string.emulators_tile), theme,
                         Modifier.focusRequester(emulatorsFocus), compact = true,
-                    ) {
-                        onOpened("emulators"); onSection("emulators")
-                    }
+                    ) { onOpened("emulators"); onSection("emulators") }
                 }
-                if (aboutOpen) AboutCard1235(theme, onClose = { aboutOpen = false })
+                if (aboutOpen) AboutCard1235(theme, onClose = { onAboutOpen(false) })
                 visible.chunked(columns).forEach { row ->
                     val rowMod = Modifier.fillMaxWidth()
                         .then(if (columns > 1) Modifier.height(IntrinsicSize.Min) else Modifier)
@@ -369,8 +400,6 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                 }
             }
         }
-        // Pin GamepadHintBar cleanly at the bottom on landscape handheld screens while preserving
-        // the unboxed single-page scroller on compact or large-text viewports (INV-44).
         if (showHint) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 tilesScroll(Modifier.weight(1f))

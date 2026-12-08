@@ -44,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.persistence.LibraryFavoriteAction
+import com.goldenageretro.persistence.LibraryFavorites
 import com.goldenageretro.persistence.LibraryFavoriteJobsCursor
 import com.goldenageretro.persistence.LibraryFavoriteJobsRead
 import com.goldenageretro.persistence.LibraryFavoriteResult
@@ -223,114 +224,128 @@ internal fun FavoriteJobsPanel(
             }
         }
 
-        val numbers = remember { NumberFormat.getIntegerInstance() }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)) {
-            val pinTitle = maxHeight >= PINNED_TITLE_ROOM * LocalDensity.current.fontScale
-            val heading: @Composable () -> Unit = {
-                Copy(stringResource(R.string.favorite266_jobs), theme, color = ColorRole.ACCENT, weight = 700)
+        FavoriteJobsDialogBody(
+            theme = theme, opening = opening, favorites = favorites, jobs = jobs, selectedId = selectedId,
+            selected = selected, confirmingSnapshot = confirmingSnapshot, reading = reading, readNote = readNote,
+            next = next, live = ::live,
+            onSelectJob = { job ->
+                if (selectedId != job.jobId) {
+                    confirmingSnapshot = null; selectedId = job.jobId; selected = null
+                }
+            },
+            onRefresh = { confirmingSnapshot = null; pageStart = null; refresh++ },
+            onNext = { cursor -> if (next === cursor) { confirmingSnapshot = null; pageStart = cursor } },
+            onStartConfirm = { snap -> confirmingSnapshot = snap },
+            onCancelConfirm = { confirmingSnapshot = null },
+            onClose = { confirmingSnapshot = null; LibraryFavoriteWork.abandon(opening); onClose() },
+        )
+    }
+}
+
+@Composable
+private fun FavoriteJobsDialogBody(
+    theme: Theme,
+    opening: Any,
+    favorites: LibraryFavorites,
+    jobs: List<LibraryFavoriteSnapshot>,
+    selectedId: UUID?,
+    selected: LibraryFavoriteSnapshot?,
+    confirmingSnapshot: LibraryFavoriteSnapshot?,
+    reading: Boolean,
+    readNote: Int?,
+    next: LibraryFavoriteJobsCursor?,
+    live: () -> Boolean,
+    onSelectJob: (LibraryFavoriteSnapshot) -> Unit,
+    onRefresh: () -> Unit,
+    onNext: (LibraryFavoriteJobsCursor) -> Unit,
+    onStartConfirm: (LibraryFavoriteSnapshot) -> Unit,
+    onCancelConfirm: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val numbers = remember { NumberFormat.getIntegerInstance() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)) {
+        val pinTitle = maxHeight >= PINNED_TITLE_ROOM * LocalDensity.current.fontScale
+        val heading: @Composable () -> Unit = {
+            Copy(stringResource(R.string.favorite266_jobs), theme, color = ColorRole.ACCENT, weight = 700)
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight)
+                .themedSurface(theme).padding(theme.metric(MetricRole.GAP).dp),
+            verticalArrangement = Arrangement.spacedBy(theme.tight()),
+        ) {
+            if (pinTitle) heading()
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                if (!pinTitle) item { heading() }
+                item {
+                    Copy(stringResource(R.string.favorite266_inspection), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    if (reading) Copy(stringResource(R.string.favorite266_loading), theme, MetricRole.CAPTION)
+                    readNote?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+                    if (jobs.isEmpty() && !reading && readNote == null) {
+                        Copy(stringResource(R.string.favorite266_empty), theme)
+                    }
+                }
+                items(jobs, key = { it.jobId }) { job ->
+                    OwnedRow(
+                        theme, job,
+                        onPress = { at -> if (at === job && live() && jobs.any { it == job }) onSelectJob(job) },
+                        primary = job.jobId == selectedId,
+                    ) {
+                        Copy(stringResource(R.string.favorite266_job, job.jobId.toString()), theme, maxLines = 2)
+                        Copy(
+                            stringResource(
+                                R.string.favorite266_processed,
+                                numbers.format(job.counts.processed), numbers.format(job.expectedCount),
+                            ),
+                            theme, MetricRole.CAPTION, ColorRole.MUTED,
+                        )
+                    }
+                }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OwnedAction(
+                            stringResource(R.string.favorite266_refresh), theme, opening, compact = true,
+                        ) { at ->
+                            if (at === opening && live()) onRefresh()
+                        }
+                        next?.let { cursor ->
+                            OwnedAction(
+                                stringResource(R.string.favorite266_next), theme, cursor, compact = true,
+                            ) { at ->
+                                if (at === cursor && live()) onNext(cursor)
+                            }
+                        }
+                    }
+                }
+                selected?.let { snapshot ->
+                    item {
+                        FavoriteJobDetails(
+                            theme = theme, snapshot = snapshot, opening = opening, live = live, numbers = numbers,
+                            favorites = favorites, confirmedSnapshot = confirmingSnapshot,
+                            onStartConfirm = onStartConfirm, onCancelConfirm = onCancelConfirm,
+                        )
+                    }
+                }
+                item {
+                    if (LibraryFavoriteWork.pending) {
+                        Copy(stringResource(R.string.favorite266_uncertain), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        OwnedAction(
+                            stringResource(R.string.favorite266_resolve), theme, opening, compact = true,
+                        ) { at ->
+                            if (at === opening && live()) LibraryFavoriteWork.resolve(favorites, opening, live)
+                        }
+                    }
+                    val result = LibraryFavoriteWork.result
+                    val showResult = result != null && (LibraryFavoriteWork.resultJobId == selectedId ||
+                        (result is LibraryFavoriteResult.Retired && jobs.none { it.jobId == result.jobId }))
+                    if (showResult) {
+                        favoriteResultText(result)?.let {
+                            Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        }
+                    }
+                }
             }
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = maxHeight)
-                    .themedSurface(theme)
-                    .padding(theme.metric(MetricRole.GAP).dp),
-                verticalArrangement = Arrangement.spacedBy(theme.tight())
-            ) {
-                if (pinTitle) heading()
-                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-                    if (!pinTitle) {
-                        item { heading() }
-                    }
-                    item {
-                        Copy(stringResource(R.string.favorite266_inspection), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        if (reading) Copy(stringResource(R.string.favorite266_loading), theme, MetricRole.CAPTION)
-                        readNote?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
-                        if (jobs.isEmpty() && !reading && readNote == null) Copy(stringResource(R.string.favorite266_empty), theme)
-                    }
-                    items(jobs, key = { it.jobId }) { job ->
-                        val isSelected = job.jobId == selectedId
-                        OwnedRow(theme, job, onPress = { at ->
-                            // Equal, not the same object: a re-read with an unchanged job leaves this row as it was
-                            // (Compose skips an equal row), so identity would refuse every press on it (INV-426).
-                            if (at === job && live() && jobs.any { it == job }) {
-                                if (selectedId != job.jobId) {
-                                    confirmingSnapshot = null
-                                    selectedId = job.jobId
-                                    selected = null
-                                }
-                            }
-                        }, primary = isSelected) {
-                            Copy(stringResource(R.string.favorite266_job, job.jobId.toString()), theme, maxLines = 2)
-                            Copy(
-                                stringResource(
-                                    R.string.favorite266_processed,
-                                    numbers.format(job.counts.processed),
-                                    numbers.format(job.expectedCount)
-                                ),
-                                theme,
-                                MetricRole.CAPTION,
-                                ColorRole.MUTED
-                            )
-                        }
-                    }
-                    item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OwnedAction(stringResource(R.string.favorite266_refresh), theme, opening, compact = true) { at ->
-                                if (at === opening && live()) {
-                                    confirmingSnapshot = null
-                                    pageStart = null
-                                    refresh++
-                                }
-                            }
-                            next?.let { cursor ->
-                                OwnedAction(stringResource(R.string.favorite266_next), theme, cursor, compact = true) { at ->
-                                    if (at === cursor && live() && next === cursor) {
-                                        confirmingSnapshot = null
-                                        pageStart = cursor
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    selected?.let { snapshot ->
-                        item {
-                            FavoriteJobDetails(
-                                theme = theme,
-                                snapshot = snapshot,
-                                opening = opening,
-                                live = ::live,
-                                numbers = numbers,
-                                favorites = favorites,
-                                confirmedSnapshot = confirmingSnapshot,
-                                onStartConfirm = { snap -> confirmingSnapshot = snap },
-                                onCancelConfirm = { confirmingSnapshot = null }
-                            )
-                        }
-                    }
-                    item {
-                        if (LibraryFavoriteWork.pending) {
-                            Copy(stringResource(R.string.favorite266_uncertain), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                            OwnedAction(stringResource(R.string.favorite266_resolve), theme, opening, compact = true) { at ->
-                                if (at === opening && live()) LibraryFavoriteWork.resolve(favorites, opening, ::live)
-                            }
-                        }
-                        val result = LibraryFavoriteWork.result
-                        if (result != null && (LibraryFavoriteWork.resultJobId == selectedId || (result is LibraryFavoriteResult.Retired && jobs.none { it.jobId == result.jobId }))) {
-                            favoriteResultText(result)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
-                        }
-                    }
-                }
-                OwnedAction(
-                    stringResource(R.string.favorite266_close),
-                    theme,
-                    opening,
-                    compact = true
-                ) { at ->
-                    if (at === opening && live()) {
-                        confirmingSnapshot = null
-                        LibraryFavoriteWork.abandon(opening)
-                        onClose()
-                    }
-                }
+            OwnedAction(stringResource(R.string.favorite266_close), theme, opening, compact = true) { at ->
+                if (at === opening && live()) onClose()
             }
         }
     }
@@ -345,7 +360,7 @@ private fun FavoriteJobDetails(
     opening: Any,
     live: () -> Boolean,
     numbers: NumberFormat,
-    favorites: com.goldenageretro.persistence.LibraryFavorites,
+    favorites: LibraryFavorites,
     confirmedSnapshot: LibraryFavoriteSnapshot?,
     onStartConfirm: (LibraryFavoriteSnapshot) -> Unit,
     onCancelConfirm: () -> Unit

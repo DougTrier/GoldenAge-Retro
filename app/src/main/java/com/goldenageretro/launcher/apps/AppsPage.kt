@@ -159,126 +159,87 @@ internal fun AppsPage(theme: Theme) {
 internal fun AppsPage(theme: Theme, installed: InstalledApps) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    // One revision for the list and the icons: every package change and every Refresh reads again, and shown tiles
-    // reload
-    // their icon, so an updated app's new art appears even when its name, activity and profile are unchanged.
-    var refreshes by remember { mutableIntStateOf(0) }
-    var live by remember { mutableStateOf(true) }
+    val vm = remember { AppsViewModel() }
+    val ui by vm.state.collectAsState()
     DisposableEffect(installed) {
-        val stop = installed.watch { refreshes++ }
-        live = stop != null
+        val stop = installed.watch { vm.bumpRefresh() }
+        vm.setLive(stop != null)
         onDispose { stop?.invoke() }
     }
-    // Which dialog was open, saved with the screen ("sources", "home", or "actions:" and the app's component): after
-    // Android rebuilds the screen (a rotation) it opens again through its own path, never the old dialog (INV-659).
     val reopen = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    // Who owns input (baseline 258, INV-869): the page's one active dialog, memory only (while one is open it owns
-    // input: no app opens, nothing refreshes on request and no microphone starts underneath it); the occurrence of the
-    // list shown, replaced whenever a complete or partial read replaces the apps, so no tile callback or App actions
-    // request rendered for an older list can act on a newer one (258 C2; a failed read keeps the tiles and the
-    // occurrence); the press epoch, which advances on stop, any dialog opening and list replacement, so an X/Menu press
-    // armed before it never acts; and where focus may return when a dialog closes, with the list occurrence it was
-    // recorded under.
     val input = remember(reopen) { AppsPageInput(reopen) }
     val modal by input::modal
     val occurrence by input::occurrence
     val pressEpoch by input::pressEpoch
-    val returnTo by input::returnTo
     val isRebuilding = com.goldenageretro.launcher.rebuilding()
-    var view by remember { mutableStateOf(AppsView.LOADING) }
-    LaunchedEffect(installed, refreshes) {
+    LaunchedEffect(installed, ui.refreshes) {
         val read = withContext(Dispatchers.IO) { installed.read() }
-        val next = view.after(read)
-        if (next.apps !== view.apps) {
+        val next = vm.current.view.after(read)
+        if (next.apps !== vm.current.view.apps) {
             val replaced = input.listReplaced()
-            (modal as? AppsModal.Actions)?.modal?.let { it.listChanged(replaced,
-                next.apps?.contains(it.entry) == true) }
+            (input.modal as? AppsModal.Actions)?.modal?.let {
+                it.listChanged(replaced, next.apps?.contains(it.entry) == true)
+            }
         }
-        view = next
+        vm.applyView(next)
     }
-    var message by remember { mutableStateOf<String?>(null) }
-    // The page's own known lifecycle owner, supplied by Compose (257 C2), and whether this page is still composed: a
-    // person's action is admitted only while both say the page is live in the foreground; unknown fails closed.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val alive = remember { AliveFlag() }
     DisposableEffect(alive) { onDispose { alive.value = false } }
     fun foreground(): Boolean = alive.value && liveStarted(lifecycle)
-    fun listed(entry: AppEntry): Boolean = view.apps?.contains(entry) == true
-    // A tile, voice or menu request acts only for the list occurrence it was rendered or matched under, the same entry
-    // still listed in it, no dialog and a live foreground page (258 C2): an equal entry in a newer list never counts.
+    fun listed(entry: AppEntry): Boolean = vm.current.view.apps?.contains(entry) == true
     fun current(entry: AppEntry, rendered: Any, renderedEpoch: Int): Boolean =
         input.admits(rendered, renderedEpoch) && listed(entry) && foreground()
     fun open(entry: AppEntry, rendered: Any, renderedEpoch: Int) {
         if (!current(entry, rendered, renderedEpoch)) return
-        message = if (installed.open(entry)) null else resources.getString(R.string.apps_open_failed, entry.label)
+        val nextMsg = if (installed.open(entry)) null else resources.getString(R.string.apps_open_failed, entry.label)
+        vm.setMessage(nextMsg)
     }
-    // A person's Refresh; package-change and return-to-screen reads still follow by themselves.
-    fun refresh() { if (modal == null && foreground()) refreshes++ }
-    // Hold Y and say "open <app>": the same talk session as game search; the words are matched to the apps shown, and
-    // several equally good matches (one app in two profiles, or two activities) ask for a tile instead of picking one.
-    // The shared hold's live predicate fences every press route centrally, unhandled Y included (baseline 257).
-    val voice = rememberTalkHold(enabled = { modal == null && foreground() }) { heard ->
-        if (modal != null || !foreground()) return@rememberTalkHold
-        // Matched against the list shown now, so the occurrence that list belongs to is the current one.
-        val matchedUnder = occurrence
-        when (val spoken = InstalledApps.match(heard, view.apps.orEmpty())) {
-            is SpokenApp.Unique -> open(spoken.entry, matchedUnder, pressEpoch)
-            is SpokenApp.Ambiguous -> { message = resources.getString(R.string.apps_ambiguous, heard) }
-            SpokenApp.None -> { message = resources.getString(R.string.apps_not_heard, heard) }
+    fun refresh() { if (input.modal == null && foreground()) vm.bumpRefresh() }
+    val voice = rememberTalkHold(enabled = { input.modal == null && foreground() }) { heard ->
+        if (input.modal != null || !foreground()) return@rememberTalkHold
+        val matchedUnder = input.occurrence
+        when (val spoken = InstalledApps.match(heard, vm.current.view.apps.orEmpty())) {
+            is SpokenApp.Unique -> open(spoken.entry, matchedUnder, input.pressEpoch)
+            is SpokenApp.Ambiguous -> vm.setMessage(resources.getString(R.string.apps_ambiguous, heard))
+            SpokenApp.None -> vm.setMessage(resources.getString(R.string.apps_not_heard, heard))
         }
     }
     val talk = voice.controller.talk
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val iconPx = with(LocalDensity.current) { ICON.roundToPx() }
-    val allApps = view.apps
-    val categories = AppCategory.entries
-    var activeCategory by remember { mutableStateOf(AppCategory.ALL) }
-    var focusedApp by remember { mutableStateOf<AppEntry?>(null) }
-    val apps = remember(allApps, activeCategory) {
-        if (allApps == null || activeCategory == AppCategory.ALL) allApps
-        else allApps.filter { classifyAppCategory(it) == activeCategory }
-    }
+    val allApps = ui.view.apps
+    val apps = ui.filteredApps
     val bridge = remember { ObtainiumBridge(context) }
     val management = remember { AppManagement(context) }
     val scope = rememberCoroutineScope()
-    // One grid state for the page, kept while loading, a question or an empty list replaces the grid for a moment.
     val grid = rememberLazyGridState()
-    val windowInfo = LocalWindowInfo.current
-    // Focus targets, attached directly to their actions; the tile one only to the tile App actions was opened from.
     val sources = remember { FocusRequester() }
     val manage = remember { FocusRequester() }
     val homeControl = remember { FocusRequester() }
     val tileFocus = remember { FocusRequester() }
-    var focusTileKey by remember { mutableStateOf<String?>(null) }
-    // The header's App actions: the next tile chosen opens its actions instead of the app (touch and assistive focus).
     var choosing by input::choosing
     BackHandler(enabled = choosing && modal == null) { choosing = false }
 
-    // A dialog takes input at once (baseline 258): the microphone closes, any older dialog and its unsent work retire,
-    // armed presses and pending focus returns end, choosing ends, and the new dialog begins; only from a live
-    // foreground page with no dialog open.
     fun takeInput(next: AppsModal, from: FocusReturn): Boolean {
-        if (modal != null || !foreground()) return false
+        if (input.modal != null || !foreground()) return false
         voice.controller.cancel()
         input.take(next, from)
         return true
     }
-    fun closeModal(which: AppsModal) {
-        input.close(which, isRebuilding())
-    }
     fun openSources() {
-        val opened = takeInput(AppsModal.Sources(ObtainiumModal()), FocusReturn.Control(sources))
-        if (opened) input.remember(AppsReopen.Sources)
+        if (takeInput(AppsModal.Sources(ObtainiumModal()), FocusReturn.Control(sources))) {
+            input.remember(AppsReopen.Sources)
+        }
     }
     fun actionsFor(entry: AppEntry) {
         val key = tileKey(entry)
-        if (takeInput(AppsModal.Actions(AppActionsModal(entry, occurrence)), FocusReturn.Tile(key))) {
-            focusTileKey = key; input.remember(AppsReopen.Actions(entry.component.flattenToString()))
+        if (takeInput(AppsModal.Actions(AppActionsModal(entry, input.occurrence)), FocusReturn.Tile(key))) {
+            vm.setFocusTileKey(key); input.remember(AppsReopen.Actions(entry.component.flattenToString()))
         }
     }
     fun openActions(entry: AppEntry, rendered: Any, renderedEpoch: Int) {
-        if (!current(entry, rendered, renderedEpoch)) return
-        actionsFor(entry)
+        if (current(entry, rendered, renderedEpoch)) actionsFor(entry)
     }
     fun openHomeChooser() {
         val home = HomeModal()
@@ -286,59 +247,144 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
             input.remember(AppsReopen.Home); readHomes(home, management, scope, ::foreground)
         }
     }
-    // After a rebuild, the dialog that was open opens again once the apps are read and the page is in front (INV-659).
-    LaunchedEffect(reopen.value, apps) {
+    fun homeSettings() {
+        if (input.modal != null || !foreground()) return
+        vm.setMessage(resources.getString(outcomeText(management.homeSettings())))
+    }
+
+    AppsPageEffects(
+        lifecycle = lifecycle, input = input, reopen = reopen.value, apps = apps, vm = vm, ui = ui,
+        grid = grid, tileFocus = tileFocus, foreground = ::foreground, openSources = ::openSources,
+        openHomeChooser = ::openHomeChooser, actionsFor = ::actionsFor, open = ::open,
+        openActions = ::openActions, refresh = ::refresh,
+    )
+
+    Column(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.any { it.pressed && !it.previousPressed }) input.inputArrived()
+                }
+            }
+        }.onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown) input.inputArrived()
+            if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_Y) return@onPreviewKeyEvent false
+            if (input.modal != null) return@onPreviewKeyEvent true
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) voice.down()
+            if (event.type == KeyEventType.KeyUp) voice.controller.release()
+            true
+        }.padding(horizontal = SIDE),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        val oneLine = oneLineActions(windowHeight.value)
+        AppsHeaderBar(
+            theme = theme, apps = apps, numbers = numbers, oneLine = oneLine, manage = manage, sources = sources,
+            homeControl = homeControl,
+            onToggleChoosing = {
+                if (input.modal == null && foreground() && !apps.isNullOrEmpty()) choosing = !choosing
+            },
+            onOpenSources = ::openSources, onOpenHomeChooser = ::openHomeChooser,
+            onHomeSettings = ::homeSettings, onRefresh = ::refresh,
+        )
+        if (choosing) FlowRow(
+            Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Copy(stringResource(R.string.apps_actions_choosing), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+            Action(stringResource(R.string.apps_actions_done), theme, compact = true) { choosing = false }
+        }
+        val listening = talk is TalkState.Listening || talk is TalkState.Finishing
+        (if (listening) resources.getString(R.string.browser_listening) else ui.message)?.let {
+            Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 3)
+        }
+        statusText(ui.view.status, ui.live)?.let {
+            Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2)
+        }
+        if (!allApps.isNullOrEmpty() && !oneLine) {
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppCategory.entries.forEach { cat ->
+                    Action(stringResource(cat.labelRes), theme, compact = true, primary = cat == ui.activeCategory) {
+                        vm.selectCategory(cat)
+                    }
+                }
+            }
+        }
+        AppsGridViewport(
+            theme = theme, talk = talk, voice = voice, view = ui.view, apps = apps, management = management,
+            iconPx = iconPx, refreshes = ui.refreshes, occurrence = occurrence, pressEpoch = pressEpoch,
+            getPressEpoch = { input.pressEpoch }, choosing = choosing, grid = grid, tileFocus = tileFocus,
+            focusTileKey = ui.focusTileKey, onFocusedApp = vm::setFocusedApp, onOpenActions = ::openActions,
+            onOpen = ::open, modifier = Modifier.weight(1f),
+        )
+        GamepadHintBar(theme, stringResource(R.string.apps_hint_actions))
+    }
+    AppsModalsHost(
+        theme = theme, modal = modal, installed = installed, management = management, bridge = bridge,
+        scope = scope, getOccurrence = { input.occurrence }, foreground = ::foreground, listed = ::listed,
+        onClearMessage = { vm.setMessage(null) }, onCloseModal = { input.close(it, isRebuilding()) },
+    )
+}
+
+@Composable
+private fun AppsPageEffects(
+    lifecycle: Lifecycle,
+    input: AppsPageInput,
+    reopen: String?,
+    apps: List<AppEntry>?,
+    vm: AppsViewModel,
+    ui: AppsUiState,
+    grid: androidx.compose.foundation.lazy.grid.LazyGridState,
+    tileFocus: FocusRequester,
+    foreground: () -> Boolean,
+    openSources: () -> Unit,
+    openHomeChooser: () -> Unit,
+    actionsFor: (AppEntry) -> Unit,
+    open: (AppEntry, Any, Int) -> Unit,
+    openActions: (AppEntry, Any, Int) -> Unit,
+    refresh: () -> Unit,
+) {
+    val resources = LocalResources.current
+    val windowInfo = LocalWindowInfo.current
+    val resumeRead = remember { AliveFlag().also { it.value = false } }
+    LaunchedEffect(reopen, apps) {
         val wanted = input.reopenWanted ?: return@LaunchedEffect
-        if (modal != null || !foreground()) return@LaunchedEffect
+        if (input.modal != null || !foreground()) return@LaunchedEffect
         when (wanted) {
             AppsReopen.Sources -> openSources()
             AppsReopen.Home -> openHomeChooser()
             is AppsReopen.Actions -> apps?.firstOrNull { it.component.flattenToString() == wanted.component }
-                ?.let(::actionsFor) ?: run { if (apps != null) input.forgetReopen() }
+                ?.let(actionsFor) ?: run { if (apps != null) input.forgetReopen() }
         }
     }
-    // Android's own Home settings, from the page: a separate explicit action; the answer is said, never a role change.
-    fun homeSettings() {
-        if (modal != null || !foreground()) return
-        message = resources.getString(outcomeText(management.homeSettings()))
-    }
-    // Leaving the screen retires a dialog's unsent work, armed presses and pending focus returns; nothing resumes or
-    // retries on return. The list is read again when the screen starts after a stop, so apps changed meanwhile (also in
-    // App info) appear as they actually are.
-    val resumeRead = remember { AliveFlag().also { it.value = false } }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                input.stop()
-                resumeRead.value = true
-            }
-            if (event == Lifecycle.Event.ON_START && resumeRead.value) { resumeRead.value = false; refreshes++ }
+            if (event == Lifecycle.Event.ON_STOP) { input.stop(); resumeRead.value = true }
+            if (event == Lifecycle.Event.ON_START && resumeRead.value) { resumeRead.value = false; vm.bumpRefresh() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    DisposableEffect(Unit) { onDispose { modal?.retire() } }
-    // A closed dialog's focus goes back only to its still-current origin (258 C2), once the page owns input again: no
-    // dialog, a live foreground page and actual window focus, all observed within one bounded wait. A still-listed tile
-    // scrolled out of view is brought into view once and focused only when that exact tile is laid out under the same
-    // list occurrence. A stop, a dialog, a list replacement, leaving the page or a newer token cancels it; timing out
-    // moves nothing.
-    LaunchedEffect(returnTo) {
-        val token = returnTo ?: return@LaunchedEffect
+    DisposableEffect(Unit) { onDispose { input.modal?.retire() } }
+    LaunchedEffect(input.returnTo) {
+        val token = input.returnTo ?: return@LaunchedEffect
         fun live(): Boolean = input.returnLive(token) && foreground() && windowInfo.isWindowFocused
         withTimeoutOrNull(FOCUS_WAIT_MS) {
-            snapshotFlow { input.returnLive(token) && windowInfo.isWindowFocused }
-                .first { it }
+            snapshotFlow { input.returnLive(token) && windowInfo.isWindowFocused }.first { it }
             if (!live()) return@withTimeoutOrNull
             when (val target = token.target) {
                 is FocusReturn.Control -> focusIfPossible(target.requester)
                 is FocusReturn.Tile -> {
-                    val index = view.apps?.indexOfFirst { tileKey(it) == target.key } ?: -1
-                    if (index < 0 || focusTileKey != target.key) return@withTimeoutOrNull
+                    val index = vm.current.view.apps?.indexOfFirst { tileKey(it) == target.key } ?: -1
+                    if (index < 0 || vm.current.focusTileKey != target.key) return@withTimeoutOrNull
                     if (grid.layoutInfo.visibleItemsInfo.none { it.key == target.key }) grid.scrollToItem(index)
-                    snapshotFlow { live() &&
-                        grid.layoutInfo.visibleItemsInfo.any { it.key == target.key } }.first { it }
-                    // Its requester attaches with the tile's composition; one frame lets that settle.
+                    snapshotFlow {
+                        live() && grid.layoutInfo.visibleItemsInfo.any { it.key == target.key }
+                    }.first { it }
                     withFrameNanos { }
                     if (live()) focusIfPossible(tileFocus)
                 }
@@ -346,211 +392,28 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
         }
         input.returned(token)
     }
-
     val deckBus = LocalThorDeckBus.current
-    val highlightedApp = focusedApp?.takeIf { apps?.contains(it) == true } ?: apps?.firstOrNull()
+    val categories = AppCategory.entries
     val categoryLabels = categories.map { resources.getString(it.labelRes) }
-    val activeCategoryLabel = resources.getString(activeCategory.labelRes)
+    val activeCategoryLabel = resources.getString(ui.activeCategory.labelRes)
+    val highlightedApp = ui.highlightedApp
     SideEffect {
         deckBus?.apps = ThorAppsDeckState(
-            totalCount = allApps?.size ?: 0,
+            totalCount = ui.view.apps?.size ?: 0,
             activeCategory = activeCategoryLabel,
             categories = categoryLabels,
             focusedAppName = highlightedApp?.label,
             onSelectCategory = { picked ->
                 val idx = categoryLabels.indexOf(picked)
-                if (idx >= 0) activeCategory = categories[idx]
+                if (idx >= 0) vm.selectCategory(categories[idx])
             },
-            onOpenFocused = highlightedApp?.let { entry -> { open(entry, occurrence, pressEpoch) } },
-            onInfoFocused = highlightedApp?.let { entry -> { openActions(entry, occurrence, pressEpoch) } },
-            onRefresh = { refresh() },
-            onOpenSources = { openSources() },
+            onOpenFocused = highlightedApp?.let { entry -> { open(entry, input.occurrence, input.pressEpoch) } },
+            onInfoFocused = highlightedApp?.let { entry -> { openActions(entry, input.occurrence, input.pressEpoch) } },
+            onRefresh = refresh,
+            onOpenSources = openSources,
         )
     }
     DisposableEffect(deckBus) { onDispose { deckBus?.apps = null } }
-    Column(Modifier.fillMaxSize().pointerInput(Unit) {
-        // A new touch retires an outstanding focus return without consuming the person's gesture.
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.changes.any { it.pressed && !it.previousPressed }) input.inputArrived()
-            }
-        }
-    }.onPreviewKeyEvent { event ->
-        // New page input always wins over a delayed dialog focus return.
-        if (event.type == KeyEventType.KeyDown) input.inputArrived()
-        // Y held anywhere on the page talks, as the hint says; no control on the page uses Y. While a dialog owns
-        // input,
-        // Y does nothing here (its window takes keys; this is the fence for any that arrive).
-        if (event.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_Y) return@onPreviewKeyEvent false
-        if (modal != null) return@onPreviewKeyEvent true
-        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) voice.down()
-        if (event.type == KeyEventType.KeyUp) voice.controller.release()
-        true
-    }.padding(horizontal = SIDE), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // One line when it fits; on a small screen or with large text the parts wrap whole onto further lines. In a
-        // short
-        // window (a phone turned sideways) they stay on one line that scrolls sideways, so the apps keep the height
-        // (INV-658: on a phone in landscape the wrapped actions left the grid a sliver).
-        val title: @Composable () -> Unit = {
-            Copy(stringResource(R.string.apps_title), theme, color = ColorRole.ACCENT, weight = 600, maxLines = 1)
-        }
-        val count: @Composable () -> Unit = {
-            apps?.let { Copy(pluralStringResource(R.plurals.apps_count, it.size, numbers.format(it.size)), theme,
-                MetricRole.CAPTION,
-                ColorRole.MUTED, maxLines = 1) }
-        }
-        val windowHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
-            androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp()
-        }
-        // The page's actions in one dropdown, so none sits off the edge to scroll to (baseline 1148, INV-837; Doug,
-        // 2026-11-05). Focus that returned to an action after its dialog now returns to the dropdown's button.
-        val menuItems = listOf(
-            // App actions: choose a tile to manage it, by touch or assistive focus as well as by X.
-            AppsMenuItem(stringResource(R.string.apps_actions_choose),
-                stringResource(R.string.apps_actions_choose_name)) {
-                if (modal == null && foreground() && !apps.isNullOrEmpty()) choosing = !choosing
-            },
-            // App sources: send one app's source address to Obtainium for review (baseline 257).
-            AppsMenuItem(stringResource(R.string.apps_sources),
-                stringResource(R.string.apps_sources_name)) { openSources() },
-            // Leave Goldenage for another Home screen the person chooses; and Android's own default-launcher settings.
-            AppsMenuItem(stringResource(R.string.apps_home_open)) { openHomeChooser() },
-            AppsMenuItem(stringResource(R.string.apps_home_settings)) { homeSettings() })
-        val actions: @Composable () -> Unit = {
-            AppsActionsDropdown(theme, menuItems, Modifier.focusRequester(manage).focusRequester(sources)
-                .focusRequester(homeControl))
-            // Refresh stays a button of its own: the page's warnings say "Choose Refresh", and it is the first control
-            // when there are no tiles to land on (INV-837 keeps the D-pad route the earlier tests prove).
-            Action(stringResource(R.string.apps_refresh), theme, primary = apps.isNullOrEmpty(),
-                compact = true) { refresh() }
-        }
-        if (oneLineActions(windowHeight.value)) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .testTag(APPS_ACTIONS), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            title(); count(); actions()
-        } else FlowRow(Modifier.fillMaxWidth().defaultMinSize(minHeight = 32.dp).testTag(APPS_ACTIONS),
-            itemVerticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            title(); Spacer(Modifier.weight(1f)); count(); actions()
-        }
-        if (choosing) FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Copy(stringResource(R.string.apps_actions_choosing), theme, MetricRole.CAPTION, ColorRole.ACCENT)
-            Action(stringResource(R.string.apps_actions_done), theme, compact = true) { choosing = false }
-        }
-        val listening = talk is TalkState.Listening || talk is TalkState.Finishing
-        (if (listening) resources.getString(R.string.browser_listening) else message)?.let {
-            Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 3)
-        }
-        statusText(view.status, live)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED,
-            maxLines = 2) }
-        if (!allApps.isNullOrEmpty() && !oneLineActions(windowHeight.value)) {
-            FlowRow(Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                categories.forEach { cat ->
-                    Action(stringResource(cat.labelRes), theme, compact = true, primary = cat == activeCategory) {
-                        activeCategory = cat
-                    }
-                }
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            when {
-                talk.asking() -> Column(Modifier.fillMaxSize().background(theme.glass(),
-                    RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-                    .padding(theme.metric(MetricRole.GAP).dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TalkQuestion(theme, talk, voice.controller, voice.allow)
-                }
-                apps == null -> Copy(stringResource(if (view.status == AppsStatus.Unavailable) R.string.apps_unavailable
-                    else R.string.apps_loading), theme, color = ColorRole.MUTED)
-                apps.isEmpty() -> Copy(stringResource(if (view.status == AppsStatus.Complete) R.string.apps_none
-                    else R.string.apps_none_readable), theme, color = ColorRole.MUTED)
-                else -> LazyVerticalGrid(GridCells.Adaptive(TILE_MIN), Modifier.fillMaxSize().testTag(APPS_GRID),
-                    state = grid,
-                    contentPadding = PaddingValues(bottom = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(apps, key = { _, app -> tileKey(app) }) { index, app ->
-                        // The occurrence this tile is rendered under; its callbacks act only while it is still current.
-                        val rendered = occurrence
-                        val renderedEpoch = pressEpoch
-                        AppTile(theme, app, management, iconPx, refreshes, primary = index == 0, rendered = rendered,
-                            focus = tileFocus.takeIf { tileKey(app) == focusTileKey }, epoch = { pressEpoch },
-                            onFocused = { focusedApp = app },
-                            onActions = { openActions(app, rendered, renderedEpoch) }) {
-                            focusedApp = app
-                            if (choosing) openActions(app, rendered, renderedEpoch) else open(app, rendered,
-                                renderedEpoch)
-                        }
-                    }
-                }
-            }
-        }
-        GamepadHintBar(theme, stringResource(R.string.apps_hint_actions))
-    }
-    // The App actions title's badged name, read for exactly the dialog shown and used only with it (258 C2).
-    val actionsModal = (modal as? AppsModal.Actions)?.modal
-    val actionsLabel by produceState<Pair<AppActionsModal, String?>?>(null, actionsModal) {
-        value = null
-        val shown = actionsModal ?: return@produceState
-        value = shown to presentationOrNull { management.label(shown.entry) }
-    }
-    when (val current = modal) {
-        is AppsModal.Sources -> ObtainiumSourcesDialog(theme, current.modal,
-            // Each callback acts only for this exact live opening on a live foreground page (257 C2); Close always
-            // ends it.
-            onSend = { if (modal === current && foreground()) sendToObtainium(current.modal, bridge, scope,
-                ::foreground) },
-            onWebsite = {
-                if (modal === current && current.modal.pending == null &&
-                    foreground()) current.modal.website(bridge.openWebsite())
-            },
-            onClose = { closeModal(current) })
-        is AppsModal.Actions -> {
-            val actions = current.modal
-            AppActionsDialog(theme, actions, actionsLabel?.takeIf { it.first === actions }?.second,
-                // Open: admitted only for the exact rendered actions, entry still listed in the same occurrence, on a
-                // live
-                // page; the admission retires that rendering at once, then the dialog closes on success.
-                onOpen = { rendered ->
-                    if (modal === current && foreground() && listed(actions.entry) && actions.admit(rendered,
-                        occurrence)) {
-                        if (installed.open(actions.entry)) { message = null
-                        closeModal(current) } else actions.openFailed()
-                    }
-                },
-                onInfo = { rendered ->
-                    if (modal === current && foreground() && listed(actions.entry) && actions.admit(rendered,
-                        occurrence)) {
-                        openAppInfo(actions, management, scope, { occurrence }, { listed(actions.entry) }, ::foreground)
-                    }
-                },
-                onClose = { closeModal(current) })
-        }
-        is AppsModal.Home -> {
-            val home = current.modal
-            AndroidHomeDialog(theme, home,
-                // The chosen target object from the exact rendered read; admission retires that rendering, then the
-                // adapter re-resolves the component before its explicit start.
-                onChoose = { rendered, target ->
-                    if (modal === current && foreground() && home.admitChoice(rendered,
-                        target)) home.answered(management.openHome(target))
-                },
-                onReadAgain = { rendered ->
-                    if (modal === current && foreground() && home.admitAction(rendered)) readHomes(home, management,
-                        scope, ::foreground)
-                },
-                onSettings = { rendered ->
-                    if (modal === current && foreground() &&
-                        home.admitAction(rendered)) home.answered(management.homeSettings())
-                },
-                onClose = { closeModal(current) })
-        }
-        null -> Unit
-    }
 }
 
 /**
@@ -580,7 +443,7 @@ private fun statusText(status: AppsStatus, live: Boolean): Int? = when {
  * actions too.
  */
 @Composable
-private fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, iconPx: Int, iconRevision: Int,
+internal fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, iconPx: Int, iconRevision: Int,
     primary: Boolean, rendered: Any, focus: FocusRequester?, epoch: () -> Int,
     onFocused: () -> Unit = {}, onActions: () -> Unit, onOpen: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -648,30 +511,8 @@ private fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, icon
 /** The approved render's sizes: 52 dp icons in 112 dp tiles, six across the Odin; the page's side margin. */
 private val ICON = 52.dp
 private val TILE_HEIGHT = 112.dp
-private val TILE_MIN = 100.dp
+internal val TILE_MIN = 100.dp
 private val SIDE = 16.dp
 
 /** How long a closed dialog's focus return may wait for the page to own input and its tile to be laid out. */
 private const val FOCUS_WAIT_MS = 2_000L
-
-private enum class AppCategory(@param:androidx.annotation.StringRes val labelRes: Int) {
-    ALL(R.string.apps_cat_all),
-    EMULATORS(R.string.apps_cat_emulators),
-    GAMES(R.string.apps_cat_games),
-    TOOLS(R.string.apps_cat_tools),
-}
-
-private fun classifyAppCategory(app: AppEntry): AppCategory {
-    val key = "${app.component.packageName} ${app.label}".lowercase()
-    return when {
-        listOf("retroarch", "dolphin", "ppsspp", "duckstation", "nethersx", "aethersx", "azahar", "citra",
-            "melonds", "drastic", "flycast", "yaba", "vita3k", "eden", "sudachi", "cemu", "rpcs", "scummvm",
-            "mupen", "pizza", "snes9x", "nes.emu", "gba.emu", "md.emu", "pce.emu", "gbc.emu", "2600.emu",
-            "c64.emu", "msx.emu", "neo.emu", "ngp.emu", "saturn.emu", "swan.emu", "lemuroid", "dosbox",
-            "myboy", "myoldboy", "redream", "emulator")
-            .any { it in key } -> AppCategory.EMULATORS
-        listOf("game", "steam", "moonlight", "xbox", "playstation", "geforce", "minecraft", "roblox", "arcade")
-            .any { it in key } -> AppCategory.GAMES
-        else -> AppCategory.TOOLS
-    }
-}

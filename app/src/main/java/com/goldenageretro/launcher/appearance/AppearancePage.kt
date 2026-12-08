@@ -52,6 +52,7 @@ import com.goldenageretro.launcher.OwnedAction
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.scrape.SignInField
 import com.goldenageretro.launcher.tight
+import com.goldenageretro.theme.BuiltInLooks
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.ImageRole
 import com.goldenageretro.theme.MetricRole
@@ -255,86 +256,149 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
             }
             AppearanceSection872.Icons -> icons.content()
             AppearanceSection872.Sound -> MotionSoundSection1083(theme)
-            AppearanceSection872.Named -> {
-        // The looks that come with Goldenage (IMP-32.07, INV-693): tried first, then kept or cancelled; Undo brings back
-        // the look before.
-        AppearancePanel872(theme) {
-            Copy(stringResource(R.string.looks1075_heading), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
-            Copy(stringResource(R.string.looks1075_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
-            AppearanceButtons872(theme) {
-                for (builtIn in remember { com.goldenageretro.theme.BuiltInLooks.all() }) {
-                    Action(stringResource(R.string.looks1075_try, builtIn.name), theme, compact = true) {
-                        Appearance.startTrial(builtIn.name, Look(builtIn.overrides, emptyMap()))
+            AppearanceSection872.Named -> AppearanceNamedSection(
+                theme = theme, look = look, lookName = lookName, trying = trying != null,
+                named = named, selectedNamed = selectedNamed,
+                onLookNameChange = {
+                    lookName = it
+                    status = status.takeUnless { previous -> previous == R.string.look_named_kept }
+                },
+                onNamedResult = { status = it; named = Appearance.names() },
+                onSelectNamed = { selectedNamed = it },
+                onKept = ::kept,
+            )
+            AppearanceSection872.Share -> AppearanceShareSection(
+                theme = theme, look = look, preview = preview, lookName = lookName, author = author,
+                credits = credits, exportSelection = exportSelection, importSelection = importSelection,
+                onLookNameChange = { lookName = it }, onAuthorChange = { author = it },
+                onCreditsChange = { credits = it }, onExportSelectionChange = { exportSelection = it },
+                onImportSelectionChange = { importSelection = it },
+                onImportClick = { importer.launch(arrayOf("application/json", "*/*")) },
+                onStatus = { status = it },
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceNamedSection(
+    theme: Theme,
+    look: Look,
+    lookName: String,
+    trying: Boolean,
+    named: List<NamedLook>,
+    selectedNamed: NamedLook?,
+    onLookNameChange: (String) -> Unit,
+    onNamedResult: (Int) -> Unit,
+    onSelectNamed: (NamedLook?) -> Unit,
+    onKept: (Boolean) -> Unit,
+) {
+    AppearancePanel872(theme) {
+        Copy(stringResource(R.string.looks1075_heading), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
+        Copy(stringResource(R.string.looks1075_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        AppearanceButtons872(theme) {
+            for (builtIn in remember { BuiltInLooks.all() }) {
+                Action(stringResource(R.string.looks1075_try, builtIn.name), theme, compact = true) {
+                    Appearance.startTrial(builtIn.name, Look(builtIn.overrides, emptyMap()))
+                }
+            }
+        }
+    }
+    AppearancePanel872(theme) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                NativeLookNaming(theme, lookName, trying, onChange = onLookNameChange, onResult = onNamedResult)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                if (named.isEmpty()) Copy(stringResource(R.string.look872_no_named), theme)
+                else {
+                    val selected = named.firstOrNull { it == selectedNamed }
+                    LookDropdown872(
+                        theme, selected?.name ?: stringResource(R.string.look872_select_named),
+                        named.map { LookOption872(it.name, it.name) }, selected?.name,
+                        listOf(look, named, selectedNamed),
+                    ) { name -> onSelectNamed(named.firstOrNull { it.name == name }) }
+                    selected?.let { saved ->
+                        key(saved) {
+                            Action(stringResource(R.string.look_use_named, saved.name), theme, compact = true) {
+                                onKept(Appearance.use(saved))
+                            }
+                        }
                     }
                 }
             }
         }
-        AppearancePanel872(theme) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-            NativeLookNaming(theme, lookName, trying != null, onChange = {
-                lookName = it
-                status = status.takeUnless { previous -> previous == R.string.look_named_kept }
-            }, onResult = {
-                status = it
-                named = Appearance.names()
-            })
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-            if (named.isEmpty()) Copy(stringResource(R.string.look872_no_named), theme)
-            else {
-                val selected = named.firstOrNull { it == selectedNamed }
-                LookDropdown872(theme, selected?.name ?: stringResource(R.string.look872_select_named),
-                    named.map { LookOption872(it.name, it.name) }, selected?.name, listOf(look, named, selectedNamed)) {
-                    name -> selectedNamed = named.firstOrNull { it.name == name }
-                }
-                selected?.let { saved -> key(saved) {
-                    Action(stringResource(R.string.look_use_named, saved.name), theme, compact = true) {
-                        kept(Appearance.use(saved))
-                    }
-                } }
-            }
-            }
-            }
-        }
-            }
-            AppearanceSection872.Share -> {
-        AppearancePanel872(theme) {
-            val read = preview
-            if (read == null) {
+    }
+}
+
+@Composable
+private fun AppearanceShareSection(
+    theme: Theme,
+    look: Look,
+    preview: PackageRead?,
+    lookName: String,
+    author: String,
+    credits: String,
+    exportSelection: LookScope955?,
+    importSelection: LookScope955?,
+    onLookNameChange: (String) -> Unit,
+    onAuthorChange: (String) -> Unit,
+    onCreditsChange: (String) -> Unit,
+    onExportSelectionChange: (LookScope955?) -> Unit,
+    onImportSelectionChange: (LookScope955?) -> Unit,
+    onImportClick: () -> Unit,
+    onStatus: (Int) -> Unit,
+) {
+    AppearancePanel872(theme) {
+        if (preview == null) {
             var offerable by remember { mutableStateOf<Uri?>(null) }
             val exporter = rememberLookExport900(theme) { published ->
-                status = if (published != null) R.string.look_exported else R.string.look_not_exported
+                onStatus(if (published != null) R.string.look_exported else R.string.look_not_exported)
                 offerable = published
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-                SignInField(theme, stringResource(R.string.look_name_field), lookName, secret = false) { lookName = it }
-                SignInField(theme, stringResource(R.string.look_author), author, secret = false) { author = it }
-                SignInField(theme, stringResource(R.string.look_credits), credits, secret = false) { credits = it }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-            Copy(stringResource(R.string.look_share_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
-            AppearanceButtons872(theme) {
-                LookScopePicker955(theme, look, LookParts955.supported, exportSelection) { exportSelection = it }
-                LookExportButton900(theme, exporter,
-                    LookExportInput900(lookName.ifBlank { "My look" }, author, credits, look, exportSelection))
-                // Import shares Export's row so both stay visible on a short wide page; image export follows.
-                Action(stringResource(R.string.look_import), theme, compact = true) { importer.launch(arrayOf("application/json", "*/*")) }
-                ImageShare1014(theme, ImageInput1006(lookName.ifBlank { "My look" }, author, credits, look,
-                    exportSelection))
-            }
-            }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                    SignInField(
+                        theme, stringResource(R.string.look_name_field), lookName,
+                        secret = false, onValue = onLookNameChange,
+                    )
+                    SignInField(
+                        theme, stringResource(R.string.look_author), author,
+                        secret = false, onValue = onAuthorChange,
+                    )
+                    SignInField(
+                        theme, stringResource(R.string.look_credits), credits,
+                        secret = false, onValue = onCreditsChange,
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                    Copy(stringResource(R.string.look_share_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    AppearanceButtons872(theme) {
+                        LookScopePicker955(
+                            theme, look, LookParts955.supported, exportSelection, onPick = onExportSelectionChange,
+                        )
+                        LookExportButton900(
+                            theme, exporter,
+                            LookExportInput900(lookName.ifBlank { "My look" }, author, credits, look, exportSelection),
+                        )
+                        Action(stringResource(R.string.look_import), theme, compact = true, action = onImportClick)
+                        ImageShare1014(
+                            theme,
+                            ImageInput1006(lookName.ifBlank { "My look" }, author, credits, look, exportSelection),
+                        )
+                    }
+                }
             }
             offerable?.let { LookBbsOffer1079(theme, it) }
-            } else {
-                if (read is PackageRead.Ready) LookScopePicker955(theme, read,
-                    read.selection?.ids ?: (LookParts955.supported - IconDependency984.KEY), importSelection, allowWhole = read.selection == null) { importSelection = it }
-                ImportPreview(theme, read, importSelection, look)
+        } else {
+            if (preview is PackageRead.Ready) {
+                LookScopePicker955(
+                    theme, preview, preview.selection?.ids ?: (LookParts955.supported - IconDependency984.KEY),
+                    importSelection, allowWhole = preview.selection == null, onPick = onImportSelectionChange,
+                )
             }
-        }
-            }
-        }
+            ImportPreview(theme, preview, importSelection, look)
         }
     }
 }
