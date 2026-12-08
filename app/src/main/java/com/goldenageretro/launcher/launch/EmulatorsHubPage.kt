@@ -43,9 +43,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.goldenageretro.launcher.rememberAnimatedColor
-import com.goldenageretro.launcher.rememberFocusScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +106,9 @@ internal fun EmulatorsHubPage(
         owner?.let { ViewModelProvider(it, factory)[EmulatorsHubViewModel::class.java] }
             ?: factory.create(EmulatorsHubViewModel::class.java)
     }
+    DisposableEffect(owner, vm) {
+        onDispose { if (owner == null) vm.closeFallback() }
+    }
     val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -154,6 +157,16 @@ internal fun EmulatorsHubPage(
     }
 
     LaunchedEffect(vm) { vm.ensureLoaded() }
+    DisposableEffect(lifecycle, vm) {
+        var skippedInitialResume = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (skippedInitialResume) vm.refresh() else skippedInitialResume = true
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
     val hostActivity = LocalActivity.current as? MainActivity
     DisposableEffect(hostActivity, vm) {
@@ -398,7 +411,9 @@ private fun EmulatorCard(
             else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
         },
     )
-    val scale by rememberFocusScale(focused, 1.015f)
+    val surfaceColor by rememberAnimatedColor(
+        theme.ink(ColorRole.INSET).copy(alpha = if (focused) 0.96f else 0.88f),
+    )
     val systemsPreview = remember(item.systems) { item.systems.take(4).joinToString(", ") }
     val moreCount = (item.systems.size - 4).coerceAtLeast(0)
     val systemsLine = if (moreCount > 0) {
@@ -407,7 +422,6 @@ private fun EmulatorCard(
 
     Column(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -419,7 +433,7 @@ private fun EmulatorCard(
                 }
             }
             .clickable(onClick = onOpen)
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
+            .background(surfaceColor, shape)
             .border(if (focused) 2.dp else 1.dp, borderColor, shape)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -498,7 +512,9 @@ private fun SystemDefaultCard(
             else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
         },
     )
-    val scale by rememberFocusScale(focused, 1.015f)
+    val surfaceColor by rememberAnimatedColor(
+        theme.ink(ColorRole.INSET).copy(alpha = if (focused) 0.96f else 0.88f),
+    )
     val defaultText = when {
         saving -> stringResource(R.string.tile_counting)
         !ready -> stringResource(R.string.emulators_hub_default_none)
@@ -513,11 +529,10 @@ private fun SystemDefaultCard(
     }
     Column(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onPick)
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
+            .background(surfaceColor, shape)
             .border(if (focused) 2.dp else 1.dp, borderColor, shape)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),

@@ -276,12 +276,25 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                                         Action(stringResource(R.string.discover_link_favorite), theme, compact = true) {
                                             scope.launch {
                                                 val write = withContext(Dispatchers.IO) {
-                                                    runCatching { LibraryShelf.open(context).favorite(local,
-                                                        true) }.getOrNull()
+                                                    try {
+                                                        LibraryShelf.open(context).favorite(local, true)
+                                                    } catch (cancelled: CancellationException) {
+                                                        throw cancelled
+                                                    } catch (_: Exception) {
+                                                        null
+                                                    }
                                                 }
                                                 status = resources.getString(if (write == ShelfWrite.Saved) R.string.discover_linked
                                                     else R.string.discover_not_linked)
-                                                matcher = withContext(Dispatchers.IO) { runCatching { LibraryMatcher.load(context) }.getOrNull() }
+                                                matcher = withContext(Dispatchers.IO) {
+                                                    try {
+                                                        LibraryMatcher.load(context)
+                                                    } catch (cancelled: CancellationException) {
+                                                        throw cancelled
+                                                    } catch (_: Exception) {
+                                                        null
+                                                    }
+                                                }
                                             }
                                         }
                                     }

@@ -137,7 +137,9 @@ internal fun VoiceScreen(
     val platformOwner = remember { PlatformSearchOwner() }
     val workScope = rememberCoroutineScope()
     val dataPool = remember { OwnedPreparation<VoicePlatformSource, VoiceSearchData>(workScope) }
-    val launcher = remember { gameLauncher ?: GameLauncher.open(context) }
+    val ownedLauncher = remember(gameLauncher) { if (gameLauncher == null) GameLauncher.open(context) else null }
+    DisposableEffect(ownedLauncher) { onDispose { ownedLauncher?.close() } }
+    val launcher = gameLauncher ?: ownedLauncher!!
     val mixedRoutes = remember(context) { MixedGameRoutes(context) }
     val providerChoices = remember(context) { ProviderPlayWithStore(context) }
     val providerPlay = remember(context, launchLifecycle) { UnifiedProviderPlay(context) {
@@ -256,7 +258,6 @@ internal fun VoiceScreen(
             coreAccess = null
             playWith = null; holding = false
             if (launcher.retireBeforeDispatch()) actionJob?.cancel()
-            launcher.close()
             lifecycle.removeObserver(lifecycleObserver)
             unregisterCallback()
             controller.cancel()

@@ -35,7 +35,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -125,7 +124,6 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     val focus = theme.ink(ColorRole.FOCUS)
     val edge by rememberAnimatedColor(if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT)))
     val fill = style.fill?.let { rememberAnimatedColor(if (focused) focus else Color(it)).value }
-    val scale by rememberFocusScale(focused, MotionTokens.BUTTON_FOCUS_SCALE)
     val drawn = style.height?.dp
     val touch = maxOf(theme.metric(MetricRole.ACTION).dp, drawn ?: 0.dp)
     Box(
@@ -138,7 +136,7 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            Modifier
                 .defaultMinSize(
                     minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                     minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,

@@ -96,6 +96,7 @@ internal fun LibraryBrowser(
     val art = remember { GameArt.shared(context) }
     val coverStyle = rememberCoverStyle()
     val launcher = remember { GameLauncher.open(context) }
+    DisposableEffect(launcher) { onDispose { launcher.close() } }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val jumpOwner = remember(scope) { JumpOrderOwner(scope) }
@@ -134,7 +135,7 @@ internal fun LibraryBrowser(
             if (event == Lifecycle.Event.ON_START) started = true
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); jumpOwner.stop(); stopPlayWith(); launcher.close() }
+        onDispose { lifecycle.removeObserver(observer); jumpOwner.stop(); stopPlayWith() }
     }
 
     var view by rememberSaveable(stateSaver = PlatformLibraryView.Saver) { mutableStateOf(restoredView(restore)) }

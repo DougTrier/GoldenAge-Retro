@@ -9,6 +9,11 @@
 
 package com.goldenageretro.launcher
 
+import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -17,17 +22,67 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Shared reduced-motion flag provided at the root of [FoundationShell] from Android's animator scale.
  * Defaults to false; becomes true automatically when reduced motion or test animation disabling is active.
  */
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
+
+/**
+ * Reactively observes Android's global reduced-motion preference (`ANIMATOR_DURATION_SCALE`) via both
+ * a [ContentObserver] and [Lifecycle.Event.ON_RESUME] so toggling "Remove animations" takes effect immediately.
+ */
+@Composable
+internal fun rememberReducedMotion(context: Context): Boolean {
+    val app = context.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var reduced by remember(app) { mutableStateOf(reduceMotion(app)) }
+    DisposableEffect(app, lifecycle) {
+        val resolver = app.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = reduceMotion(app)
+            }
+        }
+        val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        val registered = try {
+            resolver.registerContentObserver(uri, false, observer)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) reduced = reduceMotion(app)
+        }
+        lifecycle.addObserver(lifecycleObserver)
+        reduced = reduceMotion(app)
+        onDispose {
+            lifecycle.removeObserver(lifecycleObserver)
+            if (registered) {
+                try {
+                    resolver.unregisterContentObserver(observer)
+                } catch (_: SecurityException) {
+                    // Ignored when resolver rejects teardown on restricted builds.
+                }
+            }
+        }
+    }
+    return reduced
+}
 
 /** Canonical console-grade micro-interaction durations and curves honoring [LocalReducedMotion]. */
 internal object MotionTokens {

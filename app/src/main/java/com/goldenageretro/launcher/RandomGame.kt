@@ -11,7 +11,6 @@ package com.goldenageretro.launcher
 
 import android.content.Context
 import android.content.res.Resources
-import android.provider.Settings
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -277,9 +276,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     }
     val handle = remember { Animatable(0f) }
     val spinFocus = remember { FocusRequester() }
-    val reduceMotion = remember {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    val reduceMotion = LocalReducedMotion.current
     // The library, read whole or said to be unreadable (INV-887); Spin reads it again after a failed read.
     LaunchedEffect(state.readAttempt) {
         val outcome = withContext(Dispatchers.IO) {

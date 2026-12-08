@@ -137,6 +137,7 @@ private fun rememberVoiceReturn(
     var voiceReturn by rememberSaveable(stateSaver = VoiceReturnSaver) { mutableStateOf<VoiceReturn?>(null) }
     val context = LocalContext.current
     val journal = remember { GameLauncher.open(context) }
+    DisposableEffect(journal) { onDispose { journal.close() } }
     val returnedOnce: suspend () -> LaunchRecord? = hooks?.returns ?: { journal.returned() }
     val showing by rememberUpdatedState(showingVoice)
     val open by rememberUpdatedState(openVoice)
@@ -158,7 +159,7 @@ private fun rememberVoiceReturn(
             }
         }
         lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); scope.cancel(); journal.close() }
+        onDispose { lifecycle?.removeObserver(observer); scope.cancel() }
     }
     val shown = showingVoice()
     LaunchedEffect(shown) { if (!showing()) voiceReturn = null }
@@ -267,9 +268,7 @@ internal fun FoundationShell(
             selectedCategory = router.liveSettingsCategory,
             activeSection = router.section,
             onSelectCategory = { cat ->
-                router.settingsGroup = cat
-                val nextSection = if (cat == SettingsCategory882.SHARE.name) "share" else ""
-                router.openSettingsSection(nextSection)
+                val nextSection = router.selectSettingsCategoryFromDeck(cat)
                 thorDeckBus.settings = thorDeckBus.settings?.copy(
                     selectedCategory = cat,
                     activeSection = nextSection,
@@ -300,7 +299,7 @@ internal fun FoundationShell(
     val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
         router.selectTab(target.page, target.section)
     }
-    val reducedMotion = remember(appContext) { reduceMotion(appContext) }
+    val reducedMotion = rememberReducedMotion(appContext)
     CompositionLocalProvider(
         LocalPrimary provides primary,
         LocalShellNavigation provides navigation,

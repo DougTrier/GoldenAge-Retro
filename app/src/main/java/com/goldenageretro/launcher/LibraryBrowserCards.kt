@@ -36,7 +36,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.sp
@@ -527,8 +526,10 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
             else -> restEdge
         },
     )
-    val scale by rememberFocusScale(focused, 1.015f)
-    Column(modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }.background(cardFill, shape)
+    val surface by rememberAnimatedColor(
+        if (focused || active) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
+    )
+    Column(modifier.fillMaxWidth().background(surface, shape)
         .border(borderWidth, edge, shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }

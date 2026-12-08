@@ -21,6 +21,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,6 +113,12 @@ internal class EmulatorsHubViewModel(
     private var pendingSaves = 0
 
     private val workScope: CoroutineScope get() = testScope ?: viewModelScope
+
+    /** Cancels [viewModelScope] when instantiated outside a [ViewModelStoreOwner] fallback path. */
+    fun closeFallback() {
+        refreshJob?.cancel()
+        if (testScope == null) viewModelScope.cancel()
+    }
 
     fun ensureLoaded() {
         if (loaded) return
@@ -253,17 +262,13 @@ internal fun disambiguateEmulatorLabels(raw: Map<String, String>): Map<String, S
 internal fun countInstalledEmulators(context: Context): Int {
     val routes = EmulatorRoutes.offered()
     val packages = LinkedHashSet<String>()
-    val systems = LinkedHashSet<String>()
     for (route in routes) {
         if (BorrowedEmulatorPackages.allows(context, route)) {
             packages += route.packageName
-            systems += route.systems
         }
     }
-    for (sys in systems) {
-        for (custom in CustomRoutes.forSystem(context, sys)) {
-            packages += custom.packageName
-        }
+    for (custom in CustomRoutes.allRoutes(context)) {
+        packages += custom.packageName
     }
     val pm = context.packageManager
     var count = 0
@@ -294,10 +299,10 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
             bySystem.getOrPut(sys) { ArrayList() }.add(route)
         }
     }
-    // Include user-added CustomRoutes so scan matches saveSystemDefaultRoute and never hides custom defaults.
-    for (sys in bySystem.keys.toList()) {
-        for (custom in CustomRoutes.forSystem(context, sys)) {
-            byPackage.getOrPut(custom.packageName) { ArrayList() }.add(custom)
+    // Single parse of user-added CustomRoutes including custom-only systems not in builtIn.
+    for (custom in CustomRoutes.allRoutes(context)) {
+        byPackage.getOrPut(custom.packageName) { ArrayList() }.add(custom)
+        for (sys in custom.systems) {
             bySystem.getOrPut(sys) { ArrayList() }.add(custom)
         }
     }
@@ -305,6 +310,7 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
     val pm = context.packageManager
     val rawLabels = LinkedHashMap<String, String>()
     for (pkg in byPackage.keys) {
+        currentCoroutineContext().ensureActive()
         val label = try {
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().take(48)
         } catch (_: PackageManager.NameNotFoundException) {
@@ -318,6 +324,7 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
     val verifiedCores = HashMap<Pair<String, String>, Boolean>()
     val found = ArrayList<InstalledEmulatorSummary>()
     for ((pkg, pkgRoutes) in byPackage) {
+        currentCoroutineContext().ensureActive()
         val label = installedLabels[pkg] ?: continue
         val systems = pkgRoutes.flatMap { it.systems }.distinct().map(SearchLibrary::systemName).sorted()
         val coreStatus = if (pkg in EmulatorRoutes.retroArchPackages) {
@@ -326,6 +333,7 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
                 .distinctBy { (it.handoff as Handoff.RetroArchCore).core }
             var verifiedCount = 0
             for (route in distinctCoreRoutes) {
+                currentCoroutineContext().ensureActive()
                 val coreName = (route.handoff as Handoff.RetroArchCore).core
                 val ok = coreInventory.inspect(route) is CorePresence.Verified
                 verifiedCores[pkg to coreName] = ok
@@ -404,7 +412,6 @@ internal suspend fun saveSystemDefaultRoute(context: Context, platformId: String
     }
     val route = (EmulatorRoutes.installedSystem(context, platformId) + CustomRoutes.forSystem(context, platformId))
         .firstOrNull { it.id == routeId && platformId in it.systems } ?: return false
-    val launcher = GameLauncher(context, launches)
-    val fingerprint = try { launcher.routeFingerprint(route) } finally { launcher.close() } ?: return false
+    val fingerprint = GameLauncher(context, launches).use { it.routeFingerprint(route) } ?: return false
     return launches.preferences().setSystemDefault(platformId, route.id, fingerprint)
 }

@@ -14,18 +14,16 @@ package com.goldenageretro.bbs.android
 
 import android.content.Context
 import android.os.SystemClock
-import android.system.Os
-import android.system.OsConstants
 import androidx.core.net.toUri
 import com.goldenageretro.bbs.BbsEngine
 import com.goldenageretro.bbs.BbsDialer
 import com.goldenageretro.bbs.BbsState
 import com.goldenageretro.bbs.BbsStateStore
-import com.goldenageretro.bbs.PickedUpload
+import com.goldenageretro.bbs.FileInbox
+import com.goldenageretro.bbs.InboxFolder
 import com.goldenageretro.bbs.SteadyClock
 import com.goldenageretro.peer.relay.PublicBbsRelays
 import com.goldenageretro.peer.IdentityKey
-import com.goldenageretro.peer.net.DirectConnection
 import com.goldenageretro.peer.noise.P256Dh
 import com.goldenageretro.persistence.KeptAtomicFile
 import java.io.File
@@ -200,27 +198,11 @@ object AndroidBbs {
     val lock = Any()
     @Volatile private var shared: BbsState? = null
     enum class RelayEditResult { ACCEPTED, TOO_LARGE, INVALID_TEXT, INVALID_PERMISSION, UNAVAILABLE }
-    private class PendingRelayEdit(val owner: BbsState, val edit: BbsState.RelayEdit, val at: Long)
-    private class SubmittedRelayEdit(val pending: PendingRelayEdit, val engine: BbsEngine,
-        val receipt: BbsEngine.RelaySaveReceipt)
-    private val relaySaves = Any()
-    private var pendingRelayEdit: PendingRelayEdit? = null
-    private var submittedRelayEdit: SubmittedRelayEdit? = null
-    private const val RELAY_EDIT_PAUSE_MS = 600L
+    private val relayEdits = AndroidBbsRelayEdits(elapsed)
 
     /** Real UI event, before delay: cached state only, bounded local reservation, never storage or an actor wait. */
-    fun editRelayPolicy(draft: String, consent: BbsState.RelayConsent): RelayEditResult = synchronized(relaySaves) {
-        val owner = BbsService.current?.state ?: shared ?: return@synchronized RelayEditResult.UNAVAILABLE
-        when (val reserved = owner.reserveRelayEdit(draft, consent)) {
-            is BbsState.RelayEditRequest.Reserved -> {
-                pendingRelayEdit = PendingRelayEdit(owner, reserved.edit, elapsed())
-                RelayEditResult.ACCEPTED
-            }
-            BbsState.RelayEditRequest.TooLarge -> RelayEditResult.TOO_LARGE
-            BbsState.RelayEditRequest.InvalidText -> RelayEditResult.INVALID_TEXT
-            BbsState.RelayEditRequest.InvalidPermission -> RelayEditResult.INVALID_PERMISSION
-        }
-    }
+    fun editRelayPolicy(draft: String, consent: BbsState.RelayConsent): RelayEditResult =
+        relayEdits.editRelayPolicy(BbsService.current?.state ?: shared, draft, consent)
 
     /** Persistence status of the latest process-local name/welcome reservation. */
     enum class NameEditWrite { PENDING, SAVED, NOT_SAVED, FAILED }
@@ -230,126 +212,31 @@ object AndroidBbs {
     }
     /** UI snapshot; an old completion cannot report a newer edit as saved. */
     data class NameEditView(val edit: NameEdit, val write: NameEditWrite)
-    private var nameEdit: NameEditView? = null
-    // An actor that already claimed a timed-out rename may still be writing this shared state.
-    private var uncertainNameOwner: BbsEngine? = null
 
     /** Capture typing before any cancellable delay; the existing foreground retry owns its eventual write. */
-    fun editName(name: String, welcome: String): NameEdit? = synchronized(relaySaves) {
-        val owner = BbsService.current?.state ?: shared ?: return@synchronized null
-        NameEdit(owner, name, welcome).also { nameEdit = NameEditView(it, NameEditWrite.PENDING) }
-    }
+    fun editName(name: String, welcome: String): NameEdit? =
+        relayEdits.editName(BbsService.current?.state ?: shared, name, welcome)
 
     /** Debounce completion or editor disposal only releases the exact latest reservation; neither does I/O. */
-    fun readyNameEdit(edit: NameEdit) = synchronized(relaySaves) {
-        if (nameEdit?.edit === edit) edit.ready = true
-    }
+    fun readyNameEdit(edit: NameEdit) = relayEdits.readyNameEdit(edit)
 
     /** Pending and refused raw text belongs to its original state, never to a replacement storage lease. */
-    fun nameEditForUi(): NameEditView? = synchronized(relaySaves) {
-        nameEdit?.takeIf { it.edit.owner === (BbsService.current?.state ?: shared) }
-    }
+    fun nameEditForUi(): NameEditView? = relayEdits.nameEditForUi(BbsService.current?.state ?: shared)
 
-    private fun noNameSaves() = synchronized(relaySaves) {
-        uncertainNameOwner == null && nameEdit?.write !in setOf(NameEditWrite.PENDING, NameEditWrite.FAILED)
-    }
+    private fun noNameSaves() = relayEdits.noNameSaves()
 
-    /** Called with the existing state lock, on the existing foreground IO retry; no parallel writer is created. */
-    private fun drainNameEdit(engine: BbsEngine?, state: BbsState): Boolean {
-        val uncertain = uncertainNameOwner
-        if (uncertain != null) {
-            if (uncertain !== engine) {
-                if (!uncertain.stopped) return false
-            } else try {
-                // This FIFO read passes a rename still claimed by this same actor before another write is admitted.
-                uncertain.inspect { _, _ -> Unit }
-            } catch (_: IllegalStateException) { return false }
-                catch (_: java.util.concurrent.TimeoutException) { return false }
-            uncertainNameOwner = null
-        }
-        val pending = synchronized(relaySaves) {
-            nameEdit?.takeIf { it.edit.ready && it.write in setOf(NameEditWrite.PENDING, NameEditWrite.FAILED) }
-        } ?: return true
-        val edit = pending.edit
-        if (edit.owner !== state) return false
-        val result = try {
-            val saved = if (engine != null) engine.rename(edit.name, edit.welcome)
-                else state.rename(edit.name, edit.welcome).also { if (it) state.persist() }
-            if (saved) NameEditWrite.SAVED else NameEditWrite.NOT_SAVED
-        } catch (_: BbsEngine.ActionStillRunning) {
-            uncertainNameOwner = engine
-            return false
-        } catch (_: BbsEngine.BbsOff) { NameEditWrite.FAILED }
-            catch (_: java.util.concurrent.TimeoutException) { NameEditWrite.FAILED }
-            catch (_: java.io.IOException) { NameEditWrite.FAILED }
-            catch (failed: java.util.concurrent.ExecutionException) {
-                if (failed.cause is java.io.IOException) NameEditWrite.FAILED else throw failed
-            }
-        synchronized(relaySaves) {
-            if (nameEdit?.edit === edit) nameEdit = NameEditView(edit, result)
-        }
-        return true
-    }
+    private fun drainNameEdit(engine: BbsEngine?, state: BbsState): Boolean = relayEdits.drainNameEdit(engine, state)
 
     /** Ordinary editor read of only the tiny synchronized policy snapshot; no I/O or actor wait on the UI thread. */
     fun relayPolicyForUi(): BbsState.RelayPolicy? = (BbsService.current?.state ?: shared)?.relayPolicy()
 
     /** No owner can be replaced by a test lease while a real settings write still belongs to it. */
-    private fun noRelaySaves() = synchronized(relaySaves) { pendingRelayEdit == null && submittedRelayEdit == null }
+    private fun noRelaySaves() = relayEdits.noRelaySaves()
 
-    private fun relaySettingsWaiting(): Boolean = synchronized(relaySaves) {
-        submittedRelayEdit?.let { !it.receipt.isDone ||
-            (BbsService.current !== it.engine || !it.engine.isOn || it.engine.relaySettingsOwnerFinalized) && !it.engine.relaySettingsOwnerEnded } == true
-    }
+    private fun relaySettingsWaiting(): Boolean = relayEdits.relaySettingsWaiting(BbsService.current)
 
-    private enum class RelayDrain { IDLE, ATTEMPTED, UNKNOWN }
-
-    /** Called by the existing foreground retry loop. One accepted receipt plus one coalesced newer edit at most. */
-    private fun drainRelayEdit(engine: BbsEngine?, state: BbsState): RelayDrain {
-        val submitted = synchronized(relaySaves) { submittedRelayEdit }
-        if (submitted != null) {
-            if (!submitted.receipt.isDone ||
-                (engine !== submitted.engine || !submitted.engine.isOn || submitted.engine.relaySettingsOwnerFinalized) && !submitted.engine.relaySettingsOwnerEnded)
-                return RelayDrain.UNKNOWN
-            var retry = false
-            try { submitted.receipt.result() }
-            catch (failure: java.util.concurrent.ExecutionException) {
-                when (val cause = failure.cause) {
-                    is java.io.IOException, is BbsEngine.RelaySaveRejected -> retry = true
-                    is Error -> throw cause
-                    is RuntimeException -> throw cause
-                    else -> throw failure
-                }
-            }
-            synchronized(relaySaves) {
-                if (submittedRelayEdit === submitted) {
-                    submittedRelayEdit = null
-                    if (retry && pendingRelayEdit == null) pendingRelayEdit = PendingRelayEdit(
-                        submitted.pending.owner, submitted.pending.edit, elapsed())
-                }
-            }
-        }
-        val pending = synchronized(relaySaves) {
-            val next = pendingRelayEdit ?: return@synchronized null
-            if (elapsed() - next.at < RELAY_EDIT_PAUSE_MS) null else next
-        } ?: return RelayDrain.IDLE
-        // A changed storage owner is never silently rebound. Its explicit pending result requires owned retirement.
-        if (pending.owner !== state) return RelayDrain.UNKNOWN
-        if (engine != null) {
-            synchronized(relaySaves) {
-                if (pendingRelayEdit !== pending || submittedRelayEdit != null) return RelayDrain.IDLE
-                val receipt = engine.saveRelayEdit(pending.edit)
-                submittedRelayEdit = SubmittedRelayEdit(pending, engine, receipt)
-                pendingRelayEdit = null
-            }
-        } else {
-            try {
-                if (state.applyRelayEdit(pending.edit)) state.persist()
-                synchronized(relaySaves) { if (pendingRelayEdit === pending) pendingRelayEdit = null }
-            } catch (_: java.io.IOException) { /* The exact state revision keeps its error for foreground retry. */ }
-        }
-        return RelayDrain.ATTEMPTED
-    }
+    private fun drainRelayEdit(engine: BbsEngine?, state: BbsState): AndroidBbsRelayEdits.RelayDrain =
+        relayEdits.drainRelayEdit(engine, state)
 
     private var acknowledgedNotices: List<BbsState.Notice>? = null
     private var testingStorageRoot: File? = null
@@ -365,7 +252,7 @@ object AndroidBbs {
         val previousBook = book
         val previousAdmission = noticeAdmissionFailed
         val previousNoticeAck = noticeAcknowledgmentFailed
-        val previousNameEdit = synchronized(relaySaves) { nameEdit.also { nameEdit = null } }
+        val previousNameEdit = relayEdits.swapNameEdit(null)
         val owner = Any()
         testingStorageRoot = directory
         testingStorageOwner = owner
@@ -386,7 +273,7 @@ object AndroidBbs {
                     book = previousBook
                     noticeAdmissionFailed = previousAdmission
                     noticeAcknowledgmentFailed = previousNoticeAck
-                    synchronized(relaySaves) { nameEdit = previousNameEdit }
+                    relayEdits.swapNameEdit(previousNameEdit)
                     testingStorageRoot = null
                     testingStorageOwner = null
                 }
@@ -548,8 +435,8 @@ object AndroidBbs {
             if (!inFront || state == null) return
             if (!drainNameEdit(engine, state)) return
             val relay = drainRelayEdit(engine, state)
-            if (relay == RelayDrain.UNKNOWN) return
-            if (engine == null && state.writeProblem != null && relay != RelayDrain.ATTEMPTED) {
+            if (relay == AndroidBbsRelayEdits.RelayDrain.UNKNOWN) return
+            if (engine == null && state.writeProblem != null && relay != AndroidBbsRelayEdits.RelayDrain.ATTEMPTED) {
                 try { state.persist() } catch (_: java.io.IOException) { /* Still pending; no durable success. */ }
             }
             retryAcknowledgment(state, engine)
@@ -755,44 +642,13 @@ object AndroidBbs {
      * measures and hashes it, and adds it under its cleaned display name (INV-305). Blocking and slow for big files: call off
      * the main thread. A file that could not be shared gives its permission back.
      */
-    fun share(context: Context, areaId: String, uris: List<android.net.Uri>): List<ShareResult> = uris.map { uri ->
-        val resolver = context.contentResolver
-        val display = runCatching {
-            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        }.getOrNull() ?: uri.lastPathSegment ?: "file"
-        val kept = runCatching { resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
-        val source = UriSource(resolver, uri)
-        val sha = hash(source) ?: return@map ShareResult.NotShared(display, Reason.UNREADABLE).also { if (kept) release(context, setOf(uri.toString())) }
-        try {
-            files(context, { it.share(areaId, display, source, sha, uri.toString()) }, { it.publish(areaId, display, source, sha, uri.toString()) })
-            ShareResult.Shared(com.goldenageretro.bbs.SafeName.of(display) ?: display)
-        } catch (e: Exception) {
-            if (kept && uri.toString() !in (BbsService.current?.state ?: state(context)).files.refs()) release(context, setOf(uri.toString()))
-            val message = (e.cause ?: e).message.orEmpty()
-            ShareResult.NotShared(display, when {
-                "already shared" in message -> Reason.ALREADY_SHARED
-                "shared files" in message -> Reason.FULL
-                else -> Reason.BAD_NAME
-            })
-        }
-    }
-
-    /** The file's SHA-256, read through once a chunk at a time; null when it cannot be read whole. */
-    private fun hash(source: UriSource): ByteArray? {
-        val size = source.size.takeIf { it >= 0 } ?: return null
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(256 * 1024)
-        var offset = 0L
-        while (offset < size) {
-            val n = source.read(offset, buffer, minOf(buffer.size.toLong(), size - offset).toInt())
-            if (n <= 0) return null
-            digest.update(buffer, 0, n)
-            offset += n
-        }
-        return digest.digest()
-    }
+    fun share(context: Context, areaId: String, uris: List<android.net.Uri>): List<ShareResult> =
+        AndroidBbsStorage.shareUris(
+            context, areaId, uris,
+            publish = { onEngine, onAreas -> files(context, onEngine, onAreas) },
+            currentRefs = { (BbsService.current?.state ?: state(context)).files.refs() },
+            release = ::release,
+        )
 
     /** The look, 1990s or Green screen, on or off; kept for next time. */
     fun setGreen(context: Context, green: Boolean): Unit = synchronized(lock) {
@@ -809,20 +665,8 @@ object AndroidBbs {
     fun folder(context: Context): android.net.Uri? =
         usableFolder(context, synchronized(lock) { (BbsService.current?.state ?: state(context)).folder })
 
-    /** [saved] as a folder Goldenage may use now, or null; takes no lock (the engine's own thread calls it, see [uploadFolder]). */
-    private fun usableFolder(context: Context, saved: String?): android.net.Uri? {
-        if (saved == null) return null
-        val uri = saved.toUri()
-        if (OwnedBbsStorage.isOwned(uri)) return uri.takeIf { OwnedBbsStorage.directory(context, it) != null }
-        val allowed = context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
-        if (!allowed) return null
-        val there = runCatching {
-            val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
-            context.contentResolver.query(doc, arrayOf(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
-                ?.use { c -> c.moveToFirst() && c.getString(0) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR } == true
-        }.getOrDefault(false)
-        return uri.takeIf { there }
-    }
+    private fun usableFolder(context: Context, saved: String?): android.net.Uri? =
+        AndroidBbsStorage.usableFolder(context, saved)
 
     /** Keeps a proven writable folder. Android grants may also belong to Library; never revoke them here. */
     fun setFolder(context: Context, uri: android.net.Uri): Boolean {
@@ -879,82 +723,20 @@ object AndroidBbs {
         check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { "Picked upload preparation must run off the main thread" }
         check(!Thread.holdsLock(lock)) { "Picked upload preparation must not hold AndroidBbs.lock" }
         if (!pickedUploadPreparing.compareAndSet(false, true)) return PickedUploadResult.Refused("preparation-busy")
-        try {
-            if (call !== expectedCall) return PickedUploadResult.Refused("call-changed")
-            val resolver = context.contentResolver
-            val name = try {
-                resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                }
-            } catch (_: Exception) { null } ?: uri.lastPathSegment ?: "file"
-            if (call !== expectedCall) return PickedUploadResult.Refused("call-changed")
-            val source = UriSource(resolver, uri)
-            val size = source.freshSize()
-            if (call !== expectedCall) return PickedUploadResult.Refused("call-changed")
-            when (val checked = expectedCall.checkPickedUpload(area, name, size)) {
-                BbsDialer.PickedUploadCheck.Direct -> {
-                    // Preserve the existing unrestricted direct hash and streaming source path.
-                    val sha = hash(source) ?: return PickedUploadResult.Refused("unreadable")
-                    if (call !== expectedCall) return PickedUploadResult.Refused("call-changed")
-                    expectedCall.upload(area, name, source, sha)
-                    return PickedUploadResult.Submitted
-                }
-                is BbsDialer.PickedUploadCheck.Refused -> return PickedUploadResult.Refused(checked.reason)
-                is BbsDialer.PickedUploadCheck.Selected -> {
-                    val ticket = checked.ticket
-                    val prepared = PickedUpload.hash(source, size, source::freshSize, {
-                        call === expectedCall && expectedCall.checkPickedUploadCurrent(ticket)
-                    }, checked.maxFileBytes)
-                    when (prepared) {
-                        is PickedUpload.Result.Refused -> return PickedUploadResult.Refused(prepared.reason)
-                        is PickedUpload.Result.Hashed -> {
-                            if (call !== expectedCall || !expectedCall.checkPickedUploadCurrent(ticket))
-                                return PickedUploadResult.Refused("call-changed")
-                            val finalSize = source.freshSize()
-                            if (finalSize < 0) return PickedUploadResult.Refused("unreadable")
-                            if (finalSize != size) return PickedUploadResult.Refused("source-changed")
-                            if (call !== expectedCall) return PickedUploadResult.Refused("call-changed")
-                            return if (expectedCall.submitPickedUpload(ticket, PickedUpload.bounded(source, size, checked.maxFileBytes), prepared.sha256))
-                                PickedUploadResult.Submitted else PickedUploadResult.Refused("call-changed")
-                        }
-                    }
-                }
-            }
-        } finally { pickedUploadPreparing.set(false) }
+        return try {
+            AndroidBbsStorage.uploadPicked(context, expectedCall, area, uri) { call === expectedCall }
+        } finally {
+            pickedUploadPreparing.set(false)
+        }
     }
 
     /** Where a call's downloads are saved: the Goldenage BBS folder, or none until it is chosen. */
-    fun downloads(context: Context): com.goldenageretro.bbs.FileInbox? =
-        folder(context)?.let { tree ->
-            val owned = OwnedBbsStorage.directory(context, tree)
-            // Leftover partial files are aged on the steady clock (INV-322).
-            if (OwnedBbsStorage.isOwned(tree)) owned?.let {
-                com.goldenageretro.bbs.FileInbox(com.goldenageretro.bbs.DirectoryFolder(it), clock = steady)
-            } else com.goldenageretro.bbs.FileInbox(DocumentFolder(context.contentResolver, tree), clock = steady)
-        }
+    fun downloads(context: Context): FileInbox? =
+        AndroidBbsStorage.downloads(context, folder(context), steady)
 
     /** Inert legacy fallback: never grants relay authority or resolves a folder during selected construction. */
-    private fun directDownloads(context: Context, root: String?): com.goldenageretro.bbs.FileInbox? {
-        if (root == null) return null
-        val app = context.applicationContext
-        val folder = object : com.goldenageretro.bbs.InboxFolder {
-            private val fixed: com.goldenageretro.bbs.InboxFolder? by lazy(LazyThreadSafetyMode.NONE) {
-                usableFolder(app, root)?.let { uri ->
-                    if (OwnedBbsStorage.isOwned(uri)) OwnedBbsStorage.directory(app, uri)?.let {
-                        com.goldenageretro.bbs.DirectoryFolder(it)
-                    } else DocumentFolder(app.contentResolver, uri)
-                }
-            }
-            // Legacy begin refuses at createPartial if unavailable; none of these values advertises relay READY.
-            override fun names(): Set<String> = fixed?.names().orEmpty()
-            override fun partials(): List<com.goldenageretro.bbs.InboxFolder.Partial> = fixed?.partials().orEmpty()
-            override fun freeBytes(): Long = fixed?.freeBytes() ?: -1L
-            override fun createPartial(name: String): com.goldenageretro.bbs.InboxFolder.Partial? = fixed?.createPartial(name)
-            override fun publish(partial: com.goldenageretro.bbs.InboxFolder.Partial, name: String): com.goldenageretro.bbs.Received? =
-                fixed?.publish(partial, name)
-        }
-        return com.goldenageretro.bbs.FileInbox(folder, clock = steady)
-    }
+    private fun directDownloads(context: Context, root: String?): FileInbox? =
+        AndroidBbsStorage.directDownloads(context, root, steady)
 
     fun updateCallDownloadFolder(context: Context) {
         val current = call ?: return
@@ -964,27 +746,11 @@ object AndroidBbs {
     }
 
     /** The folder's name as the person knows it. */
-    fun folderName(context: Context, uri: android.net.Uri): String = runCatching {
-        if (OwnedBbsStorage.isOwned(uri)) return@runCatching OwnedBbsStorage.directory(context, uri)?.name
-        val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, android.provider.DocumentsContract.getTreeDocumentId(uri))
-        context.contentResolver.query(doc, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+    fun folderName(context: Context, uri: android.net.Uri): String = AndroidBbsStorage.folderName(context, uri)
 
     /** Existing InboxFolder adapter, inside dedicated BBS storage; no symlink or arbitrary directory admission. */
-    private fun ownedUploadFolder(context: Context, root: android.net.Uri, area: String): com.goldenageretro.bbs.InboxFolder? {
-        val selected = OwnedBbsStorage.directory(context, root) ?: return null
-        val name = com.goldenageretro.bbs.SafeName.of(area) ?: return null
-        var current = selected
-        for (part in listOf(UPLOADS_FOLDER, name)) {
-            val child = java.io.File(current, part)
-            if (child.absoluteFile != child.canonicalFile || child.canonicalFile.parentFile != current.canonicalFile) return null
-            if (!child.isDirectory && !child.mkdir()) return null
-            if (!child.canRead() || !child.canWrite()) return null
-            current = child
-        }
-        return com.goldenageretro.bbs.DirectoryFolder(current)
-    }
+    private fun ownedUploadFolder(context: Context, root: android.net.Uri, area: String): InboxFolder? =
+        AndroidBbsStorage.ownedUploadFolder(context, root, area, UPLOADS_FOLDER)
 
     /** Whether this run has looked at Keep my BBS on yet: it turns the BBS on once a run, never again (INV-45 as amended). */
     @Volatile private var keptOnTried = false
@@ -992,23 +758,11 @@ object AndroidBbs {
     private fun keepOnFile(context: Context) = KeptAtomicFile(storageFolder(context, "bbs-keep-on"))
 
     /** Keep my BBS on (baseline 653; INV-45 as amended): off by default and when unreadable; kept for next time. */
-    fun keptOn(context: Context): Boolean = try {
-        String(keepOnFile(context).readFully(), Charsets.UTF_8).trim() == "on"
-    } catch (_: java.io.IOException) { false }
+    fun keptOn(context: Context): Boolean = AndroidBbsStorage.readKeptOn(keepOnFile(context))
 
     /** Saves Keep my BBS on before it returns; false when it could not be written, and then nothing changed. */
     fun setKeptOn(context: Context, on: Boolean): Boolean = synchronized(lock) {
-        val file = keepOnFile(context)
-        file.baseFile.parentFile?.mkdirs()
-        val stream = try { file.startWrite() } catch (_: java.io.IOException) { return@synchronized false }
-        try {
-            stream.write((if (on) "on" else "off").toByteArray(Charsets.UTF_8))
-            file.finishWrite(stream)
-            true
-        } catch (_: java.io.IOException) {
-            file.failWrite(stream)
-            false
-        }
+        AndroidBbsStorage.writeKeptOn(keepOnFile(context), on)
     }
 
     /**
@@ -1226,36 +980,11 @@ object AndroidBbs {
      * Flushes a folder's entries to the disk, so a rename in it survives a power cut. A failing flush is reported to the
      * write that needed it, never replaced by a failure to close (p2pKit #256; BBS-SERVICE.md §5).
      */
-    fun syncFolder(dir: File) {
-        try {
-            val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
-            try {
-                Os.fsync(fd)
-            } finally {
-                try { Os.close(fd) } catch (_: android.system.ErrnoException) { /* the fsync's own outcome stands */ }
-            }
-        } catch (e: android.system.ErrnoException) {
-            throw java.io.IOException("BBS folder flush failed", e)
-        }
-    }
+    fun syncFolder(dir: File) = AndroidBbsStorage.syncFolder(dir)
 
     /** The STUN servers that tell this device its public address (BBS-DEPENDENCY-REVIEW: Google, Cloudflare). */
-    val STUN: List<Pair<String, Int>> = listOf("stun.l.google.com" to 19302, "stun.cloudflare.com" to 3478)
+    val STUN: List<Pair<String, Int>> get() = AndroidBbsStorage.STUN
 
-    /**
-     * A meeting socket's candidates: this device's own addresses (same Wi-Fi) and, from the first STUN server that
-     * answers, the public one (other networks). Uses the peer core's tested helpers; each server is given 1.5 seconds.
-     */
-    fun candidates(socket: DatagramSocket, localAllowed: Boolean = true): List<InetSocketAddress> {
-        val host = if (!localAllowed) emptyList() else
-            try { DirectConnection.hostCandidates(socket) } catch (_: java.net.SocketException) { emptyList() }
-        val public = STUN.asSequence().mapNotNull { (name, port) ->
-            // A name that does not resolve gives an unresolved address, which Android refuses to send to.
-            try { DirectConnection.reflexiveCandidate(socket, InetSocketAddress(name, port), STUN_WAIT_MS, elapsed) }
-            catch (_: java.io.IOException) { null } catch (_: IllegalArgumentException) { null }
-        }.firstOrNull()
-        return host + listOfNotNull(public)
-    }
-
-    private const val STUN_WAIT_MS = 1_500
+    fun candidates(socket: DatagramSocket, localAllowed: Boolean = true): List<InetSocketAddress> =
+        AndroidBbsStorage.candidates(socket, localAllowed, elapsed)
 }

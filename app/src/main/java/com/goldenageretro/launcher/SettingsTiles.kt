@@ -109,6 +109,7 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     returnTile: String? = null,
     onOpened: (String) -> Unit = {},
     group: String? = null,
+    groupNonce: Int = 0,
     onGroup: (String) -> Unit = {},
     onSection: (String) -> Unit) {
     val context = LocalContext.current
@@ -244,9 +245,11 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         mutableStateOf(if (highlight == null && !artworkFirst && returned == null && group != null) group else start.key.category882().name)
     }
     var appliedGroup by remember(highlight, artworkFirst, returnTile) { mutableStateOf(group) }
-    LaunchedEffect(group) {
-        if (group != appliedGroup) {
+    var appliedNonce by remember(highlight, artworkFirst, returnTile) { mutableIntStateOf(groupNonce) }
+    LaunchedEffect(group, groupNonce) {
+        if (group != appliedGroup || groupNonce != appliedNonce) {
             appliedGroup = group
+            appliedNonce = groupNonce
             if (group != null && category.value != group && categories.any { it.name == group }) {
                 category.value = group
             }

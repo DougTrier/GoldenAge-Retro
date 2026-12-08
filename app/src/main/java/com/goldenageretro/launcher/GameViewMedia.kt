@@ -130,10 +130,8 @@ import com.goldenageretro.launcher.transfer.LauncherAudioFocus
 internal fun BigPicture(theme: Theme, art: GameArt, uri: android.net.Uri, modifier: Modifier = Modifier,
     revision: Int = 0,
     turns: Boolean = false) {
-    val context = LocalContext.current
     val turning = turns && MotionSound.moving(
-        MotionSound.rememberOn(
-            MotionSound.Choice.COVER_SPIN), remember(context) { reduceMotion(context) })
+        MotionSound.rememberOn(MotionSound.Choice.COVER_SPIN), LocalReducedMotion.current)
     val angle = if (turning) rememberInfiniteTransition(label = "disc-turn").animateFloat(0f, 360f,
         infiniteRepeatable(tween(MotionSound.TURN_MS, easing = LinearEasing)),
         label = "disc-turn-angle").value else 0f

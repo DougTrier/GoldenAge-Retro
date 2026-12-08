@@ -452,10 +452,6 @@ class RelayPool(
             publishAfter = maxOf(publishAfter, elapsed() + wait)
         }
 
-        private fun validPublicationReport(message: List<*>): Boolean {
-            val id = message.getOrNull(1) as? String ?: return false
-            return message.size == 4 && id.length == 64 && id.all { it in '0'..'9' || it in 'a'..'f' }
-        }
         @Volatile private var socket: WebSocket? = null
         @Volatile private var generation = 0L
 
@@ -948,32 +944,25 @@ class RelayPool(
         }
 
         private fun handle(text: String, ws: WebSocket, generation: Long) {
-            val message = try { Json.parse(text) } catch (_: JsonException) { return } as? List<*> ?: return
-            when (message.firstOrNull()) {
-                "EVENT" -> if (message.size == 3) (message[1] as? String)?.let { deliver(this, ws, generation, it, message[2]) }
-                "CLOSED" -> {
+            when (val frame = parseRelayTextFrame(text) ?: return) {
+                is RelayTextFrame.Event -> deliver(this, ws, generation, frame.subscription, frame.raw)
+                is RelayTextFrame.Closed -> {
                     subscriptionClosures.incrementAndGet()
-                    val reason = (message.getOrNull(2) as? String)?.take(120).orEmpty()
-                    lastProblem = "subscription closed: $reason"
-                    val registration = (message.getOrNull(1) as? String)?.let { subscriptions[it] }
-                    // A healthy WebSocket can outlive its subscription. Recover a temporary server error
-                    // through the existing bounded reconnect/backoff path, which replays active REQs.
-                    if (reason.startsWith("error:") && registration != null &&
-                        (registration.relay == null || matches(registration.relay)) && current(ws, generation))
-                        throw IOException("relay ended an active subscription")
+                    lastProblem = "subscription closed: ${frame.reason}"
+                    val registration = frame.subscription?.let { subscriptions[it] }
+                    if (frame.reason.startsWith("error:") && registration != null &&
+                        (registration.relay == null || matches(registration.relay)) && current(ws, generation)
+                    ) throw IOException("relay ended an active subscription")
                 }
-                "NOTICE" -> lastProblem = "notice: ${(message.getOrNull(1) as? String)?.take(120)}"
-                "OK" -> if (message.getOrNull(2) == false) {
+                is RelayTextFrame.Notice -> lastProblem = "notice: ${frame.text}"
+                is RelayTextFrame.Ok -> if (!frame.accepted) {
                     refusalReports.incrementAndGet()
-                    val reason = (message.getOrNull(3) as? String)?.take(120).orEmpty()
-                    if (reason.startsWith("rate-limited:")) {
-                        if (validPublicationReport(message) && current(ws, generation)) publicationRateLimited()
+                    if (frame.reason.startsWith("rate-limited:")) {
+                        if (frame.validReport && current(ws, generation)) publicationRateLimited()
                         rateLimitReports.incrementAndGet()
                     }
-                    lastProblem = "refused: $reason"
-                } else if (message.getOrNull(2) == true && validPublicationReport(message) &&
-                    current(ws, generation) && elapsed() >= publishAfter) {
-                    // A late OK cannot end a cooldown early; successful publication afterwards resets its escalation.
+                    lastProblem = "refused: ${frame.reason}"
+                } else if (frame.validReport && current(ws, generation) && elapsed() >= publishAfter) {
                     publicationLimitFailures = 0
                 }
             }
@@ -987,32 +976,10 @@ class RelayPool(
         /** The longest a retry wait sleeps before reading its clock again. */
         private const val WAIT_SLICE_MS = 1_000L
 
-        /**
-         * Equal jitter: the delay d doubles from [base] per failure up to [max], and the wait is d/2 plus a random share
-         * ([r] in 0..1) of d/2 — spread out, so many devices never retry in lockstep, and never faster than d/2.
-         */
-        fun backoffMs(failures: Int, base: Long, max: Long, r: Double): Long {
-            val d = minOf(max, base * (1L shl (failures - 1).coerceIn(0, 30)))
-            return d / 2 + (r * (d / 2)).toLong()
-        }
+        fun backoffMs(failures: Int, base: Long, max: Long, r: Double): Long =
+            relayBackoffMs(failures, base, max, r)
 
-        /**
-         * Whether [event] matches a NIP-01 [filter]; the relay's word is not taken for it. A filter key this client
-         * does not understand matches nothing, so an unchecked condition never lets an event through.
-         */
-        fun matches(filter: Map<String, Any?>, event: NostrEvent): Boolean = filter.all { (key, value) ->
-            val list = value as? List<*>
-            when {
-                key == "limit" -> true
-                key == "kinds" -> list != null && list.any { (it as? Number)?.toLong() == event.kind.toLong() }
-                key == "authors" -> list != null && event.pubkey in list
-                key == "ids" -> list != null && event.id in list
-                key == "since" -> (value as? Number)?.let { event.createdAt >= it.toLong() } ?: false
-                key == "until" -> (value as? Number)?.let { event.createdAt <= it.toLong() } ?: false
-                key.length == 2 && key[0] == '#' -> list != null &&
-                    event.tags.any { it.size >= 2 && it[0] == key.substring(1) && it[1] in list }
-                else -> false
-            }
-        }
+        fun matches(filter: Map<String, Any?>, event: NostrEvent): Boolean =
+            relayMatchesFilter(filter, event)
     }
 }

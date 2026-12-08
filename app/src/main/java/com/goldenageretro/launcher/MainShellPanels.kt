@@ -220,7 +220,8 @@ internal fun ShellSettingsHost(
             theme, deps.openHomeSettings, deps.review, artworkFirst = router.artFirst, highlight = router.highlight,
             accountLookup = router.highlight == null, returnTile = router.settingsTile,
             onOpened = { router.settingsTile = it }, group = router.settingsGroup,
-            onGroup = { router.settingsGroup = it }, onSection = { router.section = it },
+            groupNonce = router.settingsGroupNonce,
+            onGroup = router::selectSettingsGroup, onSection = { router.section = it },
         )
         "scraper" -> ScraperPage(theme, standalone = true)
         "cover-style" -> CoverStylePage(theme)

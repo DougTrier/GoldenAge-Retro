@@ -83,6 +83,13 @@ internal object CustomRoutes {
         return value.length() <= MAX_ENTRIES && (0 until value.length()).all { entryOf(value.opt(it)) != null }
     }
 
+    /** All custom routes across every system from a single parse of the saved inventory. */
+    fun allRoutes(context: Context): List<EmulatorRoute> = entries(context).flatMap { entry ->
+        entry.core?.let { core ->
+            EmulatorRoutes.retroArchPackages.map { EmulatorRoutes.customCore(it, entry.system, core) }
+        } ?: listOfNotNull(entry.route)
+    }
+
     /** The routes [system]'s additions give: each app, and each core in every RetroArch build Goldenage knows. */
     fun forSystem(context: Context, system: String): List<EmulatorRoute> = entries(context).filter { it.system == system }
         .flatMap { entry ->

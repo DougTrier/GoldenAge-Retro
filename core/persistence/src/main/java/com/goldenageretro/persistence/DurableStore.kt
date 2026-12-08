@@ -812,15 +812,7 @@ internal class DurableStore private constructor(private val context: Context, pr
             database().useWriterConnection { writer ->
                 qualify(writer)
                 writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
-                    UndoJournal.prune(this, UndoJournal.now(this))
-                    UndoJournal.settingsRecords(this).map { record ->
-                        val fields = UndoJournal.fields(this, record.id)
-                        check(fields.all { it.afterRevision == record.revision })
-                        val conflicts = mutableSetOf<SettingKey>()
-                        for (inverse in fields) if (field(this, inverse.key).revision != inverse.afterRevision) conflicts += inverse.key
-                        UndoEntry(record.id, record.revision, record.time, record.protected,
-                            fields.map { it.key }.toSet(), conflicts)
-                    }
+                    DurableStoreSql.readUndoHistory(this)
                 }
             }
         }
@@ -983,59 +975,22 @@ internal class DurableStore private constructor(private val context: Context, pr
                 if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
                 val database = database()
                 val outcome = database.useWriterConnection { writer ->
-                    check(!writer.inTransaction())
-                    writer.execSQL("PRAGMA foreign_keys = ON")
-                    writer.execSQL("PRAGMA busy_timeout = 250")
-                    writer.execSQL("PRAGMA wal_autocheckpoint = 1000")
-                    writer.execSQL("PRAGMA synchronous = NORMAL")
-                    try {
-                        val result = writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
-                            initialize(this)
-                            block(this, metadata(this))
-                        }
-                        writer.execSQL("PRAGMA synchronous = FULL")
-                        writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { it.step() }
-                        result
-                    } catch (t: Throwable) {
-                        try { writer.execSQL("PRAGMA synchronous = FULL") } catch (_: Throwable) {}
-                        throw t
-                    }
+                    DurableStoreSql.runBulkScan(writer, block)
                 }
                 database.invalidationTracker.refreshAsync()
                 outcome
             }
         }
 
-    private suspend fun qualify(writer: Transactor): WriterPolicy {
-        check(!writer.inTransaction())
-        writer.execSQL("PRAGMA synchronous = FULL")
-        writer.execSQL("PRAGMA foreign_keys = ON")
-        writer.execSQL("PRAGMA busy_timeout = 250")
-        writer.execSQL("PRAGMA wal_autocheckpoint = 1000")
-        val synchronous = writer.usePrepared("PRAGMA synchronous") { check(it.step()); it.getLong(0) }
-        val foreignKeys = writer.usePrepared("PRAGMA foreign_keys") { check(it.step()); it.getLong(0) }
-        val journal = writer.usePrepared("PRAGMA journal_mode") { check(it.step()); it.getText(0) }
-        val version = writer.usePrepared("SELECT sqlite_version()") { check(it.step()); it.getText(0) }
-        check(synchronous == 2L && foreignKeys == 1L && journal == "wal")
-        return WriterPolicy(synchronous, foreignKeys, journal, version)
-    }
+    private suspend fun qualify(writer: Transactor): WriterPolicy = DurableStoreSql.qualifyWriter(writer)
 
-    private suspend fun initialize(connection: PooledConnection) {
-        execute(connection, "INSERT OR IGNORE INTO store_meta(id, generation, revision, epoch, retiredThrough, receiptCount, receiptBytes) VALUES (1, ?, 0, 1, 0, 0, 0)") {
-            bindText(1, UUID.randomUUID().toString())
-        }
-    }
+    private suspend fun initialize(connection: PooledConnection) = DurableStoreSql.initializeMeta(connection)
 
-    internal suspend fun metadata(connection: PooledConnection): StoreMeta =
-        connection.usePrepared("SELECT generation, revision, epoch, retiredThrough, receiptCount, receiptBytes FROM store_meta WHERE id = 1") {
-            check(it.step())
-            StoreMeta(1, it.getText(0), it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), it.getLong(5))
-        }
+    internal suspend fun metadata(connection: PooledConnection): StoreMeta = DurableStoreSql.readMeta(connection)
 
     private suspend fun field(connection: PooledConnection, key: SettingKey): FieldState =
         FieldTransactions.read(connection, key)
 
-    private suspend fun execute(connection: PooledConnection, sql: String, bind: SQLiteStatement.() -> Unit) {
-        connection.usePrepared(sql) { it.bind(); it.step() }
-    }
+    private suspend fun execute(connection: PooledConnection, sql: String, bind: SQLiteStatement.() -> Unit) =
+        DurableStoreSql.execute(connection, sql, bind)
 }

@@ -92,8 +92,7 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     val shape = if (theme.elementValue(ThemeElement.GAME_CARD, ElementProperty.ROUND) != null) elementShape(theme, style.round)
         else RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
     val restEdge = theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
-    val context = LocalContext.current
-    val still = LocalReducedMotion.current || remember(context) { reduceMotion(context) }
+    val still = LocalReducedMotion.current
     val targetScale = when {
         view == LibraryView.CAROUSEL && !focused -> CAROUSEL_REST
         view != LibraryView.CAROUSEL && focused && !still -> MotionTokens.COVER_GRID_FOCUS_SCALE

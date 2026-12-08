@@ -69,6 +69,7 @@ internal class ShellRouterState(
     // Back returns to the screen it came from (INV-639): the Settings tile last opened and the group last chosen.
     var settingsTile by mutableStateOf(initialSettingsTile)
     var settingsGroup by mutableStateOf(initialSettingsGroup)
+    var settingsGroupNonce by mutableIntStateOf(0)
 
     // Look up details (baseline 118) opens Settings with Artwork first; kept within Settings, forgotten once left.
     var artFirst by mutableStateOf(false)
@@ -91,7 +92,33 @@ internal class ShellRouterState(
 
     val page: Page get() = Page.entries.firstOrNull { it.name == pageName } ?: Page.LIBRARY
 
-    val liveSettingsCategory: String get() = settingsGroup ?: SettingsCategory882.LIBRARY.name
+    val liveSettingsCategory: String
+        get() = when {
+            highlight != null -> SettingsTileKey.entries.firstOrNull { it.key == highlight }?.category882()?.name
+            artFirst -> SettingsTileKey.SCRAPER.category882().name
+            settingsTile != null -> SettingsTileKey.entries.firstOrNull { it.key == settingsTile }?.category882()?.name
+            settingsGroup != null -> settingsGroup
+            else -> null
+        } ?: SettingsCategory882.LIBRARY.name
+
+    /** Applies a category chosen inside SettingsTiles, clearing stale return/art overrides. */
+    fun selectSettingsGroup(cat: String) {
+        settingsGroup = cat
+        settingsTile = null
+        artFirst = false
+    }
+
+    /** Applies an explicit category tap from the Thor Lower Deck, forcing SettingsTiles to sync. */
+    fun selectSettingsCategoryFromDeck(cat: String): String {
+        settingsGroup = cat
+        settingsGroupNonce++
+        settingsTile = null
+        artFirst = false
+        highlight = null
+        val nextSection = if (cat == SettingsCategory882.SHARE.name) "share" else ""
+        openSettingsSection(nextSection)
+        return nextSection
+    }
 
     fun overlayFlags(): List<Boolean> = listOf(
         quickOpen, randomOpen, androidOpen, collectionsOpen, discoverOpen, shortcutsOpen,

@@ -252,4 +252,27 @@ class EmulatorsHubViewModelTest {
         assertEquals(true, done)
         assertNull(vm.state.value.systems.single().activeRouteId)
     }
+
+    @Test fun closeFallbackCancelsInFlightScanJobCleanly() = runBlocking {
+        val gate = CompletableDeferred<EmulatorsHubSnapshot>()
+        var cancelled = false
+        val repo = object : EmulatorsHubRepository {
+            override suspend fun scan(): EmulatorsHubSnapshot {
+                try {
+                    return gate.await()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean = true
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
+        vm.refresh()
+        assertTrue(vm.state.value.loading)
+
+        vm.closeFallback()
+        assertTrue("closeFallback must cancel in-flight refresh job", cancelled)
+    }
 }

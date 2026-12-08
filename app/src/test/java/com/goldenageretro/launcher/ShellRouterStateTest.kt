@@ -137,5 +137,57 @@ class ShellRouterStateTest {
         assertTrue(router.artFirst)
         assertEquals("", router.section)
         assertNull("stale settingsGroup must not override Artwork category", router.settingsGroup)
+        assertEquals(SettingsCategory882.ONLINE.name, router.liveSettingsCategory)
+    }
+
+    @Test fun liveSettingsCategoryMatchesSettingsTilesPriorityAcrossAllOverrides() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name)
+        assertEquals(SettingsCategory882.LIBRARY.name, router.liveSettingsCategory)
+
+        router.settingsGroup = SettingsCategory882.TOOLS.name
+        assertEquals(SettingsCategory882.TOOLS.name, router.liveSettingsCategory)
+
+        router.settingsTile = SettingsTileKey.VOICE.key
+        assertEquals(SettingsCategory882.DEVICE.name, router.liveSettingsCategory)
+
+        router.artFirst = true
+        assertEquals(SettingsCategory882.ONLINE.name, router.liveSettingsCategory)
+
+        router.highlight = SettingsTileKey.STORAGE.key
+        assertEquals(SettingsCategory882.MAINTENANCE.name, router.liveSettingsCategory)
+    }
+
+    @Test fun selectSettingsCategoryFromDeckIncrementsNonceAndClearsOverrides() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name)
+        router.artFirst = true
+        router.highlight = SettingsTileKey.SCRAPER.key
+        router.settingsTile = SettingsTileKey.VOICE.key
+        router.settingsGroup = SettingsCategory882.DEVICE.name
+
+        val before = router.settingsGroupNonce
+        val section1 = router.selectSettingsCategoryFromDeck(SettingsCategory882.DEVICE.name)
+        assertEquals("", section1)
+        assertEquals(before + 1, router.settingsGroupNonce)
+        assertFalse(router.artFirst)
+        assertNull(router.highlight)
+        assertNull(router.settingsTile)
+        assertEquals(SettingsCategory882.DEVICE.name, router.liveSettingsCategory)
+
+        val sectionShare = router.selectSettingsCategoryFromDeck(SettingsCategory882.SHARE.name)
+        assertEquals("share", sectionShare)
+        assertEquals(before + 2, router.settingsGroupNonce)
+        assertEquals("share", router.section)
+    }
+
+    @Test fun selectSettingsGroupClearsReturnTileAndArtFirst() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name)
+        router.artFirst = true
+        router.settingsTile = SettingsTileKey.VOICE.key
+
+        router.selectSettingsGroup(SettingsCategory882.LOOK.name)
+        assertEquals(SettingsCategory882.LOOK.name, router.settingsGroup)
+        assertFalse(router.artFirst)
+        assertNull(router.settingsTile)
+        assertEquals(SettingsCategory882.LOOK.name, router.liveSettingsCategory)
     }
 }
