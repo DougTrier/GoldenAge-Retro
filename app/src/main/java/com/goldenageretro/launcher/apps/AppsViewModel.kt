@@ -26,8 +26,12 @@ internal enum class AppCategory(@param:StringRes val labelRes: Int) {
 }
 
 /** Classifies an installed Android app into an [AppCategory] for quick filtering. */
-internal fun classifyAppCategory(app: AppEntry): AppCategory {
-    val key = "${app.component.packageName} ${app.label}".lowercase()
+internal fun classifyAppCategory(app: AppEntry): AppCategory =
+    classifyAppCategory(app.component.packageName, app.label)
+
+/** Pure package/label classifier backing [classifyAppCategory] for deterministic JVM testing. */
+internal fun classifyAppCategory(packageName: String, label: String): AppCategory {
+    val key = "$packageName $label".lowercase()
     return when {
         listOf(
             "retroarch", "dolphin", "ppsspp", "duckstation", "nethersx", "aethersx", "azahar", "citra",

@@ -65,6 +65,7 @@ Run the checks:
 ```
 ./gradlew test lintDebug assembleDebug
 python -B -X utf8 scripts/verify_source.py --include-untracked
+python -B -X utf8 scripts/check_style.py --production-guards
 python -B -X utf8 scripts/check_secrets.py
 python -B -X utf8 scripts/check_build_docs.py
 python -B -X utf8 scripts/check_personal_info.py --tree --drive-paths

@@ -54,6 +54,7 @@ jobs:
       - name: Source checks
         run: |
           python3 -B -X utf8 scripts/verify_source.py --include-untracked
+          python3 -B -X utf8 scripts/check_style.py --production-guards
           python3 -B -X utf8 scripts/check_secrets.py
           python3 -B -X utf8 scripts/check_build_docs.py
           python3 -B -X utf8 scripts/check_personal_info.py --tree --drive-paths
@@ -66,6 +67,26 @@ jobs:
 
       - name: Build, unit tests and lint
         run: ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug
+
+      - name: Publish host test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from collections import defaultdict
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          totals = defaultdict(lambda: [0, 0, 0])
+          for report in sorted(Path('.').rglob('TEST-*.xml')):
+              root = ET.parse(report).getroot()
+              mod = report.parts[0] if len(report.parts) > 1 else 'root'
+              if mod in ('core', 'bbs') and len(report.parts) > 2 and report.parts[1] != 'build':
+                  mod = f"{mod}/{report.parts[1]}"
+              totals[mod][0] += int(root.get('tests', 0))
+              totals[mod][1] += int(root.get('failures', 0)) + int(root.get('errors', 0))
+              totals[mod][2] += int(root.get('skipped', 0))
+          for mod, (tests, bad, skipped) in sorted(totals.items()):
+              print(f"{mod:20s} tests={tests:5d} failed={bad:3d} skipped={skipped:3d}")
+          PY
 
       - name: Explain failed host tests
         if: failure()

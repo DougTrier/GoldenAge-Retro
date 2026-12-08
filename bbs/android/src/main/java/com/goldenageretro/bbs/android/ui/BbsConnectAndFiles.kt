@@ -579,71 +579,42 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     // Dialing…).
     val shown = current?.let { c -> pacedCall.shown(c.status) }
     if (current != null && shown == BbsDialer.Status.CONNECTED) {
-        // Connected: one line for the BBS, then the input and its choices in one row, then the conversation. Whatever
-        // an
-        // on-screen keyboard leaves, the choices are at its top; the keyboard only ever covers conversation (INV-292).
-        // The BBS's line alone, then Chat and Boards wrapping: on one row a long name squeezed the choices to nothing
-        // and
-        // pushed every control below off a portrait screen (found by BbsPageTest on the API 37 phone profile).
-        val connectedLine = "${current.bbsName.ifEmpty { current.number }} · " +
-            stringResource(R.string.bbs_call_connected)
-        Term(connectedLine, theme, bold = true)
-        if (!current.network) Term(stringResource(R.string.bbs_call_network_lost), theme, bold = true)
-        if (screen.shown == CallTab.FILES) {
-            CallerFiles(theme, checkNotNull(presentation).owner, current,
-                onBack = { screen.show(CallTab.CHAT) }); return
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2),
-            verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-            TermButton(stringResource(R.string.bbs_chat), theme) { screen.show(CallTab.CHAT) }
-            TermButton(stringResource(R.string.bbs_boards), theme) { screen.show(CallTab.BOARDS) }
-            TermButton(stringResource(R.string.bbs_files_caller), theme) { screen.show(CallTab.FILES) }
-        }
-        if (screen.shown == CallTab.BOARDS) { CallerBoards(theme, current, onHangUp = { hangUp() }); return }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
-            fun send() { screen.takeLine()?.let { AndroidBbs.call?.chat(it) } }
-            Field(screen.chatLine, stringResource(R.string.bbs_field_chat), theme, Modifier.weight(1f),
-                onAction = ::send) {
-                screen.editLine(it)
-            }
-            TermButton(stringResource(R.string.bbs_send), theme) { send() }
-            TermButton(stringResource(R.string.bbs_hang_up), theme) { hangUp() }
-        }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-            current.chat.asReversed().forEach { Term("${it.from}: ${it.text}", theme) }
-            if (current.welcome.isNotEmpty()) Term(current.welcome, theme, bold = true)
-        }
+        ConnectedCallSection(theme, gap, presentation, current, screen, onHangUp = { hangUp() })
         return
     }
     Term(stringResource(R.string.bbs_connect), theme, size = MetricRole.HEAD, bold = true)
-    if (current != null && shown != null) Column(Modifier.weight(1f).fillMaxWidth()
-        // A touch skips the call sounds straight to the real state (INV-213); buttons reach the activity's any-button.
-        .pointerInput(Unit) {
+    if (current != null && shown != null) Column(
+        Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                     if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) skip()
                 }
             }
-        }, verticalArrangement = Arrangement.spacedBy(gap / 2)) {
+        },
+        verticalArrangement = Arrangement.spacedBy(gap / 2),
+    ) {
         Boxed(theme, Modifier.fillMaxWidth()) {
-            Term(if (current.bbsName.isNotEmpty()) current.bbsName else current.number, theme,
-                size = MetricRole.TITLE, bold = true)
+            Term(
+                if (current.bbsName.isNotEmpty()) current.bbsName else current.number, theme,
+                size = MetricRole.TITLE, bold = true,
+            )
             Term(current.number, theme)
-            // Why the call ended, in place of its status, for every reason the engine reports: the network
-            // (QA-09.16), the
-            // friend's time up, a kick, or the BBS closing it (baseline 548; BBS-CONNECTION-CONTRACT.md §6).
             val ending = if (shown == current.status) current.ending else null
-            Term(stringResource(if (phase == ConnectPacing.Phase.DIALING) R.string.bbs_call_dialing
-                else ending?.let(::endingWords) ?: callStatus(shown)), theme, bold = true)
+            Term(
+                stringResource(
+                    if (phase == ConnectPacing.Phase.DIALING) R.string.bbs_call_dialing
+                    else ending?.let(::endingWords) ?: callStatus(shown),
+                ),
+                theme, bold = true,
+            )
             if (current.status == BbsDialer.Status.NOT_THE_SAME_BBS) {
                 Term(stringResource(R.string.bbs_call_changed_why), theme)
             }
-            if (!current.network && current.status in setOf(BbsDialer.Status.LOOKING,
-                    BbsDialer.Status.WAITING, BbsDialer.Status.CONNECTING))
-                Term(stringResource(R.string.bbs_call_network_lost), theme)
-            // A transfer the call's end cut short is reported, never dropped silently (QA-09.16).
+            if (!current.network && current.status in setOf(
+                    BbsDialer.Status.LOOKING, BbsDialer.Status.WAITING, BbsDialer.Status.CONNECTING,
+                )
+            ) Term(stringResource(R.string.bbs_call_network_lost), theme)
             if (current.notSaved > 0) Term(stringResource(R.string.bbs_not_saved_file), theme)
             if (current.notSent > 0) Term(stringResource(R.string.bbs_not_sent_file), theme)
             if (current.welcome.isNotEmpty()) Term(current.welcome, theme)
@@ -651,27 +622,100 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         if (shown == BbsDialer.Status.WAITING) WaitingVoice(theme, current)
         run {
             Spacer(Modifier.weight(1f))
-            val live = shown in setOf(BbsDialer.Status.LOOKING, BbsDialer.Status.WAITING,
-                BbsDialer.Status.CONNECTING)
-            TermButton(stringResource(if (live) R.string.bbs_hang_up else R.string.bbs_call_done), theme,
-                primary = true) { hangUp() }
+            val live = shown in setOf(
+                BbsDialer.Status.LOOKING, BbsDialer.Status.WAITING, BbsDialer.Status.CONNECTING,
+            )
+            TermButton(
+                stringResource(if (live) R.string.bbs_hang_up else R.string.bbs_call_done), theme,
+                primary = true,
+            ) { hangUp() }
         }
     }
     if (current != null) return
-    // Only the idle dial form leaves Connect; an active call keeps its own controls.
     BackHandler(onBack = onBack)
-    // The form and saved contacts share the available height. A fixed form can otherwise leave
-    // a short handheld's contact list too small to reveal even one complete action.
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(gap / 3)) {
-        Term(stringResource(R.string.bbs_dial_label), theme, bold = true)
-        // Dial never does nothing: a number that is not ten digits is answered with what a BBS number is (surface run,
-        // 2026-10-28; INV-638). The note goes once the person types again.
-        fun tryDial() { screen.dialTyped()?.let(::dial) }
-        Field(screen.number, stringResource(R.string.bbs_dial_label), theme, Modifier.fillMaxWidth(),
-            onAction = ::tryDial) {
-            screen.editNumber(it)
+    DialFormSection(
+        theme = theme, gap = gap, screen = screen, book = book, forgetNote = forgetNote,
+        onDial = ::dial, onBack = onBack,
+        onForget = { number ->
+            scope.launch {
+                val forgetting = withContext(Dispatchers.IO) { AndroidBbs.book(context).forget(number) }
+                forgetNote = when (forgetting) {
+                    PhoneBook.Forgetting.FORGOTTEN -> null
+                    PhoneBook.Forgetting.KEPT -> ForgetNote(R.string.bbs_forget_failed, number)
+                    PhoneBook.Forgetting.UNCONFIRMED -> ForgetNote(R.string.bbs_forget_unconfirmed, number)
+                }
+                tick++
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.ConnectedCallSection(
+    theme: Theme,
+    gap: androidx.compose.ui.unit.Dp,
+    presentation: CallerPresentation,
+    current: BbsDialer.View,
+    screen: CallScreenState,
+    onHangUp: () -> Unit,
+) {
+    val connectedLine = "${current.bbsName.ifEmpty { current.number }} · " +
+        stringResource(R.string.bbs_call_connected)
+    Term(connectedLine, theme, bold = true)
+    if (!current.network) Term(stringResource(R.string.bbs_call_network_lost), theme, bold = true)
+    if (screen.shown == CallTab.FILES) {
+        CallerFiles(theme, presentation.owner, current, onBack = { screen.show(CallTab.CHAT) })
+        return
+    }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(gap / 2),
+        verticalArrangement = Arrangement.spacedBy(gap / 3),
+    ) {
+        TermButton(stringResource(R.string.bbs_chat), theme) { screen.show(CallTab.CHAT) }
+        TermButton(stringResource(R.string.bbs_boards), theme) { screen.show(CallTab.BOARDS) }
+        TermButton(stringResource(R.string.bbs_files_caller), theme) { screen.show(CallTab.FILES) }
+    }
+    if (screen.shown == CallTab.BOARDS) { CallerBoards(theme, current, onHangUp = onHangUp); return }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+        fun send() { screen.takeLine()?.let { AndroidBbs.call?.chat(it) } }
+        Field(screen.chatLine, stringResource(R.string.bbs_field_chat), theme, Modifier.weight(1f), onAction = ::send) {
+            screen.editLine(it)
         }
+        TermButton(stringResource(R.string.bbs_send), theme) { send() }
+        TermButton(stringResource(R.string.bbs_hang_up), theme, onClick = onHangUp)
+    }
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(gap / 3),
+    ) {
+        current.chat.asReversed().forEach { Term("${it.from}: ${it.text}", theme) }
+        if (current.welcome.isNotEmpty()) Term(current.welcome, theme, bold = true)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.DialFormSection(
+    theme: Theme,
+    gap: androidx.compose.ui.unit.Dp,
+    screen: CallScreenState,
+    book: List<PhoneBook.Entry>,
+    forgetNote: ForgetNote?,
+    onDial: (String) -> Unit,
+    onBack: () -> Unit,
+    onForget: (String) -> Unit,
+) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(gap / 3),
+    ) {
+        Term(stringResource(R.string.bbs_dial_label), theme, bold = true)
+        fun tryDial() { screen.dialTyped()?.let(onDial) }
+        Field(
+            screen.number, stringResource(R.string.bbs_dial_label), theme, Modifier.fillMaxWidth(),
+            onAction = ::tryDial,
+        ) { screen.editNumber(it) }
         if (screen.incomplete) Term(stringResource(R.string.bbs_dial_incomplete), theme, bold = true)
         if (screen.noIdentity) Term(stringResource(R.string.bbs_no_number), theme)
         Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
@@ -685,20 +729,8 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
             Boxed(theme, Modifier.fillMaxWidth()) {
                 Term("${entry.name.ifEmpty { entry.number }}  ${entry.number}", theme, bold = true)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
-                    TermButton(stringResource(R.string.bbs_dial), theme) { dial(entry.number) }
-                    TermButton(stringResource(R.string.bbs_forget), theme) {
-                        scope.launch {
-                            val forgetting =
-                                withContext(Dispatchers.IO) { AndroidBbs.book(context).forget(entry.number) }
-                            forgetNote = when (forgetting) {
-                                PhoneBook.Forgetting.FORGOTTEN -> null
-                                PhoneBook.Forgetting.KEPT -> ForgetNote(R.string.bbs_forget_failed, entry.number)
-                                PhoneBook.Forgetting.UNCONFIRMED ->
-                                    ForgetNote(R.string.bbs_forget_unconfirmed, entry.number)
-                            }
-                            tick++
-                        }
-                    }
+                    TermButton(stringResource(R.string.bbs_dial), theme) { onDial(entry.number) }
+                    TermButton(stringResource(R.string.bbs_forget), theme) { onForget(entry.number) }
                 }
             }
         }
