@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.SearchLibrary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,9 +137,16 @@ internal class EmulatorsHubViewModel(
         val seq = ++mutationSeq
         _state.value = _state.value.copy(loading = true)
         refreshJob = workScope.launch {
-            val snap = opMutex.withLock {
-                if (mutationSeq != seq) return@launch
-                withContext(ioDispatcher) { repository.scan() }
+            val snap = try {
+                opMutex.withLock {
+                    if (mutationSeq != seq) return@launch
+                    withContext(ioDispatcher) { repository.scan() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (mutationSeq == seq) _state.value = _state.value.copy(loading = false)
+                return@launch
             }
             if (mutationSeq != seq) return@launch
             _state.value = _state.value.copy(
@@ -165,6 +173,10 @@ internal class EmulatorsHubViewModel(
                 ok = opMutex.withLock {
                     withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ok = false
             } finally {
                 pendingSaves = (pendingSaves - 1).coerceAtLeast(0)
                 if (pendingSaves == 0 && _state.value.savingPlatformId != null && !ok) {
@@ -303,7 +315,7 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
     val installedLabels = disambiguateEmulatorLabels(rawLabels)
 
     val coreInventory = RetroArchCoreInventory(context)
-    val verifiedCores = HashMap<String, Boolean>()
+    val verifiedCores = HashMap<Pair<String, String>, Boolean>()
     val found = ArrayList<InstalledEmulatorSummary>()
     for ((pkg, pkgRoutes) in byPackage) {
         val label = installedLabels[pkg] ?: continue
@@ -314,8 +326,9 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
                 .distinctBy { (it.handoff as Handoff.RetroArchCore).core }
             var verifiedCount = 0
             for (route in distinctCoreRoutes) {
+                val coreName = (route.handoff as Handoff.RetroArchCore).core
                 val ok = coreInventory.inspect(route) is CorePresence.Verified
-                verifiedCores[route.id] = ok
+                verifiedCores[pkg to coreName] = ok
                 if (ok) verifiedCount++
             }
             if (verifiedCount > 0) RetroArchCoreStatus.Verified(verifiedCount) else RetroArchCoreStatus.Unverified
@@ -330,8 +343,13 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
         )
     }
 
-    val savedDefaults = runCatching { GameLaunches.open(context).preferences().allSystemDefaults() }
-        .getOrDefault(emptyMap())
+    val savedDefaults = try {
+        GameLaunches.open(context).preferences().allSystemDefaults()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyMap()
+    }
     val systemRows = bySystem.entries.map { (platformId, sysRoutes) ->
         val options = ArrayList<SystemPlayerOption>()
         val seenRouteIds = HashSet<String>()
@@ -340,7 +358,10 @@ internal suspend fun scanEmulatorsHubSnapshot(context: Context): EmulatorsHubSna
             val pkgLabel = installedLabels[route.packageName] ?: continue
             val handoff = route.handoff
             if (handoff is Handoff.RetroArchCore) {
-                val ok = verifiedCores[route.id] ?: (coreInventory.inspect(route) is CorePresence.Verified)
+                val coreKey = route.packageName to handoff.core
+                val ok = verifiedCores.getOrPut(coreKey) {
+                    coreInventory.inspect(route) is CorePresence.Verified
+                }
                 if (!ok) continue
                 val coreLabel = handoff.core.removeSuffix("_libretro_android.so").removeSuffix("_libretro.so")
                 options += SystemPlayerOption(
@@ -383,6 +404,7 @@ internal suspend fun saveSystemDefaultRoute(context: Context, platformId: String
     }
     val route = (EmulatorRoutes.installedSystem(context, platformId) + CustomRoutes.forSystem(context, platformId))
         .firstOrNull { it.id == routeId && platformId in it.systems } ?: return false
-    val fingerprint = GameLauncher(context, launches).routeFingerprint(route) ?: return false
+    val launcher = GameLauncher(context, launches)
+    val fingerprint = try { launcher.routeFingerprint(route) } finally { launcher.close() } ?: return false
     return launches.preferences().setSystemDefault(platformId, route.id, fingerprint)
 }

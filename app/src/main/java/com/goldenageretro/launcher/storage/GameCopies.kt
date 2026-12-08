@@ -44,48 +44,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One further file of a copied set: a disc or track a sheet or playlist names. */
-internal data class CopyFile(val sourceDoc: String, val copyDoc: String, val size: Long, val modified: Long, val sha256: String)
-
-/**
- * One verified copy of a network game, kept in the person's chosen folder on this device: its own file, and for a sheet
- * or playlist every file it names ([members]). [size] is the whole set's.
- */
-internal data class GameCopy(
-    val gameId: String, val title: String, val sourceTree: String, val sourceDoc: String, val size: Long, val modified: Long,
-    val sha256: String, val copyTree: String, val copyDoc: String, val lastUsed: Long, val pinned: Boolean,
-    val members: List<CopyFile> = emptyList(),
-)
-
-/**
- * What an earlier version recorded, from one read of the record (Codex release re-audit 12), for the Storage page's
- * read-only list while kept copies are not offered: the copies folder, each kept copy, each name an interrupted copy
- * journaled, and whether every entry could be read whole. Recorded names only: nothing checks what is at them now.
- */
-internal data class EarlierCopies(val folder: String?, val kept: List<EarlierCopy>, val unfinished: List<String>,
-    val whole: Boolean)
-
-/** One copy an earlier version kept: its title, its size when recorded, and every file name it recorded. */
-internal data class EarlierCopy(val title: String, val size: Long?, val docs: List<String>)
-
-/** How a copy run stands, for the game's details and the Storage page. */
-internal data class CopyProgress(val gameId: String, val title: String, val total: Long, val done: Long = 0,
-    val state: CopyState = CopyState.COPYING, val run: Long = 0)
-
-internal enum class CopyState { COPYING, VERIFYING, KEPT, STOPPED, FAILED, CHANGED, NO_ROOM, OVER_LIMIT, SET_INCOMPLETE }
-
-/** Why a copy did not start; [OFF] while kept copies are not offered ([keptCopiesOffered]). */
-internal enum class CopyStart { STARTED, BUSY, NO_FOLDER, FOLDER_LOST, NOT_NETWORK, UNREADABLE, OFF }
-
-/**
- * Whether kept copies of network games are offered. Not in 1.33.0.0 (Doug, November 26, 2026, after Codex's tenth
- * release re-audit and two more internal review rounds found further defects: "Turn it off"): no copy is made, Play
- * never sends one, and Copy and play is not offered. What an earlier version kept is listed, read only, in Settings,
- * Storage, and nothing there is deleted (Doug, November 26, 2026: "List, don't delete"). The feature's code stays for a
- * later update.
- */
-internal val keptCopiesOffered = false
-
 /**
  * Not offered in 1.33.0.0 ([keptCopiesOffered]; Doug, November 26, 2026: "Turn it off"): what follows describes the
  * feature kept for a later update; in 1.33.0.0 the Storage page only lists what an earlier version recorded.
@@ -457,66 +415,9 @@ internal object GameCopies {
      * could not be read whole, so an empty list is never said to be empty while part of the record was unreadable.
      * Names are taken only where the record holds text; nothing else is turned into a name.
      */
-    internal fun earlier(root: JSONObject): EarlierCopies {
-        val folder = root.opt("folder")
-        val copies = root.opt("copies")
-        val staged = root.opt(STAGED)
-        val kept = (copies as? JSONArray)?.let { list -> (0 until list.length()).map { earlierCopy(list.opt(it)) } }
-            .orEmpty()
-        val unfinished = (staged as? JSONObject)?.let { earlierUnfinished(it) }.orEmpty()
-        val whole = (folder == null || folder is String) && (copies == null || copies is JSONArray) &&
-            (staged == null || staged is JSONObject) && kept.all { it.second } && unfinished.all { it != null }
-        return EarlierCopies((folder as? String)?.ifEmpty { null }, kept.mapNotNull { it.first },
-            unfinished.filterNotNull(), whole)
-    }
+    internal fun earlier(root: JSONObject): EarlierCopies = CopyCodecs.parseEarlier(root)
 
-    /** One kept copy as recorded, null when nothing of it can be read, and whether it was read whole. */
-    private fun earlierCopy(entry: Any?): Pair<EarlierCopy?, Boolean> {
-        val o = entry as? JSONObject ?: return null to false
-        val members = o.opt("members")
-        val memberDocs = (members as? JSONArray)?.let { list ->
-            (0 until list.length()).map { at -> (list.opt(at) as? JSONObject)?.let { recordedText(it, "copyDoc") } }
-        }.orEmpty()
-        val own = recordedText(o, "copyDoc")
-        val size = runCatching { o.getLong("size") }.getOrNull()?.takeIf { it >= 0 }
-        val title = recordedText(o, "title") ?: recordedText(o, "gameId")
-        val docs = listOfNotNull(own) + memberDocs.filterNotNull()
-        val whole = own != null && (members == null || members is JSONArray) && memberDocs.all { it != null } &&
-            size != null && title != null
-        return (if (title == null && docs.isEmpty()) null else EarlierCopy(title.orEmpty(), size, docs)) to whole
-    }
-
-    /** Every name the journal of interrupted copies holds, in order, with null for each entry that cannot be read. */
-    private fun earlierUnfinished(all: JSONObject): List<String?> = all.keys().asSequence().flatMap { gameId ->
-        val list = all.opt(gameId) as? JSONArray ?: return@flatMap sequenceOf<String?>(null)
-        (0 until list.length()).asSequence().map { at ->
-            when (val entry = list.opt(at)) {
-                is String -> entry.ifEmpty { null }
-                is JSONObject -> recordedText(entry, "doc")
-                else -> null
-            }
-        }
-    }.toList()
-
-    /** [key] of [o] when the record holds it as text, else null; a number or null is never read as a name. */
-    private fun recordedText(o: JSONObject, key: String): String? = (o.opt(key) as? String)?.ifEmpty { null }
-
-    /**
-     * Where a recorded file was, for the Storage page (Codex release re-audit 12): null for internal storage or a
-     * removable volume's own name, and the path exactly as recorded, folders separated by "/", so two cards, or a
-     * folder whose own name holds "›", never read the same. The provider's Documents root is internal storage's
-     * Documents folder. Null when [doc] names no volume; the page then shows it exactly as recorded.
-     */
-    fun recordedPlace(doc: String): Pair<String?, String>? {
-        val volume = doc.substringBefore(':', "")
-        val path = doc.substringAfter(':', "")
-        return when {
-            volume == "primary" -> null to path
-            volume == "home" -> null to (if (path.isEmpty()) "Documents" else "Documents/$path")
-            VOLUME.matches(volume) -> volume to path
-            else -> null
-        }
-    }
+    fun recordedPlace(doc: String): Pair<String?, String>? = CopyCodecs.recordedPlace(doc)
 
     /** What a copy run of [gameId] made or set aside and has not settled, as journaled (INV-883). */
     private fun staged(context: Context, gameId: String): List<Staged> {
@@ -919,37 +820,11 @@ internal object GameCopies {
         } catch (_: IOException) { record.failWrite(out); false }
     }
 
-    private fun copies(root: JSONObject): List<GameCopy> {
-        val list = root.optJSONArray("copies") ?: return emptyList()
-        return (0 until list.length()).mapNotNull { index ->
-            val o = list.optJSONObject(index) ?: return@mapNotNull null
-            runCatching {
-                val members = o.optJSONArray("members")?.let { array ->
-                    (0 until array.length()).map { at ->
-                        val m = array.getJSONObject(at)
-                        CopyFile(m.getString("sourceDoc"), m.getString("copyDoc"), m.getLong("size"), m.getLong("modified"),
-                            m.getString("sha256"))
-                    }
-                }.orEmpty()
-                GameCopy(o.getString("gameId"), o.optString("title"), o.getString("sourceTree"), o.getString("sourceDoc"),
-                    o.getLong("size"), o.getLong("modified"), o.getString("sha256"), o.getString("copyTree"),
-                    o.getString("copyDoc"), o.getLong("lastUsed"), o.optBoolean("pinned"), members)
-            }.getOrNull()
-        }
-    }
+    private fun copies(root: JSONObject): List<GameCopy> = CopyCodecs.parseCopies(root)
 
     private fun replace(root: JSONObject, copy: GameCopy) {
         drop(root, copy.gameId)
-        val list = root.optJSONArray("copies") ?: JSONArray().also { root.put("copies", it) }
-        val members = JSONArray()
-        copy.members.forEach { m ->
-            members.put(JSONObject().put("sourceDoc", m.sourceDoc).put("copyDoc", m.copyDoc).put("size", m.size)
-                .put("modified", m.modified).put("sha256", m.sha256))
-        }
-        list.put(JSONObject().put("gameId", copy.gameId).put("title", copy.title).put("sourceTree", copy.sourceTree)
-            .put("sourceDoc", copy.sourceDoc).put("size", copy.size).put("modified", copy.modified).put("sha256", copy.sha256)
-            .put("copyTree", copy.copyTree).put("copyDoc", copy.copyDoc).put("lastUsed", copy.lastUsed).put("pinned", copy.pinned)
-            .put("members", members))
+        CopyCodecs.appendCopy(root, copy)
     }
 
     /**
@@ -1003,9 +878,6 @@ internal object GameCopies {
     private const val RECORD = "game-copies.json"
     private const val PART = ".part"
     private const val STAGED = "staged"
-
-    /** A storage volume's own name, as Android's storage provider gives it in a document ID. */
-    private val VOLUME = Regex("[A-Za-z0-9-]{1,64}")
     private const val OCTET = "application/octet-stream"
     private const val BUFFER = 1 shl 20
     /** The scanner's own limit for a sheet or playlist. */
@@ -1016,83 +888,6 @@ internal object GameCopies {
     /** Images whose other files follow their own conventions rather than the scanner's sheet grammar (baseline 623). */
     private val CONVENTIONAL = setOf("ccd", "mds", "toc")
 
-    /** A cdrdao FILE, DATAFILE or AUDIOFILE line's quoted file name. */
-    private val TOC_FILE = Regex("^\\s*(?:FILE|DATAFILE|AUDIOFILE)\\s+\"([^\"]+)\"", RegexOption.IGNORE_CASE)
-
-    /**
-     * The files [name] needs beside it, each with whether it is required, or null when it cannot be told safely:
-     * a CloneCD `.ccd` needs its `.img` (its `.sub` when there is one); an Alcohol `.mds` its `.mdf`; a cdrdao `.toc`
-     * every file its FILE, DATAFILE or AUDIOFILE lines name, each beside it (no folder, no traversal), at most 64.
-     */
-    internal fun companions(name: String, toc: ByteArray?): List<Pair<String, Boolean>>? {
-        val base = name.substringBeforeLast('.')
-        return when (name.substringAfterLast('.', "").lowercase()) {
-            "ccd" -> listOf("$base.img" to true, "$base.sub" to false)
-            "mds" -> listOf("$base.mdf" to true)
-            "toc" -> {
-                val text = toc?.toString(Charsets.UTF_8) ?: return null
-                val files = text.lineSequence().mapNotNull { TOC_FILE.find(it)?.groupValues?.get(1) }.distinct().toList()
-                if (files.isEmpty() || files.size > 64) return null
-                if (files.any { it.contains('/') || it.contains('\\') || it == "." || it == ".." || it.isBlank() }) return null
-                files.map { it to true }
-            }
-            else -> null
-        }
-    }
-}
-
-/**
- * Replacing one verified copy set with another without a moment where neither is whole (audit A-14, INV-600). The new
- * files keep the old names, because an emulator's saves sit beside them, so the old set is first renamed aside, the new
- * set renamed into place, the record switched, and only then the old set deleted. A failure at any step deletes what this
- * run placed and puts every set-aside file back under its own name.
- */
-internal object CopySwap {
-    /** Suffix of an earlier copy's file while its replacement is placed. */
-    const val ASIDE = ".previous"
-
-    interface Docs<D> {
-        /** The document's current name, or null when it no longer exists. */
-        fun exists(doc: D): String?
-        fun rename(doc: D, name: String): D?
-        fun delete(doc: D): Boolean
-    }
-
-    /**
-     * Places [fresh] (part, final name) in order, with [earlier] set aside first; [record] gets the placed documents in
-     * the same order and returns whether the switch is durable. The placed documents, or null with nothing changed.
-     */
-    fun <D> swap(docs: Docs<D>, earlier: List<D>, fresh: List<Pair<D, String>>, asideSuffix: String = ASIDE,
-        record: (List<D>) -> Boolean): List<D>? {
-        val aside = ArrayList<Pair<D, String>>()
-        val placed = ArrayList<D>()
-        fun undo(): List<D>? {
-            placed.forEach { docs.delete(it) }
-            aside.forEach { (doc, name) -> docs.rename(doc, name) }
-            return null
-        }
-        for (doc in earlier) {
-            val name = docs.exists(doc) ?: continue // already gone: nothing to keep or remove
-            aside += (docs.rename(doc, name + asideSuffix) ?: return undo()) to name
-        }
-        for ((part, name) in fresh) placed += docs.rename(part, name) ?: return undo()
-        if (!record(placed.toList())) return undo()
-        aside.forEach { (doc, _) -> docs.delete(doc) }
-        return placed.toList()
-    }
-
-    /**
-     * A file [aside] that a swap stopped part-way left under its set-aside name (INV-618): put back as [name] when that
-     * name is free, so the earlier copy is whole and its record finds it again; otherwise [current] already holds a
-     * newer copy under that name and the set-aside one is deleted. Whether it was settled.
-     */
-    fun <D> settle(docs: Docs<D>, aside: D, name: String, current: D?): Boolean =
-        if (current == null) docs.rename(aside, name) != null else docs.delete(aside)
-
-    /**
-     * The name a set-aside file had before its run set it aside (INV-904): the name the run [journaled] with it, or,
-     * for an entry from before names were journaled, the set-aside name without its suffix. Never guessed from the
-     * name's shape: `track.deadbeef.previous` without a journaled name is `track.deadbeef`.
-     */
-    fun originalOf(aside: String, journaled: String?): String = journaled ?: aside.removeSuffix(ASIDE)
+    internal fun companions(name: String, toc: ByteArray?): List<Pair<String, Boolean>>? =
+        CopyCodecs.companions(name, toc)
 }

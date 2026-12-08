@@ -320,6 +320,7 @@ internal fun VoiceScreen(
             coreAccess = null
             playWith = null; holding = false
             if (launcher.retireBeforeDispatch()) actionJob?.cancel()
+            launcher.close()
             lifecycle.removeObserver(lifecycleObserver)
             unregisterCallback()
             controller.cancel()
@@ -859,79 +860,58 @@ internal fun VoiceScreen(
             placed = { list.layoutInfo.visibleItemsInfo.any { it.index == index + 1 } },
             bringIntoView = { if (current()) list.scrollToItem(index + 1) })
     }
-    coreAccess?.let { pending ->
-        // The access grant has no voice/capture/launch privilege. The original query, scope and canonical game own it;
-        // stop still cancels listening, old sheets and unsent launch work through the unchanged lifecycle observer.
-        fun currentQuery() = coreAccess === pending && wordsToken === pending.query && searchScope == pending.scope && cardGame?.gameId == pending.selected &&
+    fun isCoreAccessCurrent(pending: VoiceCoreAccess) =
+        coreAccess === pending && wordsToken === pending.query && searchScope == pending.scope &&
+            cardGame?.gameId == pending.selected &&
             (outcome as? VoiceOutcome.Results)?.all?.any {
                 it.game.gameId == pending.sheet.game.gameId && it.game.platformId == pending.sheet.game.platformId
             } == true
-        if (currentQuery()) androidx.compose.runtime.key(pending) {
-            CoreAccessSelection(theme, pending.request, owns = {
-                currentQuery() && launchLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            }) { result ->
-                if (currentQuery()) {
-                    coreAccess = null
-                    launchMessage = resources.getString(coreAccessMessage(result))
-                }
-            }
-        } else LaunchedEffect(pending) { if (coreAccess === pending) coreAccess = null }
-    }
-    playWith?.let { sheet ->
-        PlayWithSheet(theme, sheet.game.title, sheet.quick, sheet.state, sheet.window.press, onPick = { option ->
-            if (!liveRoutes(sheet, input = true)) return@PlayWithSheet
-            val choices = (sheet.state as? LibraryPlayWithState.Ready)?.choices ?: return@PlayWithSheet
-            if (choices.options.none { it === option } || option.fingerprint == null) return@PlayWithSheet
-            playWith = sheet.copy(state = LibraryPlayWithState.Review(choices, option,
-                choices.initialScope, choices.preferences.askEveryTime))
-        }, onConfirm = { confirmRoutes(sheet) }, onScope = { scope ->
-            if (liveRoutes(sheet, input = true)) {
-                (sheet.state as? LibraryPlayWithState.Review)?.let { playWith = sheet.copy(state = it.copy(scope = scope)) }
-            }
-        }, onAsk = {
-            if (liveRoutes(sheet, input = true)) {
-                (sheet.state as? LibraryPlayWithState.Review)?.let {
-                    playWith = sheet.copy(state = it.copy(askEveryTime = !it.askEveryTime))
-                }
-            }
-        }, onInputLost = { routesInputLost(sheet) }, onDismiss = {
+    VoicePlayWithOverlays(
+        theme = theme,
+        resources = resources,
+        lifecycle = launchLifecycle,
+        coreAccess = coreAccess,
+        playWith = playWith,
+        isCoreAccessCurrent = ::isCoreAccessCurrent,
+        onClearCoreAccess = { if (coreAccess === it) coreAccess = null },
+        onCoreAccessResult = { _, msgId -> coreAccess = null; launchMessage = resources.getString(msgId) },
+        isSheetLive = { liveRoutes(it, input = true) },
+        onUpdateSheet = { playWith = it },
+        onConfirm = ::confirmRoutes,
+        onInputLost = ::routesInputLost,
+        onDismiss = { sheet ->
             if (liveRoutes(sheet, input = true)) {
                 if (launcher.retireBeforeDispatch()) actionJob?.cancel()
-                coreAccess = null
-                playWith = null
+                coreAccess = null; playWith = null
                 val selected = cardGame?.takeIf { inList(it) } ?: sheet.game
                 if (listOwner() == sheet.owner && inList(selected)) {
                     shownList.reveal(selected)
                     focusReturn = VoiceFocusReturn(sheet.owner, selected, pageInput.value)
                 }
             }
-        }, onRetry = {
+        },
+        onRetry = { sheet ->
             if (liveRoutes(sheet, input = true) && (sheet.state == LibraryPlayWithState.Unavailable ||
-                sheet.state == LibraryPlayWithState.ChoiceChanged || sheet.state is LibraryPlayWithState.ChoiceFailed)) {
+                    sheet.state == LibraryPlayWithState.ChoiceChanged ||
+                    sheet.state is LibraryPlayWithState.ChoiceFailed)
+            ) {
                 actionJob?.cancel()
-                val loading = openRoutes(sheet.game, sheet.quick, sheet.owner, sheet) ?: return@PlayWithSheet
-                actionJob = workScope.launch { readRoutes(loading) }
+                val loading = openRoutes(sheet.game, sheet.quick, sheet.owner, sheet)
+                if (loading != null) actionJob = workScope.launch { readRoutes(loading) }
             }
-        }, onCoreAccess = { rendered, request -> requestCoreAccess(sheet, rendered, request) },
-            providerContent = if (sheet.state !is LibraryPlayWithState.Provider &&
-                (sheet.mixedProviders == null || sheet.state !is LibraryPlayWithState.Ready &&
-                    sheet.state != LibraryPlayWithState.Unavailable)) null else { rendered ->
-                val state = (sheet.state as? LibraryPlayWithState.Provider)?.value ?:
-                    sheet.mixedProviders?.let { ProviderPlayWithState.Ready(it, hideLocal = true) } ?:
-                    ProviderPlayWithState.Unavailable
-                ProviderPlayWithBody(theme, state, rendered,
-                    onPick = { token, option -> providerPick(sheet, token, option) },
-                    onAsk = { token -> providerAsk(sheet, token) },
-                    onConfirm = { token -> providerConfirm(sheet, token) },
-                    onRead = { token ->
-                        if (token === sheet.state && liveRoutes(sheet, input = true)) {
-                            actionJob?.cancel()
-                            val loading = openRoutes(sheet.game, sheet.quick, sheet.owner, sheet)
-                            if (loading != null) actionJob = workScope.launch { readRoutes(loading) }
-                        }
-                    }, onResolve = { token -> providerConfirm(sheet, token, resolveOnly = true) })
-            })
-    }
+        },
+        onRequestCoreAccess = ::requestCoreAccess,
+        onProviderPick = ::providerPick,
+        onProviderAsk = ::providerAsk,
+        onProviderConfirm = { sheet, token, resolveOnly -> providerConfirm(sheet, token, resolveOnly) },
+        onProviderRead = { sheet, token ->
+            if (token === sheet.state && liveRoutes(sheet, input = true)) {
+                actionJob?.cancel()
+                val loading = openRoutes(sheet.game, sheet.quick, sheet.owner, sheet)
+                if (loading != null) actionJob = workScope.launch { readRoutes(loading) }
+            }
+        },
+    )
     val onDevice = (talk as? TalkState.Listening)?.onDevice ?: (talk as? TalkState.Finishing)?.onDevice ?: true
     // The focused result's card replaces the talk control while results are shown (baseline 53 slice B); a hold that
     // starts from the card keeps it in place until the hold ends.
@@ -982,96 +962,37 @@ internal fun VoiceScreen(
         if (it.type == KeyEventType.KeyUp) { controller.release(); holding = false }
         true
     }
-    // The two panels, laid out by the caller: the talk panel (or a chosen game's card in its place), then the results;
-    // [stacked] keeps the talk panel to its content's height.
-    @Composable fun VoicePanes(talkModifier: Modifier, cardModifier: Modifier, resultsModifier: Modifier, stacked: Boolean,
-        scrollTalkTitle: Boolean = false) {
-        val shown = cardGame
-        // A question replaces the talk control and the hold hint, in compact type and buttons, so its answers are always in
-        // view on the smallest screen without scrolling (INV-175; found on the Odin 2026-09-27: Use it sat below the fold).
-        val question = talk == TalkState.NeedsPermission || talk == TalkState.NeedsNetworkChoice ||
-            talk == TalkState.Unavailable(Unavailability.NetworkDeclined)
-        if (showCard && shown != null) GameCard(theme, shown, art, open, cardHold, onPlay = { choose(shown) }, onMore = { more(shown) },
-            modifier = cardModifier)
-        else Pane(theme, stringResource(R.string.voice_title), talkModifier, fill = !stacked,
-            scrollTitle = scrollTalkTitle, trailing = {
-            // On by default; off stops Hold Y everywhere and never asks for the microphone (Doug 2026-09-28).
-            Action(stringResource(if (voiceOn) R.string.voice_switch_on else R.string.voice_switch_off), theme, compact = true) {
-                voiceOn = !voiceOn; VoiceSwitch.set(context, voiceOn)
-            }
-        }, actions = {
-            when {
-                question -> Unit
-                open && onDevice -> Copy(stringResource(R.string.voice_let_go), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                open -> Copy(stringResource(R.string.voice_network_in_use), theme, MetricRole.CAPTION, ColorRole.ACCENT)
-                (outcome as? VoiceOutcome.Results)?.page?.totalMatches?.let { it > 0 } == true ->
-                    Copy(stringResource(R.string.voice_choose_or_again), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                outcome != null -> Copy(stringResource(R.string.voice_again), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                else -> Copy(stringResource(R.string.voice_hold_hint), theme, MetricRole.CAPTION, ColorRole.MUTED)
-            }
-        }) {
-            if (!question) TalkButton(theme, open, ::down, controller::release, compact = stacked)
-            when (talk) {
-                TalkState.NeedsPermission, TalkState.NeedsNetworkChoice, TalkState.Unavailable(Unavailability.NetworkDeclined) ->
-                    TalkQuestion(theme, talk, controller) { allowMicrophone(context, microphone, permission) }
-                TalkState.Unavailable(Unavailability.NoRecognizer) -> Copy(stringResource(R.string.voice_no_recognizer), theme, color = ColorRole.ACCENT)
-                TalkState.Unavailable(Unavailability.NoMicrophone) -> Copy(stringResource(R.string.voice_no_microphone), theme, color = ColorRole.ACCENT)
-                TalkState.Unavailable(Unavailability.MicrophoneMuted) -> Copy(stringResource(R.string.voice_microphone_muted), theme, color = ColorRole.ACCENT)
-                TalkState.Unavailable(Unavailability.MicrophoneUnknown) -> Copy(stringResource(R.string.voice_microphone_unknown), theme, color = ColorRole.ACCENT)
-                TalkState.Unavailable(Unavailability.MicrophoneDisconnected) -> Copy(stringResource(R.string.voice_microphone_disconnected), theme, color = ColorRole.ACCENT)
-                is TalkState.Failed -> Copy(stringResource(
-                    when (talk.reason) {
-                        TalkFailure.NoResult -> R.string.voice_no_result
-                        TalkFailure.AudioError -> R.string.voice_audio_error
-                        TalkFailure.RecognizerError -> R.string.voice_error
-                    }
-                ), theme, color = ColorRole.ACCENT)
-                is TalkState.Heard -> Copy(stringResource(R.string.voice_you_said, talk.text), theme)
-                else -> Copy(VoiceSteps.said(words, games), theme)
-            }
-        }
-        // A row's touch or focus shows its card only on the list it was drawn for, with no Play with open.
-        fun rowAdmitted(game: SearchGame) =
-            playWith == null && listOwner() == renderedOwner && renderedOwner != null && inList(game)
-        VoiceResultsPane(theme, outcome, resultsModifier, ::choose, launchMessage, ::more,
-            onFocus = { shownList.focus(it, rowAdmitted(it)) }, primaryRow = showCard,
-            selected = cardGame?.gameId, onSelect = { shownList.focus(it, rowAdmitted(it)) }, list, revealed, reveal,
-            onLookUpDetails, local = section,
-            scope = searchScope.takeIf { words != null }, onScope = ::changeScope)
-    }
-    val gap = theme.metric(MetricRole.GAP).dp
-    // Reserve a results heading and two action rows before the shell measures its scrolling header (INV-571).
-    // Text scaling and custom theme metrics remain authoritative; no alternate compact visual theme is introduced.
-    val textRow = (theme.metric(MetricRole.BODY) * LocalDensity.current.fontScale * 1.5f).dp
-    val actionRow = maxOf(theme.metric(MetricRole.ACTION).dp, textRow)
-    val resultsFloor = maxOf(theme.metric(MetricRole.COMPACT).dp, textRow) + actionRow * 2 + gap * 4
-    val reportFloor = LocalPageFloor.current
-    val ordinaryFloor = theme.metric(MetricRole.ACTION).dp
-    androidx.compose.runtime.DisposableEffect(reportFloor, ordinaryFloor) {
-        onDispose { reportFloor(ordinaryFloor) }
-    }
-    // Narrower than {NARROW} (a phone held upright), the results go under the talk control so every result keeps room
-    // to be reached and read (Doug's decision 27, October 12, 2026; INV-495): the talk panel only as tall as it needs,
-    // the results the rest. Side by side, the two share the width.
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        androidx.compose.runtime.SideEffect {
-            reportFloor(if (maxWidth < NARROW) resultsFloor else ordinaryFloor)
-        }
-        val talkLimit = maxHeight * TALK_SHARE
-        // A short stack scrolls as well as its bounded panels: the talk panel can move out of the way when results
-        // take focus. Neither pane is squeezed below its controls just to keep both on screen (INV-571).
-        if (maxWidth < NARROW && maxHeight < SHORT_VOICE) Column(keys.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(gap)) {
-            VoicePanes(Modifier.fillMaxWidth().heightIn(max = resultsFloor), Modifier.fillMaxWidth().height(resultsFloor),
-                Modifier.fillMaxWidth().height(resultsFloor), stacked = true, scrollTalkTitle = true)
-        }
-        else if (maxWidth < NARROW) Column(keys, verticalArrangement = Arrangement.spacedBy(gap)) {
-            VoicePanes(Modifier.fillMaxWidth().heightIn(max = talkLimit), Modifier.fillMaxWidth().weight(1f),
-                Modifier.fillMaxWidth().weight(1f), stacked = true)
-        }
-        else Row(keys, horizontalArrangement = Arrangement.spacedBy(gap)) {
-            val half = Modifier.weight(1f).fillMaxSize()
-            VoicePanes(half, half, half, stacked = false)
-        }
-    }
+    fun rowAdmitted(game: SearchGame) =
+        playWith == null && listOwner() == renderedOwner && renderedOwner != null && inList(game)
+    VoiceAdaptivePanes(
+        theme = theme,
+        context = context,
+        keys = keys,
+        talk = talk,
+        open = open,
+        onDevice = onDevice,
+        voiceOn = voiceOn,
+        onToggleVoice = { voiceOn = !voiceOn; VoiceSwitch.set(context, voiceOn) },
+        controller = controller,
+        onDown = ::down,
+        onAllowMicrophone = { allowMicrophone(context, microphone, permission) },
+        words = words,
+        games = games,
+        outcome = outcome,
+        showCard = showCard,
+        cardGame = cardGame,
+        art = art,
+        cardHold = cardHold,
+        launchMessage = launchMessage,
+        list = list,
+        revealed = revealed,
+        reveal = reveal,
+        onLookUpDetails = onLookUpDetails,
+        localSection = section,
+        searchScope = searchScope,
+        onChangeScope = ::changeScope,
+        onChoose = ::choose,
+        onMore = ::more,
+        onFocusGame = { shownList.focus(it, rowAdmitted(it)) },
+    )
 }

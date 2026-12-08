@@ -17,10 +17,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.content.pm.PackageManager
-import androidx.core.net.toUri
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import com.goldenageretro.launcher.storage.GameCopies
-import com.goldenageretro.launcher.storage.keptCopiesOffered
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchRecord
 import com.goldenageretro.persistence.LaunchRequest
@@ -37,54 +36,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.MessageDigest
-
-/** What happened to one press. Only [Sent] reached an emulator, and it means sent, never "playing" (INV-18). */
-internal sealed interface LaunchOutcome {
-    /**
-     * Android accepted the start. [returnRecorded] false means the journal did not acknowledge the dispatch, so the
-     * return from this game may not be restored; the emulator did not refuse anything (baseline 249).
-     */
-    data class Sent(val emulator: String, val returnRecorded: Boolean = true) : LaunchOutcome
-    /** [format] is the file type no offered emulator can open, for [Reason.UnsupportedFormat] only (baseline 498). */
-    /** [emulator] names the emulator; for [Reason.CoreMissing], the RetroArch builds and cores not installed. */
-    data class Refused(val reason: Reason, val emulator: String? = null, val format: String? = null,
-        val platformProblem: PlatformLaunchProblem? = null) : LaunchOutcome
-    /** No game was sent or journal prepared; the exact current chooser must receive a new explicit confirmation. */
-    data class NeedsChoice(val choices: RouteChoices) : LaunchOutcome
-    /** Another launch is already being sent; this press does nothing (INV-11 to INV-17). */
-    data object Busy : LaunchOutcome
-
-    enum class Reason {
-        NoEmulator, NotInLibrary, FolderUnavailable, EmulatorRefused, NeedsDeviceStorage, NeedsTitleFolder,
-        NeedsPs3Folder, NeedsPandaLibrary, NeedsConvertedJava, NeedsEmulatorPackage, NeedsSymbianLaunchFile,
-        NeedsJavaJar,
-        CoreMissing, CoreUnknown, Unavailable, UnsupportedFormat, TimedOut, FileMissing, Incomplete, NeedsNativeTarget,
-        GraphicsPaused, BiosMissing, Encrypted,
-        /** The game's network share does not answer and no copy is kept (INV-830). */
-        ShareAway }
-}
-
-internal sealed interface OptionsOutcome {
-    data class Ready(val choices: RouteChoices) : OptionsOutcome {
-        val options: List<RouteOption> get() = choices.options
-    }
-    data object Unavailable : OptionsOutcome
-}
-
-/** One emulator a game can be played with: its route, its name as installed, and whether it is the game's current one. */
-internal data class RouteOption(val routeId: String, val label: String, val current: Boolean, val fingerprint: String? = null,
-    val recommended: Boolean = false, val packageName: String = routeId)
-
-/** A game to launch: its stable identity and system, captured when it was chosen. */
-internal data class LaunchTarget(val gameId: String, val platformId: String)
 
 /**
  * Starts one game in its emulator (IMPLEMENTATION-BASELINE-52). The launch is recorded durably before dispatch, sent
@@ -167,7 +124,13 @@ internal class GameLauncher(
         resolveChoice?.invoke(command) ?: preferences.resolve(command)
 
     /** Where a read runs apart from its caller, so a read that cannot be interrupted never holds the launch (INV-419). */
-    private val reads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val readsDelegate = lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    private val reads: CoroutineScope get() = readsDelegate.value
+
+    /** Cancels any lazily-created pre-dispatch IO read scope when the owning screen disposes. */
+    fun close() {
+        if (readsDelegate.isInitialized()) readsDelegate.value.cancel()
+    }
 
     /**
      * [block] on the IO lane, waited for at most until [deadline]. A provider or store read may block its thread and
@@ -681,14 +644,9 @@ internal class GameLauncher(
      * a fresh press would give, never an emulator to choose. A game still ready but changed (moved, renamed or
      * reclassified by a scan) is not sent; the next press prepares it again.
      */
-    private fun storageChanged(now: LaunchSource): LaunchOutcome = LaunchOutcome.Refused(when (now) {
-        LaunchSource.NotInLibrary -> LaunchOutcome.Reason.NotInLibrary
-        LaunchSource.FolderUnavailable -> LaunchOutcome.Reason.FolderUnavailable
-        is LaunchSource.FolderAway -> if (shareGame(now.treeUri, now.documentId)) LaunchOutcome.Reason.ShareAway
-            else LaunchOutcome.Reason.FolderUnavailable
-        LaunchSource.Incomplete -> LaunchOutcome.Reason.Incomplete
-        LaunchSource.Unavailable, is LaunchSource.Ready -> LaunchOutcome.Reason.Unavailable
-    })
+    private fun storageChanged(now: LaunchSource): LaunchOutcome = LaunchOutcome.Refused(
+        storageChangedReason(now, now is LaunchSource.FolderAway && shareGame(now.treeUri, now.documentId)),
+    )
 
     /**
      * The delayed RetroArch repeat: the exact original request, at most once, only while its ticket is still the
@@ -870,10 +828,6 @@ internal class GameLauncher(
     /** Current identity and actual core bytes, read only on the IO lane; no metadata-only proof reuse. */
     internal suspend fun routeFingerprint(route: EmulatorRoute): String? = inspectRoute(route).proof?.fingerprint
 
-    private data class RouteProof(val identity: String, val fingerprint: String, val corePath: String?,
-        val mappingDigest: String? = null)
-    private data class RouteInspection(val proof: RouteProof?, val core: CorePresence? = null)
-
     /** No available route from a catalog/package alone. Core Unknown and Missing remain separate UI facts. */
     private suspend fun inspectRoute(route: EmulatorRoute): RouteInspection {
         val identity = installationIdentity(route.packageName)
@@ -892,16 +846,10 @@ internal class GameLauncher(
             Handoff.ConvertedJavaDirectory -> ConvertedJavaGames.read(context, route.packageName, identity)?.digest
             else -> null
         }
-        val fingerprint = fingerprint(route, identity, verified, mapping) ?: return RouteInspection(null,
-            if (core != null) CorePresence.Unknown else null)
+        val fingerprint = computeRouteFingerprint(route, identity, verified, mapping) ?: return RouteInspection(
+            null, if (core != null) CorePresence.Unknown else null,
+        )
         return RouteInspection(RouteProof(identity, fingerprint, verified?.path, mapping), core)
-    }
-
-    /** The selected locator must name this package and this exact installed core, never a downloaded/shared binary. */
-    private fun validCorePath(route: EmulatorRoute, path: String): Boolean {
-        val handoff = route.handoff as? Handoff.RetroArchCore ?: return false
-        if (path.length !in 1..512) return false
-        return EmulatorRoutes.isRetroArchCorePath(path, route.packageName, handoff.core)
     }
 
     /** Cheap public installation fence on Main. Full actual core reading stays immediately before it on IO. */
@@ -913,50 +861,6 @@ internal class GameLauncher(
                     ConvertedJavaGames.currentDigest(context, route.packageName) == proof.mappingDigest
                 else -> true
             })
-
-    private fun fingerprint(route: EmulatorRoute, identity: String, core: CorePresence.Verified?,
-        mappingDigest: String? = null): String? {
-        val fields = listOf("GoldenageRetro/launch-installation/v1", identity, route.id, route.packageName,
-            route.activity) + route.systems.sorted() + when (val handoff = route.handoff) {
-            // "bare" is appended only for a bare-path route, so every other route's fingerprint is unchanged. A fresh task
-            // (INV-738) is left out: it changes how Android starts the emulator, not which app or file gets the game, so a
-            // player's remembered Azahar choice still holds.
-            is Handoff.ViewData -> listOf("view", handoff.mimeType, handoff.path.toString()) +
-                (if (handoff.bare) listOf("bare") else emptyList()) +
-                (if (handoff.action != Intent.ACTION_VIEW) listOf("file-action", handoff.action) else emptyList()) +
-                (if (handoff.clipData) listOf("read-attachment") else emptyList()) +
-                (if (handoff.titleDirectory) listOf("wii-u-title-directory") else emptyList()) +
-                (if (handoff.namedDocument) listOf("named-document/v1") else emptyList()) +
-                (handoff.requiredExtension?.let { listOf("native-package-extension/v1", it) } ?: emptyList()) +
-                (handoff.systemExtra?.let { listOf("system-extra/v1", it) } ?: emptyList())
-            // "clear-task" is appended only for a route that clears its task, so every earlier route's is unchanged.
-            is Handoff.ExtraLink -> listOf("extra", handoff.action, handoff.extra, handoff.category ?: "",
-                handoff.path.toString()) + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) } +
-                (if (handoff.clearTask) listOf("clear-task") else emptyList()) +
-                (if (handoff.integers.isEmpty()) emptyList() else listOf("integer-extras") +
-                    handoff.integers.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }) +
-                (if (handoff.ps3Directory) listOf("ps3-title-directory") else emptyList()) +
-                (handoff.systemExtra?.let { listOf("system-extra/v1", it) } ?: emptyList())
-            is Handoff.StoreId -> listOf("store", handoff.action, handoff.idExtra, handoff.asInt.toString(),
-                handoff.sourceExtra ?: "") + handoff.sources.toSortedMap().flatMap { listOf(it.key, it.value) } +
-                handoff.alsoIn + handoff.booleans.toSortedMap().flatMap { listOf(it.key, it.value.toString()) }
-            is Handoff.TitleId -> listOf("title", handoff.extra)
-            Handoff.ScummVmTarget -> listOf("scummvm-target-file/v1")
-            Handoff.PandaLibraryTarget -> listOf("panda-native-library/v1", mappingDigest ?: "unconfigured")
-            Handoff.ConvertedJavaDirectory -> listOf("java-converted-directory/v1", mappingDigest ?: "unconfigured")
-            is Handoff.RetroArchCore -> listOf("retroarch/core-presence/v2", handoff.core, core?.path ?: return null,
-                core.sha256)
-        }
-        if (fields.size > 128 || fields.any { it.length > 512 }) return null
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(bytes).use { output ->
-            output.writeInt(fields.size)
-            fields.forEach { field -> val encoded = field.toByteArray(Charsets.UTF_8)
-                output.writeInt(encoded.size); output.write(encoded) }
-        }
-        return MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray())
-            .joinToString("") { "%02x".format(it.toInt() and 255) }
-    }
 
     /**
      * Compatibility list view of the typed read. Current means the exact remembered game/system installation matches;
@@ -1003,221 +907,4 @@ internal class GameLauncher(
             else "${info.longVersionCode}\n${info.lastUpdateTime}\n$version"
         } catch (_: PackageManager.NameNotFoundException) { null }
     }
-}
-
-/**
- * Starts [intent]. Android refuses a file:// link in an intent from an app built for Android 7 or later; for the routes
- * that need one (an emulator that opens the link's path as a file), that one check is off only for this call and put back
- * at once. No read permission rides on such a link: the emulator reads the path with its own storage access.
- */
-internal fun startWithPath(context: android.content.Context, intent: Intent,
-    // Test hook only: Android's start on the named screen by default; a test records each request and the screen it names.
-    send: (Intent, Int?) -> Unit = { request, display -> startOnDisplay(context, request, display) },
-    // The arrangement's games screen for this game (IMP-05.02), used only while it is still there.
-    preferred: Int? = null) {
-    // Library400: details may own the companion window, but the caller remains the Library Activity. Bind to that
-    // live display for a multi-screen handoff, including an emulator task already running on a different display.
-    val display = preferred?.takeIf { displayPresent(context, it) } ?: launchDisplay(context)
-    //406: a focused companion is a separate task. Launching from it can move that task onto Main's display.
-    // This synchronous explicit-Play transition keeps the original Main caller and unchanged external intent;
-    // no deferred callback, background focus observation or task-flag rewrite grants launch authority.
-    val sourceLaunch = (context as? com.goldenageretro.launcher.MainActivity)
-        ?.let(com.goldenageretro.launcher.CompanionEntries::prepareSourceLaunch)
-    fun dispatch() {
-        // A game starting never shares its storage with background hashing (INV-541).
-        com.goldenageretro.launcher.storage.ContentHashWork.stop()
-        try {
-            startOnScreenThatRemains(context, intent, display, send)
-        } catch (refused: RuntimeException) {
-            sourceLaunch?.let {
-                it.sourceLaunchPending = false
-                it.sourceLaunchDeparted = true
-                com.goldenageretro.launcher.CompanionActivity.restoreInputFromSource(it)
-            }
-            throw refused
-        }
-    }
-    if (intent.data?.scheme != "file") return dispatch()
-    val policy = android.os.StrictMode.getVmPolicy()
-    try {
-        android.os.StrictMode.setVmPolicy(android.os.StrictMode.VmPolicy.LAX)
-        dispatch()
-    } finally {
-        android.os.StrictMode.setVmPolicy(policy)
-    }
-}
-
-/** The live screen of [context] to name for the start while more than one screen is on; null lets Android choose. */
-private fun launchDisplay(context: android.content.Context): Int? {
-    val manager = context.getSystemService(android.hardware.display.DisplayManager::class.java)
-    if ((manager?.displays?.count { it.isValid && it.state != android.view.Display.STATE_OFF } ?: 0) < 2) return null
-    val display = try { context.display } catch (_: UnsupportedOperationException) { null }
-    return display?.takeIf { it.isValid }?.displayId
-}
-
-/**
- * Android's start of [intent] through [send], naming the screen [display] (null names none). Shared by the game's start
- * and the companion's return to the Library (baselines 547 and 559); [send] is Android's own start outside tests.
- */
-internal fun startOnScreenThatRemains(context: android.content.Context, intent: Intent, display: Int?,
-    send: (Intent, Int?) -> Unit) {
-    try {
-        send(intent, display)
-    } catch (refused: SecurityException) {
-        // The screen named for the start left between being chosen and Android's check, and Android refuses a
-        // start on a screen that no longer exists; nothing was started (baseline 547, INV-68). The request goes
-        // once more with no screen named, to where Android places it: never to the missing screen, never lost.
-        // A refusal while the screen is still there stays what it was (the emulator's or the folder's, INV-418).
-        if (display == null || displayPresent(context, display)) throw refused
-        send(intent, null)
-    }
-}
-
-/** Whether the screen [displayId] is still there, as Android reports it now. */
-private fun displayPresent(context: android.content.Context, displayId: Int): Boolean =
-    context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(displayId)?.isValid == true
-
-/** Android's start of [intent], on the screen [displayId] when one is named. */
-internal fun startOnDisplay(context: android.content.Context, intent: Intent, displayId: Int?) {
-    // The launch animation, when on, rides on the start itself (baseline 1085); off, the start is as it was.
-    val options = com.goldenageretro.launcher.launchOptions(context, displayId)
-    if (options == null) context.startActivity(intent) else context.startActivity(intent, options.toBundle())
-}
-
-/** RetroArch's version name ("1.22.2_GIT"), read as major and minor to know how it takes a second game (INV-183). */
-internal object RetroArchVersion {
-    /** Longest version name read at all; anything longer is unknown and never repeated. */
-    private const val MAX_LENGTH = 32
-
-    /**
-     * The whole name must be major.minor, an optional .patch and an optional "_GIT" (the documented 1.16.0_GIT and
-     * 1.22.2_GIT forms), each part at most four ASCII digits. Any other suffix, a newline, or a longer part is unknown.
-     */
-    private val GRAMMAR = Regex("""([0-9]{1,4})\.([0-9]{1,4})(?:\.[0-9]{1,4})?(?:_GIT)?""")
-
-    private val PLAY_NAME = Regex("""[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4} \(([0-9]{4}-[0-9]{2}-[0-9]{2})\)""")
-    private val FIRST_REVIEWED_PLAY_DOCUMENT_BUILD = java.time.LocalDate.of(2026, 10, 30)
-
-    /** The dated Play series includes upstream PR 18805. Keep stable and Git APKs on their existing route. */
-    fun playDocumentLaunch(versionName: String): Boolean {
-        if (versionName.length > MAX_LENGTH) return false
-        val date = PLAY_NAME.matchEntire(versionName)?.groupValues?.get(1) ?: return false
-        val built = try { java.time.LocalDate.parse(date) } catch (_: java.time.format.DateTimeParseException) { return false }
-        return built >= FIRST_REVIEWED_PLAY_DOCUMENT_BUILD
-    }
-
-    /** True from 1.22, where a different game makes RetroArch close itself and wait to be sent the game again. */
-    fun relaunches(versionName: String): Boolean {
-        if (versionName.length > MAX_LENGTH) return false
-        val match = GRAMMAR.matchEntire(versionName) ?: return false
-        val major = match.groupValues[1].toIntOrNull() ?: return false
-        val minor = match.groupValues[2].toIntOrNull() ?: return false
-        return major > 1 || (major == 1 && minor >= 22)
-    }
-}
-
-/** How long after the first send the same RetroArch request is sent again: RetroArch closes within a second on the Odin. */
-internal const val RETROARCH_REPEAT_MS = 2_000L
-
-/**
- * Exact game-root access (INV-418), using the Library's shared predicate: a persisted read grant or a live
- * same-UID owned-folder proof. Neither an authority name nor an old scan grants access. Non-tree sources remain
- * outside this check, as before.
- */
-internal fun holdsFolderAccess(context: android.content.Context, tree: String): Boolean {
-    val uri = tree.toUri()
-    if (uri.authority == null || !DocumentsContract.isTreeUri(uri)) return true
-    return com.goldenageretro.persistence.rootReadAccess(context.contentResolver, uri)
-}
-
-/**
- * Whether [document] under the folder [tree] still exists (INV-418): true when the provider lists it, false when it
- * answers that the file is missing, and null when that cannot be known (no folder grant, another kind of source, any
- * other failure), so an unknown never blocks a send. Android's external storage provider answers a missing document
- * with an IllegalArgumentException carrying its FileNotFoundException (seen on the Odin, Android 11, 2026-10-10).
- */
-internal fun documentPresent(context: android.content.Context, tree: String, document: String): Boolean? {
-    val treeUri = tree.toUri()
-    if (treeUri.authority == null || !DocumentsContract.isTreeUri(treeUri)) return null
-    return try {
-        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, document)
-        context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
-            ?.use { it.count > 0 }
-    } catch (missing: IllegalArgumentException) {
-        if (missing.message?.contains("FileNotFoundException") == true) false else null
-    } catch (_: java.io.FileNotFoundException) {
-        false
-    } catch (_: Exception) {
-        null
-    }
-}
-
-/**
- * Whether the 3DS file [document] under [tree] is encrypted (INV-742), from its two headers only; null when it is not
- * a 3DS container, cannot be read by position, or anything fails, so an unknown never blocks a send.
- */
-internal fun threeDsEncrypted(context: android.content.Context, tree: String, document: String): Boolean? {
-    val treeUri = tree.toUri()
-    if (treeUri.authority == null || !DocumentsContract.isTreeUri(treeUri)) return null
-    return try {
-        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, document)
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).channel.use { channel ->
-            ThreeDsCrypto.encrypted { offset, length ->
-                val buffer = java.nio.ByteBuffer.allocate(length)
-                while (buffer.hasRemaining()) {
-                    if (channel.read(buffer, offset + buffer.position()) <= 0) break
-                }
-                buffer.array().copyOf(buffer.position())
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-}
-
-/**
- * Play's kept-copy lookup, the one production uses (baseline 613): none while kept copies are not offered, as in
- * 1.33.0.0 (Doug, November 26, 2026: "Turn it off").
- */
-internal fun keptCopyProof(context: android.content.Context): (String, String, String, Boolean?) ->
-    Pair<String, String>? = { game, tree, doc, present ->
-    if (keptCopiesOffered) GameCopies.forLaunch(context, game, tree, doc, present) else null
-}
-
-/** Getting a game ready, from the press to the send, never takes longer (DOC-22.03, DOC-23.05; baseline 503, INV-419). */
-internal const val PREPARATION_BUDGET_MS = 15_000L
-
-/** How long a network share has to answer before Play treats it as away (INV-830). */
-internal const val SHARE_ANSWER_MS = 4_000L
-
-/** Whether [document] under [tree] is on one of the person's network shares, by its names alone (INV-830). */
-internal fun networkShareGame(context: Context, tree: String, document: String): Boolean =
-    tree.toUri().authority == context.packageName + ".ownedfolders" &&
-        com.goldenageretro.persistence.NetworkShares.parse(document) != null
-
-/** Whether the server of [document]'s network share answers now (INV-830); false for any other folder. */
-internal fun networkShareAnswers(context: Context, tree: String, document: String): Boolean {
-    if (!networkShareGame(context, tree, document)) return false
-    val (share, path) = com.goldenageretro.persistence.NetworkShares.parse(document) ?: return false
-    return com.goldenageretro.launcher.smb.SmbShares.get(context).answers(share, path)
-}
-
-/** A preparation that ends the press with [outcome]. */
-private fun stop(outcome: LaunchOutcome): LaunchPreparation = LaunchPreparation.Stopped(outcome)
-
-/** What [GameLauncher]'s preparation came to: the press stops with [Stopped.outcome], or sends what is [Ready]. */
-private sealed interface LaunchPreparation {
-    class Stopped(val outcome: LaunchOutcome) : LaunchPreparation
-
-    /** The checked game, its route and the request to send, all read within the press's deadline. */
-    class Ready(val system: String, val source: LaunchSource, val ready: LaunchSource.Ready, val choices: RouteChoices,
-        val option: RouteOption, val fingerprint: String, val route: EmulatorRoute, val name: String,
-        val version: String, val outgoingIntent: Intent,
-        /** The kept copy sent in the original's place, or null for the original's own document. */
-        val keptCopy: Pair<String, String>? = null,
-        /** Whether the kept copy was needed because the original is away (so no original can stand in). */
-        val copyNeeded: Boolean = false,
-        /** Exact original/native byte match, revalidated before final dispatch. */
-        val convertedJava: ConvertedJavaGames.Target? = null) : LaunchPreparation
 }

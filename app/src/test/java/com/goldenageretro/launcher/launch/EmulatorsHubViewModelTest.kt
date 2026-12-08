@@ -196,19 +196,60 @@ class EmulatorsHubViewModelTest {
         assertNull(vm.state.value.savingPlatformId)
     }
 
-    @Test fun setSystemDefaultClearsSavingPlatformIdWhenRepositoryThrows() = runBlocking {
+    @Test fun setSystemDefaultClearsSavingPlatformIdAndReportsFalseWhenRepositoryThrows() = runBlocking {
         val repo = object : EmulatorsHubRepository {
             override suspend fun scan(): EmulatorsHubSnapshot = EmulatorsHubSnapshot(emptyList(), emptyList())
             override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean {
                 throw IllegalStateException("simulated write failure")
             }
         }
-        val handler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + handler)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
         vm.ensureLoaded()
 
-        vm.setSystemDefault("snes", "snes9x")
-        assertNull("savingPlatformId must clear in finally even on exception", vm.state.value.savingPlatformId)
+        var doneResult: Boolean? = null
+        vm.setSystemDefault("snes", "snes9x") { doneResult = it }
+        assertEquals(false, doneResult)
+        assertNull("savingPlatformId must clear cleanly on exception", vm.state.value.savingPlatformId)
+    }
+
+    @Test fun refreshClearsLoadingWhenRepositoryThrows() = runBlocking {
+        val repo = object : EmulatorsHubRepository {
+            override suspend fun scan(): EmulatorsHubSnapshot {
+                throw IllegalStateException("simulated scan failure")
+            }
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean = true
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
+        vm.refresh()
+        assertFalse("loading must clear cleanly on scan exception", vm.state.value.loading)
+    }
+
+    @Test fun setSystemDefaultNullClearsActiveRouteBackToAuto() = runBlocking {
+        val sample = EmulatorsHubSnapshot(
+            installed = emptyList(),
+            systems = listOf(
+                SystemDefaultSummary(
+                    platformId = "snes",
+                    displayName = "SNES",
+                    activeRouteId = "snes9x",
+                    availablePlayers = listOf(SystemPlayerOption("snes9x", "Snes9x EX+", false)),
+                ),
+            ),
+        )
+        val repo = object : EmulatorsHubRepository {
+            override suspend fun scan(): EmulatorsHubSnapshot = sample
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean = true
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
+        vm.ensureLoaded()
+        assertEquals("snes9x", vm.state.value.systems.single().activeRouteId)
+
+        var done: Boolean? = null
+        vm.setSystemDefault("snes", null) { done = it }
+        assertEquals(true, done)
+        assertNull(vm.state.value.systems.single().activeRouteId)
     }
 }

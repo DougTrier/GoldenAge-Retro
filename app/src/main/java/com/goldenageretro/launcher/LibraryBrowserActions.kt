@@ -94,10 +94,6 @@ internal fun LibraryRescanAndNoticeEffects(
     }
 }
 
-/**
- * Coordinates durable shelf mutations (favorite, hide/unhide) and multi-select capture commands
- * for [LibraryBrowser] with strict authority and optimistic-concurrency checks.
- */
 /** Live host bridge supplied by [LibraryBrowser] to [LibraryShelfActions]. */
 internal class LibraryShelfActionsHost(
     val context: Context,
@@ -133,6 +129,10 @@ internal class LibraryShelfActionsHost(
     val isScreenScraperReady: () -> Boolean,
 )
 
+/**
+ * Coordinates durable shelf mutations (favorite, hide/unhide) and multi-select capture commands
+ * for [LibraryBrowser] with strict authority and optimistic-concurrency checks.
+ */
 @Stable
 internal class LibraryShelfActions(initialHost: LibraryShelfActionsHost) {
     internal var host: LibraryShelfActionsHost = initialHost

@@ -134,7 +134,7 @@ internal fun LibraryBrowser(
             if (event == Lifecycle.Event.ON_START) started = true
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); jumpOwner.stop(); stopPlayWith() }
+        onDispose { lifecycle.removeObserver(observer); jumpOwner.stop(); stopPlayWith(); launcher.close() }
     }
 
     var view by rememberSaveable(stateSaver = PlatformLibraryView.Saver) { mutableStateOf(restoredView(restore)) }
