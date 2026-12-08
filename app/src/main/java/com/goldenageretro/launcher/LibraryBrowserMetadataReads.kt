@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,8 @@ internal class LibraryMetadataSnapshot(
     val favoritesRead: LibraryRead<Long>,
     val hiddenRead: LibraryRead<Long>,
     val excluded: LibraryRead<Set<String>>,
+    val excludedState: State<LibraryRead<Set<String>>>,
+    val liveHiddenRead: () -> LibraryRead<Long>,
     val platforms: Pair<Long, List<ShelfPlatform>>?,
     val providerRows: List<Pair<String, Long>>,
     val unifiedAll: Long?,
@@ -88,7 +91,8 @@ internal fun rememberLibraryMetadataSnapshot(
         gamesShown && ordinary,
         readKey to if (localOnly) gameFavoriteChanges else favoriteChanges,
     ) { favoriteMetadata1211(context, shelf, null) }
-    val ordinaryHiddenRead by rememberGameRead(gamesShown && ordinary, readKey) { shelf.hidden() }
+    val ordinaryHiddenReadState = rememberGameRead(gamesShown && ordinary, readKey) { shelf.hidden() }
+    val ordinaryHiddenRead = ordinaryHiddenReadState.value
     val selectedPlatformsRead by key(selectedCollection) {
         rememberGameRead(gamesShown && !ordinary && !localOnly, readKey) {
             LibrarySearchInput.platforms(context, LibraryBrowseScope.LIBRARY_VISIBLE, collection = selectedCollection)
@@ -101,12 +105,13 @@ internal fun rememberLibraryMetadataSnapshot(
             readKey to if (localOnly) gameFavoriteChanges else favoriteChanges,
         ) { favoriteMetadata1211(context, shelf, selectedCollection) }
     }
-    val selectedHiddenRead by key(selectedCollection) {
+    val selectedHiddenReadState = key(selectedCollection) {
         rememberGameRead(gamesShown && !ordinary && !localOnly, readKey) {
             LibrarySearchInput.platforms(context, LibraryBrowseScope.LOCAL_HIDDEN, collection = selectedCollection)
                 as? LibraryPlatformRead.Ready ?: error("Selected hidden metadata unavailable")
         }
     }
+    val selectedHiddenRead = selectedHiddenReadState.value
     val firstSelectedProof = selectedPlatformsRead.readyFor(readKey)?.collection
         ?: selectedFavoritesRead.readyFor(readKey to gameFavoriteChanges)?.second
         ?: selectedHiddenRead.readyFor(readKey)?.collection
@@ -121,9 +126,10 @@ internal fun rememberLibraryMetadataSnapshot(
         (if (ordinary) ordinaryFavoritesRead else selectedFavoritesRead).mapFavoriteCount1211(collectionFence)
     val hiddenRead = if (ordinary) ordinaryHiddenRead
     else selectedHiddenRead.mapCollectionRead(collectionFence) { it.summary.visibleCount }
-    val excluded by rememberGameRead(gamesShown, readKey) {
+    val excludedState = rememberGameRead(gamesShown, readKey) {
         LibraryBrowseCatalog.open(context).let { c -> try { c.outOfViewGames() } finally { c.close() } }
     }
+    val excluded = excludedState.value
     val unifiedSidebar by produceState(emptyList<Pair<String, Long>>() to (null as Long?), reload, selectedCollection) {
         UnifiedListedGames.start(context)
         value = withContext(Dispatchers.IO) {
@@ -138,6 +144,11 @@ internal fun rememberLibraryMetadataSnapshot(
         favoritesRead = favoritesRead,
         hiddenRead = hiddenRead,
         excluded = excluded,
+        excludedState = excludedState,
+        liveHiddenRead = {
+            if (ordinary) ordinaryHiddenReadState.value
+            else selectedHiddenReadState.value.mapCollectionRead(collectionFence) { it.summary.visibleCount }
+        },
         platforms = platformsRead.readyFor(reload),
         providerRows = unifiedSidebar.first,
         unifiedAll = unifiedSidebar.second,

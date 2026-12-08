@@ -814,5 +814,3 @@ internal object Appearance {
             publishAppearanceFile(target, json.toString().toByteArray(Charsets.UTF_8))
         }
 }
-
-/** Why a picture was not imported. */

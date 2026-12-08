@@ -50,11 +50,7 @@ internal class LibrarySelectionSession(
     val selectedFreeArt: FreeArtBatch.Progress?,
     val selectedFreeArtLabel: String,
     val run: BatchProgress?,
-) {
-    val batchOffer: BatchScrapeOffer? get() = batch.offered
-    val capturedOffer: CapturedScrapeOffer? get() = batch.captured
-    val showProgress: Boolean get() = batch.progressShown
-}
+)
 
 /**
  * Manages the Library's frozen multi-select query, [LibrarySelectionOwner], window/lifecycle favorite-work

@@ -160,12 +160,16 @@ internal class EmulatorsHubViewModel(
         pendingSaves++
         _state.value = _state.value.copy(loading = false, savingPlatformId = platformId)
         workScope.launch {
-            val ok = try {
-                opMutex.withLock {
+            var ok = false
+            try {
+                ok = opMutex.withLock {
                     withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
                 }
             } finally {
                 pendingSaves = (pendingSaves - 1).coerceAtLeast(0)
+                if (pendingSaves == 0 && _state.value.savingPlatformId != null && !ok) {
+                    _state.value = _state.value.copy(savingPlatformId = null)
+                }
             }
             val updated = if (ok) {
                 _state.value.systems.map { row ->

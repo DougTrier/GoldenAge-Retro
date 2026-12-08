@@ -195,4 +195,20 @@ class EmulatorsHubViewModelTest {
         assertEquals("snes9x", vm.state.value.systems.first { it.platformId == "snes" }.activeRouteId)
         assertNull(vm.state.value.savingPlatformId)
     }
+
+    @Test fun setSystemDefaultClearsSavingPlatformIdWhenRepositoryThrows() = runBlocking {
+        val repo = object : EmulatorsHubRepository {
+            override suspend fun scan(): EmulatorsHubSnapshot = EmulatorsHubSnapshot(emptyList(), emptyList())
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean {
+                throw IllegalStateException("simulated write failure")
+            }
+        }
+        val handler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + handler)
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
+        vm.ensureLoaded()
+
+        vm.setSystemDefault("snes", "snes9x")
+        assertNull("savingPlatformId must clear in finally even on exception", vm.state.value.savingPlatformId)
+    }
 }

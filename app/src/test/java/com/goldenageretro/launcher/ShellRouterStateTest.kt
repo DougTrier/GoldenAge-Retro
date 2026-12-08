@@ -104,6 +104,16 @@ class ShellRouterStateTest {
         assertNull("platformRequest clears off Library", router.platformRequest)
     }
 
+    @Test fun reconcileLandingClearsArtFirstWhenLeavingSettings() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name)
+        router.lookUpDetails()
+        assertTrue(router.artFirst)
+
+        router.pageName = Page.LIBRARY.name
+        router.reconcileLanding()
+        assertFalse("artFirst must clear when navigating away from Settings", router.artFirst)
+    }
+
     @Test fun dismissOverlaysClosesEveryModalFlag() {
         val router = ShellRouterState()
         router.quickOpen = true

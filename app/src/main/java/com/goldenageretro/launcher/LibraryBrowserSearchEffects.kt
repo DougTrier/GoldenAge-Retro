@@ -43,7 +43,7 @@ internal fun rememberLibrarySearchedQuery(
     exclusions: Set<String>?,
     choiceView: PlatformLibraryView,
     ordinary: Boolean,
-    hiddenRead: LibraryRead<Long>,
+    liveHiddenRead: () -> LibraryRead<Long>,
     pages: LibraryBrowsePages<BrowseView>,
     pools: OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>,
     poolKey: (PlatformLibraryView, Int, Int) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
@@ -79,7 +79,7 @@ internal fun rememberLibrarySearchedQuery(
         }
         SearchStabilityTrace.profile("pool ready")
         val noGames = pool != null && pool.empty && ordinary && sought.platform == null &&
-            hiddenRead.readyFor(sought.reload) == 0L
+            liveHiddenRead().readyFor(sought.reload) == 0L
         if ((pool == null && pages.neverBuiltAt == sought.reload) || noGames) {
             ensureActive()
             if (filterTurn() == turn) value = LibraryQuery.NoLibrary(asked)

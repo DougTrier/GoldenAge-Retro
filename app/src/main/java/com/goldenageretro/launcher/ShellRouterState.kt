@@ -173,6 +173,7 @@ internal class ShellRouterState(
     /** Clears ephemeral landing artifacts once navigation moves away from the landing page/section. */
     fun reconcileLanding() {
         val currentPage = page
+        if (currentPage != Page.SETTINGS) artFirst = false
         if (returnTo?.let { it.page == currentPage && it.section == section } != true) returnTo = null
         if (currentPage != Page.SETTINGS || section.isNotEmpty()) highlight = null
         if (currentPage != Page.MANUAL) manualRequest = null

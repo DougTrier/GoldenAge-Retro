@@ -72,7 +72,8 @@ internal class LibraryPlayWithHost(
  * out of the [LibraryBrowser] composable body.
  */
 @Stable
-internal class LibraryPlayWithController(private val host: LibraryPlayWithHost) {
+internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
+    internal var host: LibraryPlayWithHost = initialHost
 
     fun stop(keepCoreAccess: Boolean = false) {
         host.playWithSlot.stop(keepCoreAccess, host.isRebuilding()) { host.launcher.retireBeforeDispatch() }

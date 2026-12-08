@@ -66,9 +66,9 @@
       "line": "<string name=\"bbs_tab\">BBS</string>"
     },
     {
-      "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
-      "entrypoint": "MainScreen (BBS tab navigation)",
-      "line": "HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, com.goldenageretro.theme.ThemeLabel.TAB_BBS) { pageName = Page.BBS.name }"
+      "path": "app/src/main/java/com/goldenageretro/launcher/FoundationShell.kt",
+      "entrypoint": "ShellHeaderBar (BBS tab navigation; moved from MainActivity.kt)",
+      "line": "HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, ThemeLabel.TAB_BBS) {"
     },
     {
       "path": "app/src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",

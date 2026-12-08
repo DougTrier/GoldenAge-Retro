@@ -170,7 +170,6 @@ internal fun LibraryBrowser(
     fun liveResourceOnly(): Boolean = liveWords().isNotBlank() && !searchScope.library
     var reload by remember { mutableIntStateOf(0) }
     var selectionRead by remember { mutableIntStateOf(0) }
-    val favoritesKey = reload to favoriteChanges
     val sortedState = rememberSaveable(words, searchScope, choiceView, reload) { mutableStateOf(false) }
     val groupState = rememberSaveable(words, searchScope, choiceView, reload) { mutableStateOf<String?>(null) }
     val lettersState = rememberSaveable { mutableStateOf(false) }
@@ -190,10 +189,10 @@ internal fun LibraryBrowser(
         selectedCollection = selectedCollection, ordinary = ordinary, collectionFence = collectionFence,
         started = started, liveResourceOnly = ::liveResourceOnly,
     )
+    val liveMeta by rememberUpdatedState(meta)
     val selectedPlatformsRead = meta.selectedPlatformsRead
     val platformsRead = meta.platformsRead
     val hiddenRead = meta.hiddenRead
-    val excluded = meta.excluded
     val platforms = meta.platforms
     val providerRows = meta.providerRows
     val unifiedAll = meta.unifiedAll
@@ -276,7 +275,7 @@ internal fun LibraryBrowser(
         OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>(scope)
     }
     fun poolKey(at: PlatformLibraryView, load: Int = reload, genres: Int = genreReload) =
-        Triple(at, Triple(load, selectionRead, artRevision), genres)
+        Triple(at, Triple(load, selectionRead, art.searchRevision), genres)
     LibraryPoolLifecycleEffect(pools, poolKey(choiceView))
     fun poolRead(
         at: PlatformLibraryView,
@@ -297,7 +296,8 @@ internal fun LibraryBrowser(
     }
     val searched = rememberLibrarySearchedQuery(
         context = context, queryOccurrence = queryOccurrence, words = words, searchWords = searchWords,
-        exclusions = exclusions, choiceView = choiceView, ordinary = ordinary, hiddenRead = hiddenRead,
+        exclusions = exclusions, choiceView = choiceView, ordinary = ordinary,
+        liveHiddenRead = { liveMeta.liveHiddenRead() },
         pages = pages, pools = pools, poolKey = ::poolKey, poolRead = ::poolRead, filterTurn = { filterTurn },
         collectionFence = collectionFence, onCollectionRefused = { checkNotNull(retireSelectedInputs).invoke() },
         genreRetryGuard = genreRetryGuard, onPreparedGenreAuthority = { preparedGenreAuthority = it },
@@ -342,7 +342,7 @@ internal fun LibraryBrowser(
         proofSearchPreview = null; viewing = null; searchWords.hear(heard); letter = null
     }
     LaunchedEffect(voice.controller) { talkHooks?.onController?.invoke(voice.controller) }
-    fun liveTitleSource() = TitleSource(reload, excluded.readyFor(reload), liveChoice())
+    fun liveTitleSource() = TitleSource(reload, liveMeta.excludedState.value.readyFor(reload), liveChoice())
     val localNav = rememberLibraryLocalNavState(
         words = words, searchWords = searchWords, searchScope = searchScope, voice = voice, reload = reload,
         exclusions = exclusions, choiceView = choiceView, liveWords = ::liveWords,
@@ -397,15 +397,17 @@ internal fun LibraryBrowser(
     val currentSelection = sel.currentSelection
     val composedSelections = sel.composedSelections
     val batch = sel.batch
-    val batchOffer = sel.batchOffer
-    val capturedOffer = sel.capturedOffer
-    val showProgress = sel.showProgress
     val screenScraperReady = sel.screenScraperReady
     val selectedFreeArt = sel.selectedFreeArt
     val selectedFreeArtLabel = sel.selectedFreeArtLabel
     val run = sel.run
     val viewOccurrence = remember(browseView, queryOccurrence) { Any() }
     val currentView by rememberUpdatedState(viewOccurrence)
+    val currentQueryState by rememberUpdatedState(query)
+    val currentLocalOnly by rememberUpdatedState(localOnly)
+    val currentBrowseView by rememberUpdatedState(browseView)
+    val currentCollectionFence by rememberUpdatedState(collectionFence)
+    val currentScreenScraperReady by rememberUpdatedState(screenScraperReady)
     val currentGames by remember {
         mutableStateOf<List<LibraryGamePreview>>(emptyList(), referentialEqualityPolicy())
     }.apply { value = if (query != null) matched.orEmpty() else shownGames }
@@ -417,8 +419,8 @@ internal fun LibraryBrowser(
         },
     )
     fun liveAuthority(): PlayWithAuthority = PlayWithAuthority(
-        currentView, liveWords(), searchWords.isHeard, searchScope, view, reload, excluded.readyFor(reload),
-        voice.controller.captureRevision,
+        currentView, liveWords(), searchWords.isHeard, searchScope, view, reload,
+        liveMeta.excludedState.value.readyFor(reload), voice.controller.captureRevision,
     )
     val renderedAuthority = remember(
         viewOccurrence, words, searchWords.isHeard, searchScope, view, reload, exclusions,
@@ -429,46 +431,45 @@ internal fun LibraryBrowser(
             voice.controller.captureRevision,
         )
     }
+    val currentRenderedAuthority by rememberUpdatedState(renderedAuthority)
     fun liveSelection(owner: LibrarySelectionOwner, authority: PlayWithAuthority): Boolean = selecting && started &&
         liveStarted(lifecycle) && hostView.hasWindowFocus() && currentSelection() === owner &&
-        owner.query.order == matchSort.order(query != null) && authority.matches(liveAuthority()) && !localOnly &&
-        playWith == null && options == null && viewing == null && capturedOffer == null && favoriteOpening == null &&
-        captureOpening == null
+        owner.query.order == matchSort.order(currentQueryState != null) && authority.matches(liveAuthority()) &&
+        !currentLocalOnly && playWith == null && options == null && viewing == null && batch.captured == null &&
+        favoriteOpening == null && captureOpening == null
     fun startSelecting(fromOptions: Any) {
         val opening = options
-        if (opening !== fromOptions || !started || !liveStarted(lifecycle) || selection == null ||
+        if (opening !== fromOptions || !started || !liveStarted(lifecycle) || currentSelection() == null ||
             !opening.authority.matches(liveAuthority()) || playWith != null || viewing != null ||
-            favoriteOpening != null || captureOpening != null || capturedOffer != null
+            favoriteOpening != null || captureOpening != null || batch.captured != null
         ) return
         options = null; platformOwner.abandonOpening(); jumpOwner.pause(); selecting = true
     }
     fun endSelecting() {
         selecting = false
-        selection?.let { LibraryFavoriteWork.abandon(it); it.stop() }
+        currentSelection()?.let { LibraryFavoriteWork.abandon(it); it.stop() }
         batch.dropCaptured(); captureOpening = null
     }
     BackHandler(enabled = selecting) { if (hostView.hasWindowFocus()) endSelecting() }
 
+    val playWithHost = LibraryPlayWithHost(
+        context = context, resources = resources, scope = scope, lifecycle = lifecycle,
+        launcher = launcher, providerPlay = providerPlay, providerChoices = providerChoices,
+        mixedRoutes = mixedRoutes, playWithSlot = playWithSlot, isRebuilding = isRebuilding,
+        isStarted = { started }, isSelecting = { selecting }, liveAuthority = ::liveAuthority,
+        currentGames = { currentGames }, viewingGameId = { viewing }, getMessage = { message },
+        setMessage = { message = it }, setLaunchNotice = { gameLaunchNotice = it },
+        onOpenPrepare = {
+            voice.controller.cancel(); jumpOwner.pause(); platformOwner.abandonOpening()
+            options = null; detailsReturn = null; cardReturn = null
+        },
+        onReturnDetails = { detailsReturn = Any() },
+        onReturnCard = { id, auth -> cardReturn = CardReturn(id, auth, pageInput.value) },
+    )
     val playWithController = remember(
         context, resources, scope, lifecycle, launcher, providerPlay, providerChoices, mixedRoutes, playWithSlot,
-    ) {
-        LibraryPlayWithController(
-            LibraryPlayWithHost(
-                context = context, resources = resources, scope = scope, lifecycle = lifecycle,
-                launcher = launcher, providerPlay = providerPlay, providerChoices = providerChoices,
-                mixedRoutes = mixedRoutes, playWithSlot = playWithSlot, isRebuilding = isRebuilding,
-                isStarted = { started }, isSelecting = { selecting }, liveAuthority = ::liveAuthority,
-                currentGames = { currentGames }, viewingGameId = { viewing }, getMessage = { message },
-                setMessage = { message = it }, setLaunchNotice = { gameLaunchNotice = it },
-                onOpenPrepare = {
-                    voice.controller.cancel(); jumpOwner.pause(); platformOwner.abandonOpening()
-                    options = null; detailsReturn = null; cardReturn = null
-                },
-                onReturnDetails = { detailsReturn = Any() },
-                onReturnCard = { id, auth -> cardReturn = CardReturn(id, auth, pageInput.value) },
-            ),
-        )
-    }
+    ) { LibraryPlayWithController(playWithHost) }
+    SideEffect { playWithController.host = playWithHost }
     LaunchedEffect(viewOccurrence) { playWith?.let { if (!it.authority.matches(liveAuthority())) stopPlayWith() } }
 
     fun showAll(replaceBrowse: Boolean = false) {
@@ -535,8 +536,8 @@ internal fun LibraryBrowser(
         scopeOwner = gameScopeOwner, liveScopeOwner = { gameScopeOwner }, filtered = ::liveFiltered,
         onProofChanged = { proofChanged() },
     ) { libraryChanged() }
-    val genreInputOwned = options != null || viewing != null || batchOffer != null || capturedOffer != null ||
-        platformMenu != null || selecting || picking || showProgress || playWith != null || coreAccess != null ||
+    val genreInputOwned = options != null || viewing != null || batch.offered != null || batch.captured != null ||
+        platformMenu != null || selecting || picking || batch.progressShown || playWith != null || coreAccess != null ||
         captureOpening != null || favoriteOpening != null || isTalkBusyOrAsking(voice.controller.talk)
     val genreRefreshDeferred = GenreRefreshPolicy.shouldDeferObserverInvalidation(
         genreInputOwned, query, retryRequested = genreRetryPending,
@@ -564,8 +565,8 @@ internal fun LibraryBrowser(
             genreRefreshPending = false; genreRetryPending = false; genreReload++
         },
         pools = pools, warmKey = warmKey, canWarmSearch = canWarmSearch, poolKey = { poolKey(it) },
-        poolRead = ::poolRead, holdsBrowseView = { pages.holds(browseView) }, lettersShown = { lettersState.value },
-        collectionFence = collectionFence, onLibraryChanged = ::libraryChanged,
+        poolRead = ::poolRead, holdsBrowseView = { pages.holds(currentBrowseView) },
+        lettersShown = { lettersState.value }, collectionFence = collectionFence, onLibraryChanged = ::libraryChanged,
     )
     if (collectionProbe != null) SideEffect {
         val renderedReload = reload
@@ -582,8 +583,8 @@ internal fun LibraryBrowser(
     }
     fun liveJump(): JumpLive = JumpLive(
         started, voice.controller.captureRevision, isTalkBusyOrAsking(voice.controller.talk),
-        options != null || viewing != null || batchOffer != null || platformMenu != null ||
-            selecting || picking || showProgress || playWith != null,
+        options != null || viewing != null || batch.offered != null || platformMenu != null ||
+            selecting || picking || batch.progressShown || playWith != null,
     )
     jumpOwner.configure(
         ::liveJump,
@@ -596,8 +597,8 @@ internal fun LibraryBrowser(
         cardReturn = cardReturn, cardFocus = cardFocus, pageInput = pageInput, windowInfo = windowInfo,
         hostView = hostView, grid = grid, cardsLead = { cardsLead }, currentCards = { currentCards },
         isOwnedBase = {
-            playWith == null && options == null && viewing == null && batchOffer == null && platformMenu == null &&
-                !picking && !selecting && !showProgress && !isTalkBusyOrAsking(voice.controller.talk) &&
+            playWith == null && options == null && viewing == null && batch.offered == null && platformMenu == null &&
+                !picking && !selecting && !batch.progressShown && !isTalkBusyOrAsking(voice.controller.talk) &&
                 started && liveStarted(lifecycle)
         },
         liveCardReturn = { cardReturn }, liveAuthority = ::liveAuthority,
@@ -622,9 +623,9 @@ internal fun LibraryBrowser(
         windowInfo = windowInfo, hostView = hostView, lifecycle = lifecycle, isStarted = { started },
         sourceKeySnapshot = { listOf(liveWords(), searchScope, liveChoice(), letter, matchSorted, matchGroup, reload) },
         isRestoreUnobstructed = {
-            cardReturn == null && playWith == null && options == null && viewing == null && batchOffer == null &&
-                platformMenu == null && !picking && !selecting && !showProgress && !lettersMode &&
-                capturedOffer == null && coreAccess == null && !isTalkBusyOrAsking(voice.controller.talk)
+            cardReturn == null && playWith == null && options == null && viewing == null && batch.offered == null &&
+                platformMenu == null && !picking && !selecting && !batch.progressShown && !lettersMode &&
+                batch.captured == null && coreAccess == null && !isTalkBusyOrAsking(voice.controller.talk)
         },
         currentCards = { currentCards }, cardsLead = { cardsLead }, anchorReady = { anchorReady },
         anchorBrowse = { anchorBrowse }, pagesState = { Triple(pages.next != null, pages.loading, pages.failed) },
@@ -637,8 +638,8 @@ internal fun LibraryBrowser(
         orderedMatches = orderedMatches, primaryLocaleTag = primaryLocaleTag,
         liveJumpActive = { liveJump().active }, onRenderedOrder = { renderedOrder = it },
     )
-    val jumpBlocked = !started || listening || options != null || viewing != null || batchOffer != null ||
-        platformMenu != null || selecting || picking || showProgress || playWith != null
+    val jumpBlocked = !started || listening || options != null || viewing != null || batch.offered != null ||
+        platformMenu != null || selecting || picking || batch.progressShown || playWith != null
     LibraryThemeViewPrivacy(
         ThemeLibraryContent(
             words, searchWords.isHeard, talk, jumpBlocked || message != null || gameLaunchNotice != null,
@@ -673,24 +674,28 @@ internal fun LibraryBrowser(
             if (liveChoice().collection != null) libraryChanged() else showAll()
         }
     }
+    val shelfActionsHost = LibraryShelfActionsHost(
+        context = context, resources = resources, shelf = shelf, scope = scope, lifecycle = lifecycle,
+        pages = pages, changes = changes, batch = batch, isStarted = { started },
+        hasPlayWith = { playWith != null }, liveAuthority = ::liveAuthority, liveChoice = ::liveChoice,
+        currentGames = { currentGames }, getOptions = { options }, clearOptions = { options = null },
+        isModalBlockingHide = {
+            viewing != null || selecting || batch.offered != null || platformMenu != null || picking ||
+                batch.progressShown
+        },
+        getMessage = { message }, setMessage = { message = it }, bumpReload = { reload++ },
+        bumpFavoriteChanges = { favoriteChanges++ }, bumpSelectionRead = { selectionRead++ },
+        onOwnChange = ::ownChange, selectionOwner = { currentSelection() }, liveSelection = ::liveSelection,
+        renderedAuthority = { currentRenderedAuthority }, currentQuery = { currentQueryState },
+        currentBrowseView = { currentBrowseView }, unifiedDisplayed = { unifiedDisplayed },
+        collectionFence = { currentCollectionFence },
+        onCollectionRefused = { checkNotNull(retireSelectedInputs).invoke() },
+        isScreenScraperReady = { currentScreenScraperReady },
+    )
     val shelfActions = remember(context, resources, shelf, scope, lifecycle, pages, changes, batch) {
-        LibraryShelfActions(
-            context = context, resources = resources, shelf = shelf, scope = scope, lifecycle = lifecycle,
-            pages = pages, changes = changes, batch = batch, isStarted = { started },
-            hasPlayWith = { playWith != null }, liveAuthority = ::liveAuthority, liveChoice = ::liveChoice,
-            currentGames = { currentGames }, getOptions = { options }, clearOptions = { options = null },
-            isModalBlockingHide = {
-                viewing != null || selecting || batchOffer != null || platformMenu != null || picking || showProgress
-            },
-            getMessage = { message }, setMessage = { message = it }, bumpReload = { reload++ },
-            bumpFavoriteChanges = { favoriteChanges++ }, bumpSelectionRead = { selectionRead++ },
-            onOwnChange = ::ownChange, selectionOwner = { selection }, liveSelection = ::liveSelection,
-            renderedAuthority = { renderedAuthority }, currentQuery = { query }, currentBrowseView = { browseView },
-            unifiedDisplayed = { unifiedDisplayed }, collectionFence = { collectionFence },
-            onCollectionRefused = { checkNotNull(retireSelectedInputs).invoke() },
-            isScreenScraperReady = { screenScraperReady },
-        )
+        LibraryShelfActions(shelfActionsHost)
     }
+    SideEffect { shelfActions.host = shelfActionsHost }
     fun retry() { jumpOwner.pause(); reload++; changes.retry() }
     val status = computeLibraryBrowserStatus(
         talkAsking = talk.asking(), localOnly = localOnly, query = query, exclusions = exclusions,
@@ -747,7 +752,7 @@ internal fun LibraryBrowser(
             onOpenFavoriteJobs = {
                 if (started && liveStarted(lifecycle) && hostView.hasWindowFocus() &&
                     renderedAuthority.matches(liveAuthority()) && favoriteOpening == null && captureOpening == null &&
-                    playWith == null && options == null && viewing == null && capturedOffer == null
+                    playWith == null && options == null && viewing == null && batch.captured == null
                 ) {
                     favoriteOpening = FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId)
                     picking = false
@@ -852,7 +857,8 @@ internal fun LibraryBrowser(
             activeOffer = status.activeOffer, publishedEmptyLibrary = status.publishedEmptyLibrary,
             wordsBlank = words.isBlank(),
             lettersMode = lettersMode, selecting = selecting, picking = picking,
-            hasActiveBatchStrip = run != null && !showProgress, offeredHeight = offered, platformTall = platformTall,
+            hasActiveBatchStrip = run != null && !batch.progressShown,
+            offeredHeight = offered, platformTall = platformTall,
             cardFooterHeights = cardFooterHeights, sidebarPinnedHeights = sidebarPinnedHeights,
             sidebarRowHeights = sidebarRowHeights, sidebarCountHeights = sidebarCountHeights,
             anchor = anchor, anchorSettled = anchorSettled, anchorFocusKey = anchorFocusKey,
@@ -903,7 +909,7 @@ internal fun LibraryBrowser(
                     choiceView = choiceView, selecting = selecting, selection = selection,
                     renderedAuthority = renderedAuthority, selectionAllCount = selectionAllCount,
                     numbers = numbers, narrow = narrow, screenScraperReady = screenScraperReady, run = run,
-                    showProgress = showProgress, selectedFreeArt = selectedFreeArt,
+                    showProgress = batch.progressShown, selectedFreeArt = selectedFreeArt,
                     selectedFreeArtLabel = selectedFreeArtLabel, matchedCount = matched?.size,
                     searching = searching, shownGamesCount = shownGames.size, viewTotal = viewCount(),
                     keyboardShown = keyboardShown, liveSelection = ::liveSelection,
@@ -951,7 +957,8 @@ internal fun LibraryBrowser(
         platformMenu?.let { id ->
             LibraryPlatformMenuModal(
                 theme = theme, context = context, resources = resources, scope = scope, numbers = numbers, id = id,
-                reload = reload, exclusions = exclusions, excluded = excluded, choiceView = choiceView,
+                reload = reload, exclusions = exclusions, excluded = liveMeta.excludedState.value,
+                choiceView = choiceView,
                 liveChoice = ::liveChoice, collectionFence = collectionFence,
                 platformsList = platformsRead.last?.second.orEmpty(), arrangement = arrangement, batch = batch,
                 screenScraperReady = screenScraperReady, shelf = shelf, changes = changes, onOwnChange = ::ownChange,
@@ -961,10 +968,10 @@ internal fun LibraryBrowser(
         }
         LibraryBatchModalsHost(
             theme = theme, context = context, resources = resources, numbers = numbers, batch = batch,
-            batchOffer = batchOffer, capturedOffer = capturedOffer, screenScraperReady = screenScraperReady,
-            selectedFreeArtLabel = selectedFreeArtLabel, run = run, showProgress = showProgress,
+            batchOffer = batch.offered, capturedOffer = batch.captured, screenScraperReady = screenScraperReady,
+            selectedFreeArtLabel = selectedFreeArtLabel, run = run, showProgress = batch.progressShown,
             allowCaptured = { offeredItem ->
-                capturedOffer === offeredItem && currentSelection() === offeredItem.owner && selecting && started &&
+                batch.captured === offeredItem && currentSelection() === offeredItem.owner && selecting && started &&
                     liveStarted(lifecycle) && offeredItem.authority.matches(liveAuthority()) && playWith == null &&
                     options == null && viewing == null && captureOpening == null
             },
@@ -975,12 +982,12 @@ internal fun LibraryBrowser(
             favoriteOpening = favoriteOpening, captureOpening = captureOpening,
             liveFavoriteAllowed = { opening ->
                 favoriteOpening === opening && playWith == null && options == null && viewing == null &&
-                    capturedOffer == null && captureOpening == null
+                    batch.captured == null && captureOpening == null
             },
             liveCaptureAllowed = { opening ->
                 captureOpening === opening && currentSelection() === opening.owner && selecting &&
                     opening.authority.matches(liveAuthority()) && favoriteOpening == null && playWith == null &&
-                    options == null && viewing == null && capturedOffer == null
+                    options == null && viewing == null && batch.captured == null
             },
             onCloseFavorite = { if (favoriteOpening === it) { favoriteOpening = null; selectionRead++ } },
             onCloseCapture = { if (captureOpening === it) { captureOpening = null; selectionRead++ } },
