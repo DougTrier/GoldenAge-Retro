@@ -341,13 +341,13 @@ class BbsState private constructor(
             is BbsStateStore.Load.Loaded if !admitted(loaded.state) ->
                 empty(store, clock, listOf(Notice.Unreadable(store.keepAside().size)))
             is BbsStateStore.Load.Loaded -> {
-                // Json.parse gives every JSON object as a map with String keys.
-                @Suppress("UNCHECKED_CAST")
-                val trust = (loaded.state["trust"] as? Map<String, Any?>)?.let { TrustStore.restore(clock, it) }
-                // Json.parse gives every JSON object as a map with String keys.
-                @Suppress("UNCHECKED_CAST")
-                val voice = (loaded.state["voice"] as? Map<String, Any?>)?.let { form ->
-                    VoiceMailbox.restore(clock, form) { sha ->
+                val trust = (loaded.state["trust"] as? Map<*, *>)?.let { raw ->
+                    val typed = raw.entries.mapNotNull { (k, v) -> (k as? String)?.let { it to v } }.toMap()
+                    if (typed.size == raw.size) TrustStore.restore(clock, typed) else null
+                }
+                val voice = (loaded.state["voice"] as? Map<*, *>)?.let { raw ->
+                    val form = raw.entries.mapNotNull { (k, v) -> (k as? String)?.let { it to v } }.toMap()
+                    if (form.size != raw.size) null else VoiceMailbox.restore(clock, form) { sha ->
                         if (sha.matches(Regex("[0-9a-f]{64}"))) store.readFile("voice-$sha.ogg") else null
                     }
                 }

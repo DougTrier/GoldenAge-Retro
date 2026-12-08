@@ -418,7 +418,7 @@ class RelayPool(
             // Verification runs outside this lock. Neither a replaced registration nor a retired socket authorizes it.
             if (closed || subscriptions[subscription] !== registration || !relay.current(socket, generation)) return
             val fresh = synchronized(seen) { if (seen.containsKey(key)) false else { seen[key] = Unit; true } }
-            if (fresh) registration.callback!!.invoke(Origin(relay.uri, generation), event)
+            if (fresh) registration.callback?.invoke(Origin(relay.uri, generation), event)
         }
     }
 

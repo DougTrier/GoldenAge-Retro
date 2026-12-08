@@ -124,7 +124,9 @@ internal object ObservedEvidenceAssemblies {
                 val dependency = ObservedDescriptorDependency(side.receipt.rootId, descriptor.documentId,
                     descriptorObservationEvidenceDigest(descriptor.documentId, descriptor.parentDocumentId, descriptor.mimeType,
                         descriptor.displayName, descriptor.sizeBytes, descriptor.lastModifiedMillis, descriptor.flags),
-                    DescriptorEligibility.grammarForDisplayName(requireNotNull(descriptor.displayName))!!.name,
+                    checkNotNull(DescriptorEligibility.grammarForDisplayName(requireNotNull(descriptor.displayName))) {
+                        "Eligible descriptor missing grammar for ${descriptor.displayName}"
+                    }.name,
                     side.relationship.descriptorEvidenceHash, fingerprint)
                 eligible(descriptors.put(side.receipt.rootId to descriptor.documentId, dependency) == null)
                 capacity(descriptors.size <= 2_176)

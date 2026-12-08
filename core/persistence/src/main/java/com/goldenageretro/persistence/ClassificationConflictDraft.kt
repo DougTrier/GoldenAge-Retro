@@ -121,11 +121,15 @@ internal object ClassificationConflictDraft {
                     mappingScope = null,
                     mappingRevision = null,
                     firstSource = ConflictEvidenceSource.ValidatedReader,
-                    firstVersion = firstReaders.minByOrNull { it.readerId }!!.readerVersion,
+                    firstVersion = checkNotNull(firstReaders.minByOrNull { it.readerId }) {
+                        "Validated conflict side must have at least one reader"
+                    }.readerVersion,
                     firstDigest = sideDigest(evidence, "first"),
                     firstPlatforms = firstPlatforms,
                     secondSource = ConflictEvidenceSource.ValidatedReader,
-                    secondVersion = secondReaders.minByOrNull { it.readerId }!!.readerVersion,
+                    secondVersion = checkNotNull(secondReaders.minByOrNull { it.readerId }) {
+                        "Validated conflict side must have at least one reader"
+                    }.readerVersion,
                     secondDigest = sideDigest(evidence, "second"),
                     secondPlatforms = secondPlatforms,
                 )

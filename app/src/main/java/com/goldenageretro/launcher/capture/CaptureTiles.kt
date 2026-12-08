@@ -80,7 +80,9 @@ internal class CaptureConsentActivity : ComponentActivity() {
         when (captureConsentOutcome(result.resultCode, data != null, output)) {
             CaptureConsentOutcome.START -> {
                 val (fps, audio) = CaptureSettings(this).read()
-                Capture.start(applicationContext, result.resultCode, data!!, fps, audio, output!!)
+                val consentData = checkNotNull(data) { "START consent requires non-null projection data" }
+                val pendingOutput = checkNotNull(output) { "START consent requires non-null capture output" }
+                Capture.start(applicationContext, result.resultCode, consentData, fps, audio, pendingOutput)
             }
             CaptureConsentOutcome.EXPIRED -> {
                 // Process death dropped the in-memory pending request; inform the person clearly (GA-IND-009, Claude N7).

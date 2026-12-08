@@ -96,7 +96,8 @@ internal object VaultStartupInspection {
         private fun file(dir: VaultReadDirectory, name: String):
             Pair<VaultControlFileObservation, VaultReadDirectory.ObservedFile> {
             val observed = dir.file(name, VaultControlFileObservation.MAX_BYTES.toLong(), coroutine, capture = true)
-            return VaultControlFileObservation(observed.metadata, observed.copyBytes()!!) to observed
+            val bytes = checkNotNull(observed.copyBytes()) { "Captured startup control file bytes missing" }
+            return VaultControlFileObservation(observed.metadata, bytes) to observed
         }
 
         private fun unchanged(dir: VaultReadDirectory, names: List<String>, limit: Int) {

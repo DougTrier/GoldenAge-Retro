@@ -37,7 +37,8 @@ internal object LibraryCollectionTransactions {
         if (c.epoch != meta.epoch || c.epoch <= meta.retiredThrough) return CollectionWrite.OutcomeExpired
         val row = LibraryCollectionStored.current(db, c.collectionId)
         val pair = if (c.action == CollectionAction.MEMBER) {
-            LibraryCollectionStored.member(db, c.collectionId, c.gameId!!)
+            val memberGameId = checkNotNull(c.gameId) { "MEMBER command missing gameId" }
+            LibraryCollectionStored.member(db, c.collectionId, memberGameId)
         } else null
         refusal(db, meta, c, row, pair, clock)?.let { return it }
         if (!OperationReceipts.admit(db, meta, c.epoch, RECEIPT_BYTES)) return CollectionWrite.OutcomeExpired
@@ -71,7 +72,7 @@ internal object LibraryCollectionTransactions {
             }
         }
         if (c.action == CollectionAction.MEMBER) {
-            val gameId = c.gameId!!.toString()
+            val gameId = checkNotNull(c.gameId) { "MEMBER command missing gameId" }.toString()
             if (UserGameGenreStored.canonicalLink(db, gameId) != c.identityLinkRevision) {
                 return CollectionWrite.IdentityChanged
             }
@@ -115,24 +116,26 @@ internal object LibraryCollectionTransactions {
         TransactionProbe.reached(TransactionStep.AfterPreconditions)
         val expected: Any = when (c.action) {
             CollectionAction.CREATE -> {
-                val name = frozen.validName!!
+                val name = checkNotNull(frozen.validName) { "CREATE command missing validated name" }
+                val position = checkNotNull(c.position) { "CREATE command missing position" }
                 db.usePrepared("INSERT INTO library_collection(collectionId,name,draftName,nameRevision," +
                     "draftRevision,revision,position,orderRevision,active,activeRevision,createdAtMillis) " +
                     "VALUES (?,?,?,?,?,?,?,?,1,?,?)") { sql ->
-                    sql.bindUserGenreValues(id, name, name, revision, revision, revision, c.position!!, revision,
+                    sql.bindUserGenreValues(id, name, name, revision, revision, revision, position, revision,
                         revision, c.committedAtMillis)
                     sql.step()
                 }
-                LibraryCollectionRow(id, name, name, revision, revision, revision, c.position!!, revision, true,
+                LibraryCollectionRow(id, name, name, revision, revision, revision, position, revision, true,
                     revision, c.committedAtMillis)
             }
             CollectionAction.NAME -> {
-                val before = row!!
+                val before = checkNotNull(row) { "NAME command requires existing collection row" }
                 val name = frozen.validName
                 if (name == null) {
+                    val draftName = checkNotNull(c.name) { "NAME draft command missing raw name" }
                     update(db, "draftName=?,draftRevision=?,revision=? WHERE collectionId=? AND draftRevision=?",
-                        c.name!!, revision, revision, id, c.expectedRevision)
-                    before.copy(draftName = c.name, draftRevision = revision, revision = revision)
+                        draftName, revision, revision, id, c.expectedRevision)
+                    before.copy(draftName = draftName, draftRevision = revision, revision = revision)
                 } else {
                     update(db, "name=?,nameRevision=?,draftName=?,draftRevision=?,revision=? " +
                         "WHERE collectionId=? AND draftRevision=?", name, revision, name, revision, revision, id,
@@ -142,34 +145,42 @@ internal object LibraryCollectionTransactions {
                 }
             }
             CollectionAction.ORDER -> {
+                val before = checkNotNull(row) { "ORDER command requires existing collection row" }
+                val position = checkNotNull(c.position) { "ORDER command missing position" }
                 update(db, "position=?,orderRevision=?,revision=? WHERE collectionId=? AND orderRevision=?",
-                    c.position!!, revision, revision, id, c.expectedRevision)
-                row!!.copy(position = c.position, orderRevision = revision, revision = revision)
+                    position, revision, revision, id, c.expectedRevision)
+                before.copy(position = position, orderRevision = revision, revision = revision)
             }
             CollectionAction.ACTIVE -> {
+                val before = checkNotNull(row) { "ACTIVE command requires existing collection row" }
+                val active = checkNotNull(c.active) { "ACTIVE command missing active flag" }
                 update(db, "active=?,activeRevision=?,revision=? WHERE collectionId=? AND activeRevision=?",
-                    c.active!!, revision, revision, id, c.expectedRevision)
-                row!!.copy(active = c.active, activeRevision = revision, revision = revision)
+                    active, revision, revision, id, c.expectedRevision)
+                before.copy(active = active, activeRevision = revision, revision = revision)
             }
             CollectionAction.MEMBER -> {
-                val gameId = c.gameId!!.toString()
+                val gameId = checkNotNull(c.gameId) { "MEMBER command missing gameId" }.toString()
+                val linkRevision = checkNotNull(c.identityLinkRevision) {
+                    "MEMBER command missing identityLinkRevision"
+                }
+                val present = checkNotNull(c.present) { "MEMBER command missing present flag" }
                 if (pair == null) {
                     db.usePrepared("INSERT INTO library_collection_member(collectionId,gameId,identityLinkRevision," +
                         "present,revision) VALUES (?,?,?,?,?)") { sql ->
-                        sql.bindUserGenreValues(id, gameId, c.identityLinkRevision!!, c.present!!, revision)
+                        sql.bindUserGenreValues(id, gameId, linkRevision, present, revision)
                         sql.step()
                     }
                     check(changes(db) == 1L) { "Collection member insert did not take" }
                 } else {
                     db.usePrepared("UPDATE library_collection_member SET identityLinkRevision=?,present=?,revision=? " +
                         "WHERE collectionId=? AND gameId=? AND revision=?") { sql ->
-                        sql.bindUserGenreValues(c.identityLinkRevision!!, c.present!!, revision, id, gameId,
+                        sql.bindUserGenreValues(linkRevision, present, revision, id, gameId,
                             c.expectedRevision)
                         sql.step()
                     }
                     check(changes(db) == 1L) { "Collection member revision moved" }
                 }
-                LibraryCollectionMemberRow(id, gameId, c.identityLinkRevision!!, c.present!!, revision)
+                LibraryCollectionMemberRow(id, gameId, linkRevision, present, revision)
             }
         }
         TransactionProbe.reached(TransactionStep.AfterFieldWrite)
@@ -188,8 +199,10 @@ internal object LibraryCollectionTransactions {
         // Read back: the one owned row, the root clock's single advance and both receipts, exactly.
         when (expected) {
             is LibraryCollectionRow -> check(LibraryCollectionStored.current(db, c.collectionId) == expected)
-            is LibraryCollectionMemberRow ->
-                check(LibraryCollectionStored.member(db, c.collectionId, c.gameId!!) == expected)
+            is LibraryCollectionMemberRow -> {
+                val memberGameId = checkNotNull(c.gameId) { "MEMBER postcheck missing gameId" }
+                check(LibraryCollectionStored.member(db, c.collectionId, memberGameId) == expected)
+            }
         }
         check(LibraryCollectionEpoch.current(db) == clock + 1) { "Collection clock did not advance exactly once" }
         val result = CollectionWrite.Durable(c.operationId, revision, outcome)

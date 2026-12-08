@@ -197,7 +197,7 @@ class AuditFixes1044Test {
             .contains("?: stringResource(R.string.browser_all_platforms), unifiedAll.takeIf { ordinary }"))
         assertTrue("never the local retro total", !panel.contains("platforms?.first.takeIf { ordinary }"))
         assertTrue("the caption's fallback for All is the unified total",
-            browser.contains("view == null && ordinary -> unifiedAll"))
+            browser.contains("s.view == null && ordinary -> meta.unifiedAll"))
         val rows = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/UnifiedProviderRows.kt",
             until = "phase 4: the Library's state holder (Q07)")
         assertTrue("refused reads give no number",

@@ -92,7 +92,9 @@ internal object VaultPhasePublisher {
                         pinned()
                         attempted = true
                         container.synchronizeFile("replacement.bin",
-                            initial.controls.getValue(VaultControlSlot.Replacement).file!!)
+                            checkNotNull(initial.controls.getValue(VaultControlSlot.Replacement).file) {
+                                "Replacement control file missing before phase sync"
+                            })
                         container.synchronize()
                         VaultPhaseProbe.reached(VaultPhaseStep.IntentSynced)
                         demand(request.state(observe()) == state, VaultFileFailure.Conflict)
@@ -143,7 +145,9 @@ internal object VaultPhasePublisher {
                 if (observed != null) demand(stage?.identity == observed.stage, VaultFileFailure.Conflict)
                 val file = if (state == VaultCaptureState.Ready) {
                     write(container, checkNotNull(stage), initial, pinned)
-                } else initial.controls.getValue(request.target).file!!
+                } else checkNotNull(initial.controls.getValue(request.target).file) {
+                    "Target control file missing for published phase"
+                }
                 finish(container, stage, file, pinned)
             }
         }
@@ -181,7 +185,10 @@ internal object VaultPhasePublisher {
             demand(request.published(current, stage?.identity, file), VaultFileFailure.Conflict)
             pinned(); stage?.revalidateIdentity()
             attempted = true
-            container.synchronizeFile(request.target.fileName, current.controls.getValue(request.target).file!!)
+            container.synchronizeFile(request.target.fileName,
+                checkNotNull(current.controls.getValue(request.target).file) {
+                    "Target control file missing before final sync"
+                })
             VaultPublicationProbe.reached(VaultPublicationStep.FinalSynced)
             container.synchronize()
             VaultPublicationProbe.reached(VaultPublicationStep.ContainerSynced)

@@ -67,8 +67,9 @@ internal object MotionSound {
 
     private fun load(context: Context): Map<Choice, Boolean> = states.value ?: run {
         val prefs = context.applicationContext.getSharedPreferences(AppearanceMotion.PREFS, Context.MODE_PRIVATE)
-        Choice.entries.associateWith { prefs.getBoolean(it.key, false) }.also { states.compareAndSet(null, it) }
-        states.value!!
+        val loaded = Choice.entries.associateWith { prefs.getBoolean(it.key, false) }
+        states.compareAndSet(null, loaded)
+        states.value ?: loaded
     }
 
     fun on(context: Context, choice: Choice): Boolean =

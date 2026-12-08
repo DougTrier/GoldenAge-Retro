@@ -68,7 +68,8 @@ class NnHandshake(
         val e = fixedEphemeral ?: dh.generateKeyPair()
         ephemeral = e
         symmetric.mixHash(e.public)
-        symmetric.mixKey(dh.agree(e, remoteEphemeral!!))
+        val remote = checkNotNull(remoteEphemeral) { "Remote ephemeral key missing at WRITE_2" }
+        symmetric.mixKey(dh.agree(e, remote))
         val body = symmetric.encryptAndHash(payload)
         step = Step.DONE
         return e.public + body
@@ -81,7 +82,8 @@ class NnHandshake(
         val re = message.copyOfRange(0, dh.publicLen)
         remoteEphemeral = re
         symmetric.mixHash(re)
-        symmetric.mixKey(dh.agree(ephemeral!!, re))
+        val local = checkNotNull(ephemeral) { "Local ephemeral key missing at READ_2" }
+        symmetric.mixKey(dh.agree(local, re))
         val payload = symmetric.decryptAndHash(message.copyOfRange(dh.publicLen, message.size))
         step = Step.DONE
         return payload
@@ -96,7 +98,8 @@ class NnHandshake(
         val e = fixedEphemeral ?: dh.generateKeyPair()
         ephemeral = e
         symmetric.mixHash(e.public)
-        symmetric.mixKey(dh.agree(e, remoteEphemeral!!))
+        val remote = checkNotNull(remoteEphemeral) { "Remote ephemeral key missing at WRITE_2" }
+        symmetric.mixKey(dh.agree(e, remote))
         val body = payload(symmetric.h.copyOf())
         checkPayload(body)
         val encrypted = symmetric.encryptAndHash(body)
@@ -111,7 +114,8 @@ class NnHandshake(
         val re = message.copyOfRange(0, dh.publicLen)
         remoteEphemeral = re
         symmetric.mixHash(re)
-        symmetric.mixKey(dh.agree(ephemeral!!, re))
+        val local = checkNotNull(ephemeral) { "Local ephemeral key missing at READ_2" }
+        symmetric.mixKey(dh.agree(local, re))
         val signed = symmetric.h.copyOf()
         val payload = symmetric.decryptAndHash(message.copyOfRange(dh.publicLen, message.size))
         step = Step.DONE

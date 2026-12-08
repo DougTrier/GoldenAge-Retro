@@ -208,7 +208,10 @@ internal object ProviderTransactions {
     private fun validReplacement(prior: ProviderRecord?, mutation: ProviderMutation.Put): Boolean {
         val old = prior?.reference ?: return true
         val next = mutation.reference ?: return true
-        if (old == next) return prior.configuration.credentialScope()!!.contentEquals(mutation.configuration.credentialScope())
+        if (old == next) {
+            val priorScope = prior.configuration.credentialScope()
+            return priorScope != null && priorScope.contentEquals(mutation.configuration.credentialScope())
+        }
         return old.vault != next.vault || (old.generation != next.generation && next.secretRevision > old.secretRevision)
     }
 

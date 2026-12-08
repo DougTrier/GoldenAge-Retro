@@ -150,9 +150,9 @@ class BbsStateStore(
             if (parts.size != 4 || parts[0] != MAGIC || parts[1] != VERSION.toString() || body.size > MAX_BODY) null
             else {
                 val seq = parts[2].toLongOrNull()
-                // Json.parse gives every JSON object as a map with String keys.
-                @Suppress("UNCHECKED_CAST")
-                val state = Json.parse(String(body, Charsets.UTF_8)) as? Map<String, Any?>
+                val rawState = Json.parse(String(body, Charsets.UTF_8)) as? Map<*, *>
+                val state = rawState?.entries?.mapNotNull { (k, v) -> (k as? String)?.let { it to v } }?.toMap()
+                    ?.takeIf { it.size == rawState.size }
                 if (seq == null || seq < 1 || !MessageDigest.isEqual(NostrEvent.hex(sha256(body)).toByteArray(), parts[3].toByteArray()) ||
                     state == null) null else state to seq
             }

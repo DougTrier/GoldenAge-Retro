@@ -79,7 +79,9 @@ internal object VaultCandidatePreparer {
                             VaultFileFailure.BudgetExceeded)
                         attempted = true
                         container.synchronizeFile("replacement.bin",
-                            before.controls.getValue(VaultControlSlot.Replacement).file!!)
+                            checkNotNull(before.controls.getValue(VaultControlSlot.Replacement).file) {
+                                "Replacement control file missing before intent sync"
+                            })
                         container.synchronize()
                         VaultPreparationProbe.reached(VaultPreparationStep.IntentSynced)
                         demand(request.matches(observe()), VaultFileFailure.Conflict)

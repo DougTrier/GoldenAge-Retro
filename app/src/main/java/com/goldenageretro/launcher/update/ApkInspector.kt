@@ -37,8 +37,6 @@ internal object ApkInspector {
     private val ANDROID_DEBUG = X500Principal("C=US, O=Android, CN=Android Debug")
 
     /** This app as installed, or null when Android does not report its own signer. */
-    // Legacy GET_SIGNATURES fallback only runs when modern signingInfo returns empty on early OEM ROMs.
-    @Suppress("DEPRECATION")
     fun installed(context: Context): InstalledApp? {
         val info = try {
             context.packageManager.info(context.packageName)
@@ -61,7 +59,11 @@ internal object ApkInspector {
             }
             val legacyModern = legacy?.signingInfo?.apkContentsSigners?.map { sha256(it.toByteArray()) }.orEmpty()
             val legacyRaw = if (legacyModern.isNotEmpty()) legacyModern
-            else legacy?.signatures?.map { sha256(it.toByteArray()) }.orEmpty()
+            else {
+                // PackageInfo.signatures fallback for OEM ROMs with empty signingInfo on API 30-33.
+                @Suppress("DEPRECATION")
+                legacy?.signatures?.map { sha256(it.toByteArray()) }.orEmpty()
+            }
             if (legacyRaw.isNotEmpty()) legacyRaw
             else info.applicationInfo?.sourceDir
                 ?.let { ApkSigningBlockVerifier.verifiedCertificates(File(it)).map(::sha256) }
@@ -72,8 +74,6 @@ internal object ApkInspector {
     }
 
     /** The facts Android reads from [apk], or null when it cannot read the file as an app. */
-    // Legacy GET_SIGNATURES fallback only runs when modern signingInfo is absent on early Android 13 ROMs.
-    @Suppress("DEPRECATION")
     fun inspect(context: Context, apk: File): ApkFacts? {
         val info = context.packageManager.archive(apk.path) ?: return null
         val signing = info.signingInfo
@@ -92,8 +92,11 @@ internal object ApkInspector {
                 ?: s.signingCertificateHistory?.toList()
                     ?.takeIf { !s.hasMultipleSigners() && it.isNotEmpty() }?.takeLast(1)
         }?.map { signer(it.toByteArray()) }.orEmpty()
-        val legacyRaw = if (legacyModern.isEmpty()) legacyInfo?.signatures?.map { signer(it.toByteArray()) }.orEmpty()
-            else emptyList()
+        val legacyRaw = if (legacyModern.isEmpty()) {
+            // PackageInfo.signatures fallback for early Android 13 (TP1A) ROMs with empty signingInfo.
+            @Suppress("DEPRECATION")
+            legacyInfo?.signatures?.map { signer(it.toByteArray()) }.orEmpty()
+        } else emptyList()
         // Last-resort pure-Kotlin APK Signature Scheme v2/v3 cryptographic verifier when Android's PackageManager
         // returns empty signers on V2/V3-only APKs (e.g., early OEM Android 13 TP1A builds).
         val verifiedFallback = if (modernSigners.isEmpty() && legacyModern.isEmpty() && legacyRaw.isEmpty()) {

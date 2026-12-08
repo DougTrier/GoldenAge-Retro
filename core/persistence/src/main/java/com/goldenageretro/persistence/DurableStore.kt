@@ -601,7 +601,10 @@ internal class DurableStore private constructor(private val context: Context, pr
             if (inverse != null && inverse.any { it.key.owner != frozen.owner }) {
                 return@fieldCommand EditResult.InvalidCommand
             }
-            if (target != null) check(inverse!!.all { it.afterRevision == target.revision })
+            if (target != null) {
+                val edits = checkNotNull(inverse) { "Undo target requires inverse edits" }
+                check(edits.all { it.afterRevision == target.revision })
+            }
             val changes = when (frozen.action) {
                 EditAction.SetFields -> frozen.changes
                 EditAction.Undo -> requireNotNull(inverse).map { FieldEdit(it.key, it.afterRevision, it.before.value) }

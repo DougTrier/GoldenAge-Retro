@@ -97,7 +97,8 @@ internal object VaultLayoutInspection {
             val limit = minOf(VaultControlFileObservation.MAX_BYTES.toLong(), MAX_CONTROL_BYTES - controlBytes)
             val observed = dir.file(name, limit, coroutine, capture = true)
             controlBytes += observed.bytes
-            return VaultControlFileObservation(observed.metadata, observed.copyBytes()!!) to observed
+            val bytes = checkNotNull(observed.copyBytes()) { "Captured control file bytes missing" }
+            return VaultControlFileObservation(observed.metadata, bytes) to observed
         }
 
         private fun unchanged(dir: VaultReadDirectory, names: List<String>, limit: Int) {

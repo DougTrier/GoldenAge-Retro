@@ -72,7 +72,9 @@ internal object VaultCandidateAllocator {
                         }
                         attempted = true
                         container.synchronizeFile("replacement.bin",
-                            initial.controls.getValue(VaultControlSlot.Replacement).file!!)
+                            checkNotNull(initial.controls.getValue(VaultControlSlot.Replacement).file) {
+                                "Replacement control file missing before intent sync"
+                            })
                         container.synchronize()
                         VaultAllocationProbe.reached(VaultAllocationStep.IntentSynced)
                         demand(request.matches(observe()), VaultFileFailure.Conflict)

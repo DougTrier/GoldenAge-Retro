@@ -189,7 +189,8 @@ internal object Drafts {
         for (field in command.content.fields) {
             val prior = old?.content?.fields?.single { it.key == field.key }
             if (old != null && !command.rebase) {
-                if (field.baseRevision != prior!!.baseRevision) return DraftResult.Invalid
+                val priorField = checkNotNull(prior) { "Prior draft missing matching field ${field.key}" }
+                if (field.baseRevision != priorField.baseRevision) return DraftResult.Invalid
             } else {
                 val current = FieldTransactions.read(db, field.key)
                 check(current.revision in 0..meta.revision)

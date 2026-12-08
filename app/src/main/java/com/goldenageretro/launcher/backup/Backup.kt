@@ -830,8 +830,12 @@ private class LocalGames(private val context: Context) {
 
     suspend fun find(ref: GameRef): LibraryGamePreview? {
         val all = index ?: LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null)
-            .filter { it.platformId != null && it.title != null }
-            .groupBy { SearchLibrary.canonicalSystem(it.platformId!!) to plain(it.title!!) }.also { index = it }
+            .mapNotNull { g ->
+                val p = g.platformId ?: return@mapNotNull null
+                val t = g.title ?: return@mapNotNull null
+                (SearchLibrary.canonicalSystem(p) to plain(t)) to g
+            }
+            .groupBy({ it.first }, { it.second }).also { index = it }
         val candidates = all[SearchLibrary.canonicalSystem(ref.platform) to plain(ref.title)].orEmpty()
         if (candidates.size <= 1 || ref.file == null) return candidates.singleOrNull()
         // Several copies: the file name decides; still ambiguous means not found rather than a guess.

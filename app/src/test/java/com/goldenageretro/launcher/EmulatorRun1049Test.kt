@@ -98,8 +98,13 @@ class EmulatorRun1049Test {
 
     /** INV-626: choosing another platform clears the message about a game of the one being left. */
     @Test fun anotherPlatformClearsTheLastMessage() {
-        val pick = source("LibraryBrowser.kt").substringAfter("    fun pick(next: PlatformLibraryView?) {").substringBefore("\n    }")
-        assertTrue(pick.contains("message = null"))
+        val pick = source("LibraryBrowser.kt")
+            .substringAfter("    fun pick(next: PlatformLibraryView?) {").substringBefore("\n    }")
+        assertTrue(pick.contains("vm.onPickPlatform("))
+        val vm = LibraryBrowserViewModel()
+        vm.setMessage("Could not start game")
+        vm.onPickPlatform(null)
+        assertEquals(null, vm.current.message)
     }
 
     /**

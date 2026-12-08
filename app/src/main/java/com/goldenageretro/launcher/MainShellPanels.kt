@@ -87,8 +87,8 @@ internal fun HeaderTab(
             .semantics { selected = current; if (shown != label) contentDescription = label }
             .clickable(role = Role.Tab, onClick = onClick)
             .defaultMinSize(minHeight = style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp)
-            .then(if (style.fill != null) Modifier.background(Color(style.fill!!), elementShape(theme,
-                style.round)) else Modifier)
+            .then(style.fill?.let { Modifier.background(Color(it), elementShape(theme,
+                style.round)) } ?: Modifier)
             .padding(horizontal = if (narrow) 4.dp else theme.tight() / 3),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -413,7 +413,7 @@ public class LibraryCollectionEditor internal constructor(
                     CollectionAction.NAME -> {
                         if (nameCurrentCommand === request && receipt.operationId == request.operationId &&
                             receipt.revision > request.expectedRevision) {
-                            val requestedName = request.name!!
+                            val requestedName = checkNotNull(request.name) { "NAME command missing name" }
                             if (receipt.revision < nameDraftRevision) {
                                 // Monotonic: never reduce observed durable revision.
                             } else if (receipt.revision == nameDraftRevision && requestedName != nameDurableDraft) {
@@ -437,7 +437,7 @@ public class LibraryCollectionEditor internal constructor(
                         if (orderCurrentCommand === request && receipt.operationId == request.operationId &&
                             receipt.revision > request.expectedRevision &&
                             receipt.outcome == CollectionOutcome.APPLIED) {
-                            val requestedPos = request.position!!
+                            val requestedPos = checkNotNull(request.position) { "ORDER command missing position" }
                             if (receipt.revision < orderRevision) {
                                 // Monotonic: never reduce observed durable revision.
                             } else if (receipt.revision == orderRevision && requestedPos != durablePosition) {
@@ -455,7 +455,7 @@ public class LibraryCollectionEditor internal constructor(
                         if (activeCurrentCommand === request && receipt.operationId == request.operationId &&
                             receipt.revision > request.expectedRevision &&
                             receipt.outcome == CollectionOutcome.APPLIED) {
-                            val requestedActive = request.active!!
+                            val requestedActive = checkNotNull(request.active) { "ACTIVE command missing active" }
                             if (receipt.revision < activeRevision) {
                                 // Monotonic: never reduce observed durable revision.
                             } else if (receipt.revision == activeRevision && requestedActive != durableActive) {
@@ -660,7 +660,7 @@ public class LibraryCollectionEditor internal constructor(
                         write.revision <= actual.expectedRevision) {
                         nameRefusal = CollectionEditorFailure.INVALID_ACKNOWLEDGMENT
                     } else {
-                        val requestedName = actual.name!!
+                        val requestedName = checkNotNull(actual.name) { "NAME write missing name" }
                         if (write.revision < nameDraftRevision) {
                             // Do not reduce.
                         } else if (write.revision == nameDraftRevision && requestedName != nameDurableDraft) {
@@ -691,7 +691,7 @@ public class LibraryCollectionEditor internal constructor(
             if (validateActualCommand(ticket.request, actual) &&
                 write.operationId == actual.operationId &&
                 write.revision > actual.expectedRevision) {
-                val requestedName = actual.name!!
+                val requestedName = checkNotNull(actual.name) { "NAME write missing name" }
                 if (write.revision > nameDraftRevision) {
                     nameDraftRevision = write.revision
                     nameDurableDraft = requestedName
@@ -742,7 +742,7 @@ public class LibraryCollectionEditor internal constructor(
                         write.outcome != CollectionOutcome.APPLIED) {
                         orderRefusal = CollectionEditorFailure.INVALID_ACKNOWLEDGMENT
                     } else {
-                        val requestedPos = actual.position!!
+                        val requestedPos = checkNotNull(actual.position) { "ORDER write missing position" }
                         if (write.revision < orderRevision) {
                             // Do not reduce.
                         } else if (write.revision == orderRevision && requestedPos != durablePosition) {
@@ -768,7 +768,7 @@ public class LibraryCollectionEditor internal constructor(
                 write.operationId == actual.operationId &&
                 write.revision > actual.expectedRevision &&
                 write.outcome == CollectionOutcome.APPLIED) {
-                val requestedPos = actual.position!!
+                val requestedPos = checkNotNull(actual.position) { "ORDER write missing position" }
                 if (write.revision > orderRevision) {
                     orderRevision = write.revision
                     durablePosition = requestedPos
@@ -813,7 +813,7 @@ public class LibraryCollectionEditor internal constructor(
                         write.outcome != CollectionOutcome.APPLIED) {
                         activeRefusal = CollectionEditorFailure.INVALID_ACKNOWLEDGMENT
                     } else {
-                        val requestedActive = actual.active!!
+                        val requestedActive = checkNotNull(actual.active) { "ACTIVE write missing active" }
                         if (write.revision < activeRevision) {
                             // Do not reduce.
                         } else if (write.revision == activeRevision && requestedActive != durableActive) {
@@ -839,7 +839,7 @@ public class LibraryCollectionEditor internal constructor(
                 write.operationId == actual.operationId &&
                 write.revision > actual.expectedRevision &&
                 write.outcome == CollectionOutcome.APPLIED) {
-                val requestedActive = actual.active!!
+                val requestedActive = checkNotNull(actual.active) { "ACTIVE write missing active" }
                 if (write.revision > activeRevision) {
                     activeRevision = write.revision
                     durableActive = requestedActive

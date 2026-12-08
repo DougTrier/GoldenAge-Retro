@@ -110,7 +110,9 @@ internal fun ReviewFileRow1122(theme: Theme, review: NeedsReviewService, group: 
         sending = true; message = null
         scope.launch {
             val target = LaunchTarget(file.gameId, system.platformId)
-            val outcome = send?.invoke(target, routeId) ?: launcher!!.trial(target, routeId) { host.hasWindowFocus() }
+            val outcome = send?.invoke(target, routeId)
+                ?: checkNotNull(launcher) { "GameLauncher required when custom send hook is absent" }
+                    .trial(target, routeId) { host.hasWindowFocus() }
             when (outcome) {
                 is LaunchOutcome.Sent -> { emulators = null; selected = null
                     ReviewTrials.asking = ReviewTrials.Trial(file.documentId, file.gameId, system) }

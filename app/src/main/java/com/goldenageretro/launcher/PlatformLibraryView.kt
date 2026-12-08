@@ -46,7 +46,9 @@ internal data class PlatformLibraryView(val scope: LibraryBrowseScope, val filte
                     val valid = id.length <= 256 && id.none { it.isISOControl() } &&
                         id.toByteArray(Charsets.UTF_8).size <= 256
                     val collection = if (isCollection) {
-                        if (uuidString!!.length == 36 && uuidString.all { it.isLowerCase() || it.isDigit() || it == '-' }) {
+                        val validUuid = uuidString != null && uuidString.length == 36 &&
+                            uuidString.all { it.isLowerCase() || it.isDigit() || it == '-' }
+                        if (validUuid) {
                             try {
                                 val parsed = UUID.fromString(uuidString)
                                 if (parsed.toString().lowercase() == uuidString) {

@@ -206,9 +206,13 @@ object SessionProtocol {
         val type = m["type"] as? String ?: return Decoded.Malformed
         if (m["v"] != VERSION) return Decoded.Malformed
         if (type !in known) return Decoded.Unknown(type)
-        // Json.parse gives every JSON object as a map with String keys.
-        @Suppress("UNCHECKED_CAST")
-        return Decoded.Message(type, (m as Map<String, Any?>) - "type" - "v")
+        val body = buildMap<String, Any?> {
+            for ((k, v) in m) {
+                val key = k as? String ?: return Decoded.Malformed
+                if (key != "type" && key != "v") put(key, v)
+            }
+        }
+        return Decoded.Message(type, body)
     }
 
     /**

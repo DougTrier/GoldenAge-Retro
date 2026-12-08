@@ -643,7 +643,9 @@ class BbsEngine(
             refused
         } else if (m.rendezvous.fileEnd != null) {
             selectedFailure = failure
-            if (m.fileFailure == null) m.fileFailure = failure else if (m.fileFailure !== failure) m.fileFailure!!.addSuppressed(failure)
+            val priorFile = m.fileFailure
+            if (priorFile == null) m.fileFailure = failure
+            else if (priorFile !== failure) priorFile.addSuppressed(failure)
             if (m.pendingFileEnd == null) m.pendingFileEnd = checkNotNull(m.rendezvous.fileEnd).name.lowercase()
             refused
         } else throw failure
@@ -657,7 +659,8 @@ class BbsEngine(
 
     private fun retainCallFailure(m: Meeting, failure: Exception) {
         selectedFailure = failure
-        if (m.callFailure == null) m.callFailure = failure else if (m.callFailure !== failure) m.callFailure!!.addSuppressed(failure)
+        val priorCall = m.callFailure
+        if (priorCall == null) m.callFailure = failure else if (priorCall !== failure) priorCall.addSuppressed(failure)
     }
 
     private fun offerSelected(record: SelectedInbound) {

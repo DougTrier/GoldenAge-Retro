@@ -204,8 +204,9 @@ internal class TransferStore(
             var n = 0
             items.values.filter { it.state != ItemState.Published }.forEach { item ->
                 val gone = when (row(item)) {
-                    Row.PENDING ->
-                        runCatching { resolver.delete(item.uri!!.toUri(), null, null) > 0 }.getOrDefault(false)
+                    Row.PENDING -> item.uri?.let { uri ->
+                        runCatching { resolver.delete(uri.toUri(), null, null) > 0 }.getOrDefault(false)
+                    } ?: false
                     Row.ABSENT -> true
                     // Publication succeeded before its journal receipt failed. Never discard that visible file.
                     Row.VISIBLE -> { runCatching { publish(item.id) }; false }

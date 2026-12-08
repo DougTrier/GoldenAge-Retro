@@ -152,9 +152,17 @@ internal object FriendUpdate {
     }
 
     private fun versionName(context: Context, file: File): String = runCatching {
-        // The int-flags form still works on every supported version; with no flags the newer form adds nothing.
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageArchiveInfo(file.path, 0)?.versionName
+        // Below Android 13 (API 33) only the int-flags form exists; API 33+ uses PackageInfoFlags.
+        val archiveInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(
+                file.path,
+                android.content.pm.PackageManager.PackageInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION") // PackageInfoFlags overload was added in API 33; minSdk is 30.
+            context.packageManager.getPackageArchiveInfo(file.path, 0)
+        }
+        archiveInfo?.versionName
     }.getOrNull().orEmpty()
 
     private fun fail(reason: UpdateFailure) { mutable.value = FriendUpdateState.Failed(reason) }

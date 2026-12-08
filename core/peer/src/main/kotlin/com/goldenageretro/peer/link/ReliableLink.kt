@@ -269,7 +269,7 @@ class ReliableLink(
         }
         if (acked.isEmpty()) return
         val now = clock()
-        val newest = acked.maxOrNull()!!
+        val newest = acked.maxOrNull() ?: return
         if (newest > largestAcked) {
             largestAcked = newest
             inFlight[newest]?.let { sample(now - it.at) }

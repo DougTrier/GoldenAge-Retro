@@ -89,7 +89,11 @@ class BbsCall(
                         session = outcome.session
                         state = State.PROVING
                         since = clock()
-                        val proof = Sealed.seal(bbs.sealKey, CallFrame.encode(CallFrame.Proof(callId, outcome.finalMessage!!, name)), CallFrame.TO_BBS)
+                        val finalMessage = checkNotNull(outcome.finalMessage) {
+                            "Verified handshake must include final message"
+                        }
+                        val encoded = CallFrame.encode(CallFrame.Proof(callId, finalMessage, name))
+                        val proof = Sealed.seal(bbs.sealKey, encoded, CallFrame.TO_BBS)
                         return sent(BbsDesk.Outgoing(topic, proof))
                     }
                     is HandshakeOutcome.Failed ->

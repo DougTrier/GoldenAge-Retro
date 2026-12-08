@@ -221,7 +221,7 @@ class Rendezvous(
     /** Sends [message] on [channel]; false when it cannot be sent now — and always false for files on the slow lane. */
     fun send(channel: Int, message: ByteArray): Boolean = when (state) {
         State.DIRECT -> direct.link.send(channel, message)
-        State.SLOW_LANE -> if (channel == ReliableLink.BULK) false else lane!!.send(channel, message)
+        State.SLOW_LANE -> if (channel == ReliableLink.BULK) false else lane?.send(channel, message) == true
         else -> false
     }
 

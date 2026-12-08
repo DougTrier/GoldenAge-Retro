@@ -164,7 +164,9 @@ class LibraryCaptureCommand private constructor(val operationId: UUID, val expec
                 out.writeLong(displayed.summary.unclassifiedCount)
                 out.writeUTF(displayed.summary.sourceBuildId.toString())
                 out.writeBoolean(displayed.summary.completeScope)
-                val proof = displayed.collection!!
+                val proof = checkNotNull(displayed.collection) {
+                    "Collection capture requires displayed collection proof"
+                }
                 out.writeUTF(proof.generation.toString())
                 out.writeLong(proof.epoch)
                 out.writeUTF(proof.collectionId.toString())

@@ -74,11 +74,9 @@ data class BrandTreatment(
             else -> null
         }
 
-        // Every value comes from values() or validate(), which give each key's type; brand.shadowOffset is a
-        // List<Float>.
-        @Suppress("UNCHECKED_CAST")
         fun build(values: Map<String, Any>): BrandTreatment {
-            val offset = values.getValue("brand.shadowOffset") as List<Float>
+            val rawOffset = values.getValue("brand.shadowOffset") as List<*>
+            val offset = rawOffset.map { it as Float }
             return BrandTreatment(
                 gradient = values.getValue("brand.gradient") as Gradient,
                 shadow = values.getValue("brand.shadow") as Long,

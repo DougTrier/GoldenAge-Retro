@@ -172,10 +172,10 @@ internal class SlotSounds(context: Context) : AutoCloseable {
 
     /** Plays [cue] when it has loaded; a row's tick is skipped when ticks come faster than the limiter allows. */
     fun play(cue: SlotCue, volume: Float = 1f, rate: Float = 1f) {
-        val id = ids[cue]
+        val id = ids[cue] ?: return
         if (!gate.admits(id)) return
         if (cue == SlotCue.Tick && !ticks.admits(android.os.SystemClock.uptimeMillis())) return
-        pool.play(id!!, volume, volume, cue.priority, 0, rate.coerceIn(0.5f, 2f))
+        pool.play(id, volume, volume, cue.priority, 0, rate.coerceIn(0.5f, 2f))
     }
 
     override fun close() = pool.release()

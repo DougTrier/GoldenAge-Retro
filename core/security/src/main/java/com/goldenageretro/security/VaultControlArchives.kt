@@ -118,7 +118,9 @@ internal object VaultControlArchives {
                     request = request.withOwnedReservation(observe(), archive.identity)
                         ?: throw VaultObservationFailure(VaultFileFailure.Conflict)
                 } else demand(archive.identity == existing.stage, VaultFileFailure.Conflict)
-                val source = current.controls.getValue(request.source).file!!
+                val source = checkNotNull(current.controls.getValue(request.source).file) {
+                    "Archive source control file missing"
+                }
                 attempted = true
                 VaultArchiveProbe.reached(VaultArchiveStep.BeforeSourceSync)
                 container.synchronizeFile(request.source.fileName, source)

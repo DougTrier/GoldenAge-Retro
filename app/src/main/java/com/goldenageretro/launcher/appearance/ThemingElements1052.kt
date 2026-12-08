@@ -126,8 +126,10 @@ internal fun ElementsEditor1052(theme: Theme, look: Look, kept: (Boolean) -> Uni
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
     var previewKey by rememberSaveable { mutableStateOf<String?>(null) }
     // The live preview: this look with the value being slid, before it is kept.
-    val shownTheme = if (preview != null && previewKey != null)
-        Appearance.theme(theme, look.copy(overrides = look.overrides + (previewKey!! to preview!!))) else theme
+    val activePreview = preview
+    val activePreviewKey = previewKey
+    val shownTheme = if (activePreview != null && activePreviewKey != null)
+        Appearance.theme(theme, look.copy(overrides = look.overrides + (activePreviewKey to activePreview))) else theme
     val style = shownTheme.element(element)
     AppearancePanel872(theme) {
         LookDropdown872(theme, stringResource(elementName1052(element)),

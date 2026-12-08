@@ -172,7 +172,7 @@ object Bip340 {
     fun publicKey(secretKey: ByteArray): ByteArray {
         val d = int(secretKey)
         require(secretKey.size == 32 && d.signum() > 0 && d < N) { "secret key out of range" }
-        return bytes(multiply(G, d)!!.x)
+        return bytes(checkNotNull(multiply(G, d)) { "Scalar multiplication yielded point at infinity" }.x)
     }
 
     /** Signs [message] with fresh auxiliary randomness (or the given [aux], for the official vectors). */
@@ -180,13 +180,13 @@ object Bip340 {
         require(aux.size == 32)
         val d0 = int(secretKey)
         require(secretKey.size == 32 && d0.signum() > 0 && d0 < N) { "secret key out of range" }
-        val pPoint = multiply(G, d0)!!
+        val pPoint = checkNotNull(multiply(G, d0)) { "Public point yielded point at infinity" }
         val d = if (pPoint.y.testBit(0)) N.subtract(d0) else d0
         val t = bytes(d).also { val h = taggedHash("BIP0340/aux", aux); for (i in 0 until 32) it[i] = (it[i].toInt() xor h[i].toInt()).toByte() }
         val pBytes = bytes(pPoint.x)
         val k0 = int(taggedHash("BIP0340/nonce", t, pBytes, message)).mod(N)
         check(k0.signum() != 0) { "nonce is zero" }
-        val rPoint = multiply(G, k0)!!
+        val rPoint = checkNotNull(multiply(G, k0)) { "Nonce point yielded point at infinity" }
         val k = if (rPoint.y.testBit(0)) N.subtract(k0) else k0
         val rBytes = bytes(rPoint.x)
         val e = int(taggedHash("BIP0340/challenge", rBytes, pBytes, message)).mod(N)

@@ -769,7 +769,9 @@ class BbsDialer(
         if (r.state == Rendezvous.State.ENDED || meetingSession?.closed == true) {
             retainCallFailure(failure); refused
         } else if (r.fileEnd != null) {
-            if (selectedFailure == null) selectedFailure = failure else if (selectedFailure !== failure) selectedFailure!!.addSuppressed(failure)
+            val priorSelected = selectedFailure
+            if (priorSelected == null) selectedFailure = failure
+            else if (priorSelected !== failure) priorSelected.addSuppressed(failure)
             if (pendingFileEnd == null) pendingFileEnd = checkNotNull(r.fileEnd).name.lowercase()
             refused
         } else throw failure
@@ -783,7 +785,8 @@ class BbsDialer(
     }
 
     private fun retainCallFailure(failure: Exception) {
-        if (callFailure == null) callFailure = failure else if (callFailure !== failure) callFailure!!.addSuppressed(failure)
+        val priorCall = callFailure
+        if (priorCall == null) callFailure = failure else if (priorCall !== failure) priorCall.addSuppressed(failure)
     }
 
     private fun offerSelected(record: SelectedInbound) {

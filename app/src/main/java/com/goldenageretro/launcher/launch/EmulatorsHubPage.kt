@@ -515,12 +515,13 @@ private fun SystemDefaultCard(
     val surfaceColor by rememberAnimatedColor(
         theme.ink(ColorRole.INSET).copy(alpha = if (focused) 0.96f else 0.88f),
     )
+    val activeLabel = system.activePlayerLabel
     val defaultText = when {
         saving -> stringResource(R.string.tile_counting)
         !ready -> stringResource(R.string.emulators_hub_default_none)
-        system.activePlayerLabel != null -> stringResource(
+        activeLabel != null -> stringResource(
             R.string.emulators_hub_default_label,
-            system.activePlayerLabel!!,
+            activeLabel,
         )
         else -> stringResource(
             R.string.emulators_hub_default_label,

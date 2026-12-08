@@ -409,10 +409,12 @@ internal fun ManualPages(theme: Theme, art: GameArt, uri: android.net.Uri, occur
     Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { width = it.width },
             contentAlignment = Alignment.Center) {
+            val currentPage = page
             when {
                 failed -> Copy(stringResource(R.string.view_manual_unreadable), theme, MetricRole.CAPTION,
                     ColorRole.ACCENT)
-                page != null -> Image(page!!.image, contentDescription = null, contentScale = ContentScale.Fit,
+                currentPage != null -> Image(
+                    currentPage.image, contentDescription = null, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().ownedPress(picture, Role.Button))
             }
         }
@@ -559,10 +561,11 @@ internal fun ManualReader(
                     // A double tap zooms in to read, or back out to the whole page.
                     detectTapGestures(onDoubleTap = { tap -> pageZoom.doubleTap(tap, box, size()) })
                 }, contentAlignment = Alignment.TopStart) {
+                val currentPage = page
                 when {
                     failed -> Copy(stringResource(R.string.view_manual_unreadable), theme, MetricRole.CAPTION,
                         ColorRole.ACCENT)
-                    page != null -> Image(page!!.image, contentDescription = null,
+                    currentPage != null -> Image(currentPage.image, contentDescription = null,
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                             .graphicsLayer {

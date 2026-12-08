@@ -138,19 +138,22 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
                     BroadcastLowerDeck(theme, broadcast, bus)
                 }
                 bus.activeModal == ThorDeckModal.RANDOM && bus.random != null -> {
-                    RandomLowerDeck(theme, bus.random!!, bus)
+                    bus.random?.let { RandomLowerDeck(theme, it, bus) }
                 }
                 bus.activeModal == ThorDeckModal.COLLECTIONS && bus.collections != null -> {
-                    CollectionsLowerDeck(theme, bus.collections!!, bus)
+                    bus.collections?.let { CollectionsLowerDeck(theme, it, bus) }
                 }
                 bus.activeModal == ThorDeckModal.DISCOVER && bus.discover != null -> {
-                    DiscoverLowerDeck(theme, bus.discover!!, bus)
+                    bus.discover?.let { DiscoverLowerDeck(theme, it, bus) }
                 }
-                bus.activePage == Page.SETTINGS && bus.settings != null -> SettingsLowerDeck(theme, bus.settings!!, bus)
-                bus.activePage == Page.MANUAL && bus.manual != null -> ManualLowerDeck(theme, bus.manual!!, bus)
-                bus.activePage == Page.APPS && bus.apps != null -> AppsLowerDeck(theme, bus.apps!!, bus)
-                bus.activePage == Page.BBS && bus.bbs != null -> ModemLowerDeck(theme, bus.bbs!!, bus)
-                bus.activePage == Page.LIBRARY && bus.library != null -> LibraryLowerDeck(theme, bus.library!!, bus)
+                bus.activePage == Page.SETTINGS && bus.settings != null ->
+                    bus.settings?.let { SettingsLowerDeck(theme, it, bus) }
+                bus.activePage == Page.MANUAL && bus.manual != null ->
+                    bus.manual?.let { ManualLowerDeck(theme, it, bus) }
+                bus.activePage == Page.APPS && bus.apps != null -> bus.apps?.let { AppsLowerDeck(theme, it, bus) }
+                bus.activePage == Page.BBS && bus.bbs != null -> bus.bbs?.let { ModemLowerDeck(theme, it, bus) }
+                bus.activePage == Page.LIBRARY && bus.library != null ->
+                    bus.library?.let { LibraryLowerDeck(theme, it, bus) }
                 else -> IdleBrandDeck(theme)
             }
         }

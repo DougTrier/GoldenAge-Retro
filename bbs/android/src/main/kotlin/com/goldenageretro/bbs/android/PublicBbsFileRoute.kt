@@ -106,8 +106,7 @@ internal class PublicBbsFileRoute(private val host: Boolean) : PublicFileRoute {
             require(map.keys == keys && map["v"] == 1L && map["kind"] == kind)
             Wire.unhex(map["nonce"] as? String ?: error("route nonce"))
             Wire.unhex(map["peer"] as? String ?: error("route peer"))
-            // Its keys were just checked to be exactly these strings.
-            @Suppress("UNCHECKED_CAST") val signal = map as Map<String, Any?>
+            val signal = keys.associateWith { map[it] }
             val previous = acceptedSignal
             if (previous != null) { require(previous == text); return }
             acceptedSignal = text

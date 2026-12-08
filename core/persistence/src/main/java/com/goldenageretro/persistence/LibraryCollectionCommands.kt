@@ -31,8 +31,8 @@ internal object LibraryCollectionCommands {
         if (command.epoch <= 0 || command.expectedRevision < 0 || command.committedAtMillis < 0) return null
         if (!exactFields(command)) return null
         val validName = when (command.action) {
-            CollectionAction.CREATE -> validName(command.name!!) ?: return null
-            CollectionAction.NAME -> if (boundedRaw(command.name!!)) validName(command.name) else return null
+            CollectionAction.CREATE -> command.name?.let(::validName) ?: return null
+            CollectionAction.NAME -> command.name?.takeIf(::boundedRaw)?.let(::validName) ?: return null
             else -> null
         }
         return FrozenCollectionCommand(command, digest(command), validName)
@@ -99,7 +99,10 @@ internal object LibraryCollectionCommands {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             fun text(value: String) = value.toByteArray(Charsets.UTF_8).let { out.writeInt(it.size); out.write(it) }
-            fun present(value: Any?): Boolean = (value != null).also { out.writeByte(if (it) 1 else 0) }
+            fun <T> optional(value: T?, write: (T) -> Unit) {
+                out.writeByte(if (value != null) 1 else 0)
+                if (value != null) write(value)
+            }
             out.writeInt(DIGEST_FORMAT)
             text(DOMAIN)
             text(c.generation.toString())
@@ -109,12 +112,12 @@ internal object LibraryCollectionCommands {
             text(c.action.name)
             out.writeLong(c.expectedRevision)
             out.writeLong(c.committedAtMillis)
-            if (present(c.name)) text(c.name!!)
-            if (present(c.position)) out.writeLong(c.position!!)
-            if (present(c.active)) out.writeByte(if (c.active!!) 1 else 0)
-            if (present(c.gameId)) text(c.gameId!!.toString())
-            if (present(c.identityLinkRevision)) out.writeLong(c.identityLinkRevision!!)
-            if (present(c.present)) out.writeByte(if (c.present!!) 1 else 0)
+            optional(c.name) { text(it) }
+            optional(c.position) { out.writeLong(it) }
+            optional(c.active) { out.writeByte(if (it) 1 else 0) }
+            optional(c.gameId) { text(it.toString()) }
+            optional(c.identityLinkRevision) { out.writeLong(it) }
+            optional(c.present) { out.writeByte(if (it) 1 else 0) }
         }
         return MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 255) }

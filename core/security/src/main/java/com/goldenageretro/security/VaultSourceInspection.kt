@@ -64,7 +64,7 @@ internal object VaultSourceInspection {
                 val file = root.file(name, limit, coroutine, capture = anchor)
                 if (anchor) {
                     state.anchorBytes = file.bytes
-                    state.vault = anchorIdentity(file.copyBytes()!!)
+                    state.vault = anchorIdentity(checkNotNull(file.copyBytes()) { "Captured anchor bytes missing" })
                 } else {
                     state.journalBytes += file.bytes
                     budget.journalBytes += file.bytes

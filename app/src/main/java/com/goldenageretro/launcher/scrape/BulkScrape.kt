@@ -117,9 +117,10 @@ internal fun ColumnScope.BulkScrapeSection(theme: Theme, screenScraperReady: Boo
             BulkRow(theme, all, pluralStringResource(R.plurals.browser_platform_games, state.total.toCount(),
                 numbers.format(state.total))) { open(null, all) }
             state.platforms.forEach { row ->
-                val name = SearchLibrary.systemName(row.platformId!!)
+                val platformId = row.platformId ?: return@forEach
+                val name = SearchLibrary.systemName(platformId)
                 BulkRow(theme, name, pluralStringResource(R.plurals.browser_platform_games, row.games.toCount(),
-                    numbers.format(row.games))) { open(row.platformId, name) }
+                    numbers.format(row.games))) { open(platformId, name) }
             }
         }
     }

@@ -73,7 +73,7 @@ internal class ImageNamespaceCopy1026(private val parent: File, private val owne
         require(stat.st_size in 0..limit)
         val kept = File(marker, "kept-" + file.name + "-" + UUID.randomUUID())
         Files.move(file.toPath(), kept.toPath())
-        sync1001(file.parentFile!!)
+        sync1001(checkNotNull(file.parentFile) { "Copied file has no parent directory" })
         sync1001(marker)
         checkpoint("namespace-kept:" + file.name)
     }

@@ -50,7 +50,7 @@ internal class VaultFiles private constructor(
     fun prepareJournal(allowCreate: Boolean = true): VaultFileResult<JournalLocation> = guarded(true) {
         requireUnlocked()
         checkRoots()
-        val vault = records.parentFile!!
+        val vault = checkNotNull(records.parentFile) { "Vault records directory has no parent" }
         validateJournalNames(vault)
         val anchor = File(vault, "journal.anchor")
         val database = File(vault, "journal.db")
@@ -77,7 +77,7 @@ internal class VaultFiles private constructor(
     fun checkJournal(expectedVault: UUID, synchronize: Boolean = false): VaultFileResult<Unit> = guarded(synchronize) {
         requireUnlocked()
         checkRoots()
-        val vault = records.parentFile!!
+        val vault = checkNotNull(records.parentFile) { "Vault records directory has no parent" }
         validateJournalNames(vault)
         validateDatabaseFiles(vault)
         if (!exists(File(vault, "journal.db")) || readAnchor(File(vault, "journal.anchor")) != expectedVault) {
@@ -97,7 +97,7 @@ internal class VaultFiles private constructor(
     fun hasJournalHeadroom(): VaultFileResult<Boolean> = guarded(false) {
         requireUnlocked()
         checkRoots()
-        val vault = records.parentFile!!
+        val vault = checkNotNull(records.parentFile) { "Vault records directory has no parent" }
         validateDatabaseFiles(vault)
         var bytes = 0L
         for (file in databaseFiles(vault)) {

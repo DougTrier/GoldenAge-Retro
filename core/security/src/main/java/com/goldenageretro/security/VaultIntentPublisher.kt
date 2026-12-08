@@ -90,7 +90,9 @@ internal object VaultIntentPublisher {
                 if (observed != null) demand(stage?.identity == observed.stage, VaultFileFailure.Conflict)
                 val file = if (state == VaultCaptureState.Ready) {
                     write(container, checkNotNull(stage), initial, pinned)
-                } else initial.controls.getValue(VaultControlSlot.Replacement).file!!
+                } else checkNotNull(initial.controls.getValue(VaultControlSlot.Replacement).file) {
+                    "Replacement control file missing for already-published intent"
+                }
                 finish(container, stage, file, pinned)
             }
         }
@@ -130,7 +132,10 @@ internal object VaultIntentPublisher {
             demand(request.published(current, stage?.identity, file), VaultFileFailure.Conflict)
             pinned(); stage?.revalidateIdentity()
             attempted = true
-            container.synchronizeFile("replacement.bin", current.controls.getValue(VaultControlSlot.Replacement).file!!)
+            container.synchronizeFile("replacement.bin",
+                checkNotNull(current.controls.getValue(VaultControlSlot.Replacement).file) {
+                    "Replacement control file missing before final sync"
+                })
             VaultPublicationProbe.reached(VaultPublicationStep.FinalSynced)
             container.synchronize()
             VaultPublicationProbe.reached(VaultPublicationStep.ContainerSynced)

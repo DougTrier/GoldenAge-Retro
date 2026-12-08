@@ -109,8 +109,10 @@ object VoiceMail {
         /** The whole file once every piece is in, else null. */
         fun whole(): ByteArray? {
             val all = parts ?: return null
-            if (broken || all.any { it == null }) return null
-            return all.fold(ByteArray(0)) { acc, part -> acc + part!! }
+            if (broken) return null
+            val present = all.filterNotNull()
+            if (present.size != all.size) return null
+            return present.fold(ByteArray(0)) { acc, part -> acc + part }
         }
     }
 }

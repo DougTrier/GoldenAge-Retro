@@ -226,8 +226,12 @@ internal class CatalogFavorites(
  */
 internal class LibraryMatcher(private val games: List<LibraryGamePreview>) {
     private val byPlatform: Map<String, List<Pair<String, LibraryGamePreview>>> = games
-        .filter { it.platformId != null && it.title != null }
-        .groupBy({ SearchLibrary.canonicalSystem(it.platformId!!) }, { plain(it.title!!) to it })
+        .mapNotNull { g ->
+            val p = g.platformId ?: return@mapNotNull null
+            val t = g.title ?: return@mapNotNull null
+            SearchLibrary.canonicalSystem(p) to (plain(t) to g)
+        }
+        .groupBy({ it.first }, { it.second })
 
     fun match(platform: String, release: CatalogRelease): Pair<MatchState, LibraryGamePreview?> {
         val local = byPlatform[platform].orEmpty()

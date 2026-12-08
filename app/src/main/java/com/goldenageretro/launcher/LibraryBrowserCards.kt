@@ -409,7 +409,7 @@ internal fun PlatformRow(theme: Theme, name: String, games: Long?, selected: Boo
         .copy(alpha = 0f)
     LibraryNaturalHeight(naturalHeights, naturalRole) {
         Row(Modifier.fillMaxWidth()
-            .then(if (style.height != null) Modifier.defaultMinSize(minHeight = style.height!!.dp) else Modifier)
+            .then(style.height?.let { Modifier.defaultMinSize(minHeight = it.dp) } ?: Modifier)
             .background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.12f) else rest, shape)
             .border(if (focused) theme.metric(MetricRole.OUTLINE).dp else 0.dp,
                 theme.ink(ColorRole.FOCUS).copy(alpha = if (focused) 1f else 0f), shape)

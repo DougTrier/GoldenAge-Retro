@@ -60,13 +60,13 @@ internal object UnifiedLibrarySourceTitles {
         val unavailable: Boolean?
 
         if (origin == UnifiedLibrarySourceOrigin.LOCAL) {
-            val local = game.local!!
+            val local = checkNotNull(game.local) { "LOCAL unified title requires local entry" }
             label = local.displayTitle
             platform = local.platformId
             classification = local.classification
             unavailable = local.unavailable
         } else {
-            val provider = lowestTarget!!
+            val provider = checkNotNull(lowestTarget) { "Provider unified title requires lowest target" }
             label = provider.observedLabel
             platform = null
             classification = "provider-library"

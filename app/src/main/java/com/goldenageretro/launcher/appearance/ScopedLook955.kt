@@ -82,7 +82,8 @@ internal object LookParts955 {
         if (source.length() > MAX_COMPONENTS) throw JSONException("Too many component credits")
         return source.keys().asSequence().associateWith { key ->
             if (key !in elements || key.length > MAX_CREDIT_ID_LENGTH) throw JSONException("Unbound component credits")
-            LookCredits897.fromLook(JSONObject().put("sourceCredits", source.getJSONObject(key)))!!
+            LookCredits897.fromLook(JSONObject().put("sourceCredits", source.getJSONObject(key)))
+                ?: throw JSONException("Unreadable component credits for $key")
         }
     }
 

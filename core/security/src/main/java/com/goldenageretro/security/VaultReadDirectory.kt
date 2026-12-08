@@ -252,7 +252,8 @@ internal class VaultReadDirectory private constructor(
         if (previous == null) moveChild("record.bin", target, slot.fileName) else {
             val live = target.file(slot.fileName, VaultControlFileObservation.MAX_BYTES.toLong(),
                 coroutine, capture = true)
-            demand(VaultControlFileObservation(live.metadata, live.copyBytes()!!).digest == previous.digest,
+            val liveBytes = checkNotNull(live.copyBytes()) { "Captured control file bytes missing" }
+            demand(VaultControlFileObservation(live.metadata, liveBytes).digest == previous.digest,
                 VaultFileFailure.Conflict)
             Os.rename(childPath("record.bin").path, target.childPath(slot.fileName).path)
         }

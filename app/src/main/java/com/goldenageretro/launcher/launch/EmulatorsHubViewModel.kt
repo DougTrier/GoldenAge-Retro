@@ -211,10 +211,10 @@ internal class EmulatorsHubViewModel(
         fun factory(context: Context): ViewModelProvider.Factory {
             val app = context.applicationContext
             return object : ViewModelProvider.Factory {
-                // Standard ViewModelProvider.Factory contract for a single typed ViewModel subclass.
-                @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    EmulatorsHubViewModel(AndroidEmulatorsHubRepository(app)) as T
+                    requireNotNull(modelClass.cast(EmulatorsHubViewModel(AndroidEmulatorsHubRepository(app)))) {
+                        "Unsupported ViewModel class: ${modelClass.name}"
+                    }
             }
         }
     }
