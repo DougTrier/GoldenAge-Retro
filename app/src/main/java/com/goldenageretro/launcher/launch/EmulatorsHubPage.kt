@@ -41,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -98,8 +100,10 @@ internal fun EmulatorsHubPage(
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    val entryFocus = remember { FocusRequester() }
 
     LaunchedEffect(context) { vm.ensureLoaded(context) }
+    LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
 
     val activeModal = sourcesModal
     if (activeModal != null) {
@@ -187,6 +191,7 @@ internal fun EmulatorsHubPage(
             Action(
                 stringResource(R.string.emulators_hub_tab_installed),
                 theme,
+                Modifier.focusRequester(entryFocus),
                 primary = uiState.tab == EmulatorsHubTab.INSTALLED,
                 compact = true,
             ) { vm.selectTab(EmulatorsHubTab.INSTALLED) }
