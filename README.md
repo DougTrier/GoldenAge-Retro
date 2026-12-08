@@ -1,5 +1,7 @@
 # GoldenAge Retro
 
+[![Checks](https://github.com/DougTrier/GoldenAge-Retro/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/DougTrier/GoldenAge-Retro/actions/workflows/checks.yml) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
+
 ![GoldenAge Retro on a purple AYN Thor, with the game library on the top display and the selected game on the lower display](docs/images/goldenage-retro-hero.jpg)
 
 A free, controller-first Android launcher for the games and emulators you already own. Pick a folder, browse your collection by box art, and press **Play**. Your library works offline on one screen or two. You can set it up entirely on the handheld.
@@ -12,7 +14,7 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Published download: Version 1.33.6.0 · build 35** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
 
-**Current source: Version 1.33.6.0 · build 35.** The [build notes](docs/releases/build35.md) deliver the **A+ Excellence** release (`9.85 / 10` independent audit): repo-wide architecture decomposition (zero shipping Kotlin files over 1,000 lines across `app/`, `core/`, and `bbs/`), lifecycle-isolated `Closeable` `GameLauncher` and hardened `EmulatorsHubViewModel` concurrency, reactive reduced-motion support (`rememberReducedMotion()`), crisp focus visuals without whole-card text scaling, live Thor Lower Deck ↔ Settings nonce sync, and 5-device real-hardware verification across Retroid Pocket 5, Retroid Pocket Flip 2, Anbernic RG556, AYN Thor, and Samsung Galaxy S25. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
+**Current source: Version 1.33.6.0 · build 35.** The [build notes](docs/releases/build35.md) detail the architecture decomposition across `app/`, `core/`, and `bbs/`, lifecycle-isolated `Closeable` `GameLauncher` and hardened `EmulatorsHubViewModel` concurrency, reactive reduced-motion support (`rememberReducedMotion()`), distortion-free focus visuals, live AYN Thor Lower Deck ↔ Settings category sync, and 5-device hardware verification across Retroid Pocket 5, Retroid Pocket Flip 2, Anbernic RG556, AYN Thor, and Samsung Galaxy S25. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -90,7 +92,7 @@ The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cov
 
 For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING.md), then run `./gradlew assembleDebug` (in Windows PowerShell, `.\gradlew.bat assembleDebug`).
 
-- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
+- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
 - **Get help** · [Player support and bug reports](SUPPORT.md) · [Report a security issue privately](SECURITY.md)
 
 ## License and credits

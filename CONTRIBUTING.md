@@ -19,6 +19,10 @@ for me to review and merge.
    discussing it first (the project builds what it needs on Android's own APIs).
 3. Every source file starts with the project's licence header ([docs/SOURCE-HEADER.txt](docs/SOURCE-HEADER.txt);
    files under `bbs/` use [docs/SOURCE-HEADER-MPL.txt](docs/SOURCE-HEADER-MPL.txt)).
+   Use plain, descriptive names for new files, classes, and tests — place invariant or baseline IDs in KDoc
+   (for example, `INV-xxxx`) rather than appending numeric suffixes to new identifiers. Existing files with numeric
+   suffixes (such as `SettingsCategory882`) correspond to historical engineering baseline IDs and are kept for stable
+   git history.
 4. Include relevant tests for a behavior change: a JVM test in `src/test` where possible, a device test in
    `src/androidTest` when the behavior needs Android. A fix needs a regression that fails without the fix and passes
    with it. **That proof is required before acceptance.** If you cannot run its environment, submit the test and
