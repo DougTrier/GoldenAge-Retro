@@ -113,4 +113,18 @@ class ApkInspectorTest {
         assertEquals(Admission.Refused(UpdateRefusal.NOT_AN_APP), admitAsNext(half, sha256(half.readBytes())))
         assertNull(ApkInspector.inspect(context, File(work, "missing.apk")))
     }
+
+    @Test fun installedProductionV2V3OnlyApkIfPresentReadsItsSigner() {
+        val staged = File(context.cacheDir, "probe_b33.apk")
+        if (!staged.isFile) return
+        assertTrue("staged probe APK must be readable", staged.canRead())
+        val facts = ApkInspector.inspect(context, staged)
+        assertNotNull("production V2/V3-only APK must parse: ${staged.path}", facts)
+        assertEquals("com.goldenageretro.launcher", facts!!.packageName)
+        assertTrue("production V2/V3-only APK must report its signer on this OS (got empty)",
+            facts.signers.isNotEmpty())
+        assertEquals("c4905224c0b72a50115e230cec2761b593f6f0bc06c1358535fda2918d3a3570", facts.signers.single().sha256)
+        assertEquals(SignerKind.ORDINARY, facts.signers.single().kind)
+        assertFalse(facts.debuggable)
+    }
 }

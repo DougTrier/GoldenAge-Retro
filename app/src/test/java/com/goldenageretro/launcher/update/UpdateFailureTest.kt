@@ -30,7 +30,8 @@ class UpdateFailureTest {
     }
 
     @Test fun signerAndTestBuildRefusalsStayDistinct() {
-        for (refusal in listOf(UpdateRefusal.NO_SIGNER, UpdateRefusal.SEVERAL_SIGNERS, UpdateRefusal.WRONG_SIGNER)) {
+        assertEquals(UpdateFailure.SIGNATURE_UNREADABLE, UpdateFailure.of(UpdateRefusal.NO_SIGNER))
+        for (refusal in listOf(UpdateRefusal.SEVERAL_SIGNERS, UpdateRefusal.WRONG_SIGNER)) {
             assertEquals(refusal.name, UpdateFailure.WRONG_SIGNER, UpdateFailure.of(refusal))
         }
         assertEquals(UpdateFailure.TEST_BUILD, UpdateFailure.of(UpdateRefusal.DEBUG_SIGNER))

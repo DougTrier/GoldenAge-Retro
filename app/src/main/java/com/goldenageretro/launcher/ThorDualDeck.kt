@@ -9,7 +9,6 @@
 
 package com.goldenageretro.launcher
 
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -44,192 +43,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.goldenageretro.launcher.art.GameArt
-import com.goldenageretro.launcher.art.MediaKind
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** Active top-level modal that owns the companion Lower Deck (prevents stale lower-screen content). */
-internal enum class ThorDeckModal { NONE, RANDOM, COLLECTIONS, DISCOVER, BROADCAST }
-
-/** One platform pill shown on the Library Lower Command Deck. */
-internal data class ThorDeckPlatform(val id: String?, val name: String, val count: Long?, val selected: Boolean)
-
-/** Currently focused or highlighted game summary on the Library Lower Command Deck. */
-internal data class ThorDeckHighlight(
-    val title: String,
-    val system: String,
-    val subtitle: String?,
-    val favorite: Boolean,
-    val onOpen: () -> Unit,
-    val onPlay: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by LibraryBrowser for the Thor Lower Command Deck (Library400). */
-internal data class ThorLibraryDeckState(
-    val viewName: String,
-    val searchWords: String,
-    val shownCount: Int,
-    val totalCount: Long?,
-    val favoritesCount: Long?,
-    val lettersMode: Boolean,
-    val platforms: List<ThorDeckPlatform>,
-    val highlight: ThorDeckHighlight?,
-    val onSelectAll: () -> Unit,
-    val onSelectFavorites: () -> Unit,
-    val onSelectPlatform: (String?) -> Unit,
-    val onClearSearch: () -> Unit,
-    val onToggleLetters: () -> Unit,
-    val onOpenRandom: (() -> Unit)?,
-    val onOpenCollections: (() -> Unit)?,
-    val onOpenDiscover: (() -> Unit)?,
-    val onOpenAndroidGames: (() -> Unit)?,
-    val onOpenShortcuts: (() -> Unit)?,
-)
-
-/** Full-screen media promoted from the Lower Game Dossier to the larger 6.0" Upper Display on dual screen. */
-internal data class ThorCinemaMedia(
-    val title: String,
-    val kind: MediaKind,
-    val kindLabel: String,
-    val uri: Uri,
-    val tabs: List<Pair<MediaKind, String>>,
-    val art: GameArt,
-    val onSelectKind: (MediaKind) -> Unit,
-    val onStep: (Int) -> Unit,
-    val onClose: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by RandomGamePanel for the Lower Nostalgia Jackpot Console. */
-internal data class ThorRandomDeckState(
-    val poolSize: Int,
-    val activeSystemsText: String,
-    val spinning: Boolean,
-    val winnerGameId: String?,
-    val winnerPlatformId: String?,
-    val winnerTitle: String?,
-    val winnerSystem: String?,
-    val winnerMeta: String?,
-    val art: GameArt,
-    val onSpin: () -> Unit,
-    val onPlayWinner: (() -> Unit)?,
-    val onExit: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by CollectionsPanel for the Lower Collection Builder Deck. */
-internal data class ThorCollectionsDeckState(
-    val activeCount: Int,
-    val openCollectionName: String?,
-    val onCreateTemplate: (String) -> Unit,
-    val onClose: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by DiscoverPanel for the Lower Era & Catalog Deck. */
-internal data class ThorDiscoverDeckState(
-    val selectedPlatformName: String?,
-    val activeEra: String,
-    val eras: List<String>,
-    val onSelectEra: (String) -> Unit,
-    val onAllPlatforms: () -> Unit,
-    val onClose: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by AppsPage for the Lower App Category & Inspector Deck. */
-internal data class ThorAppsDeckState(
-    val totalCount: Int,
-    val activeCategory: String,
-    val categories: List<String>,
-    val focusedAppName: String?,
-    val onSelectCategory: (String) -> Unit,
-    val onOpenFocused: (() -> Unit)?,
-    val onInfoFocused: (() -> Unit)?,
-    val onRefresh: () -> Unit,
-    val onOpenSources: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks for the Lower Midnight-CRT Modem Deck. */
-internal data class ThorBbsDeckState(
-    val online: Boolean,
-    val boardName: String,
-    val number: String?,
-    val friendsOn: Int,
-    val limit: Int,
-    val missed: Int,
-    val activeSection: String,
-    val onTogglePower: () -> Unit,
-    val onOpenSection: (String) -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by ManualWorkspace for the Lower Dual-Screen Manual Deck. */
-internal data class ThorManualDeckState(
-    val showingResources: Boolean,
-    val followSettings: Boolean,
-    val followLoaded: Boolean,
-    val settingsPaneOpen: Boolean,
-    val activeTopicId: String?,
-    val activeResourceCategory: String?,
-    val linkedSettingLabel: String?,
-    val chapters: List<ManualDeckEntry>,
-    val resourceCategories: List<ManualDeckEntry>,
-    val onSelectBook: (Boolean) -> Unit,
-    val onToggleFollow: () -> Unit,
-    val onToggleSettingsPane: () -> Unit,
-    val onGoToLinkedSetting: (() -> Unit)?,
-    val onJumpChapter: (String) -> Unit,
-    val onSelectResourceCategory: (String?) -> Unit,
-    val onClose: () -> Unit,
-)
-
-/** Read-only snapshot + callbacks owned by FoundationShell/SettingsTiles for the Persistent Settings Navigator. */
-internal data class ThorSettingsDeckState(
-    val selectedCategory: String,
-    val activeSection: String,
-    val onSelectCategory: (String) -> Unit,
-    val onBackToSettings: () -> Unit,
-    val onOpenUpdates: (() -> Unit)?,
-)
-
-/** Read-only snapshot + callbacks owned by RecordDot for the Lower Broadcast Studio Deck. */
-internal data class ThorBroadcastDeckState(
-    val recording: Boolean,
-    val onRecord: () -> Unit,
-    val onGoLive: () -> Unit,
-    val onStop: () -> Unit,
-    val onOpenRecordings: () -> Unit,
-    val onClose: () -> Unit,
-)
-
-/**
- * In-memory, main-thread dual-screen deck coordinator owned by FoundationShell.
- * Strictly read-only snapshots + caller-owned callbacks: no database reads, no persisted state, no launch authority.
- */
-internal class ThorDeckBus {
-    var activePage by mutableStateOf(Page.LIBRARY)
-    var activeModal by mutableStateOf(ThorDeckModal.NONE)
-    var cinemaMedia by mutableStateOf<ThorCinemaMedia?>(null)
-    var library by mutableStateOf<ThorLibraryDeckState?>(null)
-    var random by mutableStateOf<ThorRandomDeckState?>(null)
-    var collections by mutableStateOf<ThorCollectionsDeckState?>(null)
-    var discover by mutableStateOf<ThorDiscoverDeckState?>(null)
-    var apps by mutableStateOf<ThorAppsDeckState?>(null)
-    var bbs by mutableStateOf<ThorBbsDeckState?>(null)
-    var manual by mutableStateOf<ThorManualDeckState?>(null)
-    var settings by mutableStateOf<ThorSettingsDeckState?>(null)
-    var broadcast by mutableStateOf<ThorBroadcastDeckState?>(null)
-}
-
-internal val LocalThorDeckBus = compositionLocalOf<ThorDeckBus?> { null }
 
 /**
  * Upper-display full-bleed cinema overlay when a dual-screen user expands game artwork/screenshot from the
@@ -241,8 +70,10 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
     val picture by produceState<ImageBitmap?>(null, cinema.uri) {
         value = withContext(Dispatchers.IO) { cinema.art.picture(cinema.uri, 1920) }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xF0050B16)).windowInsetsPadding(WindowInsets.safeDrawing)
-        .clickable(interactionSource = null, indication = null) { cinema.onClose() }) {
+    val cardShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
+    Box(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.94f))
+        .windowInsetsPadding(WindowInsets.safeDrawing)
+        .clickable(interactionSource = null, indication = null) { bus.cinemaSlot.act { it.onClose() } }) {
         val loaded = picture
         if (loaded != null) {
             Image(loaded, contentDescription = cinema.title, contentScale = ContentScale.Fit,
@@ -254,25 +85,29 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
         }
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+            Column(Modifier.background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.85f), cardShape)
+                .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.6f), cardShape)
                 .padding(horizontal = 14.dp, vertical = 6.dp)) {
                 Copy(cinema.title, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1)
                 Copy(cinema.kindLabel, theme, MetricRole.CAPTION, ColorRole.FOCUS, maxLines = 1, scale = 0.85f)
             }
-            Action(stringResource(R.string.view_close), theme, compact = true, primary = true) { cinema.onClose() }
+            Action(stringResource(R.string.view_close), theme, compact = true, primary = true) {
+                bus.cinemaSlot.act { it.onClose() }
+            }
         }
         if (cinema.tabs.size > 1) {
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
-                .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.88f), RoundedCornerShape(12.dp))
-                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.88f), cardShape)
+                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), cardShape)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Action("◀", theme, compact = true) { cinema.onStep(-1) }
+                Action("◀", theme, compact = true) { bus.cinemaSlot.act { it.onStep(-1) } }
                 cinema.tabs.forEach { (kind, label) ->
-                    DeckChip(theme, label, selected = kind == cinema.kind) { cinema.onSelectKind(kind) }
+                    DeckChip(theme, label, selected = kind == cinema.kind) {
+                        bus.cinemaSlot.act { it.onSelectKind(kind) }
+                    }
                 }
-                Action("▶", theme, compact = true) { cinema.onStep(1) }
+                Action("▶", theme, compact = true) { bus.cinemaSlot.act { it.onStep(1) } }
             }
         }
     }
@@ -286,35 +121,36 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
 @Composable
 internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
     // Generous horizontal breathing room preserves custom companion wallpaper visibility along edges (INV-640).
+    val style = theme.element(ThemeElement.PANEL)
+    val shape = elementShape(theme, style.round)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         .padding(horizontal = 18.dp, vertical = 10.dp)) {
-        val deckBg = theme.ink(ColorRole.SURFACE).copy(alpha = 0.40f)
-        val deckBorder = theme.ink(ColorRole.FOCUS).copy(alpha = 0.28f)
-        val shape = RoundedCornerShape(16.dp)
-        Column(Modifier.fillMaxSize().background(deckBg, shape).border(1.dp, deckBorder, shape)
+        val deckBg = theme.ink(ColorRole.SURFACE).copy(alpha = (style.opacity ?: 0.44f).coerceAtMost(0.75f))
+        val deckBorder = theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f)
+        Column(Modifier.fillMaxSize().clip(shape).background(deckBg, shape).border(1.dp, deckBorder, shape)
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val broadcast = bus.broadcast
             val cinema = bus.cinemaMedia
             when {
-                cinema != null -> CinemaLowerDeck(theme, cinema)
+                cinema != null -> CinemaLowerDeck(theme, cinema, bus)
                 bus.activeModal == ThorDeckModal.BROADCAST && broadcast != null -> {
-                    BroadcastLowerDeck(theme, broadcast)
+                    BroadcastLowerDeck(theme, broadcast, bus)
                 }
                 bus.activeModal == ThorDeckModal.RANDOM && bus.random != null -> {
-                    RandomLowerDeck(theme, bus.random!!)
+                    RandomLowerDeck(theme, bus.random!!, bus)
                 }
                 bus.activeModal == ThorDeckModal.COLLECTIONS && bus.collections != null -> {
-                    CollectionsLowerDeck(theme, bus.collections!!)
+                    CollectionsLowerDeck(theme, bus.collections!!, bus)
                 }
                 bus.activeModal == ThorDeckModal.DISCOVER && bus.discover != null -> {
-                    DiscoverLowerDeck(theme, bus.discover!!)
+                    DiscoverLowerDeck(theme, bus.discover!!, bus)
                 }
-                bus.activePage == Page.SETTINGS && bus.settings != null -> SettingsLowerDeck(theme, bus.settings!!)
-                bus.activePage == Page.MANUAL && bus.manual != null -> ManualLowerDeck(theme, bus.manual!!)
-                bus.activePage == Page.APPS && bus.apps != null -> AppsLowerDeck(theme, bus.apps!!)
-                bus.activePage == Page.BBS && bus.bbs != null -> ModemLowerDeck(theme, bus.bbs!!)
-                bus.activePage == Page.LIBRARY && bus.library != null -> LibraryLowerDeck(theme, bus.library!!)
+                bus.activePage == Page.SETTINGS && bus.settings != null -> SettingsLowerDeck(theme, bus.settings!!, bus)
+                bus.activePage == Page.MANUAL && bus.manual != null -> ManualLowerDeck(theme, bus.manual!!, bus)
+                bus.activePage == Page.APPS && bus.apps != null -> AppsLowerDeck(theme, bus.apps!!, bus)
+                bus.activePage == Page.BBS && bus.bbs != null -> ModemLowerDeck(theme, bus.bbs!!, bus)
+                bus.activePage == Page.LIBRARY && bus.library != null -> LibraryLowerDeck(theme, bus.library!!, bus)
                 else -> IdleBrandDeck(theme)
             }
         }
@@ -330,10 +166,11 @@ private fun IdleBrandDeck(theme: Theme) {
 
 @Composable
 private fun DeckHeader(theme: Theme, badge: String, title: String, trailing: (@Composable () -> Unit)? = null) {
+    val badgeShape = RoundedCornerShape((theme.metric(MetricRole.CORNER) * 0.65f).dp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f), RoundedCornerShape(8.dp))
-            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+        Box(Modifier.background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f), badgeShape)
+            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f), badgeShape)
             .padding(horizontal = 8.dp, vertical = 3.dp)) {
             Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1, scale = 0.82f)
         }
@@ -347,49 +184,57 @@ private fun DeckHeader(theme: Theme, badge: String, title: String, trailing: (@C
 @Composable
 private fun DeckChip(theme: Theme, label: String, modifier: Modifier = Modifier,
     selected: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     val bg = when {
-        selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
+        focused || selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
         accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.20f)
         else -> theme.ink(ColorRole.INSET).copy(alpha = 0.80f)
     }
     val edge = when {
-        selected -> theme.ink(ColorRole.FOCUS)
+        focused || selected -> theme.ink(ColorRole.FOCUS)
         accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.75f)
         else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.30f)
     }
     val ink = when {
-        selected -> ColorRole.FOCUS
+        focused || selected -> ColorRole.FOCUS
         accent -> ColorRole.ACCENT
         else -> ColorRole.TEXT
     }
-    Box(modifier.background(bg, RoundedCornerShape(10.dp)).border(1.dp, edge, RoundedCornerShape(10.dp))
+    Box(modifier.defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp)
+        .onFocusChanged { focused = it.isFocused }
+        .clip(shape).background(bg, shape).border(if (focused) 2.dp else 1.dp, edge, shape)
         .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Copy(label, theme, MetricRole.CAPTION, ink, weight = if (selected || accent) 700 else 600, maxLines = 1)
+        Copy(label, theme, MetricRole.CAPTION, ink, weight = if (focused || selected || accent) 700 else 600,
+            maxLines = 1)
     }
 }
 
 @Composable
 private fun DeckTile(theme: Theme, icon: String, title: String, modifier: Modifier = Modifier,
     subtitle: String? = null, selected: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     val bg = when {
-        selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
+        focused || selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
         accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.18f)
         else -> theme.ink(ColorRole.INSET).copy(alpha = 0.82f)
     }
     val edge = when {
-        selected -> theme.ink(ColorRole.FOCUS)
+        focused || selected -> theme.ink(ColorRole.FOCUS)
         accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.8f)
         else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
     }
-    Row(modifier.background(bg, RoundedCornerShape(12.dp)).border(1.dp, edge, RoundedCornerShape(12.dp))
+    Row(modifier.onFocusChanged { focused = it.isFocused }
+        .clip(shape).background(bg, shape).border(if (focused) 2.dp else 1.dp, edge, shape)
         .clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Copy(icon, theme, MetricRole.BODY, if (selected) ColorRole.FOCUS else ColorRole.ACCENT,
+        Copy(icon, theme, MetricRole.BODY, if (focused || selected) ColorRole.FOCUS else ColorRole.ACCENT,
             weight = 700, maxLines = 1)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Copy(title, theme, MetricRole.CAPTION, if (selected) ColorRole.FOCUS else ColorRole.TEXT,
+            Copy(title, theme, MetricRole.CAPTION, if (focused || selected) ColorRole.FOCUS else ColorRole.TEXT,
                 weight = 700, maxLines = 1)
             if (!subtitle.isNullOrBlank()) {
                 Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.82f)
@@ -399,77 +244,101 @@ private fun DeckTile(theme: Theme, icon: String, title: String, modifier: Modifi
 }
 
 @Composable
-private fun ColumnScope.LibraryLowerDeck(theme: Theme, state: ThorLibraryDeckState) {
+private fun ColumnScope.LibraryLowerDeck(theme: Theme, state: ThorLibraryDeckState, bus: ThorDeckBus) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val searching = state.searchWords.isNotBlank()
     if (searching) {
         val countText = state.totalCount?.let { numbers.format(it) } ?: numbers.format(state.shownCount)
-        DeckHeader(theme, "SEARCH DECK", "\"${state.searchWords}\"") {
-            Copy("$countText matches", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
+        DeckHeader(theme, stringResource(R.string.deck_search_badge), "\"${state.searchWords}\"") {
+            Copy(stringResource(R.string.deck_matches, countText), theme, MetricRole.CAPTION, ColorRole.ACCENT,
+                weight = 700, maxLines = 1)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckChip(theme, "✕ Clear Search", accent = true, modifier = Modifier.weight(1f)) { state.onClearSearch() }
-            DeckChip(theme, if (state.lettersMode) "🔍 Search Field" else "A–Z Jump", selected = state.lettersMode,
-                modifier = Modifier.weight(1f)) { state.onToggleLetters() }
-            DeckChip(theme, "All Platforms", modifier = Modifier.weight(1f)) { state.onSelectAll() }
+            DeckChip(theme, stringResource(R.string.deck_clear_search), accent = true,
+                modifier = Modifier.weight(1f)) { bus.librarySlot.act { it.onClearSearch() } }
+            DeckChip(theme,
+                stringResource(if (state.lettersMode) R.string.deck_search_field else R.string.deck_jump_az),
+                selected = state.lettersMode, modifier = Modifier.weight(1f)) {
+                bus.librarySlot.act { it.onToggleLetters() }
+            }
+            DeckChip(theme, stringResource(R.string.browser_all_platforms), modifier = Modifier.weight(1f)) {
+                bus.librarySlot.act { it.onSelectAll() }
+            }
         }
-        Copy("Filter by Platform", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
-        PlatformChipStrip(theme, state.platforms, numbers, state.onSelectPlatform)
+        Copy(stringResource(R.string.deck_filter_platform), theme, MetricRole.CAPTION, ColorRole.MUTED,
+            weight = 600, maxLines = 1)
+        PlatformChipStrip(theme, state.platforms, numbers) { id ->
+            bus.librarySlot.act { it.onSelectPlatform(id) }
+        }
         Spacer(Modifier.weight(1f))
-        state.highlight?.let { HighlightBar(theme, it) }
+        state.highlight?.let { HighlightBar(theme, it, bus) }
         return
     }
-    val totalLabel = state.totalCount?.let { "${numbers.format(it)} games" } ?: ""
-    DeckHeader(theme, "COMMAND DECK", state.viewName) {
+    val totalLabel = state.totalCount?.let { stringResource(R.string.deck_games_count, numbers.format(it)) } ?: ""
+    DeckHeader(theme, stringResource(R.string.deck_command_badge), state.viewName) {
         if (totalLabel.isNotEmpty()) {
             Copy(totalLabel, theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
         }
     }
-    // 2x3 Quick View Tiles (S01 redesign)
-    val favLabel = state.favoritesCount?.let { "${numbers.format(it)} saved" } ?: "Pinned"
+    val favLabel = state.favoritesCount?.let { stringResource(R.string.deck_saved_count, numbers.format(it)) }
+        ?: stringResource(R.string.deck_pinned)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DeckTile(theme, "▦", stringResource(R.string.browser_all_platforms),
-                Modifier.weight(1f), subtitle = totalLabel.ifEmpty { "Full library" },
-                selected = state.platforms.none { it.selected }) { state.onSelectAll() }
+                Modifier.weight(1f), subtitle = totalLabel.ifEmpty { stringResource(R.string.deck_full_library) },
+                selected = state.platforms.none { it.selected }) { bus.librarySlot.act { it.onSelectAll() } }
             DeckTile(theme, "★", stringResource(R.string.browser_favorites_row),
-                Modifier.weight(1f), subtitle = favLabel) { state.onSelectFavorites() }
-            DeckTile(theme, "A–Z", if (state.lettersMode) "Search" else "Jump A–Z",
-                Modifier.weight(1f), subtitle = "Quick seek",
-                selected = state.lettersMode) { state.onToggleLetters() }
+                Modifier.weight(1f), subtitle = favLabel) { bus.librarySlot.act { it.onSelectFavorites() } }
+            DeckTile(theme, stringResource(R.string.deck_az_badge),
+                stringResource(if (state.lettersMode) R.string.deck_search_short else R.string.deck_jump_az_short),
+                Modifier.weight(1f), subtitle = stringResource(R.string.deck_quick_seek),
+                selected = state.lettersMode) { bus.librarySlot.act { it.onToggleLetters() } }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.onOpenRandom?.let { open ->
+            if (state.onOpenRandom != null) {
                 DeckTile(theme, "◎", stringResource(R.string.reel_title),
-                    Modifier.weight(1f), subtitle = "Slot pick") { open() }
+                    Modifier.weight(1f), subtitle = stringResource(R.string.deck_slot_sub)) {
+                    bus.librarySlot.act { it.onOpenRandom?.invoke() }
+                }
             }
-            state.onOpenCollections?.let { open ->
+            if (state.onOpenCollections != null) {
                 DeckTile(theme, "▤", stringResource(R.string.collections_title),
-                    Modifier.weight(1f), subtitle = "Custom lists") { open() }
+                    Modifier.weight(1f), subtitle = stringResource(R.string.deck_collections_sub)) {
+                    bus.librarySlot.act { it.onOpenCollections?.invoke() }
+                }
             }
-            state.onOpenDiscover?.let { open ->
+            if (state.onOpenDiscover != null) {
                 DeckTile(theme, "✦", stringResource(R.string.discover_title),
-                    Modifier.weight(1f), subtitle = "Catalog") { open() }
+                    Modifier.weight(1f), subtitle = stringResource(R.string.deck_discover_sub)) {
+                    bus.librarySlot.act { it.onOpenDiscover?.invoke() }
+                }
             }
         }
     }
     if (state.platforms.isNotEmpty()) {
-        Copy("Quick System Jump", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.88f)
-        PlatformChipStrip(theme, state.platforms, numbers, state.onSelectPlatform)
+        Copy(stringResource(R.string.deck_quick_system_jump), theme, MetricRole.CAPTION, ColorRole.MUTED,
+            weight = 600, maxLines = 1, scale = 0.88f)
+        PlatformChipStrip(theme, state.platforms, numbers) { id ->
+            bus.librarySlot.act { it.onSelectPlatform(id) }
+        }
     }
     Spacer(Modifier.weight(1f))
     val hl = state.highlight
     if (hl != null) {
-        HighlightBar(theme, hl)
+        HighlightBar(theme, hl, bus)
     } else if (state.onOpenAndroidGames != null || state.onOpenShortcuts != null) {
         val androidLabel = stringResource(R.string.android_games_title)
         val shortcutsLabel = stringResource(R.string.shortcuts_title)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            state.onOpenAndroidGames?.let { open ->
-                DeckChip(theme, "▶ $androidLabel", modifier = Modifier.weight(1f)) { open() }
+            if (state.onOpenAndroidGames != null) {
+                DeckChip(theme, "▶ $androidLabel", modifier = Modifier.weight(1f)) {
+                    bus.librarySlot.act { it.onOpenAndroidGames?.invoke() }
+                }
             }
-            state.onOpenShortcuts?.let { open ->
-                DeckChip(theme, "⊞ $shortcutsLabel", modifier = Modifier.weight(1f)) { open() }
+            if (state.onOpenShortcuts != null) {
+                DeckChip(theme, "⊞ $shortcutsLabel", modifier = Modifier.weight(1f)) {
+                    bus.librarySlot.act { it.onOpenShortcuts?.invoke() }
+                }
             }
         }
     }
@@ -488,10 +357,11 @@ private fun PlatformChipStrip(theme: Theme, platforms: List<ThorDeckPlatform>, n
 }
 
 @Composable
-private fun HighlightBar(theme: Theme, highlight: ThorDeckHighlight) {
+private fun HighlightBar(theme: Theme, highlight: ThorDeckHighlight, bus: ThorDeckBus) {
+    val shape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
     Row(Modifier.fillMaxWidth()
-        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), RoundedCornerShape(12.dp))
-        .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
+        .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.65f), shape)
         .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
@@ -499,40 +369,53 @@ private fun HighlightBar(theme: Theme, highlight: ThorDeckHighlight) {
             val meta = listOfNotNull(highlight.system, highlight.subtitle).joinToString(" · ")
             Copy(meta, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.85f)
         }
-        DeckChip(theme, "Details") { highlight.onOpen() }
-        DeckChip(theme, "▶ Play", accent = true) { highlight.onPlay() }
+        DeckChip(theme, stringResource(R.string.deck_details)) {
+            bus.librarySlot.act { it.highlight?.onOpen?.invoke() }
+        }
+        DeckChip(theme, stringResource(R.string.deck_play_short), accent = true) {
+            bus.librarySlot.act { it.highlight?.onPlay?.invoke() }
+        }
     }
 }
 
 @Composable
-private fun ColumnScope.CinemaLowerDeck(theme: Theme, cinema: ThorCinemaMedia) {
-    DeckHeader(theme, "CINEMA DECK", cinema.title) {
-        DeckChip(theme, "✕ Close", accent = true) { cinema.onClose() }
+private fun ColumnScope.CinemaLowerDeck(theme: Theme, cinema: ThorCinemaMedia, bus: ThorDeckBus) {
+    DeckHeader(theme, stringResource(R.string.deck_cinema_badge), cinema.title) {
+        DeckChip(theme, stringResource(R.string.deck_close), accent = true) {
+            bus.cinemaSlot.act { it.onClose() }
+        }
     }
-    Copy("Viewing ${cinema.kindLabel} on Upper Display", theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
+    Copy(stringResource(R.string.deck_cinema_viewing, cinema.kindLabel), theme, MetricRole.CAPTION, ColorRole.MUTED,
+        maxLines = 1)
     val cinemaScroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(cinemaScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         cinema.tabs.forEach { (kind, label) ->
-            DeckChip(theme, label, selected = kind == cinema.kind) { cinema.onSelectKind(kind) }
+            DeckChip(theme, label, selected = kind == cinema.kind) {
+                bus.cinemaSlot.act { it.onSelectKind(kind) }
+            }
         }
     }
     Spacer(Modifier.weight(1f))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DeckTile(theme, "◀", "Previous Media", Modifier.weight(1f), subtitle = "Step left") {
-            cinema.onStep(-1)
+        DeckTile(theme, "◀", stringResource(R.string.deck_cinema_prev), Modifier.weight(1f),
+            subtitle = stringResource(R.string.deck_cinema_prev_sub)) {
+            bus.cinemaSlot.act { it.onStep(-1) }
         }
-        DeckTile(theme, "▶", "Next Media", Modifier.weight(1f), subtitle = "Step right") {
-            cinema.onStep(1)
+        DeckTile(theme, "▶", stringResource(R.string.deck_cinema_next), Modifier.weight(1f),
+            subtitle = stringResource(R.string.deck_cinema_next_sub)) {
+            bus.cinemaSlot.act { it.onStep(1) }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState) {
+private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState, bus: ThorDeckBus) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
-    DeckHeader(theme, "JACKPOT CONSOLE", "Random Game") {
-        val eligible = "${numbers.format(state.poolSize)} eligible"
-        Copy(eligible, theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
+    val cardShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
+    val artShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    DeckHeader(theme, stringResource(R.string.deck_random_badge), stringResource(R.string.reel_title)) {
+        Copy(stringResource(R.string.deck_random_eligible, numbers.format(state.poolSize)), theme,
+            MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
     }
     val winnerId = state.winnerGameId
     val winnerPicture by produceState<ImageBitmap?>(null, winnerId, state.art) {
@@ -542,15 +425,12 @@ private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (state.winnerTitle != null && winnerId != null) {
-            val cardShape = RoundedCornerShape(14.dp)
             Row(Modifier.fillMaxSize()
                 .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
                 .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.85f), cardShape)
                 .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                // Large framed artwork showcase on the lower 3.92" display when available.
-                val artShape = RoundedCornerShape(10.dp)
                 Box(Modifier.weight(1.05f).fillMaxSize()
                     .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.72f), artShape)
                     .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.45f), artShape)
@@ -570,7 +450,7 @@ private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState
                 Column(Modifier.weight(1f).fillMaxSize(),
                     verticalArrangement = Arrangement.SpaceBetween) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Copy("JACKPOT PICK", theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                        Copy(stringResource(R.string.deck_random_pick), theme, MetricRole.CAPTION, ColorRole.FOCUS,
                             weight = 700, maxLines = 1, scale = 0.80f)
                         Copy(state.winnerTitle, theme, MetricRole.HEAD, ColorRole.TEXT,
                             weight = 700, maxLines = 3)
@@ -581,204 +461,255 @@ private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState
                             Copy(it, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.88f)
                         }
                     }
-                    state.onPlayWinner?.let { play ->
-                        DeckChip(theme, "▶ Play Now", Modifier.fillMaxWidth(), accent = true) { play() }
+                    if (state.onPlayWinner != null) {
+                        DeckChip(theme, stringResource(R.string.deck_play_now), Modifier.fillMaxWidth(),
+                            accent = true) { bus.randomSlot.act { it.onPlayWinner?.invoke() } }
                     }
                 }
             }
         } else {
-            val idleShape = RoundedCornerShape(14.dp)
             Column(Modifier.fillMaxSize()
-                .background(theme.ink(ColorRole.INSET).copy(alpha = 0.72f), idleShape)
-                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.28f), idleShape)
+                .background(theme.ink(ColorRole.INSET).copy(alpha = 0.72f), cardShape)
+                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.28f), cardShape)
                 .padding(16.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Copy(state.activeSystemsText, theme, MetricRole.CAPTION, ColorRole.ACCENT,
                     weight = 700, maxLines = 1, centred = true)
-                Copy("Spin the reels to showcase your pick and box art here.", theme,
+                Copy(stringResource(R.string.deck_random_idle_hint), theme,
                     MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2, centred = true)
             }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DeckTile(theme, "◎", if (state.spinning) "Spinning…" else "SPIN REELS",
-            Modifier.weight(1.4f), subtitle = "Roll a new pick", accent = !state.spinning) {
-            if (!state.spinning) state.onSpin()
+        DeckTile(theme, "◎",
+            stringResource(if (state.spinning) R.string.deck_random_spinning else R.string.deck_random_spin),
+            Modifier.weight(1.4f), subtitle = stringResource(R.string.deck_random_spin_sub),
+            accent = !state.spinning) {
+            if (!state.spinning) bus.randomSlot.act { it.onSpin() }
         }
-        DeckTile(theme, "✕", "Exit", Modifier.weight(0.8f), subtitle = "Return to Library") {
-            state.onExit()
+        DeckTile(theme, "✕", stringResource(R.string.deck_exit), Modifier.weight(0.8f),
+            subtitle = stringResource(R.string.deck_random_exit_sub)) {
+            bus.randomSlot.act { it.onExit() }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.CollectionsLowerDeck(theme: Theme, state: ThorCollectionsDeckState) {
-    DeckHeader(theme, "COLLECTION BUILDER", state.openCollectionName ?: "My Collections") {
-        Copy("${state.activeCount} active", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
+private fun ColumnScope.CollectionsLowerDeck(theme: Theme, state: ThorCollectionsDeckState, bus: ThorDeckBus) {
+    val classics = stringResource(R.string.collection_tpl_classics)
+    val pickups = stringResource(R.string.collection_tpl_pickups)
+    val coop = stringResource(R.string.collection_tpl_coop)
+    val playing = stringResource(R.string.collection_tpl_playing)
+    DeckHeader(theme, stringResource(R.string.deck_collections_badge),
+        state.openCollectionName ?: stringResource(R.string.deck_collections_default)) {
+        Copy(pluralStringResource(R.plurals.deck_collections_active, state.activeCount, state.activeCount), theme,
+            MetricRole.CAPTION, ColorRole.ACCENT, weight = 700, maxLines = 1)
     }
-    Copy("One-Tap Starter Templates", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+    Copy(stringResource(R.string.deck_collections_templates), theme, MetricRole.CAPTION, ColorRole.MUTED,
+        weight = 600, maxLines = 1)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckTile(theme, "★", "All-Time Classics", Modifier.weight(1f), subtitle = "Must-play retro gems") {
-                state.onCreateTemplate("All-Time Classics")
+            DeckTile(theme, "★", classics, Modifier.weight(1f),
+                subtitle = stringResource(R.string.collection_tpl_classics_sub)) {
+                bus.collectionsSlot.act { it.onCreateTemplate(classics) }
             }
-            DeckTile(theme, "⚡", "15-Min Pickups", Modifier.weight(1f), subtitle = "Quick arcade sessions") {
-                state.onCreateTemplate("15-Min Pickups")
+            DeckTile(theme, "✦", pickups, Modifier.weight(1f),
+                subtitle = stringResource(R.string.collection_tpl_pickups_sub)) {
+                bus.collectionsSlot.act { it.onCreateTemplate(pickups) }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckTile(theme, "◈", "Couch Co-Op", Modifier.weight(1f), subtitle = "Multiplayer favorites") {
-                state.onCreateTemplate("Couch Co-Op")
+            DeckTile(theme, "◈", coop, Modifier.weight(1f),
+                subtitle = stringResource(R.string.collection_tpl_coop_sub)) {
+                bus.collectionsSlot.act { it.onCreateTemplate(coop) }
             }
-            DeckTile(theme, "▶", "Now Playing", Modifier.weight(1f), subtitle = "Active playthroughs") {
-                state.onCreateTemplate("Now Playing")
+            DeckTile(theme, "▶", playing, Modifier.weight(1f),
+                subtitle = stringResource(R.string.collection_tpl_playing_sub)) {
+                bus.collectionsSlot.act { it.onCreateTemplate(playing) }
             }
         }
     }
     Spacer(Modifier.weight(1f))
-    DeckChip(theme, "✕ Close Collections", modifier = Modifier.fillMaxWidth()) { state.onClose() }
+    DeckChip(theme, stringResource(R.string.deck_collections_close), modifier = Modifier.fillMaxWidth()) {
+        bus.collectionsSlot.act { it.onClose() }
+    }
 }
 
 @Composable
-private fun ColumnScope.DiscoverLowerDeck(theme: Theme, state: ThorDiscoverDeckState) {
-    DeckHeader(theme, "DISCOVER DECK", state.selectedPlatformName ?: "Catalog Platforms") {
-        DeckChip(theme, "✕ Close") { state.onClose() }
+private fun ColumnScope.DiscoverLowerDeck(theme: Theme, state: ThorDiscoverDeckState, bus: ThorDeckBus) {
+    DeckHeader(theme, stringResource(R.string.deck_discover_badge),
+        state.selectedPlatformName ?: stringResource(R.string.deck_discover_default)) {
+        DeckChip(theme, stringResource(R.string.deck_close)) { bus.discoverSlot.act { it.onClose() } }
     }
-    Copy("Filter by Hardware Era", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+    Copy(stringResource(R.string.deck_discover_era), theme, MetricRole.CAPTION, ColorRole.MUTED,
+        weight = 600, maxLines = 1)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.eras.forEach { era ->
-            DeckChip(theme, era, selected = era == state.activeEra) { state.onSelectEra(era) }
+            DeckChip(theme, era, selected = era == state.activeEra) {
+                bus.discoverSlot.act { it.onSelectEra(era) }
+            }
         }
     }
     Spacer(Modifier.weight(1f))
     if (state.selectedPlatformName != null) {
-        DeckChip(theme, "◀ All Catalog Platforms", accent = true, modifier = Modifier.fillMaxWidth()) {
-            state.onAllPlatforms()
+        DeckChip(theme, stringResource(R.string.deck_discover_all), accent = true, modifier = Modifier.fillMaxWidth()) {
+            bus.discoverSlot.act { it.onAllPlatforms() }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.AppsLowerDeck(theme: Theme, state: ThorAppsDeckState) {
-    DeckHeader(theme, "APPS DECK", "${state.totalCount} Installed Apps") {
-        DeckChip(theme, "↻ Refresh") { state.onRefresh() }
+private fun ColumnScope.AppsLowerDeck(theme: Theme, state: ThorAppsDeckState, bus: ThorDeckBus) {
+    val cardShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
+    DeckHeader(theme, stringResource(R.string.deck_apps_badge),
+        pluralStringResource(R.plurals.deck_apps_installed, state.totalCount, state.totalCount)) {
+        DeckChip(theme, stringResource(R.string.deck_refresh)) { bus.appsSlot.act { it.onRefresh() } }
     }
     val catScroll = rememberScrollState()
     Row(Modifier.fillMaxWidth().horizontalScroll(catScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         state.categories.forEach { cat ->
-            DeckChip(theme, cat, selected = cat == state.activeCategory) { state.onSelectCategory(cat) }
+            DeckChip(theme, cat, selected = cat == state.activeCategory) {
+                bus.appsSlot.act { it.onSelectCategory(cat) }
+            }
         }
     }
     if (state.focusedAppName != null) {
         Row(Modifier.fillMaxWidth()
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), RoundedCornerShape(12.dp))
-            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
+            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.7f), cardShape)
             .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
-                Copy("SELECTED APP", theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                Copy(stringResource(R.string.deck_apps_selected), theme, MetricRole.CAPTION, ColorRole.FOCUS,
                     weight = 700, maxLines = 1, scale = 0.80f)
                 Copy(state.focusedAppName, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
             }
-            state.onOpenFocused?.let { open -> DeckChip(theme, "▶ Open", accent = true) { open() } }
-            state.onInfoFocused?.let { info -> DeckChip(theme, "App Info") { info() } }
+            if (state.onOpenFocused != null) {
+                DeckChip(theme, stringResource(R.string.deck_open_short), accent = true) {
+                    bus.appsSlot.act { it.onOpenFocused?.invoke() }
+                }
+            }
+            if (state.onInfoFocused != null) {
+                DeckChip(theme, stringResource(R.string.deck_app_info)) {
+                    bus.appsSlot.act { it.onInfoFocused?.invoke() }
+                }
+            }
         }
     }
     Spacer(Modifier.weight(1f))
-    DeckTile(theme, "↓", "App Sources (Obtainium)", Modifier.fillMaxWidth(),
-        subtitle = "Install or update emulators & apps") { state.onOpenSources() }
+    DeckTile(theme, "↓", stringResource(R.string.deck_apps_sources), Modifier.fillMaxWidth(),
+        subtitle = stringResource(R.string.deck_apps_sources_sub)) {
+        bus.appsSlot.act { it.onOpenSources() }
+    }
 }
 
 @Composable
-private fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState) {
+private fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, bus: ThorDeckBus) {
     val statusColor = if (state.online) ColorRole.TERMINAL_GREEN else ColorRole.MUTED
-    DeckHeader(theme, "MODEM DECK", state.boardName) {
-        val statusText = if (state.online) "● ONLINE" else "○ STANDBY"
-        Copy(statusText, theme, MetricRole.CAPTION, statusColor, weight = 700, maxLines = 1)
+    val statusShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    DeckHeader(theme, stringResource(R.string.deck_modem_badge), state.boardName) {
+        Copy(stringResource(if (state.online) R.string.deck_modem_online else R.string.deck_modem_standby),
+            theme, MetricRole.CAPTION, statusColor, weight = 700, maxLines = 1)
     }
+    val noNumber = stringResource(R.string.deck_modem_no_number)
+    val friendsText = pluralStringResource(R.plurals.deck_modem_friends, state.limit, state.friendsOn, state.limit)
+    val missedText = if (state.missed > 0) {
+        pluralStringResource(R.plurals.deck_modem_missed, state.missed, state.missed)
+    } else null
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val meta = buildString {
-            append(state.number ?: "No number")
-            append(" · ${state.friendsOn}/${state.limit} friends")
-            if (state.missed > 0) append(" · ${state.missed} missed")
-        }
-        Box(Modifier.weight(1f).background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-            .border(1.dp, theme.ink(statusColor).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+        val meta = listOfNotNull(state.number ?: noNumber, friendsText, missedText).joinToString(" · ")
+        Box(Modifier.weight(1f).background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), statusShape)
+            .border(1.dp, theme.ink(statusColor).copy(alpha = 0.5f), statusShape)
             .padding(horizontal = 12.dp, vertical = 8.dp)) {
             Copy(meta, theme, MetricRole.CAPTION, statusColor, weight = 600, maxLines = 1)
         }
-        DeckChip(theme, if (state.online) "Turn Off" else "Turn On", accent = !state.online,
-            selected = state.online) { state.onTogglePower() }
+        DeckChip(theme,
+            stringResource(if (state.online) R.string.deck_modem_turn_off else R.string.deck_modem_turn_on),
+            accent = !state.online, selected = state.online) {
+            bus.bbsSlot.act { it.onTogglePower() }
+        }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckTile(theme, "⌂", "BBS Home", Modifier.weight(1f), subtitle = "Status & log",
-                selected = state.activeSection == "HOME") { state.onOpenSection("HOME") }
-            DeckTile(theme, "⌘", "Live Chat", Modifier.weight(1f), subtitle = "Talk with callers",
-                selected = state.activeSection == "CHAT") { state.onOpenSection("CHAT") }
-            DeckTile(theme, "▤", "Shared Files", Modifier.weight(1f), subtitle = "Send & receive",
-                selected = state.activeSection == "FILES") { state.onOpenSection("FILES") }
+            DeckTile(theme, "⌂", stringResource(R.string.deck_modem_home), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_home_sub),
+                selected = state.activeSection == "HOME") { bus.bbsSlot.act { it.onOpenSection("HOME") } }
+            DeckTile(theme, "⌘", stringResource(R.string.deck_modem_chat), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_chat_sub),
+                selected = state.activeSection == "CHAT") { bus.bbsSlot.act { it.onOpenSection("CHAT") } }
+            DeckTile(theme, "▤", stringResource(R.string.deck_modem_files), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_files_sub),
+                selected = state.activeSection == "FILES") { bus.bbsSlot.act { it.onOpenSection("FILES") } }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeckTile(theme, "☎", "Connect", Modifier.weight(1f), subtitle = "Dial another BBS",
-                selected = state.activeSection == "CONNECT") { state.onOpenSection("CONNECT") }
-            DeckTile(theme, "≡", "Boards", Modifier.weight(1f), subtitle = "Message boards",
-                selected = state.activeSection == "BOARDS") { state.onOpenSection("BOARDS") }
-            DeckTile(theme, "⚙", "Manage BBS", Modifier.weight(1f), subtitle = "Name & audio",
-                selected = state.activeSection == "MANAGE") { state.onOpenSection("MANAGE") }
+            DeckTile(theme, "☎", stringResource(R.string.deck_modem_connect), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_connect_sub),
+                selected = state.activeSection == "CONNECT") { bus.bbsSlot.act { it.onOpenSection("CONNECT") } }
+            DeckTile(theme, "≡", stringResource(R.string.deck_modem_boards), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_boards_sub),
+                selected = state.activeSection == "BOARDS") { bus.bbsSlot.act { it.onOpenSection("BOARDS") } }
+            DeckTile(theme, "⚙", stringResource(R.string.deck_modem_manage), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_modem_manage_sub),
+                selected = state.activeSection == "MANAGE") { bus.bbsSlot.act { it.onOpenSection("MANAGE") } }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState) {
-    val subtitle = if (state.showingResources) "Resource Categories" else "Chapter Navigator"
-    DeckHeader(theme, "MANUAL DECK", subtitle) {
+private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState, bus: ThorDeckBus) {
+    val subtitle = stringResource(
+        if (state.showingResources) R.string.deck_manual_resources_sub else R.string.deck_manual_chapters_sub,
+    )
+    DeckHeader(theme, stringResource(R.string.deck_manual_badge), subtitle) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val followLabel = when {
-                !state.followLoaded -> "Follow…"
-                state.followSettings -> "● Follow: On"
-                else -> "○ Follow: Off"
-            }
+            val followLabel = stringResource(
+                when {
+                    !state.followLoaded -> R.string.deck_manual_follow_loading
+                    state.followSettings -> R.string.deck_manual_follow_on
+                    else -> R.string.deck_manual_follow_off
+                },
+            )
             DeckChip(theme, followLabel, selected = state.followLoaded && state.followSettings) {
-                if (state.followLoaded) state.onToggleFollow()
+                if (state.followLoaded) bus.manualSlot.act { it.onToggleFollow() }
             }
-            DeckChip(theme, "✕ Close") { state.onClose() }
+            DeckChip(theme, stringResource(R.string.deck_close)) { bus.manualSlot.act { it.onClose() } }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DeckChip(theme, "📖 Guide", selected = !state.showingResources, modifier = Modifier.weight(1f)) {
-            state.onSelectBook(false)
+        DeckChip(theme, stringResource(R.string.deck_manual_guide_tab), selected = !state.showingResources,
+            modifier = Modifier.weight(1f)) { bus.manualSlot.act { it.onSelectBook(false) } }
+        DeckChip(theme, stringResource(R.string.deck_manual_resources_tab), selected = state.showingResources,
+            modifier = Modifier.weight(1f)) { bus.manualSlot.act { it.onSelectBook(true) } }
+        val splitRes = if (state.settingsPaneOpen) R.string.manual_hide_settings else R.string.manual_split_settings
+        DeckChip(theme, stringResource(splitRes), selected = state.settingsPaneOpen,
+            modifier = Modifier.weight(1f)) {
+            bus.manualSlot.act { it.onToggleSettingsPane() }
         }
-        DeckChip(theme, "🌐 Resources", selected = state.showingResources, modifier = Modifier.weight(1f)) {
-            state.onSelectBook(true)
-        }
-        DeckChip(theme, if (state.settingsPaneOpen) "⇄ Hide Settings" else "⇄ Split Settings",
-            selected = state.settingsPaneOpen, modifier = Modifier.weight(1f)) { state.onToggleSettingsPane() }
     }
     val linkedLabel = state.linkedSettingLabel
-    val goLinked = state.onGoToLinkedSetting
-    if (!state.showingResources && linkedLabel != null && goLinked != null) {
-        DeckChip(theme, "⚙ Open $linkedLabel Settings →", accent = true,
-            modifier = Modifier.fillMaxWidth()) { goLinked() }
+    if (!state.showingResources && linkedLabel != null && state.onGoToLinkedSetting != null) {
+        DeckChip(theme, stringResource(R.string.manual_open_setting_deck, linkedLabel), accent = true,
+            modifier = Modifier.fillMaxWidth()) { bus.manualSlot.act { it.onGoToLinkedSetting?.invoke() } }
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (state.showingResources) {
             val allSelected = state.activeResourceCategory == null
-            DeckTile(theme, "◈", "All Help & Resource Categories",
-                subtitle = "Browse every guide, device & emulator category",
+            DeckTile(theme, "◈", stringResource(R.string.deck_manual_all_resources),
+                subtitle = stringResource(R.string.deck_manual_all_resources_sub),
                 selected = allSelected, modifier = Modifier.fillMaxWidth()) {
-                state.onSelectResourceCategory(null)
+                bus.manualSlot.act { it.onSelectResourceCategory(null) }
             }
             state.resourceCategories.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { entry ->
                         DeckTile(theme, "◈", entry.label,
                             selected = state.activeResourceCategory == entry.id,
-                            modifier = Modifier.weight(1f)) { state.onSelectResourceCategory(entry.id) }
+                            modifier = Modifier.weight(1f)) {
+                            bus.manualSlot.act { it.onSelectResourceCategory(entry.id) }
+                        }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -788,7 +719,9 @@ private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { entry ->
                         DeckTile(theme, "§", entry.label, selected = state.activeTopicId == entry.id,
-                            modifier = Modifier.weight(1f)) { state.onJumpChapter(entry.id) }
+                            modifier = Modifier.weight(1f)) {
+                            bus.manualSlot.act { it.onJumpChapter(entry.id) }
+                        }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -797,33 +730,44 @@ private fun ColumnScope.ManualLowerDeck(theme: Theme, state: ThorManualDeckState
     }
 }
 
+private data class DeckGroupEntry(val key: String, val icon: String, val label: String)
+
 @Composable
-private fun ColumnScope.SettingsLowerDeck(theme: Theme, state: ThorSettingsDeckState) {
+private fun ColumnScope.SettingsLowerDeck(theme: Theme, state: ThorSettingsDeckState, bus: ThorDeckBus) {
     val telemetry = rememberDeviceTelemetry()
-    DeckHeader(theme, "SETTINGS NAVIGATOR", "Categories") {
+    val footerShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    DeckHeader(theme, stringResource(R.string.deck_settings_badge),
+        stringResource(R.string.deck_settings_categories)) {
         if (state.activeSection.isNotEmpty()) {
-            DeckChip(theme, "◀ All Tiles", accent = true) { state.onBackToSettings() }
+            DeckChip(theme, stringResource(R.string.deck_settings_all_tiles), accent = true) {
+                bus.settingsSlot.act { it.onBackToSettings() }
+            }
         } else {
-            state.onOpenUpdates?.let { open -> DeckChip(theme, "↑ Updates") { open() } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.onOpenEmulators != null) {
+                    DeckChip(theme, stringResource(R.string.deck_settings_emulators)) {
+                        bus.settingsSlot.act { it.onOpenEmulators?.invoke() }
+                    }
+                }
+                if (state.onOpenUpdates != null) {
+                    DeckChip(theme, stringResource(R.string.deck_settings_updates)) {
+                        bus.settingsSlot.act { it.onOpenUpdates?.invoke() }
+                    }
+                }
+            }
         }
     }
-    val groups = listOf(
-        Triple(SettingsCategory882.LIBRARY.name, "▦", stringResource(SettingsCategory882.LIBRARY.label)),
-        Triple(SettingsCategory882.DEVICE.name, "🎮", stringResource(SettingsCategory882.DEVICE.label)),
-        Triple(SettingsCategory882.LOOK.name, "◈", stringResource(SettingsCategory882.LOOK.label)),
-        Triple(SettingsCategory882.ONLINE.name, "☁", stringResource(SettingsCategory882.ONLINE.label)),
-        Triple(SettingsCategory882.TOOLS.name, "⚙", stringResource(SettingsCategory882.TOOLS.label)),
-        Triple(SettingsCategory882.SHARE.name, "↗", stringResource(SettingsCategory882.SHARE.label)),
-        Triple(SettingsCategory882.MAINTENANCE.name, "▤", stringResource(SettingsCategory882.MAINTENANCE.label)),
-    )
+    val groups = SettingsCategory882.entries.map { cat ->
+        DeckGroupEntry(cat.name, settingsCategoryIcon(cat), stringResource(cat.label))
+    }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         groups.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (key, icon, label) ->
-                    val isSelected = state.selectedCategory == key && state.activeSection.isEmpty()
-                    DeckTile(theme, icon, label, selected = isSelected, modifier = Modifier.weight(1f)) {
-                        state.onSelectCategory(key)
+                row.forEach { group ->
+                    val isSelected = state.selectedCategory == group.key && state.activeSection.isEmpty()
+                    DeckTile(theme, group.icon, group.label, selected = isSelected, modifier = Modifier.weight(1f)) {
+                        bus.settingsSlot.act { it.onSelectCategory(group.key) }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -831,50 +775,75 @@ private fun ColumnScope.SettingsLowerDeck(theme: Theme, state: ThorSettingsDeckS
         }
     }
     Row(Modifier.fillMaxWidth()
-        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-        .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), footerShape)
+        .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), footerShape)
         .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Copy(telemetry, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.82f)
-        Copy("v${BuildConfig.VERSION_NAME}", theme, MetricRole.CAPTION, ColorRole.ACCENT,
-            weight = 700, maxLines = 1, scale = 0.82f)
+        Copy(stringResource(R.string.deck_version_tag, BuildConfig.VERSION_NAME), theme, MetricRole.CAPTION,
+            ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.82f)
     }
 }
 
+private fun settingsCategoryIcon(category: SettingsCategory882): String = when (category) {
+    SettingsCategory882.LIBRARY -> "▦"
+    SettingsCategory882.DEVICE -> "⊞"
+    SettingsCategory882.LOOK -> "◈"
+    SettingsCategory882.ONLINE -> "☁"
+    SettingsCategory882.TOOLS -> "⚙"
+    SettingsCategory882.SHARE -> "↗"
+    SettingsCategory882.MAINTENANCE -> "▤"
+}
+
 @Composable
-private fun ColumnScope.BroadcastLowerDeck(theme: Theme, state: ThorBroadcastDeckState) {
-    DeckHeader(theme, "BROADCAST STUDIO", if (state.recording) "Recording Live" else "Capture & Stream") {
-        DeckChip(theme, "✕ Close") { state.onClose() }
+private fun ColumnScope.BroadcastLowerDeck(theme: Theme, state: ThorBroadcastDeckState, bus: ThorDeckBus) {
+    DeckHeader(theme, stringResource(R.string.deck_broadcast_badge),
+        stringResource(if (state.recording) R.string.deck_broadcast_recording else R.string.deck_broadcast_idle)) {
+        DeckChip(theme, stringResource(R.string.deck_close)) { bus.broadcastSlot.act { it.onClose() } }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.recording) {
-            DeckTile(theme, "■", "Stop Capture", Modifier.weight(1f), subtitle = "Finish & save video",
-                accent = true) { state.onStop() }
+            DeckTile(theme, "■", stringResource(R.string.deck_broadcast_stop), Modifier.weight(1f),
+                subtitle = stringResource(R.string.deck_broadcast_stop_sub), accent = true) {
+                bus.broadcastSlot.act { it.onStop() }
+            }
         } else {
             DeckTile(theme, "●", stringResource(R.string.capture_record), Modifier.weight(1f),
-                subtitle = "Save gameplay video", accent = true) { state.onRecord() }
+                subtitle = stringResource(R.string.deck_broadcast_record_sub), accent = true) {
+                bus.broadcastSlot.act { it.onRecord() }
+            }
             DeckTile(theme, "◉", stringResource(R.string.capture_go_live_short), Modifier.weight(1f),
-                subtitle = "Stream to destination") { state.onGoLive() }
+                subtitle = stringResource(R.string.deck_broadcast_live_sub)) {
+                bus.broadcastSlot.act { it.onGoLive() }
+            }
         }
     }
     Spacer(Modifier.weight(1f))
-    DeckTile(theme, "⚙", "Recording & Stream Settings", Modifier.fillMaxWidth(),
-        subtitle = "Quality, microphone & stream keys") { state.onOpenRecordings() }
+    DeckTile(theme, "⚙", stringResource(R.string.deck_broadcast_settings), Modifier.fillMaxWidth(),
+        subtitle = stringResource(R.string.deck_broadcast_settings_sub)) {
+        bus.broadcastSlot.act { it.onOpenRecordings() }
+    }
 }
 
 @Composable
 private fun rememberDeviceTelemetry(): String {
-    val context = LocalContext.current
-    var text by remember { mutableStateOf(Build.MODEL ?: "Handheld") }
-    LaunchedEffect(context) {
-        text = withContext(Dispatchers.IO) {
-            val freeGb = runCatching {
+    val resources = LocalResources.current
+    val fallback = stringResource(R.string.deck_telemetry_fallback)
+    val deviceWord = stringResource(R.string.deck_telemetry_device)
+    val androidLabel = stringResource(R.string.deck_telemetry_android, Build.VERSION.RELEASE)
+    var text by remember(fallback) { mutableStateOf(Build.MODEL ?: fallback) }
+    LaunchedEffect(resources, deviceWord, androidLabel) {
+        val freeGb = withContext(Dispatchers.IO) {
+            runCatching {
                 val stat = StatFs(Environment.getDataDirectory().path)
                 stat.availableBytes / (1024L * 1024L * 1024L)
             }.getOrNull()
-            val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Device"
-            val android = "Android ${Build.VERSION.RELEASE}"
-            if (freeGb != null) "$model · $android · ${freeGb} GB free" else "$model · $android"
+        }
+        val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: deviceWord
+        text = if (freeGb != null) {
+            resources.getString(R.string.deck_telemetry_free, model, androidLabel, freeGb)
+        } else {
+            resources.getString(R.string.deck_telemetry_basic, model, androidLabel)
         }
     }
     return text

@@ -11,6 +11,7 @@ package com.goldenageretro.launcher
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -61,7 +63,11 @@ import com.goldenageretro.persistence.NeedsReviewService
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import java.text.NumberFormat
+
+/** Semantic status emphasis for a Settings tile, independent of locale text. */
+private enum class TileStatusTone { ACTIVE, MUTED, ACCENT }
 
 /**
  * One Settings tile: what it is, what it is for, and its current state when it has one. [artwork]: this is the game
@@ -69,7 +75,7 @@ import java.text.NumberFormat
  * section it opens, which local navigation names to highlight it (baseline 248).
  */
 private class Tile(val title: String, val line: String, val state: String?, val artwork: Boolean = false,
-    val key: SettingsTileKey, val open: () -> Unit)
+    val key: SettingsTileKey, val tone: TileStatusTone = TileStatusTone.ACCENT, val open: () -> Unit)
 
 /**
  * Settings tiles grouped into bounded categories (baseline 882): each shows its current state and opens its
@@ -120,31 +126,51 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         NeedsReviewService.Load.NoLibrary -> stringResource(R.string.library_head_empty)
         NeedsReviewService.Load.Unavailable -> stringResource(R.string.tile_count_failed)
     }
+    fun accountTone(statusRes: Int?): TileStatusTone = when (statusRes) {
+        R.string.scraper_tile_on -> TileStatusTone.ACTIVE
+        R.string.scraper_tile_off -> TileStatusTone.MUTED
+        else -> TileStatusTone.ACCENT
+    }
+    fun countTone(of: (NeedsReviewService.Snapshot) -> Int): TileStatusTone = when (val state = read) {
+        is NeedsReviewService.Load.Ready -> if (of(state.snapshot) == 0) TileStatusTone.MUTED else TileStatusTone.ACCENT
+        NeedsReviewService.Load.NoLibrary -> TileStatusTone.MUTED
+        else -> TileStatusTone.ACCENT
+    }
     val screens = remember { UsableSurfaces.usable(AndroidCapabilityObserver(context).observe()).size }
     val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val voiceOn = VoiceSwitch.on(context)
     val built = buildList {
         // Game folders: the folder and scan page, moved here from the header when the browser became the Library (baseline 55).
         add(Tile(stringResource(R.string.folders_tile), stringResource(R.string.folders_tile_line), null,
             key = SettingsTileKey.FOLDERS) { onSection("folders") })
         add(Tile(stringResource(R.string.arrange_title), stringResource(R.string.tile_arrange_line),
             if (screens >= 2) stringResource(R.string.tile_two_screens) else stringResource(R.string.tile_one_screen),
-            key = SettingsTileKey.ARRANGE) { onSection("arrange") })
+            key = SettingsTileKey.ARRANGE,
+            tone = if (screens >= 2) TileStatusTone.ACTIVE else TileStatusTone.ACCENT) { onSection("arrange") })
+        val voiceState = if (!voiceOn) R.string.voice_switch_off
+            else if (microphone) R.string.tile_microphone_allowed else R.string.voice_mic_off
         add(Tile(stringResource(R.string.voice_title), stringResource(R.string.tile_voice_line),
-            stringResource(if (!VoiceSwitch.on(context)) R.string.voice_switch_off else if (microphone) R.string.tile_microphone_allowed else R.string.voice_mic_off),
-            key = SettingsTileKey.VOICE) { onSection("voice") })
+            stringResource(voiceState), key = SettingsTileKey.VOICE,
+            tone = if (voiceOn && microphone) TileStatusTone.ACTIVE else TileStatusTone.MUTED) { onSection("voice") })
         if (load != null) {
             add(Tile(stringResource(R.string.review_title), stringResource(R.string.tile_review_line),
-                count { it.unresolvedCount + it.disputedCount + it.mismatchCount }, key = SettingsTileKey.REVIEW) { onSection("review") })
+                count { it.unresolvedCount + it.disputedCount + it.mismatchCount }, key = SettingsTileKey.REVIEW,
+                tone = countTone { it.unresolvedCount + it.disputedCount + it.mismatchCount }) { onSection("review") })
             add(Tile(stringResource(R.string.ignored_open), stringResource(R.string.tile_ignored_line),
-                count { it.ignoredCount }, key = SettingsTileKey.IGNORED) { onSection("ignored") })
+                count { it.ignoredCount }, key = SettingsTileKey.IGNORED,
+                tone = countTone { it.ignoredCount }) { onSection("ignored") })
         }
         add(Tile(stringResource(R.string.tile_home), stringResource(R.string.tile_home_line),
             stringResource(if (homeUnavailable) R.string.home_unavailable else R.string.tile_home_state),
-            key = SettingsTileKey.HOME) { homeUnavailable = !openHomeSettings() })
+            key = SettingsTileKey.HOME,
+            tone = if (homeUnavailable) TileStatusTone.MUTED else TileStatusTone.ACCENT) {
+            homeUnavailable = !openHomeSettings()
+        })
         // ScreenScraper (IMP-09.06): optional; its state is only whether a login is kept, read without any request, and
         // not at all on a navigation-only landing.
         add(Tile(stringResource(R.string.scraper_title), stringResource(R.string.scraper_tile_line),
-            scraperStatus?.let { stringResource(it) }, artwork = artworkFirst, key = SettingsTileKey.SCRAPER) { onSection("scraper") })
+            scraperStatus?.let { stringResource(it) }, artwork = artworkFirst, key = SettingsTileKey.SCRAPER,
+            tone = accountTone(scraperStatus)) { onSection("scraper") })
         add(Tile(stringResource(R.string.cover_style_tile_title_283), stringResource(R.string.cover_style_tile_line_283),
             null, key = SettingsTileKey.COVER_STYLE) { onSection("cover-style") })
         // Updates (IMP-17.04, baseline 495): only in a build made with a release source. The tile shows the installed
@@ -168,9 +194,11 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
             null, key = SettingsTileKey.PANELS) { onSection("panels") })
         // RetroAchievements (IMP-26.06) and PC and Steam (IMP-26.05): optional, with the person's own keys.
         add(Tile(stringResource(R.string.ra_title), stringResource(R.string.ra_tile_line),
-            raStatus?.let { stringResource(it) }, key = SettingsTileKey.RETRO_ACHIEVEMENTS) { onSection("retroachievements") })
+            raStatus?.let { stringResource(it) }, key = SettingsTileKey.RETRO_ACHIEVEMENTS,
+            tone = accountTone(raStatus)) { onSection("retroachievements") })
         add(Tile(stringResource(R.string.steam_title), stringResource(R.string.steam_tile_line),
-            steamStatus?.let { stringResource(it) }, key = SettingsTileKey.STEAM) { onSection("steam") })
+            steamStatus?.let { stringResource(it) }, key = SettingsTileKey.STEAM,
+            tone = accountTone(steamStatus)) { onSection("steam") })
         // Share Goldenage (IMP-32.17, baseline 1062): Goldenage itself, to another Android device, no internet needed.
         add(Tile(stringResource(R.string.share1062_title), stringResource(R.string.share1062_tile_line),
             null, key = SettingsTileKey.SHARE) { onSection("share") })
@@ -195,7 +223,11 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         add(Tile(stringResource(R.string.advanced), stringResource(R.string.tile_advanced_line), null, key = SettingsTileKey.ADVANCED) { onSection("advanced") })
     }
     // Opening a tile is remembered first, so Back from its section comes back to it (INV-639).
-    val tiles = built.map { tile -> Tile(tile.title, tile.line, tile.state, tile.artwork, tile.key) { onOpened(tile.key.key); tile.open() } }
+    val tiles = built.map { tile ->
+        Tile(tile.title, tile.line, tile.state, tile.artwork, tile.key, tile.tone) {
+            onOpened(tile.key.key); tile.open()
+        }
+    }
     // A controller starts on the tile local navigation highlighted, the game art and details tile when Look up details
     // asked for it, the tile last opened when coming back from it, or the first tile.
     val returned = tiles.firstOrNull { highlight == null && !artworkFirst && returnTile != null && it.key.key == returnTile }
@@ -229,7 +261,23 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     }
     var selectorHeight by remember { mutableIntStateOf(0) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+        if (event.nativeKeyEvent.action != KeyEvent.ACTION_UP || aboutOpen) return@onPreviewKeyEvent false
+        val idx = categories.indexOf(selected)
+        if (idx < 0 || categories.size < 2) return@onPreviewKeyEvent false
+        when (event.nativeKeyEvent.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L1 -> {
+                val prev = categories[(idx - 1 + categories.size) % categories.size]
+                category.value = prev.name; onGroup(prev.name); true
+            }
+            KeyEvent.KEYCODE_BUTTON_R1 -> {
+                val next = categories[(idx + 1) % categories.size]
+                category.value = next.name; onGroup(next.name); true
+            }
+            else -> false
+        }
+    }) {
+        val boxMaxHeight = maxHeight
         val textWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
         val shortNarrow = maxWidth < NARROW && maxHeight < 480.dp
         val columns = (if (shortNarrow) 1 else if (textWidth >= FOUR_ACROSS) 4 else if (textWidth >= 600.dp) 3
@@ -246,8 +294,10 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         val selector = with(LocalDensity.current) { selectorHeight.toDp() }
         // One indivisible card or category control needs the viewport; the other content can scroll away.
         SideEffect { report(maxOf(ordinaryFloor, measured, selector)) }
+        val showHint = boxMaxHeight >= 320.dp
+        val hintReserve = if (showHint) 36.dp else 0.dp
         val rows = (visible.size + columns - 1) / columns
-        val least = ((maxHeight - selector - gap * rows) / rows).coerceAtLeast(0.dp)
+        val least = ((boxMaxHeight - selector - hintReserve - gap * rows) / rows).coerceAtLeast(0.dp)
         // Keep the original single page scroller. A fixed category row would steal large-text card space.
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -262,6 +312,9 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     Action(stringResource(R.string.about1235_update), theme, compact = true) {
                         onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
                     }
+                }
+                Action(stringResource(R.string.emulators_tile), theme, compact = true) {
+                    onOpened("emulators"); onSection("emulators")
                 }
                 // The list says what it is, not the group already chosen, and fits whole in two columns where it
                 // can (baseline 1137; Doug, 2026-11-04: no scrolling where there is room).
@@ -279,6 +332,9 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     }
                     repeat(columns - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                 }
+            }
+            if (showHint) {
+                GamepadHintBar(theme, stringResource(R.string.hint_settings_bar))
             }
         }
     }
@@ -319,12 +375,14 @@ private fun accountTileStatuses(context: android.content.Context): AccountTileSt
 @Composable
 private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Boolean, highlighted: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
+    val panelStyle = theme.element(ThemeElement.PANEL)
+    val shape = elementShape(theme, panelStyle.round)
+    val iconShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     // The tile local navigation found keeps the theme's accent outline until focus takes its place (baseline 248).
     val edge = when {
         focused -> theme.ink(ColorRole.FOCUS)
         highlighted -> theme.ink(ColorRole.ACCENT)
-        else -> theme.glass()
+        else -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
     }
     Column(
         modifier.background(theme.glass(), shape)
@@ -339,22 +397,27 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
     ) {
         // Concept R001's tile type: title 20, line 15, state 16 at the default theme, scaled from theme roles.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val iconEdge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f)
-            Box(Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), RoundedCornerShape(8.dp))
-                .border(1.dp, iconEdge, RoundedCornerShape(8.dp))
-                .padding(horizontal = 7.dp, vertical = 3.dp)) {
+            Box(Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
+                .border(1.dp, iconEdge, iconShape)
+                .padding(horizontal = 5.dp, vertical = 2.dp)) {
                 Copy(settingsTileIcon(tile.key), theme, MetricRole.CAPTION,
                     if (focused) ColorRole.FOCUS else ColorRole.ACCENT, weight = 700, maxLines = 1)
             }
+            val titleScale = if (tile.title.length >= 16 && !tile.title.contains(' ')) 1f else TILE_TITLE
             Box(Modifier.weight(1f)) {
-                Copy(tile.title, theme, weight = 700, scale = TILE_TITLE)
+                Copy(tile.title, theme, weight = 700, scale = titleScale)
             }
         }
         Copy(tile.line, theme, MetricRole.CAPTION, ColorRole.MUTED)
         tile.state?.let { stateText ->
-            val stateColor = settingsStateColor(stateText)
-            val stateWeight = if (stateColor == ColorRole.TERMINAL_GREEN) 700 else null
+            val stateColor = when (tile.tone) {
+                TileStatusTone.ACTIVE -> ColorRole.FOCUS
+                TileStatusTone.MUTED -> ColorRole.MUTED
+                TileStatusTone.ACCENT -> ColorRole.ACCENT
+            }
+            val stateWeight = if (tile.tone == TileStatusTone.ACTIVE) 700 else null
             Copy(stateText, theme, MetricRole.CAPTION, stateColor, weight = stateWeight, scale = TILE_STATE)
         }
     }
@@ -384,16 +447,6 @@ private fun settingsTileIcon(key: SettingsTileKey): String = when (key) {
     SettingsTileKey.ADVANCED -> "⚙"
     SettingsTileKey.UPDATES -> "↑"
     SettingsTileKey.HISTORY -> "◷"
-}
-
-private fun settingsStateColor(state: String): ColorRole {
-    val lower = state.lowercase()
-    return when {
-        lower.startsWith("signed in") || lower.startsWith("connected") || lower == "on" -> ColorRole.TERMINAL_GREEN
-        lower.startsWith("not signed in") || lower.startsWith("off") ||
-            lower.startsWith("none") || lower == "0" -> ColorRole.MUTED
-        else -> ColorRole.ACCENT
-    }
 }
 
 /** A tile's title: 20 sp at the default theme's 18 sp body. */

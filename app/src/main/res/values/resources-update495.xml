@@ -61,6 +61,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="update495_reason_wrong_app">The download is a different app, so it was deleted.</string>
     <string name="update495_reason_release_mismatch">The download\'s version doesn\'t match the release, so it was deleted.</string>
     <string name="update495_reason_not_newer">The download isn\'t newer than the version you have, so it was deleted.</string>
+    <string name="update495_reason_signature_unreadable">Android couldn\'t read the download\'s signature, so it was deleted. You can download and install this release directly from GitHub.</string>
     <string name="update495_reason_wrong_signer">The download isn\'t signed with Goldenage Retro\'s own key, so it was deleted.</string>
     <string name="update495_reason_test_build">The download is a test build, which never replaces a release, so it was deleted.</string>
     <string name="update495_reason_altered">The download changed after it was checked, so it was not installed.</string>

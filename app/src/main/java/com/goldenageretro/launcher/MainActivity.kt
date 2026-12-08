@@ -90,6 +90,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import com.goldenageretro.hardware.NavigationRoute
+import com.goldenageretro.launcher.launch.EmulatorsHubPage
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -885,6 +886,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
             onOpenUpdates = if (UpdateFeed.available) {
                 { section = "updates"; pageName = Page.SETTINGS.name }
             } else null,
+            onOpenEmulators = { section = "emulators"; pageName = Page.SETTINGS.name },
         )
     }
     // Apps and Android settings open on this companion screen, games on the Library's own (INV-613).
@@ -1059,7 +1061,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
             // C27's text tabs: every page is always one press away, the current one marked (baseline 55, INV-23).
             // They wrap onto further lines rather than being cut short when large text needs it (baseline 172, INV-44).
             FlowRow(horizontalArrangement = Arrangement.spacedBy(if (narrow) gap / 2 else gap),
-                verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) {
+                verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.Top) {
                 // The BBS, left of Library as approved (baseline 77).
 
                 // The record dot, left of the BBS (Doug, October 14, 2026; INV-559): recording is one press away.
@@ -1096,7 +1098,9 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
                         landing = platformRequest, onLandingTaken = { taken -> if (platformRequest === taken) platformRequest = null },
                         talkHooks = voiceHooks?.talk,
                         // The destination has applied this exact origin; no frame timeout or stale replay.
-                        onRestoreTaken = { taken -> if (handedBack === taken) handedBack = null }) {
+                        onRestoreTaken = { taken -> if (handedBack === taken) handedBack = null },
+                        onOpenEmulators = { section = "emulators"; pageName = Page.SETTINGS.name },
+                        onOpenSettings = { section = ""; pageName = Page.SETTINGS.name }) {
                         section = "folders"; pageName = Page.SETTINGS.name
                     }
                 }
@@ -1113,6 +1117,7 @@ internal fun FoundationShell(theme: Theme, folders: LibraryFolderSelection? = nu
                     "cover-style" -> CoverStylePage(theme)
                     // Check for updates (baseline 495): reachable only from its tile, in a build with a release source.
                     "updates" -> com.goldenageretro.launcher.update.UpdatePage(theme)
+                    "emulators" -> EmulatorsHubPage(theme, onOpenBios = { section = "bios" })
                     "history" -> PlayHistoryPage(theme)
                     "graphics" -> com.goldenageretro.launcher.graphics.GraphicsPage(theme)
                     "panels" -> PanelsPage(theme)
@@ -1257,7 +1262,8 @@ private fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
                 Column(Modifier.background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.98f), popupShape)
                     .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), popupShape)
                     .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Copy("Broadcast & Capture", theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1)
+                    Copy(stringResource(R.string.deck_broadcast_title), theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                        weight = 700, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
                         Box(Modifier.focusRequester(first)) {
                             Action(stringResource(R.string.capture_record), theme, compact = true, primary = true) {
@@ -1351,6 +1357,16 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
             state.goTo(target)
         }
     }
+    val curatedChapters = rememberManualCuratedChapters()
+    var chaptersDialogOpen by rememberSaveable { mutableStateOf(false) }
+    if (chaptersDialogOpen && !dualScreen) {
+        ManualChaptersDialog(theme, curatedChapters, state.openTopic, onSelect = { id ->
+            chaptersDialogOpen = false
+            onResources(false)
+            state.active = WorkspacePane.MANUAL
+            deckChapterRequest = ManualTopicRequest(id)
+        }, onClose = { chaptersDialogOpen = false })
+    }
     // Build snapshot in composition so Compose tracks followView, resourceCategories, and activeResourceCategory.
     val manualDeckState = ThorManualDeckState(
         showingResources = resources,
@@ -1360,7 +1376,7 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
         activeTopicId = state.openTopic,
         activeResourceCategory = activeResourceCategory,
         linkedSettingLabel = linkedSettingLabel,
-        chapters = MANUAL_CURATED_CHAPTERS,
+        chapters = curatedChapters,
         resourceCategories = resourceCategories,
         onSelectBook = selectBook,
         onToggleFollow = {
@@ -1403,6 +1419,11 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
             ManualWorkspaceBar(theme, state, followSaved = follow::save,
                 showTopicActions = !resources, bookActions = {
                     if (inlineBookActions) ManualBookActions(theme, resources, selectBook)
+                    if (!dualScreen && !resources) {
+                        Action(stringResource(R.string.manual_chapters_button), theme, compact = true) {
+                            chaptersDialogOpen = true
+                        }
+                    }
                 }, onClose = onClose, dualScreen = dualScreen, glassStrip = !dualScreen)
         }
     }) {
@@ -1411,7 +1432,9 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
             ManualWorkspacePanels(theme, manual = { onInputActive ->
                 ManualGlassCard(theme, Modifier.fillMaxSize()) {
                     if (dualScreen) {
-                        val badgeLabel = if (resources) "RESOURCES" else "GUIDE"
+                        val badgeLabel = stringResource(
+                            if (resources) R.string.manual_badge_resources else R.string.manual_badge_guide,
+                        )
                         val breadcrumb = if (resources) {
                             resourceBreadcrumb ?: stringResource(R.string.help_resources)
                         } else {
@@ -1425,15 +1448,21 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
                                 Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
                             }
                             if (linkedSettingLabel != null && openLinkedSetting != null) {
-                                ManualGlassChip(theme, "⚙ Open $linkedSettingLabel", accent = true) {
+                                ManualGlassChip(theme,
+                                    stringResource(R.string.manual_open_setting, linkedSettingLabel), accent = true) {
                                     openLinkedSetting()
                                 }
                             }
                             if (!resources && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
-                                ManualGlassChip(theme, "◀ Return") { state.returnToInstructions() }
+                                ManualGlassChip(theme, stringResource(R.string.deck_return)) {
+                                    state.returnToInstructions()
+                                }
                             }
                             ManualGlassChip(theme,
-                                if (dualSettingsOpen) "⇄ Hide Settings" else "⇄ Split Settings",
+                                stringResource(
+                                    if (dualSettingsOpen) R.string.manual_hide_settings
+                                    else R.string.manual_split_settings,
+                                ),
                                 selected = dualSettingsOpen) { toggleDualSettings() }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp)
@@ -1462,6 +1491,10 @@ private fun ManualWorkspace(theme: Theme, openHomeSettings: () -> Boolean, readi
                                 }
                             }
                         }
+                    }
+                    if (!dualScreen) {
+                        GamepadHintBar(theme, stringResource(R.string.hint_manual_bar),
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                 }
             }, settings = {
@@ -1518,8 +1551,9 @@ private fun ManualWorkspaceSettingsPanel(theme: Theme, openHomeSettings: () -> B
         }
         if (unavailable) Copy(stringResource(R.string.home_unavailable), theme, color = ColorRole.ACCENT)
         ManualGlassSettingsTile(theme, "⊞", stringResource(R.string.arrange_title)) { onSection("arrange") }
-        ManualGlassSettingsTile(theme, "🎙", stringResource(R.string.voice_title)) { onSection("voice") }
+        ManualGlassSettingsTile(theme, "◎", stringResource(R.string.voice_title)) { onSection("voice") }
         ManualGlassSettingsTile(theme, "⚙", stringResource(R.string.advanced)) { onSection("advanced") }
+        GamepadHintBar(theme, stringResource(R.string.hint_manual_bar))
         Spacer(Modifier.height(10.dp))
     }
 }
@@ -1529,161 +1563,23 @@ private fun SettingsPanel(theme: Theme, openHomeSettings: () -> Boolean, review:
     scans: LibraryScanController? = null, section: String = "",
     reviewRead880: (suspend () -> NeedsReviewService.Load)? = null,
     onLibrary880: (() -> Unit)? = null, onSection: (String) -> Unit = {}) = Panel(theme) {
-    var unavailable by rememberSaveable { mutableStateOf(false) }
-    if (section.isNotEmpty()) {
-        if (section == "arrange") ScreenSetupPanel(theme)
-        else if (section == "advanced") {
-            val context = LocalContext.current
-            val clear = remember { LibraryClear.open(context).choices() }
-            // A scan left unfinished by an ended process is adopted first (recover() only reads), so the person's clear
-            // stops it as it would a running one; otherwise "A scan is still finishing" never ends (October 14).
-            ClearDatabasePanel(theme, clear) {
-                scans?.let { if (!ScanSession.running.value) it.recover(); it.stop() }
-            }
+    if (section == "arrange") {
+        ScreenSetupPanel(theme)
+    } else if (section == "advanced") {
+        val context = LocalContext.current
+        val clear = remember { LibraryClear.open(context).choices() }
+        // A scan left unfinished by an ended process is adopted first (recover() only reads), so the person's clear
+        // stops it as it would a running one; otherwise "A scan is still finishing" never ends (October 14).
+        ClearDatabasePanel(theme, clear) {
+            scans?.let { if (!ScanSession.running.value) it.recover(); it.stop() }
         }
-        else if (review != null) NeedsReviewPanel(theme, review, scans, ignoredOnly = section == "ignored",
-            readReview = reviewRead880 ?: { review.load(groupIgnored = section == "ignored") }, onLibrary880 = onLibrary880)
-        return@Panel
-    }
-    Copy(stringResource(R.string.settings), theme, MetricRole.TITLE)
-    Copy(stringResource(R.string.settings_message), theme)
-    Action(stringResource(R.string.system_home), theme) { unavailable = !openHomeSettings() }
-    if (unavailable) Copy(stringResource(R.string.home_unavailable), theme, color = ColorRole.ACCENT)
-    Action(stringResource(R.string.arrange_title), theme) { onSection("arrange") }
-    Action(stringResource(R.string.voice_title), theme) { onSection("voice") }
-    Action(stringResource(R.string.advanced), theme) { onSection("advanced") }
-    if (review != null) {
-        Action(stringResource(R.string.review_title), theme) { onSection("review") }
-        Action(stringResource(R.string.ignored_open), theme) { onSection("ignored") }
+    } else if (section.isNotEmpty() && review != null) {
+        NeedsReviewPanel(theme, review, scans, ignoredOnly = section == "ignored",
+            readReview = reviewRead880 ?: { review.load(groupIgnored = section == "ignored") },
+            onLibrary880 = onLibrary880)
+    } else {
+        ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection)
     }
 }
-
-/**
- * A panel, styled as the theme's panel element (baseline 1052): its fill, opacity, roundness and text colour, each the
- * person's own, their "Match all" value or the theme's.
- */
-@Composable
-internal fun Panel(theme: Theme, content: @Composable ColumnScope.() -> Unit) {
-    val style = theme.element(ThemeElement.PANEL)
-    val fill = Color(style.fill ?: theme.color(ColorRole.SURFACE)).copy(alpha = style.opacity ?: 1f)
-    CompositionLocalProvider(LocalElementText provides style.content.takeIf { it != theme.color(ColorRole.TEXT) }) {
-        Column(
-            Modifier.fillMaxWidth().background(fill, elementShape(theme, style.round)).padding(theme.metric(MetricRole.PADDING).dp),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp), content = content
-        )
-    }
-}
-
-/** Which element a panel-like surface is drawn as: a dialog inside [CompanionDialog], else a panel (baseline 1052). */
-internal val LocalSurfaceElement = androidx.compose.runtime.staticCompositionLocalOf { ThemeElement.PANEL }
-
-/**
- * A panel-like surface in its element's fill, opacity and roundness (baseline 1052). The theme's own text colours are
- * drawn on it, so its fill is kept readable under them, changed as little as that needs.
- */
-@Composable
-internal fun Modifier.themedSurface(theme: Theme): Modifier {
-    val style = theme.element(LocalSurfaceElement.current)
-    val fill = theme.surfaceFill(style.fill ?: theme.color(ColorRole.SURFACE))
-    return background(Color(fill).copy(alpha = style.opacity ?: 1f), elementShape(theme, style.round))
-}
-
-/** The text colour an element gives its plain text (TEXT), or null for the theme's (baseline 1052). */
-internal val LocalElementText = androidx.compose.runtime.staticCompositionLocalOf<Long?> { null }
-
-/**
- * A rounded shape (baseline 1052). Roundness 50 makes a button-sized element a pill; on a larger surface the corner stops
- * at half a button's height, so a panel or dialog stays a rounded rectangle and never clips its content into an oval.
- * The theme's corner size is the same scale's value, so an unset element draws as before.
- */
-internal fun elementShape(theme: Theme, round: Float?): androidx.compose.ui.graphics.Shape {
-    round ?: return RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-    val fraction = round.coerceIn(0f, 50f) / 50f
-    val cap = theme.metric(MetricRole.ACTION) / 2f
-    return RoundedCornerShape(ElementCorner(fraction, cap))
-}
-
-/** A corner [fraction] of the way to the smaller of half the shorter side and [capDp]. */
-internal class ElementCorner(private val fraction: Float, private val capDp: Float) : androidx.compose.foundation.shape.CornerSize {
-    override fun toPx(shapeSize: androidx.compose.ui.geometry.Size, density: androidx.compose.ui.unit.Density): Float =
-        fraction * minOf(shapeSize.minDimension / 2f, with(density) { capDp.dp.toPx() })
-}
-
-/**
- * A button. [primary] fills it with the accent colour (the one main action of a panel). [compact] draws it at the theme's
- * compact height, as in concept R001, while its touch and focus target stays at least the action height (INV-51;
- * IMPLEMENTATION-BASELINE-50). [description] names an icon-only button for screen readers. [modifier] attaches
- * caller-owned focus to this action's actual touch/focus target (baseline257), preserving the default styling.
- */
-@Composable
-internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, primary: Boolean = false,
-    compact: Boolean = false, description: String? = null, element: ThemeElement? = null,
-    action: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    // Styled as its element (baseline 1052): a named one such as the Play button, else a primary or plain button.
-    val style = theme.element(element ?: if (primary) ThemeElement.PRIMARY_BUTTON else ThemeElement.BUTTON)
-    val shape = elementShape(theme, style.round)
-    val focus = theme.ink(ColorRole.FOCUS)
-    val edge = if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT))
-    val fill = style.fill?.let { if (focused) focus else Color(it) }
-    val drawn = style.height?.dp
-    val touch = maxOf(theme.metric(MetricRole.ACTION).dp, drawn ?: 0.dp)
-    Box(
-        modifier.defaultMinSize(minWidth = touch, minHeight = touch)
-            .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            // The drawn focus ring is the focus indication; the default one would shade the whole, larger touch area.
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action)
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.defaultMinSize(minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
-                minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch)
-                .then(if (fill != null) Modifier.background(fill, shape) else Modifier)
-                .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
-                .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // A filled button's text is its element's text colour (the background colour on a focused fill, as before).
-            val text = when {
-                fill != null && focused -> theme.color(ColorRole.BACKGROUND)
-                fill != null -> style.content ?: theme.color(ColorRole.BACKGROUND)
-                focused -> theme.color(ColorRole.FOCUS)
-                else -> style.content ?: theme.color(ColorRole.TEXT)
-            }
-            Copy(label, theme, size = if (compact) MetricRole.CAPTION else MetricRole.BODY, ink = text,
-                weight = if (fill != null) 600 else null, scale = if (compact) COMPACT_TEXT else 1f)
-        }
-    }
-}
-
-/** The plain button, for callers that pass their action positionally. */
-@Composable
-internal fun Action(label: String, theme: Theme, action: () -> Unit) = Action(label, theme, primary = false, action = action)
-
-/** A compact button's label, between the caption and body sizes as in concept R001 (16 sp at the default theme). */
-internal const val COMPACT_TEXT = 16f / 15f
-
-/**
- * Themed text. Body and caption sizes use the body typeface, larger sizes the title typeface; [weight] overrides the
- * weight (semibold titles and names in concept R001).
- */
-@Composable
-internal fun Copy(text: String, theme: Theme, size: MetricRole = MetricRole.BODY, color: ColorRole = ColorRole.TEXT, brand: Boolean = false,
-    weight: Int? = null, scale: Float = 1f, maxLines: Int = Int.MAX_VALUE, centred: Boolean = false, ink: Long? = null) {
-    // Plain text inside a themed element takes that element's text colour (baseline 1052).
-    val shownInk = ink ?: LocalElementText.current.takeIf { color == ColorRole.TEXT } ?: theme.color(color)
-    val type = theme.typography(if (brand) TypeRole.BRAND else if (size == MetricRole.BODY || size == MetricRole.CAPTION) TypeRole.BODY else TypeRole.TITLE)
-    val shown = weight?.let { type.copy(weight = it) } ?: type
-    BasicText(text, style = TextStyle(
-        color = Color(shownInk), fontSize = (theme.metric(size) * scale).sp,
-        fontFamily = fontFamily(shown),
-        fontWeight = FontWeight(shown.weight),
-        textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Unspecified,
-    ), maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis)
-}
-
-internal fun Theme.ink(role: ColorRole) = Color(color(role))
 
 private val VOLUME_KEYS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)

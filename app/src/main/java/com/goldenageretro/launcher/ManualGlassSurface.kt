@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -33,8 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -46,65 +51,66 @@ internal data class ManualDeckEntry(val id: String, val label: String)
 /** Monotonic request sent from the Lower Manual Deck to jump Help & Resources to a category (null = all categories). */
 internal data class HelpResourceCategoryRequest(val nonce: Int, val categoryId: String?)
 
-/** Curated Guide chapters surfaced on the Thor Lower Manual Deck, ordered by everyday player workflow. */
-internal val MANUAL_CURATED_CHAPTERS: List<ManualDeckEntry> = listOf(
-    ManualDeckEntry("manual.home", "Getting Started"),
-    ManualDeckEntry("manual.library_browse", "Browsing Library"),
-    ManualDeckEntry("manual.library_search", "Search & A–Z Jump"),
-    ManualDeckEntry("manual.game_launch", "Launching Games"),
-    ManualDeckEntry("manual.emulator_capabilities", "Emulators & Play With"),
-    ManualDeckEntry("manual.game_media", "Artwork & Scraping"),
-    ManualDeckEntry("manual.folder_access", "Game Folders & SD"),
-    ManualDeckEntry("manual.cover_style", "Cover Styles & Views"),
-    ManualDeckEntry("manual.library_choices", "Favorites & Hidden"),
-    ManualDeckEntry("manual.voice_input", "Voice Search"),
-    ManualDeckEntry("manual.random_game", "Slot Machine"),
-    ManualDeckEntry("manual.collections", "Collections & Lists"),
-    ManualDeckEntry("manual.recordings", "Record & Broadcast"),
-    ManualDeckEntry("manual.achievements", "RetroAchievements"),
-    ManualDeckEntry("manual.steam", "Steam & PC Games"),
-    ManualDeckEntry("manual.arrange", "Arrange Screens"),
+/** Curated Guide chapters surfaced on the Lower Manual Deck & single-screen chapter jump, localized via resources. */
+@Composable
+internal fun rememberManualCuratedChapters(): List<ManualDeckEntry> = listOf(
+    ManualDeckEntry("manual.home", stringResource(R.string.manual_ch_home)),
+    ManualDeckEntry("manual.library_browse", stringResource(R.string.manual_ch_library_browse)),
+    ManualDeckEntry("manual.library_search", stringResource(R.string.manual_ch_library_search)),
+    ManualDeckEntry("manual.game_launch", stringResource(R.string.manual_ch_game_launch)),
+    ManualDeckEntry("manual.emulator_capabilities", stringResource(R.string.manual_ch_emulator_capabilities)),
+    ManualDeckEntry("manual.game_media", stringResource(R.string.manual_ch_game_media)),
+    ManualDeckEntry("manual.folder_access", stringResource(R.string.manual_ch_folder_access)),
+    ManualDeckEntry("manual.cover_style", stringResource(R.string.manual_ch_cover_style)),
+    ManualDeckEntry("manual.library_choices", stringResource(R.string.manual_ch_library_choices)),
+    ManualDeckEntry("manual.voice_input", stringResource(R.string.manual_ch_voice_input)),
+    ManualDeckEntry("manual.random_game", stringResource(R.string.manual_ch_random_game)),
+    ManualDeckEntry("manual.collections", stringResource(R.string.manual_ch_collections)),
+    ManualDeckEntry("manual.recordings", stringResource(R.string.manual_ch_recordings)),
+    ManualDeckEntry("manual.achievements", stringResource(R.string.manual_ch_achievements)),
+    ManualDeckEntry("manual.steam", stringResource(R.string.manual_ch_steam)),
+    ManualDeckEntry("manual.arrange", stringResource(R.string.manual_ch_arrange)),
 )
 
 /**
- * Translucent Midnight Arcade glass card shared by the Manual Reader and Companion Settings panes (Build 33 Hybrid
- * A+C). Wrapping the viewport in a clipped glass shell keeps rounded top and bottom cyan borders permanently aligned
- * while inner text scrolls cleanly.
+ * Translucent Midnight Arcade glass card shared by the Manual Reader, Companion Settings, and cohesive modal surfaces.
+ * Respects user Appearance Studio panel overrides (fill, opacity, roundness, and text colour) while maintaining a
+ * luminous focus-tinted rim so every surface speaks one visual language.
  */
 @Composable
 internal fun ManualGlassCard(theme: Theme, modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit) {
     val style = theme.element(ThemeElement.PANEL)
     val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
-    val alpha = (style.opacity ?: 0.78f).coerceAtMost(0.84f)
-    val shape = RoundedCornerShape(16.dp)
-    val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.42f)
+    val alpha = style.opacity ?: 0.80f
+    val shape = elementShape(theme, style.round)
+    val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.36f)
     CompositionLocalProvider(LocalElementText provides style.content.takeIf { it != theme.color(ColorRole.TEXT) }) {
         Column(modifier.clip(shape).background(baseFill.copy(alpha = alpha), shape).border(1.dp, rim, shape),
             content = content)
     }
 }
 
-/** Slim translucent glass command strip used above single-screen Manual panes or inside the Reader header. */
+/** Slim translucent glass command strip respecting panel fill, opacity, and corner tokens. */
 @Composable
 internal fun ManualGlassStrip(theme: Theme, modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit) {
     val style = theme.element(ThemeElement.PANEL)
     val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
-    val alpha = (style.opacity ?: 0.78f).coerceAtMost(0.82f)
-    val shape = RoundedCornerShape(14.dp)
-    val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.38f)
+    val alpha = style.opacity ?: 0.80f
+    val shape = elementShape(theme, style.round)
+    val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.34f)
     Row(modifier.fillMaxWidth().clip(shape).background(baseFill.copy(alpha = alpha), shape)
         .border(1.dp, rim, shape).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
-/** Compact glowing status pill badge matching the Lower Manual Deck header aesthetic. */
+/** Compact glowing status pill badge matching the Midnight Glass aesthetic. */
 @Composable
 internal fun ManualGlassBadge(theme: Theme, label: String, accent: Boolean = false) {
     val role = if (accent) ColorRole.ACCENT else ColorRole.FOCUS
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape((theme.metric(MetricRole.CORNER) * 0.65f).dp)
     Box(Modifier.background(theme.ink(role).copy(alpha = 0.16f), shape)
         .border(1.dp, theme.ink(role).copy(alpha = 0.58f), shape)
         .padding(horizontal = 9.dp, vertical = 3.dp)) {
@@ -112,7 +118,7 @@ internal fun ManualGlassBadge(theme: Theme, label: String, accent: Boolean = fal
     }
 }
 
-/** Sleek Midnight Glass interactive chip matching the Lower Deck pills with clear gamepad focus outline. */
+/** Sleek Midnight Glass interactive chip honoring button roundness with crisp gamepad focus outline. */
 @Composable
 internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = Modifier,
     selected: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
@@ -133,7 +139,7 @@ internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = M
         accent -> ColorRole.ACCENT
         else -> ColorRole.TEXT
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     Box(modifier.defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp)
         .onFocusChanged { focused = it.isFocused }
         .clip(shape).background(bg, shape)
@@ -149,13 +155,13 @@ internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = M
 /**
  * Dark-glass action tile for the Manual workspace's Settings companion pane. Keeps Role.Button, full ACTION minimum
  * touch/focus height, and exact string labels so accessibility, controller navigation, and ManualWideSettingsTest
- * behave identically while matching the Midnight Glass aesthetic.
+ * behave identically while honoring user Appearance Studio roundness.
  */
 @Composable
 internal fun ManualGlassSettingsTile(theme: Theme, icon: String, label: String,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     val bg = if (focused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.20f)
         else theme.ink(ColorRole.INSET).copy(alpha = 0.82f)
     val edge = if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED).copy(alpha = 0.30f)
@@ -171,5 +177,54 @@ internal fun ManualGlassSettingsTile(theme: Theme, icon: String, label: String,
             weight = 700, maxLines = 1)
         Copy(label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
             weight = 600, maxLines = 2)
+    }
+}
+
+/** Compact, single-line persistent controller hint footer honoring panel fill, opacity, and corner tokens. */
+@Composable
+internal fun GamepadHintBar(theme: Theme, text: String, modifier: Modifier = Modifier) {
+    val style = theme.element(ThemeElement.PANEL)
+    val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
+    val alpha = (style.opacity ?: 0.78f).coerceAtMost(0.92f)
+    val shape = elementShape(theme, style.round)
+    Row(modifier.fillMaxWidth()
+        .background(baseFill.copy(alpha = alpha), shape)
+        .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.26f), shape)
+        .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center) {
+        Copy(text, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.86f)
+    }
+}
+
+/** Single-screen Midnight Glass chapter picker matching the Lower Manual Deck's chapter grid. */
+@Composable
+internal fun ManualChaptersDialog(
+    theme: Theme,
+    chapters: List<ManualDeckEntry>,
+    activeTopicId: String?,
+    onSelect: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    Dialog(onDismissRequest = onClose) {
+        ManualGlassCard(theme, Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Copy(stringResource(R.string.deck_manual_chapters_sub), theme, MetricRole.HEAD,
+                        ColorRole.ACCENT, weight = 700, maxLines = 1)
+                    Action(stringResource(R.string.view_close), theme, compact = true, action = onClose)
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chapters.forEach { entry ->
+                        ManualGlassChip(theme, "§ ${entry.label}", selected = activeTopicId == entry.id) {
+                            onSelect(entry.id)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

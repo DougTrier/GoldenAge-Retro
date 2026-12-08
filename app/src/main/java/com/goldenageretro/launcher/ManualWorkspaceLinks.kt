@@ -235,10 +235,10 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
     if (glassStrip) {
         val style = theme.element(ThemeElement.PANEL)
         val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
-        val shape = RoundedCornerShape(14.dp)
+        val shape = elementShape(theme, style.round)
         val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.36f)
         Box(Modifier.fillMaxWidth()
-            .background(baseFill.copy(alpha = (style.opacity ?: 0.78f).coerceAtMost(0.82f)), shape)
+            .background(baseFill.copy(alpha = style.opacity ?: 0.80f), shape)
             .border(1.dp, rim, shape).padding(horizontal = 10.dp, vertical = 6.dp)) { inner() }
     } else inner()
 }

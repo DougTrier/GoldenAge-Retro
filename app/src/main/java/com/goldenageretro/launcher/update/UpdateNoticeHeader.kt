@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -47,11 +49,14 @@ import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.MainActivity
+import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.rememberHeaderUnit
+import com.goldenageretro.launcher.themedSurface
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -110,23 +115,39 @@ internal fun UpdateNoticeHeader(theme: Theme, foreground: Boolean, resumed: Bool
     Column(Modifier.onSizeChanged { unit(it.height) }, horizontalAlignment = Alignment.CenterHorizontally) {
         settings()
         val release = state.release
-        if ((foreground || (open != null && resumed)) && state.enabled && release != null) Box(
-            Modifier.heightIn(min = theme.metric(MetricRole.COMPACT).dp)
-                .background(Color.Black)
-                .onFocusChanged { labelFocused = it.isFocused }
-                .border(1.dp, if (labelFocused) theme.ink(ColorRole.FOCUS) else Color.Transparent)
-                .clickable(role = Role.Button) { open = release; failed = false }
-                .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-            Copy(stringResource(R.string.update_notice_available), theme, MetricRole.CAPTION,
-                ink = NOTICE_RED, maxLines = 1)
+        if ((foreground || (open != null && resumed)) && state.enabled && release != null) {
+            val pillShape = RoundedCornerShape(999.dp)
+            Box(
+                Modifier.heightIn(min = theme.metric(MetricRole.COMPACT).dp)
+                    .onFocusChanged { labelFocused = it.isFocused }
+                    .clickable(role = Role.Button) { open = release; failed = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.clip(pillShape)
+                        .background(Color(NOTICE_BG), pillShape)
+                        .border(
+                            1.dp,
+                            if (labelFocused) theme.ink(ColorRole.FOCUS) else Color(NOTICE_RED).copy(alpha = 0.55f),
+                            pillShape,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Copy(stringResource(R.string.update_notice_available), theme, MetricRole.CAPTION,
+                        ink = NOTICE_RED, scale = 0.88f, weight = 600, maxLines = 1)
+                }
+            }
         }
     }
     val release = open
     if (resumed && release != null) Dialog(onDismissRequest = { if (!saving) open = null }) {
         val first = remember { FocusRequester() }
+        val dialogShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
         LaunchedEffect(Unit) { first.requestFocus() }
-        Column(Modifier.fillMaxWidth().background(theme.ink(ColorRole.SURFACE))
-            .padding(theme.metric(MetricRole.GAP).dp).verticalScroll(rememberScrollState()),
+        Column(Modifier.fillMaxWidth().themedSurface(theme)
+            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f), dialogShape)
+            .padding(theme.metric(MetricRole.PADDING).dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
             val identity = stringResource(R.string.update_notice_version, release.version.name, release.version.code)
             Box(Modifier.focusRequester(first).semantics { contentDescription = identity }.focusable()) {
@@ -167,8 +188,9 @@ internal fun UpdateNoticeHeader(theme: Theme, foreground: Boolean, resumed: Bool
     }
 }
 
-// A black-backed light red caption remains readable even over a custom arcade backdrop.
+// A deep midnight-crimson pill with light red text remains legible over any arcade backdrop.
 private const val NOTICE_RED = 0xffff8585L
+private const val NOTICE_BG = 0xe61a0910L
 
 /** Manual checking remains available with notices off; this switch only changes automatic metadata checks. */
 @Composable

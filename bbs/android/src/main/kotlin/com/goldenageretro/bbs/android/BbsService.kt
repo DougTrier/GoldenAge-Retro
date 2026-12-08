@@ -23,6 +23,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.goldenageretro.bbs.BbsEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The BBS while the SYSOP has it on (BBS-SERVICE.md §1; INV-140, INV-276): a foreground service, type specialUse on
@@ -89,6 +92,7 @@ class BbsService : Service() {
             engine = made.also { it.start() }
             network = AndroidNetworkWatch.subscribe(applicationContext, made::networkChanged)
             current = engine
+            _runningFlow.value = engine
             val notices = BbsNotices(applicationContext)
             val mine = made
             // Watches this engine only, and ends when told: never a watcher left over from an earlier turn-on (INV-306).
@@ -119,6 +123,7 @@ class BbsService : Service() {
             old?.stop()
         } finally {
             current = null
+            _runningFlow.value = null
             if (old != null) Thread({ old.awaitStopped() }, CLOSER_NAME).apply { isDaemon = true; start() }
             super.onDestroy()
         }
@@ -163,6 +168,11 @@ class BbsService : Service() {
         /** The engine while the BBS is on, for the screens; null when it is off. */
         @Volatile var current: BbsEngine? = null
             private set
+
+        private val _runningFlow = MutableStateFlow<BbsEngine?>(null)
+
+        /** Reactive stream of the live BBS engine so UI prompts stay completely idle when BBS is off. */
+        val runningFlow: StateFlow<BbsEngine?> = _runningFlow.asStateFlow()
 
         /**
          * The engine last turned off, until a turn-on finds its worker finished; a turn-on before then is refused

@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,12 +129,31 @@ private fun BbsPageContent(theme: Theme) {
     BackHandler(enabled = section != Section.HOME && section != Section.CONNECT) {
         section = Section.HOME; refresh++
     }
-    // The page reads the BBS once a second: who waits, who is on, missed calls (the engine answers on its own thread).
-    LaunchedEffect(refresh) {
-        while (true) {
-            localAllowed = LocalNetworkAccess.allowed(context)
-            view = withContext(Dispatchers.IO) { AndroidBbs.view(context) }
+    // Read immediately on entry, section change, or user action. Keep live polling active only while started and
+    // either the BBS is online, a call is active, or Connect is open — zero idle IO polling in standby/background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var started by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            started = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(refresh, started, section) {
+        if (!started) return@LaunchedEffect
+        localAllowed = LocalNetworkAccess.allowed(context)
+        val initial = withContext(Dispatchers.IO) { AndroidBbs.view(context) }
+        view = initial
+        var live = initial.on || AndroidBbs.call != null || section == Section.CONNECT
+        while (live) {
             delay(POLL_MS)
+            localAllowed = LocalNetworkAccess.allowed(context)
+            val next = withContext(Dispatchers.IO) { AndroidBbs.view(context) }
+            view = next
+            live = next.on || AndroidBbs.call != null || section == Section.CONNECT
         }
     }
     val shown = view
@@ -433,15 +453,25 @@ private fun IncomingCallContent(theme: Theme) {
     var green by remember { mutableStateOf(false) }
     var hidden by remember { mutableStateOf(emptySet<String>()) }
     var full by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) {
+    val activeEngine by BbsService.runningFlow.collectAsState()
+    LaunchedEffect(activeEngine) {
+        val engine = activeEngine
+        if (engine == null) {
+            waiting = emptyList()
+            if (AndroidBbs.inFront) withContext(Dispatchers.IO) { AndroidBbs.retryPendingWrite() }
+            return@LaunchedEffect
+        }
         while (true) {
             if (AndroidBbs.inFront) withContext(Dispatchers.IO) { AndroidBbs.retryPendingWrite() }
-            val engine = BbsService.current
-            waiting = if (engine == null) emptyList() else withContext(Dispatchers.IO) {
-                runCatching { engine.inspect { desk, host -> full = host.limit.takeIf { host.connected().size >= it }; desk.waiting() } }
-                    .getOrDefault(emptyList())
+            waiting = withContext(Dispatchers.IO) {
+                runCatching {
+                    engine.inspect { desk, host ->
+                        full = host.limit.takeIf { host.connected().size >= it }
+                        desk.waiting()
+                    }
+                }.getOrDefault(emptyList())
             }
-            green = engine?.state?.green == true
+            green = engine.state.green
             delay(POLL_MS)
         }
     }

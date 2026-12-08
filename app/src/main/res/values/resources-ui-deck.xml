@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Broadcast popup & Lower Broadcast Studio Deck -->
+    <string name="deck_broadcast_title">Broadcast &amp; Capture</string>
+    <string name="deck_broadcast_badge">BROADCAST STUDIO</string>
+    <string name="deck_broadcast_recording">Recording Live</string>
+    <string name="deck_broadcast_idle">Capture &amp; Stream</string>
+    <string name="deck_broadcast_stop">Stop Capture</string>
+    <string name="deck_broadcast_stop_sub">Finish &amp; save video</string>
+    <string name="deck_broadcast_record_sub">Save gameplay video</string>
+    <string name="deck_broadcast_live_sub">Stream to destination</string>
+    <string name="deck_broadcast_settings">Recording &amp; Stream Settings</string>
+    <string name="deck_broadcast_settings_sub">Quality, microphone &amp; stream keys</string>
+
+    <!-- Common Deck Controls -->
+    <string name="deck_close">✕ Close</string>
+    <string name="deck_exit">Exit</string>
+    <string name="deck_refresh">↻ Refresh</string>
+    <string name="deck_details">Details</string>
+    <string name="deck_play_now">▶ Play Now</string>
+    <string name="deck_play_short">▶ Play</string>
+    <string name="deck_open_short">▶ Open</string>
+    <string name="deck_app_info">App Info</string>
+    <string name="deck_return">◀ Return</string>
+
+    <!-- Library Lower Command Deck -->
+    <string name="deck_search_badge">SEARCH DECK</string>
+    <string name="deck_command_badge">COMMAND DECK</string>
+    <string name="deck_matches">%1$s matches</string>
+    <string name="deck_clear_search">✕ Clear Search</string>
+    <string name="deck_search_field">Search Field</string>
+    <string name="deck_jump_az">A–Z Jump</string>
+    <string name="deck_jump_az_short">Jump A–Z</string>
+    <string name="deck_az_badge">A–Z</string>
+    <string name="deck_search_short">Search</string>
+    <string name="deck_quick_seek">Quick seek</string>
+    <string name="deck_filter_platform">Filter by Platform</string>
+    <string name="deck_quick_system_jump">Quick System Jump</string>
+    <string name="deck_games_count">%1$s games</string>
+    <string name="deck_saved_count">%1$s saved</string>
+    <string name="deck_pinned">Pinned</string>
+    <string name="deck_full_library">Full library</string>
+    <string name="deck_slot_sub">Slot pick</string>
+    <string name="deck_collections_sub">Custom lists</string>
+    <string name="deck_discover_sub">Catalog</string>
+
+    <!-- Upper & Lower Cinema Deck -->
+    <string name="deck_cinema_badge">CINEMA DECK</string>
+    <string name="deck_cinema_viewing">Viewing %1$s on Upper Display</string>
+    <string name="deck_cinema_prev">Previous Media</string>
+    <string name="deck_cinema_prev_sub">Step left</string>
+    <string name="deck_cinema_next">Next Media</string>
+    <string name="deck_cinema_next_sub">Step right</string>
+    <string name="cinema_showing_upper">Showing %1$s full-screen on Upper Display</string>
+    <string name="cinema_prev_short">◀ Previous</string>
+    <string name="cinema_next_short">Next ▶</string>
+    <string name="card_viewing_badge">VIEWING</string>
+
+    <!-- Random Game / Slot Machine Deck -->
+    <string name="deck_random_badge">JACKPOT CONSOLE</string>
+    <string name="deck_random_eligible">%1$s eligible</string>
+    <string name="deck_random_pick">JACKPOT PICK</string>
+    <string name="deck_random_idle_hint">Spin the reels to showcase your pick and box art here.</string>
+    <string name="deck_random_spinning">Spinning…</string>
+    <string name="deck_random_spin">SPIN REELS</string>
+    <string name="deck_random_spin_sub">Roll a new pick</string>
+    <string name="deck_random_exit_sub">Return to Library</string>
+
+    <!-- Collections Lower Deck & Starter Templates -->
+    <string name="deck_collections_badge">COLLECTION BUILDER</string>
+    <string name="deck_collections_default">My Collections</string>
+    <plurals name="deck_collections_active">
+        <item quantity="one">%1$d active</item>
+        <item quantity="other">%1$d active</item>
+    </plurals>
+    <string name="deck_collections_templates">One-Tap Starter Templates</string>
+    <string name="deck_collections_close">✕ Close Collections</string>
+    <string name="collection_tpl_classics">All-Time Classics</string>
+    <string name="collection_tpl_classics_sub">Must-play retro gems</string>
+    <string name="collection_tpl_pickups">15-Min Pickups</string>
+    <string name="collection_tpl_pickups_sub">Quick arcade sessions</string>
+    <string name="collection_tpl_coop">Couch Co-Op</string>
+    <string name="collection_tpl_coop_sub">Multiplayer favorites</string>
+    <string name="collection_tpl_playing">Now Playing</string>
+    <string name="collection_tpl_playing_sub">Active playthroughs</string>
+
+    <!-- Discover Lower Deck -->
+    <string name="deck_discover_badge">DISCOVER DECK</string>
+    <string name="deck_discover_default">Catalog Platforms</string>
+    <string name="deck_discover_era">Filter by Hardware Era</string>
+    <string name="deck_discover_all">◀ All Catalog Platforms</string>
+
+    <!-- Apps Lower Deck -->
+    <string name="deck_apps_badge">APPS DECK</string>
+    <plurals name="deck_apps_installed">
+        <item quantity="one">%1$d Installed App</item>
+        <item quantity="other">%1$d Installed Apps</item>
+    </plurals>
+    <string name="deck_apps_selected">SELECTED APP</string>
+    <string name="deck_apps_sources">App Sources (Obtainium)</string>
+    <string name="deck_apps_sources_sub">Install or update emulators &amp; apps</string>
+
+    <!-- BBS Modem Lower Deck -->
+    <string name="deck_modem_badge">MODEM DECK</string>
+    <string name="deck_modem_online">● ONLINE</string>
+    <string name="deck_modem_standby">○ STANDBY</string>
+    <string name="deck_modem_no_number">No number</string>
+    <plurals name="deck_modem_friends">
+        <item quantity="one">%1$d/%2$d friend</item>
+        <item quantity="other">%1$d/%2$d friends</item>
+    </plurals>
+    <plurals name="deck_modem_missed">
+        <item quantity="one">%1$d missed</item>
+        <item quantity="other">%1$d missed</item>
+    </plurals>
+    <string name="deck_modem_turn_off">Turn Off</string>
+    <string name="deck_modem_turn_on">Turn On</string>
+    <string name="deck_modem_home">BBS Home</string>
+    <string name="deck_modem_home_sub">Status &amp; log</string>
+    <string name="deck_modem_chat">Live Chat</string>
+    <string name="deck_modem_chat_sub">Talk with callers</string>
+    <string name="deck_modem_files">Shared Files</string>
+    <string name="deck_modem_files_sub">Send &amp; receive</string>
+    <string name="deck_modem_connect">Connect</string>
+    <string name="deck_modem_connect_sub">Dial another BBS</string>
+    <string name="deck_modem_boards">Boards</string>
+    <string name="deck_modem_boards_sub">Message boards</string>
+    <string name="deck_modem_manage">Manage BBS</string>
+    <string name="deck_modem_manage_sub">Name &amp; audio</string>
+
+    <!-- Manual Glass Header & Lower Manual Deck -->
+    <string name="manual_badge_guide">GUIDE</string>
+    <string name="manual_badge_resources">RESOURCES</string>
+    <string name="manual_open_setting">⚙ Open %1$s</string>
+    <string name="manual_open_setting_deck">⚙ Open %1$s Settings →</string>
+    <string name="manual_hide_settings">⇄ Hide Settings</string>
+    <string name="manual_split_settings">⇄ Split Settings</string>
+    <string name="deck_manual_badge">MANUAL DECK</string>
+    <string name="deck_manual_resources_sub">Resource Categories</string>
+    <string name="deck_manual_chapters_sub">Chapter Navigator</string>
+    <string name="deck_manual_follow_loading">Follow…</string>
+    <string name="deck_manual_follow_on">● Follow: On</string>
+    <string name="deck_manual_follow_off">○ Follow: Off</string>
+    <string name="deck_manual_guide_tab">§ Guide</string>
+    <string name="deck_manual_resources_tab">◈ Resources</string>
+    <string name="deck_manual_all_resources">All Help &amp; Resource Categories</string>
+    <string name="deck_manual_all_resources_sub">Browse every guide, device &amp; emulator category</string>
+    <string name="manual_chapters_button">Chapters</string>
+
+    <!-- Curated Manual Chapter Titles -->
+    <string name="manual_ch_home">Getting Started</string>
+    <string name="manual_ch_library_browse">Browsing Library</string>
+    <string name="manual_ch_library_search">Search &amp; A–Z Jump</string>
+    <string name="manual_ch_game_launch">Launching Games</string>
+    <string name="manual_ch_emulator_capabilities">Emulators &amp; Play With</string>
+    <string name="manual_ch_game_media">Artwork &amp; Scraping</string>
+    <string name="manual_ch_folder_access">Game Folders &amp; SD</string>
+    <string name="manual_ch_cover_style">Cover Styles &amp; Views</string>
+    <string name="manual_ch_library_choices">Favorites &amp; Hidden</string>
+    <string name="manual_ch_voice_input">Voice Search</string>
+    <string name="manual_ch_random_game">Slot Machine</string>
+    <string name="manual_ch_collections">Collections &amp; Lists</string>
+    <string name="manual_ch_recordings">Record &amp; Broadcast</string>
+    <string name="manual_ch_achievements">RetroAchievements</string>
+    <string name="manual_ch_steam">Steam &amp; PC Games</string>
+    <string name="manual_ch_arrange">Arrange Screens</string>
+
+    <!-- Settings Lower Deck & Telemetry -->
+    <string name="deck_settings_badge">SETTINGS NAVIGATOR</string>
+    <string name="deck_settings_categories">Categories</string>
+    <string name="deck_settings_all_tiles">◀ All Tiles</string>
+    <string name="deck_settings_updates">↑ Updates</string>
+    <string name="deck_settings_emulators">⊞ Emulators</string>
+    <string name="deck_version_tag">v%1$s</string>
+    <string name="deck_telemetry_fallback">Handheld</string>
+    <string name="deck_telemetry_device">Device</string>
+    <string name="deck_telemetry_android">Android %1$s</string>
+    <string name="deck_telemetry_free">%1$s · %2$s · %3$d GB free</string>
+    <string name="deck_telemetry_basic">%1$s · %2$s</string>
+
+    <!-- First-Run Guided Onboarding Checklist -->
+    <string name="onboarding_badge">FIRST-RUN SETUP</string>
+    <string name="onboarding_title">Get your retro library playing in 3 steps</string>
+    <string name="onboarding_subtitle">Follow these quick steps to point GoldenAge Retro at your ROM folders, pick emulators, and customize your screens.</string>
+    <string name="onboarding_step1_title">1. Add Game Folders &amp; Scan</string>
+    <string name="onboarding_step1_body">Grant read-only access to your ROM folders and scan.</string>
+    <string name="onboarding_step2_title">2. Emulators &amp; Cores</string>
+    <string name="onboarding_step2_body">Review detected emulators or add sources via Obtainium.</string>
+    <string name="onboarding_step2_action">Emulators Hub</string>
+    <string name="onboarding_step3_title">3. Screens &amp; Artwork</string>
+    <string name="onboarding_step3_body">Set up dual screens, cover styles, or ScreenScraper art.</string>
+    <string name="onboarding_step3_action">Open Settings</string>
+    <plurals name="onboarding_emulators_detected">
+        <item quantity="one">✓ %1$d detected</item>
+        <item quantity="other">✓ %1$d detected</item>
+    </plurals>
+
+    <!-- Emulators & Cores Settings Hub -->
+    <string name="emulators_tile">Emulators &amp; Cores</string>
+    <plurals name="emulators_tile_state">
+        <item quantity="one">%1$d installed</item>
+        <item quantity="other">%1$d installed</item>
+    </plurals>
+    <string name="emulators_hub_title">Emulators &amp; Cores</string>
+    <string name="emulators_hub_intro">GoldenAge Retro automatically detects installed standalone emulators and RetroArch builds. Refresh anytime, verify BIOS files, or open App Sources to install more.</string>
+    <string name="emulators_hub_refresh">↻ Refresh emulators</string>
+    <string name="emulators_hub_sources">↓ App Sources (Obtainium)</string>
+    <string name="emulators_hub_bios">⊞ BIOS Files</string>
+    <string name="emulators_hub_none_installed">No supported emulators were detected yet. Open App Sources (Obtainium) or install emulators from the Play Store or GitHub, then tap Refresh.</string>
+    <plurals name="emulators_hub_systems_count">
+        <item quantity="one">%1$d system</item>
+        <item quantity="other">%1$d systems</item>
+    </plurals>
+    <plurals name="emulators_hub_cores_verified">
+        <item quantity="one">✓ %1$d core verified</item>
+        <item quantity="other">✓ %1$d cores verified</item>
+    </plurals>
+    <string name="emulators_hub_cores_unverified">Core folder access not granted yet</string>
+    <string name="emulators_hub_standalone">Standalone emulator</string>
+    <string name="emulators_hub_open_app">▶ Open</string>
+    <string name="emulators_hub_app_info">App info</string>
+    <string name="emulators_hub_cannot_open">Could not open %1$s</string>
+    <plurals name="emulators_hub_more_systems">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
+
+    <!-- Persistent Gamepad Hint Bars -->
+    <string name="hint_settings_bar">L1/R1 Switch Category · A Open Tile · B Back</string>
+    <string name="hint_manual_bar">L1 Guide · R1 Settings · D-Pad Scroll · B Back</string>
+    <string name="hint_emulators_bar">A Open Emulator · D-Pad Browse · B Back</string>
+</resources>

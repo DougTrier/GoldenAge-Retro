@@ -71,6 +71,7 @@ import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -234,15 +235,17 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                 list == null -> Copy(stringResource(R.string.collections_reading), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 current == null -> {
                     val active = list.filter { it.active }
+                    val templates = listOf(
+                        stringResource(R.string.collection_tpl_classics),
+                        stringResource(R.string.collection_tpl_pickups),
+                        stringResource(R.string.collection_tpl_coop),
+                        stringResource(R.string.collection_tpl_playing),
+                    )
+                    val existingNames = active.map { it.name.lowercase() }.toSet()
+                    val remainingTemplates = templates.filter { it.lowercase() !in existingNames }
+                    val tileShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
                     if (active.isEmpty()) {
                         Copy(stringResource(R.string.collections_none), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        Copy("Quick Starter Collections", theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700)
-                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("All-Time Classics", "15-Min Pickups", "Couch Co-Op", "Now Playing").forEach { tpl ->
-                                Action("+ $tpl", theme, compact = true) { createTemplate(tpl) }
-                            }
-                        }
                     } else {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val cols = if (maxWidth >= 480.dp) 2 else 1
@@ -269,11 +272,11 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                                                 .semantics(mergeDescendants = true) {
                                                     contentDescription = rowLabel
                                                 }
-                                                .background(tileBg, RoundedCornerShape(12.dp))
+                                                .background(tileBg, tileShape)
                                                 .border(
                                                     if (tileFocused) 2.dp else 1.dp,
                                                     tileEdge,
-                                                    RoundedCornerShape(12.dp),
+                                                    tileShape,
                                                 )
                                                 .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                                     open = item.collectionId; rename = item.name; refresh++
@@ -283,8 +286,9 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                                                 Copy(item.name, theme, MetricRole.BODY,
                                                     if (tileFocused) ColorRole.FOCUS else ColorRole.TEXT,
                                                     weight = 700, maxLines = 1)
-                                                val countText = if (item.memberCount == 1L) "1 game"
-                                                else "${item.memberCount} games"
+                                                val countText = stringResource(
+                                                    R.string.deck_games_count, item.memberCount.toString(),
+                                                )
                                                 Copy(countText, theme, MetricRole.CAPTION, ColorRole.ACCENT,
                                                     maxLines = 1)
                                             }
@@ -292,6 +296,16 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
                                         if (cols == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
+                            }
+                        }
+                    }
+                    if (remainingTemplates.isNotEmpty()) {
+                        Copy(stringResource(R.string.deck_collections_templates), theme,
+                            MetricRole.CAPTION, ColorRole.FOCUS, weight = 700)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            remainingTemplates.forEach { tpl ->
+                                Action("+ $tpl", theme, compact = true) { createTemplate(tpl) }
                             }
                         }
                     }

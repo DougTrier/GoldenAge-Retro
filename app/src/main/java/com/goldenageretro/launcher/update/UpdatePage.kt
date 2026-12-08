@@ -118,6 +118,7 @@ internal fun updateFailureReason(failure: UpdateFailure): Int = when (failure) {
     UpdateFailure.WRONG_APP -> R.string.update495_reason_wrong_app
     UpdateFailure.RELEASE_MISMATCH -> R.string.update495_reason_release_mismatch
     UpdateFailure.NOT_NEWER -> R.string.update495_reason_not_newer
+    UpdateFailure.SIGNATURE_UNREADABLE -> R.string.update495_reason_signature_unreadable
     UpdateFailure.WRONG_SIGNER -> R.string.update495_reason_wrong_signer
     UpdateFailure.TEST_BUILD -> R.string.update495_reason_test_build
     UpdateFailure.ALTERED -> R.string.update495_reason_altered

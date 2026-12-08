@@ -517,7 +517,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="browser_open_game">Open %1$s</string>
     <string name="view_play">▶  Play</string>
     <string name="view_close">Close</string>
-    <string name="view_keys">A Play · B Back to the list, where you were</string>
+    <string name="view_keys">A Play · X Play with · L1/R1 Media · B Close</string>
     <string name="view_tabs_keys">L1 / R1</string>
     <string name="view_tab_picture">Picture</string>
     <string name="view_tab_box">Box</string>
