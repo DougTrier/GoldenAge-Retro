@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.4.0 · build 33**. The [release notes](docs/releases/v1.33.4.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.4.0 · build 33.** See the [build notes](docs/releases/build33.md) for the Hybrid A+C Midnight Glass Manual overhaul (full-bleed Editorial Reader with on-demand Split Settings on dual-screen handhelds, aligned glass Reader and Settings companion cards across all devices, single-panel Help & Resources search, and a context-aware Lower Manual Deck with fixed Follow Settings sync and live Help & Resources categories), building on Build 32's dual-screen Lower Decks, global Hold-**Y** voice search, fast post-reboot cold search, and Slot Machine genre detection. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.5.0 · build 34.** See the [build notes](docs/releases/build34.md) for the Android 13 cryptographic APK Signing Block verifier (v3.1 / v3 / v2), dedicated **Emulators Hub** (`Installed` / `By System` `L1`/`R1` tabs, duplicate label disambiguation, and RetroArch core access), full-bleed 3-step first-run onboarding, Galaxy S25 portrait & Midnight Glass polish, reactive BBS lifecycle gating, and major `LibraryBrowser` / `MainActivity` / `Appearance` architecture decomposition. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
