@@ -146,7 +146,7 @@ internal class EmulatorsHubViewModel(
     ) {
         // Cancel any in-flight scan so stale results cannot overwrite this user-confirmed write.
         refreshJob?.cancel()
-        _state.value = _state.value.copy(savingPlatformId = platformId)
+        _state.value = _state.value.copy(loading = false, savingPlatformId = platformId)
         workScope.launch {
             val ok = withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
             val updated = if (ok) {
@@ -186,10 +186,15 @@ internal fun disambiguateEmulatorLabels(raw: Map<String, String>): Map<String, S
         if (siblings.size <= 1) {
             out[pkg] = label
         } else {
-            val parts = pkg.split('.')
-            val suffix = parts.lastOrNull { seg ->
-                seg.isNotBlank() && seg.lowercase() !in setOf("com", "org", "net", "io", "app", "android")
-            } ?: pkg
+            val generic = setOf("com", "org", "net", "io", "app", "android")
+            val segs = pkg.split('.').filter { it.isNotBlank() && it.lowercase() !in generic }
+            val lastSeg = segs.lastOrNull() ?: pkg
+            val sameLast = siblings.count { (otherPkg, _) ->
+                val otherLast = otherPkg.split('.').lastOrNull { it.isNotBlank() && it.lowercase() !in generic }
+                    ?: otherPkg
+                otherLast.equals(lastSeg, ignoreCase = true)
+            }
+            val suffix = if (sameLast > 1 && segs.size >= 2) segs.takeLast(2).joinToString(".") else lastSeg
             out[pkg] = "$label ($suffix)"
         }
     }

@@ -303,15 +303,15 @@ internal fun EmulatorsHubPage(
                             Modifier.fillMaxWidth()
                                 .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
                                 .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f), cardShape)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Copy(stringResource(R.string.emulators_hub_unverified_banner), theme,
-                                MetricRole.CAPTION, ColorRole.TEXT, scale = 0.86f)
+                                MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f)
                             unverified.forEach { ra ->
-                                Action("${stringResource(R.string.emulators_hub_grant_cores)} (${ra.label})",
+                                Action("${stringResource(R.string.emulators_hub_grant_cores)}: ${ra.label}",
                                     theme, compact = true) {
                                     requestRetroArchCoreAccess(ra.packageName)
                                 }
@@ -344,10 +344,10 @@ internal fun EmulatorsHubPage(
                 }
             }
         }
-        val hintRes = if (uiState.tab == EmulatorsHubTab.INSTALLED) {
-            R.string.hint_emulators_bar
-        } else {
-            R.string.hint_emulators_systems_bar
+        val hintRes = when {
+            uiState.tab == EmulatorsHubTab.BY_SYSTEM -> R.string.hint_emulators_systems_bar
+            uiState.unverifiedRetroArchPackages.isNotEmpty() -> R.string.hint_emulators_grant_bar
+            else -> R.string.hint_emulators_bar
         }
         GamepadHintBar(theme, stringResource(hintRes))
     }
@@ -381,10 +381,12 @@ private fun EmulatorCard(
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_X) {
-                    onInfo()
-                    true
-                } else false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_BUTTON_X -> { onInfo(); true }
+                    KeyEvent.KEYCODE_BUTTON_Y -> if (onGrantCores != null) { onGrantCores(); true } else false
+                    else -> false
+                }
             }
             .clickable(onClick = onOpen)
             .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
@@ -531,12 +533,14 @@ private fun SystemDefaultPickerDialog(
                 Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val autoSelected = system.activeRouteId == null
+                val hasMatchingOption = system.activeRouteId != null &&
+                    system.availablePlayers.any { it.routeId == system.activeRouteId }
+                val autoFocused = !hasMatchingOption
                 Action(
                     stringResource(R.string.emulators_hub_default_auto),
                     theme,
-                    if (autoSelected) Modifier.fillMaxWidth().focusRequester(initialFocus) else Modifier.fillMaxWidth(),
-                    primary = autoSelected,
+                    if (autoFocused) Modifier.fillMaxWidth().focusRequester(initialFocus) else Modifier.fillMaxWidth(),
+                    primary = system.activeRouteId == null,
                     compact = true,
                 ) { onChoose(null) }
                 system.availablePlayers.forEach { option ->

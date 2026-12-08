@@ -264,6 +264,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="hint_settings_bar">L1/R1 Switch Category · A Open Tile · B Back</string>
     <string name="hint_manual_bar">L1 Guide · R1 Settings · D-Pad Scroll · B Back</string>
     <string name="hint_emulators_bar">A Open Emulator · X App Info · L1/R1 View · B Back</string>
+    <string name="hint_emulators_grant_bar">A Open · X App Info · Y Grant Cores · L1/R1 View · B Back</string>
     <string name="hint_emulators_systems_bar">A Set Default · L1/R1 View · B Back</string>
     <string name="hint_library_bar">A Open Game · L1/R1 Jump · Hold Y Voice · D-Pad Browse</string>
     <string name="hint_onboarding_bar">A Select Step · D-Pad Navigate</string>
