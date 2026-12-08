@@ -72,10 +72,10 @@ internal fun LibraryEmptyOnboarding(
                 Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
                     weight = 700, maxLines = 2)
             }
-            if (!wide) {
-                Copy(stringResource(R.string.onboarding_subtitle), theme, MetricRole.CAPTION, ColorRole.MUTED,
-                    scale = 0.88f)
-            }
+            Copy(
+                stringResource(R.string.browser_empty), theme, MetricRole.CAPTION, ColorRole.MUTED,
+                scale = if (wide) 0.86f else 0.88f,
+            )
             if (wide) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OnboardingStepCard(theme, stepShape,

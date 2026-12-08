@@ -1,0 +1,304 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+
+/** Dual-pane Manual + inline Settings workspace (IMP-13.02/13.03, baseline 801). */
+@Composable
+internal fun ManualWorkspace(
+    theme: Theme,
+    openHomeSettings: () -> Boolean,
+    reading: ManualReading,
+    request: ManualTopicRequest?,
+    onRequestTaken: (ManualTopicRequest) -> Unit,
+    onClose: () -> Unit = {},
+    resources: Boolean = false,
+    onResources: (Boolean) -> Unit = {},
+    openSection: (String) -> Unit,
+) {
+    var workspaceBarHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val chrome = with(density) { workspaceBarHeight.toDp() } +
+        theme.metric(MetricRole.GAP).dp + theme.metric(MetricRole.PADDING).dp * 2
+    ManualPageFloor(theme, chrome) {
+        // IMP-13.02/13.03: the workspace's own state, its two independent histories and Follow settings (kept).
+        val context = LocalContext.current
+        val follow = remember { ManualFollow(context) }
+        val followOn = remember { follow.peek() }
+        val followSelection = remember(context.applicationContext) { ManualFollowSelection.open(context) }
+        val followView by followSelection.state.collectAsState()
+        val state = rememberSaveable(saver = ManualWorkspaceState.saver(followOn)) { ManualWorkspaceState(followOn) }
+        ManualRequestedInstructions(request, state.followRequest, onResources)
+        BackHandler(enabled = state.active == WorkspacePane.SETTINGS && state.settingsRoute.isNotEmpty()) {
+            state.back()
+        }
+        val selectBook: (Boolean) -> Unit = { selected ->
+            state.active = WorkspacePane.MANUAL
+            onResources(selected)
+        }
+        val dualScreen = LocalCompanionSurface.current?.display != null
+        val deckBus = LocalThorDeckBus.current
+        var dualSettingsOpen by rememberSaveable { mutableStateOf(false) }
+        var deckChapterRequest by remember { mutableStateOf<ManualTopicRequest?>(null) }
+        var openTopicTitle by remember { mutableStateOf<String?>(null) }
+        var resourceCategories by remember { mutableStateOf<List<ManualDeckEntry>>(emptyList()) }
+        var activeResourceCategory by remember { mutableStateOf<String?>(null) }
+        var resourceBreadcrumb by remember { mutableStateOf<String?>(null) }
+        var resourceCategoryNonce by remember { mutableIntStateOf(0) }
+        var deckCategoryRequest by remember { mutableStateOf<HelpResourceCategoryRequest?>(null) }
+        if (dualScreen) {
+            LaunchedEffect(state.active) {
+                if (state.active == WorkspacePane.SETTINGS) dualSettingsOpen = true
+            }
+        }
+        val linkedSection = if (!resources) ManualSettingLinks.section(state.openTopic) else null
+        val linkedSettingLabel = linkedSection?.let { stringResource(ManualSettingLinks.label(it)) }
+        val toggleDualSettings: () -> Unit = {
+            val next = !dualSettingsOpen
+            dualSettingsOpen = next
+            state.active = if (next) WorkspacePane.SETTINGS else WorkspacePane.MANUAL
+        }
+        val openLinkedSetting: (() -> Unit)? = linkedSection?.let { target ->
+            {
+                dualSettingsOpen = true
+                state.goTo(target)
+            }
+        }
+        val curatedChapters = rememberManualCuratedChapters()
+        var chaptersDialogOpen by rememberSaveable { mutableStateOf(false) }
+        if (chaptersDialogOpen && !dualScreen) {
+            ManualChaptersDialog(theme, curatedChapters, state.openTopic, onSelect = { id ->
+                chaptersDialogOpen = false
+                onResources(false)
+                state.active = WorkspacePane.MANUAL
+                deckChapterRequest = ManualTopicRequest(id)
+            }, onClose = { chaptersDialogOpen = false })
+        }
+        // Build snapshot in composition so Compose tracks followView, resourceCategories, and activeResourceCategory.
+        val manualDeckState = ThorManualDeckState(
+            showingResources = resources,
+            followSettings = followView.desired,
+            followLoaded = followView.loaded,
+            settingsPaneOpen = dualSettingsOpen,
+            activeTopicId = state.openTopic,
+            activeResourceCategory = activeResourceCategory,
+            linkedSettingLabel = linkedSettingLabel,
+            chapters = curatedChapters,
+            resourceCategories = resourceCategories,
+            onSelectBook = selectBook,
+            onToggleFollow = {
+                followSelection.toggle(followView.id, follow::save)?.let(state::followChanged)
+            },
+            onToggleSettingsPane = toggleDualSettings,
+            onGoToLinkedSetting = openLinkedSetting,
+            onJumpChapter = { id ->
+                onResources(false)
+                state.active = WorkspacePane.MANUAL
+                deckChapterRequest = ManualTopicRequest(id)
+            },
+            onSelectResourceCategory = { catId ->
+                onResources(true)
+                state.active = WorkspacePane.MANUAL
+                val nextNonce = resourceCategoryNonce + 1
+                resourceCategoryNonce = nextNonce
+                deckCategoryRequest = HelpResourceCategoryRequest(nextNonce, catId)
+            },
+            onClose = onClose,
+        )
+        SideEffect { deckBus?.manual = manualDeckState }
+        DisposableEffect(deckBus) { onDispose { deckBus?.manual = null } }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val inlineBookActions = inlinesManualBookActions(theme, maxWidth, maxHeight, density.fontScale)
+            ManualViewport945(
+                theme, "workspace", state.active,
+                Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                    // The bumpers move between the panes, here only (MANUAL.md: previous pane left, next pane right).
+                    if (event.nativeKeyEvent.action != KeyEvent.ACTION_UP) return@onPreviewKeyEvent false
+                    when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_BUTTON_L1 -> { state.active = WorkspacePane.MANUAL; true }
+                        KeyEvent.KEYCODE_BUTTON_R1 -> {
+                            if (dualScreen) dualSettingsOpen = true
+                            state.active = WorkspacePane.SETTINGS
+                            true
+                        }
+                        else -> false
+                    }
+                },
+                header = {
+                    Box(Modifier.onSizeChanged { workspaceBarHeight = it.height }) {
+                        ManualWorkspaceBar(
+                            theme, state, followSaved = follow::save,
+                            showTopicActions = !resources,
+                            bookActions = {
+                                if (inlineBookActions) ManualBookActions(theme, resources, selectBook)
+                                if (!dualScreen && !resources) {
+                                    Action(stringResource(R.string.manual_chapters_button), theme, compact = true) {
+                                        chaptersDialogOpen = true
+                                    }
+                                }
+                            },
+                            onClose = onClose, dualScreen = dualScreen, glassStrip = !dualScreen,
+                        )
+                    }
+                },
+            ) {
+                // Baseline 180C3: the Manual's floor provider, above the switch and both panels.
+                Box(Modifier.fillMaxSize()) {
+                    ManualWorkspacePanels(
+                        theme,
+                        manual = { onInputActive ->
+                            ManualGlassCard(theme, Modifier.fillMaxSize()) {
+                                if (dualScreen) {
+                                    val badgeLabel = stringResource(
+                                        if (resources) R.string.manual_badge_resources
+                                        else R.string.manual_badge_guide,
+                                    )
+                                    val breadcrumb = if (resources) {
+                                        resourceBreadcrumb ?: stringResource(R.string.help_resources)
+                                    } else {
+                                        openTopicTitle ?: stringResource(R.string.help_instructions)
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        ManualGlassBadge(theme, badgeLabel, accent = resources)
+                                        Box(Modifier.weight(1f)) {
+                                            Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED,
+                                                weight = 600, maxLines = 1)
+                                        }
+                                        if (linkedSettingLabel != null && openLinkedSetting != null) {
+                                            ManualGlassChip(
+                                                theme,
+                                                stringResource(R.string.manual_open_setting, linkedSettingLabel),
+                                                accent = true,
+                                            ) { openLinkedSetting() }
+                                        }
+                                        if (!resources && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
+                                            ManualGlassChip(theme, stringResource(R.string.deck_return)) {
+                                                state.returnToInstructions()
+                                            }
+                                        }
+                                        ManualGlassChip(
+                                            theme,
+                                            stringResource(
+                                                if (dualSettingsOpen) R.string.manual_hide_settings
+                                                else R.string.manual_split_settings,
+                                            ),
+                                            selected = dualSettingsOpen,
+                                        ) { toggleDualSettings() }
+                                    }
+                                    Box(
+                                        Modifier.fillMaxWidth().height(1.dp)
+                                            .background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)),
+                                    )
+                                }
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    ManualBookSection(
+                                        theme, resources, onResources, state.active == WorkspacePane.MANUAL,
+                                        onActive = { state.active = WorkspacePane.MANUAL },
+                                        onInputActive = onInputActive,
+                                        showHeader = !dualScreen && !inlineBookActions,
+                                        embedded = true,
+                                        categoryRequest = deckCategoryRequest,
+                                        onCategoriesLoaded = { loaded -> resourceCategories = loaded },
+                                        onActiveCategoryChanged = { catId, title ->
+                                            activeResourceCategory = catId
+                                            resourceBreadcrumb = title
+                                        },
+                                    ) {
+                                        val horizPad = if (dualScreen) 24.dp else 18.dp
+                                        Column(
+                                            Modifier.fillMaxSize().manualReading(reading)
+                                                .padding(horizontal = horizPad, vertical = 14.dp),
+                                        ) {
+                                            ManualPanel(
+                                                theme, reading, deckChapterRequest ?: request ?: state.followRequest,
+                                                { taken ->
+                                                    if (deckChapterRequest === taken) deckChapterRequest = null
+                                                    else if (state.followRequest === taken) state.followRequest = null
+                                                    else onRequestTaken(taken)
+                                                },
+                                                embedded = true,
+                                                onOpenTopicTitle = { openTopicTitle = it },
+                                            ) { state.openTopic = it }
+                                        }
+                                    }
+                                }
+                                if (!dualScreen) {
+                                    GamepadHintBar(
+                                        theme, stringResource(R.string.hint_manual_bar),
+                                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        },
+                        settings = {
+                            val section = state.section
+                            ManualSettingsViewport(theme, section, { state.back() }, glassFrame = true) {
+                                if (section.isEmpty()) {
+                                    ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection = { chosen ->
+                                        if (chosen in ManualSettingLinks.IN_PLACE) state.opened(chosen)
+                                        else openSection(chosen)
+                                    })
+                                } else {
+                                    ManualContextHelpHost(theme, state) {
+                                        WorkspaceSection(theme, section, openHomeSettings) { next ->
+                                            state.opened(next)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        active = state.active,
+                        onActive = { state.active = it },
+                        dualScreen = dualScreen,
+                        showSettingsPane = !dualScreen || dualSettingsOpen,
+                    )
+                }
+            }
+        }
+    }
+}

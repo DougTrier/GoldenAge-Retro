@@ -63,14 +63,6 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.ThemeLabel
-import com.goldenageretro.launcher.bios.BiosPage
-import com.goldenageretro.launcher.graphics.GraphicsPage
-import com.goldenageretro.launcher.keys.RetroAchievementsPage
-import com.goldenageretro.launcher.keys.SteamPage
-import com.goldenageretro.launcher.launch.EmulatorsHubPage
-import com.goldenageretro.launcher.scrape.ScraperPage
-import com.goldenageretro.launcher.share.SharePage
-import com.goldenageretro.launcher.storage.StoragePage
 
 /** Header navigation tab shared across the top launcher bar. */
 @Composable
@@ -127,7 +119,7 @@ internal fun WorkspaceSection(
         "bios" -> BiosPage(theme)
         "emulators" -> EmulatorsHubPage(theme, onOpenBios = { onSection("bios") })
         "share" -> SharePage(theme)
-        else -> SettingsPanel(theme, openHomeSettings, section = section)
+        else -> SettingsPanel(theme, openHomeSettings, section = section, embedded = true)
     }
 }
 
@@ -179,64 +171,61 @@ internal fun SettingsPanel(
     reviewRead880: (suspend () -> NeedsReviewService.Load)? = null,
     onLibrary880: (() -> Unit)? = null,
     onSection: (String) -> Unit = {},
-) = Panel(theme) {
-    if (section == "arrange") {
-        ScreenSetupPanel(theme)
-    } else if (section == "advanced") {
-        val context = LocalContext.current
-        val clear = remember { LibraryClear.open(context).choices() }
-        ClearDatabasePanel(theme, clear) {
-            scans?.let { if (!ScanSession.running.value) it.recover(); it.stop() }
+    embedded: Boolean = false,
+) {
+    val body: @Composable () -> Unit = {
+        if (section == "arrange") {
+            ScreenSetupPanel(theme)
+        } else if (section == "advanced") {
+            val context = LocalContext.current
+            val clear = remember { LibraryClear.open(context).choices() }
+            ClearDatabasePanel(theme, clear) {
+                scans?.let { if (!ScanSession.running.value) it.recover(); it.stop() }
+            }
+        } else if (section.isNotEmpty() && review != null) {
+            NeedsReviewPanel(
+                theme,
+                review,
+                scans,
+                ignoredOnly = section == "ignored",
+                readReview = reviewRead880 ?: { review.load(groupIgnored = section == "ignored") },
+                onLibrary880 = onLibrary880,
+            )
+        } else {
+            ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection)
         }
-    } else if (section.isNotEmpty() && review != null) {
-        NeedsReviewPanel(
-            theme,
-            review,
-            scans,
-            ignoredOnly = section == "ignored",
-            readReview = reviewRead880 ?: { review.load(groupIgnored = section == "ignored") },
-            onLibrary880 = onLibrary880,
-        )
+    }
+    if (embedded) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { body() }
     } else {
-        ManualWorkspaceSettingsPanel(theme, openHomeSettings, onSection)
+        Panel(theme) { body() }
     }
 }
 
-/** Routes every Settings section cleanly out of [FoundationShell] so [MainActivity] stays focused on shell chrome. */
+/** Routes every Settings section cleanly out of [FoundationShell] using [ShellRouterState] and [ShellSettingsDeps]. */
 @Composable
 internal fun ShellSettingsHost(
     theme: Theme,
-    section: String,
-    openHomeSettings: () -> Boolean,
-    review: NeedsReviewService?,
-    folders: LibraryFolderSelection?,
-    scans: LibraryScanController?,
-    libraryPaused: Boolean,
-    artFirst: Boolean,
-    highlight: String?,
-    settingsTile: String?,
-    settingsGroup: String?,
+    router: ShellRouterState,
+    deps: ShellSettingsDeps,
     voiceReturn: VoiceReturn?,
     voiceHooks: VoiceShellHooks?,
-    handedBack: LocalReturn?,
-    reviewRead880: (suspend () -> NeedsReviewService.Load)?,
-    onSettingsTile: (String?) -> Unit,
-    onSettingsGroup: (String?) -> Unit,
-    onSection: (String) -> Unit,
-    onSelectLibrary: () -> Unit,
-    onConsumeHandedBack: (LocalReturn) -> Unit,
-    onLookUpDetails: () -> Unit,
 ) {
+    val section = router.section
     when (section) {
         "" -> SettingsTiles(
-            theme, openHomeSettings, review, artworkFirst = artFirst, highlight = highlight,
-            accountLookup = highlight == null, returnTile = settingsTile, onOpened = onSettingsTile,
-            group = settingsGroup, onGroup = onSettingsGroup, onSection = onSection,
+            theme, deps.openHomeSettings, deps.review, artworkFirst = router.artFirst, highlight = router.highlight,
+            accountLookup = router.highlight == null, returnTile = router.settingsTile,
+            onOpened = { router.settingsTile = it }, group = router.settingsGroup,
+            onGroup = { router.settingsGroup = it }, onSection = { router.section = it },
         )
         "scraper" -> ScraperPage(theme, standalone = true)
         "cover-style" -> CoverStylePage(theme)
         "updates" -> UpdatePage(theme)
-        "emulators" -> EmulatorsHubPage(theme, onOpenBios = { onSection("bios") })
+        "emulators" -> EmulatorsHubPage(theme, onOpenBios = { router.section = "bios" })
         "history" -> PlayHistoryPage(theme)
         "graphics" -> GraphicsPage(theme)
         "panels" -> PanelsPage(theme)
@@ -250,7 +239,7 @@ internal fun ShellSettingsHost(
         "backup" -> BackupPage(theme)
         "recordings" -> RecordingsPage(theme)
         "transfer" -> TransferScreen(theme)
-        "voice" -> if (libraryPaused) PausedLibrary(theme) else VoiceScreen(
+        "voice" -> if (deps.libraryPaused) PausedLibrary(theme) else VoiceScreen(
             theme,
             returned = voiceReturn,
             permittedCheck = voiceHooks?.talk?.permitted,
@@ -261,23 +250,27 @@ internal fun ShellSettingsHost(
             library = voiceHooks?.library,
             onChosen = voiceHooks?.onChosen,
             restoreQuery = voiceHooks?.restoreQuery
-                ?: handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.query,
-            restoreScope = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.scope,
-            restoreRequest = handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" },
-            onRestoreTaken = onConsumeHandedBack,
-            onLookUpDetails = onLookUpDetails,
+                ?: router.handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.query,
+            restoreScope = router.handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" }?.scope,
+            restoreRequest = router.handedBack?.takeIf { it.page == Page.SETTINGS.name && it.section == "voice" },
+            onRestoreTaken = router::consumeHandedBack,
+            onLookUpDetails = router::lookUpDetails,
         )
-        "folders" -> if (libraryPaused) PausedLibrary(theme) else LibraryScreen(
-            theme, folders, scans, openLibrary = onSelectLibrary,
-        ) { onSection("review") }
+        "folders" -> if (deps.libraryPaused) PausedLibrary(theme) else LibraryScreen(
+            theme, deps.folders, deps.scans, openLibrary = { router.selectTab(Page.LIBRARY) },
+        ) { router.section = "review" }
         "advanced" -> SettingsPanel(
-            theme, openHomeSettings, review, scans, section,
-            reviewRead880 = reviewRead880, onLibrary880 = onSelectLibrary, onSection = onSection,
+            theme, deps.openHomeSettings, deps.review, deps.scans, section,
+            reviewRead880 = deps.reviewRead880,
+            onLibrary880 = { router.selectTab(Page.LIBRARY) },
+            onSection = { router.section = it },
         )
         else -> Column(Modifier.verticalScroll(rememberScrollState())) {
             SettingsPanel(
-                theme, openHomeSettings, review, scans, section,
-                reviewRead880 = reviewRead880, onLibrary880 = onSelectLibrary, onSection = onSection,
+                theme, deps.openHomeSettings, deps.review, deps.scans, section,
+                reviewRead880 = deps.reviewRead880,
+                onLibrary880 = { router.selectTab(Page.LIBRARY) },
+                onSection = { router.section = it },
             )
         }
     }

@@ -33,7 +33,7 @@ class KeyboardInsetsSourceTest {
     }
 
     @Test fun theBbsHeaderAndTheLibraryReadTheWindowsOwnInsets() {
-        for (name in listOf("MainActivity.kt", "LibraryBrowser.kt")) {
+        for (name in listOf("FoundationShell.kt", "LibraryBrowser.kt")) {
             assertTrue(name, SourceRule.structural("src/main/java/com/goldenageretro/launcher/$name",
                 rule = "pages with text entry read the window's own insets").contains("rememberKeyboardShown()"))
         }

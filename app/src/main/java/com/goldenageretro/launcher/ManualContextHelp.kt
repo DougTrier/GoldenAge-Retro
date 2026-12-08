@@ -41,8 +41,7 @@ internal fun ManualContextHelp(theme: Theme, state: ManualWorkspaceState) {
     if (!state.follow || state.fromGoTo || hasSpecific) return
     val ticket = ManualRelatedHelp(state)
     DisposableEffect(ticket) { onDispose { ticket.retire() } }
-    val gap = theme.metric(MetricRole.GAP).dp
-    Column(Modifier.padding(vertical = gap), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Copy(stringResource(R.string.manual801_no_specific_help), theme)
         if (ticket.topicId != null) {
             Action(stringResource(R.string.manual801_related_copies), theme, compact = true) { ticket.open() }

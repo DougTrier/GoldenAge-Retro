@@ -45,6 +45,9 @@ class GameScreen1048Test {
         val launches = source("CompanionLaunches.kt")
         assertTrue("the Library's screen, only beside a companion",
             launches.contains("allowedOn(context, launcherIntent(component), library.takeIf { companion != null })"))
-        assertTrue("the shell publishes its own screen", source("MainActivity.kt").contains("CompanionLaunches.publishLibrary(shellView.display?.displayId)"))
+        assertTrue(
+            "the shell publishes its own screen",
+            source("FoundationShell.kt").contains("CompanionLaunches.publishLibrary(shellView.display?.displayId)"),
+        )
     }
 }

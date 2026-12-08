@@ -189,7 +189,6 @@ SPDX-License-Identifier: Apache-2.0
     <!-- First-Run Guided Onboarding Checklist -->
     <string name="onboarding_badge">FIRST-RUN SETUP</string>
     <string name="onboarding_title">Get your retro library playing in 3 steps</string>
-    <string name="onboarding_subtitle">Follow these quick steps to point GoldenAge Retro at your ROM folders, pick emulators, and customize your screens.</string>
     <string name="onboarding_step1_title">1. Add Game Folders &amp; Scan</string>
     <string name="onboarding_step1_body">Grant read-only access to your ROM folders and scan.</string>
     <string name="onboarding_step2_title">2. Emulators &amp; Cores</string>

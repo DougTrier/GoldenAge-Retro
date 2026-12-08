@@ -21,25 +21,27 @@ import org.junit.Test
  * ManualWideSettingsTest and ManualHelpLinks801Test, not by a source-text assertion.
  */
 class ManualWorkspaceScrollTest {
-    private val main = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+    private val shell = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/FoundationShell.kt",
+        until = "phase 4: MainActivity's state holder (Q09)")
+    private val workspace = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/ManualWorkspace.kt",
         until = "phase 4: MainActivity's state holder (Q09)")
 
-    private fun body(start: String, end: String): String = main.substring(main.indexOf(start), main.indexOf(end))
-
     @Test fun theSingleManualReadingOwnerIsSeparateFromTheBoundedWorkspacePanes() {
-        assertEquals("one Manual reading owner", 1, Regex("\\.manualReading\\(reading\\)").findAll(main).count())
-        val page = body("Page.MANUAL -> {", "// An incoming BBS call")
+        assertEquals("one Manual reading owner", 1,
+            Regex("\\.manualReading\\(reading\\)").findAll(shell + workspace).count())
+        val page = shell.substring(shell.indexOf("Page.MANUAL -> {"), shell.indexOf("ShowIncomingBoard(theme)"))
         assertFalse("the whole workspace must not borrow Manual scrolling", page.contains("manualReading(reading)"))
-        val workspace = body("private fun ManualWorkspace(", "private val VOLUME_KEYS")
         // Since 75b1ef73 the workspace's header and body go through ManualViewport945, whose ShellViewports measures the
         // body with a fixed remaining height; the body fills exactly that allocation.
-        assertTrue("the workspace allots its body through the bounded Manual viewport",
-            workspace.contains("ManualViewport945(theme, \"workspace\"") &&
-                workspace.contains("header = {\n" +
-                    "        Box(Modifier.onSizeChanged { workspaceBarHeight = it.height }) {\n" +
-                    "            ManualWorkspaceBar("))
+        val compact = workspace.replace(Regex("\\s+"), " ")
+        val expectedHeader =
+            "header = { Box(Modifier.onSizeChanged { workspaceBarHeight = it.height }) { ManualWorkspaceBar("
+        assertTrue(
+            "the workspace allots its body through the bounded Manual viewport",
+            compact.contains("ManualViewport945( theme, \"workspace\"") && compact.contains(expectedHeader),
+        )
         assertTrue("the bounded body keeps the remaining pane allocation",
-            workspace.contains("Box(Modifier.fillMaxSize()) {\n            ManualWorkspacePanels("))
+            compact.contains("Box(Modifier.fillMaxSize()) { ManualWorkspacePanels("))
         val viewport = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/ManualViewport945.kt",
             until = "phase 4: MainActivity's state holder (Q09)")
         assertTrue("the Manual viewport hands its page to ShellViewports", viewport.contains("ShellViewports(") &&

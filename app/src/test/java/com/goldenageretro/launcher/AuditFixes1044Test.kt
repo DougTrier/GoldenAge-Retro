@@ -190,11 +190,14 @@ class AuditFixes1044Test {
     @Test fun allPlatformsCountsEveryGameItLists() {
         val browser = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowser.kt",
             until = "phase 4: the Library's state holder (Q07)")
+        val panel = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowserPlatformPanel.kt",
+            until = "phase 4: the Library's state holder (Q07)")
         // Spacing aside (the row moved into the list in baseline 1151), the All row's count is still the unified total.
-        assertTrue("the All row's count is the unified total", browser.replace(Regex("\\s+"), " ")
+        assertTrue("the All row's count is the unified total", panel.replace(Regex("\\s+"), " ")
             .contains("?: stringResource(R.string.browser_all_platforms), unifiedAll.takeIf { ordinary }"))
-        assertTrue("never the local retro total", !browser.contains("platforms?.first.takeIf { ordinary }"))
-        assertTrue("the caption's fallback for All is the unified total", browser.contains("view == null && ordinary -> unifiedAll"))
+        assertTrue("never the local retro total", !panel.contains("platforms?.first.takeIf { ordinary }"))
+        assertTrue("the caption's fallback for All is the unified total",
+            browser.contains("view == null && ordinary -> unifiedAll"))
         val rows = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/UnifiedProviderRows.kt",
             until = "phase 4: the Library's state holder (Q07)")
         assertTrue("refused reads give no number",
@@ -207,11 +210,12 @@ class AuditFixes1044Test {
      * they filled the Thor's panel (Oct 25): no platform row was drawn and the count beneath was cut in half.
      */
     @Test fun otherPlacesScrollWithThePlatformsInsteadOfBeingPinned() {
-        val browser = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowser.kt",
+        val source = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowserPlatformPanel.kt",
             until = "phase 4: the Library's state holder (Q07)")
-        val panel = browser.substringAfter("@Composable fun PlatformPanel(").substringBefore("if (!sheet) ResultCount()")
-        val list = panel.substringAfter("LazyColumn(Modifier.weight(1f)")
-        val pinned = panel.substringBefore("LazyColumn(Modifier.weight(1f)")
+        val panel = source.substringAfter("internal fun LibraryPlatformPanel(")
+            .substringBefore("if (!sheet)")
+        val list = panel.substringAfter("LazyColumn(")
+        val pinned = panel.substringBefore("LazyColumn(")
         for (place in listOf("LibraryPanels(theme)", "R.string.reel_title", "R.string.android_games_title",
             "R.string.collections_title", "R.string.discover_title", "R.string.shortcuts_title")) {
             assertTrue("$place is not pinned", !pinned.contains(place))
@@ -255,7 +259,7 @@ class AuditFixes1044Test {
         assertTrue("an app tile never starts without the screen's options",
             !source("apps/InstalledApps.kt").contains("startMainActivity(entry.component, entry.user, null, null); true"))
         assertTrue("the shell publishes its resolved companion",
-            source("MainActivity.kt").contains("CompanionLaunches.publish(companion.display?.displayId)"))
+            source("FoundationShell.kt").contains("CompanionLaunches.publish(companion.display?.displayId)"))
         val screens = source("CompanionScreens.kt")
         assertTrue("the resting screen is never a Presentation", !screens.contains("Presentation(") && !screens.contains("CompanionWindow("))
         assertTrue("the resting screen is the activity on every screen",

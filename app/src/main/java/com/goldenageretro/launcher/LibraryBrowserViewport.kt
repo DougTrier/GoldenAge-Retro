@@ -1,0 +1,246 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import android.net.Uri
+import android.view.KeyEvent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+
+/**
+ * Main responsive viewport chrome for [LibraryBrowser]: computes the page floor reserve, renders either
+ * full-bleed first-run onboarding or the top/body/footer [ChromeViewports], and handles global Y/L1/R1
+ * input plus secondary modal dialogs (intro video, favorite jobs, capture history, narrow platform sheet).
+ */
+@Composable
+internal fun LibraryBrowserViewportShell(
+    theme: Theme,
+    narrow: Boolean,
+    gap: Dp,
+    chromeGap: Dp,
+    keyboardShown: Boolean,
+    activeOffer: Offer?,
+    publishedEmptyLibrary: Boolean,
+    wordsBlank: Boolean,
+    lettersMode: Boolean,
+    selecting: Boolean,
+    picking: Boolean,
+    hasActiveBatchStrip: Boolean,
+    offeredHeight: Int,
+    platformTall: Int,
+    cardFooterHeights: HeaderUnits,
+    sidebarPinnedHeights: HeaderUnits,
+    sidebarRowHeights: HeaderUnits,
+    sidebarCountHeights: HeaderUnits,
+    anchor: LibraryGridAnchor,
+    anchorSettled: Boolean,
+    anchorFocusKey: String?,
+    anchorPrimary: FocusRequester,
+    pageInput: InputTurn,
+    anchorInput: InputTurn,
+    hasPlayWith: () -> Boolean,
+    onDismissProofPreview: () -> Unit,
+    onVoiceDown: () -> Unit,
+    onVoiceUp: () -> Unit,
+    onStepLetter: (Int) -> Unit,
+    onOpenFolders: () -> Unit,
+    onOpenEmulators: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
+    platformPanelData: LibraryPlatformPanelData,
+    platformPanelActions: LibraryPlatformPanelActions,
+    cardsData: LibraryCardsData,
+    cardsActions: LibraryCardsActions,
+    topChrome: @Composable () -> Unit,
+    footerChrome: @Composable () -> Unit,
+) {
+    val reserve = theme.metric(MetricRole.ACTION).dp
+    val reportFloor = LocalPageFloor.current
+    val density = LocalDensity.current
+    val topUnit = if (narrow) maxOf(reserve, with(density) { platformTall.toDp() }) else reserve
+    val fullBleedOnboarding = activeOffer == Offer.ADD_FOLDERS && !publishedEmptyLibrary &&
+        onOpenEmulators != null && wordsBlank && !lettersMode && !selecting && !picking
+    val footerNeeded = !fullBleedOnboarding && (narrow || activeOffer != null || selecting ||
+        hasActiveBatchStrip || (!narrow && !keyboardShown))
+    val footerUnit = if (!footerNeeded) 0.dp else if (activeOffer != null) {
+        maxOf(reserve, with(density) { offeredHeight.toDp() })
+    } else reserve
+    val bodyReserve = with(density) {
+        val cardFloor = cardFooterHeights.tallest + (theme.tight() / 1.5f).roundToPx() * 3
+        val sidebarRow = maxOf(reserve.roundToPx(), sidebarPinnedHeights.tallest, sidebarRowHeights.tallest)
+        val sidebarFloor = sidebarPinnedHeights.tallest + sidebarCountHeights.tallest + sidebarRow +
+            8.dp.roundToPx() * 2 + 3.dp.roundToPx() * (if (sidebarCountHeights.tallest > 0) 2 else 1)
+        maxOf(reserve, cardFloor.toDp(), if (narrow) 0.dp else sidebarFloor.toDp())
+    }
+    val floor = topUnit + bodyReserve + footerUnit + chromeGap * (if (footerNeeded) 2 else 1)
+    SideEffect { reportFloor(floor) }
+
+    if (fullBleedOnboarding) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            topChrome()
+            Box(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                LibraryEmptyOnboarding(
+                    theme = theme,
+                    onOpenFolders = onOpenFolders,
+                    onOpenEmulators = onOpenEmulators,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
+            GamepadHintBar(theme, stringResource(R.string.hint_onboarding_bar))
+        }
+    } else {
+        CompositionLocalProvider(
+            LocalPrimary provides (
+                if (!anchorSettled || anchorFocusKey != null) anchorPrimary else LocalPrimary.current
+            ),
+        ) {
+            ChromeViewports(
+                Modifier.fillMaxSize().countsInput(pageInput)
+                    .onPreviewKeyEvent {
+                        if (it.type == KeyEventType.KeyDown) {
+                            anchorInput.bump(); onDismissProofPreview()
+                        }
+                        false
+                    }
+                    .pointerInput(anchorInput) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                anchorInput.bump(); onDismissProofPreview()
+                            }
+                        }
+                    }
+                    .onFocusChanged { anchor.pageFocused = it.hasFocus }
+                    .onPreviewKeyEvent { event ->
+                        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                            if (hasPlayWith()) return@onPreviewKeyEvent true
+                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                                onVoiceDown()
+                            }
+                            if (event.type == KeyEventType.KeyUp) onVoiceUp()
+                            return@onPreviewKeyEvent true
+                        }
+                        val by = when (event.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                            KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        if (event.type == KeyEventType.KeyDown) onStepLetter(by)
+                        true
+                    },
+                chromeGap, if (keyboardShown) 0.dp else bodyReserve,
+                top = topChrome,
+                body = {
+                    if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        LibraryCardsArea(theme, cardsData, cardsActions)
+                    } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        LibraryPlatformPanel(
+                            theme, platformPanelData, platformPanelActions,
+                            Modifier.width(SIDEBAR).fillMaxHeight(),
+                        )
+                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            LibraryCardsArea(theme, cardsData, cardsActions)
+                        }
+                    }
+                },
+                footer = if (footerNeeded) footerChrome else null,
+            )
+        }
+    }
+}
+
+/** Secondary modal overlays for [LibraryBrowser]: intro video, favorite jobs, capture history, narrow picker. */
+@Composable
+internal fun LibrarySecondaryModalsHost(
+    theme: Theme,
+    shelf: LibraryShelf,
+    lifecycle: Lifecycle,
+    intro: Uri?,
+    onDismissIntro: () -> Unit,
+    favoriteOpening: FavoriteJobsOpening?,
+    captureOpening: CaptureHistoryOpening?,
+    liveFavoriteAllowed: (FavoriteJobsOpening) -> Boolean,
+    liveCaptureAllowed: (CaptureHistoryOpening) -> Boolean,
+    onCloseFavorite: (FavoriteJobsOpening) -> Unit,
+    onCloseCapture: (CaptureHistoryOpening) -> Unit,
+    narrow: Boolean,
+    picking: Boolean,
+    pickerEpoch: Any,
+    platformPanelData: LibraryPlatformPanelData,
+    platformPanelActions: LibraryPlatformPanelActions,
+    onDismissPicker: () -> Unit,
+) {
+    intro?.let { video ->
+        Dialog(
+            onDismissRequest = onDismissIntro,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { PlatformIntroVideo(video, onDismissIntro) }
+    }
+    favoriteOpening?.let { opening ->
+        FavoriteJobsPanel(
+            theme, shelf, opening.token, opening.job,
+            allowed = { liveStarted(lifecycle) && liveFavoriteAllowed(opening) },
+            onClose = { onCloseFavorite(opening) },
+        )
+    }
+    captureOpening?.let { opening ->
+        CaptureHistoryPanel(
+            theme, shelf, opening.owner.query, opening.token,
+            allowed = { liveStarted(lifecycle) && liveCaptureAllowed(opening) },
+            onClose = { onCloseCapture(opening) },
+        )
+    }
+    if (narrow && picking) Dialog(
+        onDismissRequest = onDismissPicker,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        key(pickerEpoch) {
+            LibraryPlatformPanel(
+                theme, platformPanelData, platformPanelActions,
+                Modifier.fillMaxWidth().fillMaxHeight(PICKER_HEIGHT).padding(horizontal = 12.dp), sheet = true,
+            )
+        }
+    }
+}

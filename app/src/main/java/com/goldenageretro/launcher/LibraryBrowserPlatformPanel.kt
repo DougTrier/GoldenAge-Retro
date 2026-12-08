@@ -1,0 +1,283 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryPlatformFilter
+import com.goldenageretro.persistence.ShelfPlatform
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeLabel
+import java.text.NumberFormat
+
+/** Immutable snapshot of sidebar & pull-down platform counts and visibility flags. */
+internal class LibraryPlatformPanelData(
+    val view: PlatformLibraryView?,
+    val choiceView: PlatformLibraryView,
+    val ordinary: Boolean,
+    val favorites: Long?,
+    val hiddenCount: Long?,
+    val unifiedAll: Long?,
+    val platformsList: List<ShelfPlatform>?,
+    val platformsUnavailable: Boolean,
+    val platformsKnown: Boolean,
+    val providerRows: List<Pair<String, Long>>,
+    val arrangement: PlatformArrangement.State,
+    val hiddenPlatformsOpen: Boolean,
+    val matchedCount: Int?,
+    val searching: Boolean,
+    val shownGamesCount: Int,
+    val viewTotal: Long?,
+    val numbers: NumberFormat,
+    val sidebarPinnedHeights: HeaderUnits,
+    val sidebarRowHeights: HeaderUnits,
+    val sidebarCountHeights: HeaderUnits,
+    val pickerEpoch: Any,
+    val livePicking: () -> Boolean,
+    val livePickerEpoch: () -> Any,
+    val liveStartedFlag: () -> Boolean,
+    val lifecycle: Lifecycle,
+)
+
+/** Callbacks triggered from platform sidebar / pull-down rows. */
+internal class LibraryPlatformPanelActions(
+    val onPick: (PlatformLibraryView?) -> Unit,
+    val canPickLocalPlatform: () -> Boolean,
+    val onOpenFavoriteJobs: () -> Unit,
+    val onOpenAllMenu: () -> Unit,
+    val onOpenPlatformMenu: (String) -> Unit,
+    val onToggleHiddenPlatforms: () -> Unit,
+    val onRandomGame: (() -> Unit)?,
+    val onAndroidGames: (() -> Unit)?,
+    val onCollections: (() -> Unit)?,
+    val onDiscover: (() -> Unit)?,
+    val onShortcuts: (() -> Unit)?,
+)
+
+/** Result/shown count caption displayed beneath the sidebar (wide) or in the footer (narrow). */
+@Composable
+internal fun LibraryResultCount(
+    theme: Theme,
+    matchedCount: Int?,
+    searching: Boolean,
+    shownGamesCount: Int,
+    viewTotal: Long?,
+    numbers: NumberFormat,
+    naturalHeights: HeaderUnits? = null,
+) {
+    when {
+        matchedCount != null -> LibraryNaturalHeight(naturalHeights, "result-count") {
+            Copy(
+                pluralStringResource(R.plurals.browser_found, matchedCount, numbers.format(matchedCount)),
+                theme, MetricRole.CAPTION, ColorRole.FOCUS,
+            )
+        }
+        !searching && viewTotal != null -> LibraryNaturalHeight(naturalHeights, "result-count") {
+            Copy(
+                stringResource(R.string.browser_shown, numbers.format(shownGamesCount), numbers.format(viewTotal)),
+                theme, MetricRole.CAPTION, ColorRole.FOCUS,
+            )
+        }
+    }
+}
+
+/**
+ * Platforms sidebar (wide) and pull-down picker (narrow, [sheet] = true).
+ * Favorites stays pinned above the scrolling list (INV-610); Hidden, All platforms, and optional places
+ * scroll at the head of the LazyColumn so platforms always keep viewport height.
+ */
+@Composable
+internal fun LibraryPlatformPanel(
+    theme: Theme,
+    data: LibraryPlatformPanelData,
+    actions: LibraryPlatformPanelActions,
+    modifier: Modifier,
+    sheet: Boolean = false,
+) {
+    val epoch = data.pickerEpoch
+    val panelWindow = LocalView.current
+    fun current(): Boolean = !sheet || data.livePicking() && data.livePickerEpoch() === epoch &&
+        data.liveStartedFlag() && liveStarted(data.lifecycle) && panelWindow.hasWindowFocus()
+
+    @Composable
+    fun EntryRow(
+        name: String,
+        games: Long?,
+        selected: Boolean,
+        naturalHeights: HeaderUnits = data.sidebarRowHeights,
+        onMore: (() -> Unit)? = null,
+        onClick: () -> Unit,
+    ) {
+        PlatformRow(
+            theme, name, games, selected,
+            naturalHeights = if (sheet) null else naturalHeights,
+            onMore = onMore?.let { action -> { if (current()) action() } },
+        ) {
+            if (current()) onClick()
+        }
+    }
+
+    val choiceView = data.choiceView
+    val unifiedAll = data.unifiedAll
+    val ordinary = data.ordinary
+    Column(
+        modifier.background(
+            if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
+            RoundedCornerShape(theme.metric(MetricRole.CORNER).dp),
+        ).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (sheet) Copy(stringResource(R.string.browser_platforms), theme, weight = 700)
+        val favView = PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection)
+        val hidView = PlatformLibraryView(LibraryBrowseScope.LOCAL_HIDDEN, null, choiceView.collection)
+        EntryRow(
+            theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row),
+            data.favorites,
+            choiceView == favView,
+            naturalHeights = data.sidebarPinnedHeights,
+            onMore = actions.onOpenFavoriteJobs,
+        ) { actions.onPick(favView) }
+        val platformList = rememberLazyListState()
+        LazyColumn(
+            Modifier.weight(1f).clipToBounds().fadeWhenMoreBelow(platformList),
+            state = platformList,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            item(key = ROW_VIEWS) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (data.hiddenCount == null || data.hiddenCount != 0L || choiceView == hidView) {
+                        EntryRow(
+                            stringResource(R.string.browser_hidden_row), data.hiddenCount,
+                            choiceView == hidView,
+                        ) { actions.onPick(hidView) }
+                    }
+                    EntryRow(
+                        theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
+                        unifiedAll.takeIf { ordinary },
+                        data.view == null,
+                        onMore = actions.onOpenAllMenu,
+                    ) { actions.onPick(null) }
+                }
+            }
+            item(key = ROW_PLACES) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false) { onClick() } }
+                    actions.onRandomGame?.let { open ->
+                        EntryRow(stringResource(R.string.reel_title), null, false) { open() }
+                    }
+                    actions.onAndroidGames?.let { open ->
+                        EntryRow(stringResource(R.string.android_games_title), null, false) { open() }
+                    }
+                    actions.onCollections?.let { open ->
+                        EntryRow(stringResource(R.string.collections_title), null, false) { open() }
+                    }
+                    actions.onDiscover?.let { open ->
+                        EntryRow(stringResource(R.string.discover_title), null, false) { open() }
+                    }
+                    actions.onShortcuts?.let { open ->
+                        EntryRow(stringResource(R.string.shortcuts_title), null, false) { open() }
+                    }
+                }
+            }
+            val list = data.platformsList
+            if (list != null || data.platformsUnavailable) {
+                val arranged = PlatformArrangement.arrange(list.orEmpty(), { it.platformId }, data.arrangement)
+                items(
+                    arranged.shown,
+                    key = { entry -> entry.platformId?.let { ROW_PLATFORM + it } ?: ROW_UNCLASSIFIED },
+                ) { entry ->
+                    val rowView = PlatformLibraryView(
+                        LibraryBrowseScope.LIBRARY_VISIBLE,
+                        LibraryPlatformFilter(entry.platformId),
+                        choiceView.collection,
+                    )
+                    EntryRow(
+                        platformViewName(rowView),
+                        entry.games.takeIf { data.platformsKnown },
+                        choiceView == rowView,
+                        onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
+                    ) {
+                        if (actions.canPickLocalPlatform()) actions.onPick(rowView)
+                    }
+                }
+                items(data.providerRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
+                    val rowView = PlatformLibraryView(
+                        LibraryBrowseScope.LIBRARY_VISIBLE,
+                        LibraryPlatformFilter(key),
+                        choiceView.collection,
+                    )
+                    EntryRow(platformViewName(rowView), count, choiceView == rowView) { actions.onPick(rowView) }
+                }
+                if (arranged.hidden.isNotEmpty()) {
+                    item(key = ROW_ARRANGED_HIDDEN) {
+                        EntryRow(
+                            stringResource(
+                                if (data.hiddenPlatformsOpen) R.string.arrange_hidden_row_open
+                                else R.string.arrange_hidden_row,
+                            ),
+                            arranged.hidden.size.toLong(),
+                            false,
+                        ) { actions.onToggleHiddenPlatforms() }
+                    }
+                    if (data.hiddenPlatformsOpen) {
+                        items(
+                            arranged.hidden,
+                            key = { entry -> ROW_ARRANGED_HIDDEN + entry.platformId },
+                        ) { entry ->
+                            val rowView = PlatformLibraryView(
+                                LibraryBrowseScope.LIBRARY_VISIBLE,
+                                LibraryPlatformFilter(entry.platformId),
+                                choiceView.collection,
+                            )
+                            EntryRow(
+                                platformViewName(rowView),
+                                entry.games.takeIf { data.platformsKnown },
+                                choiceView == rowView,
+                                onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
+                            ) { actions.onPick(rowView) }
+                        }
+                    }
+                }
+            }
+        }
+        if (!sheet) {
+            Box(
+                Modifier.fillMaxWidth().padding(top = 4.dp)
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                LibraryResultCount(
+                    theme, data.matchedCount, data.searching, data.shownGamesCount,
+                    data.viewTotal, data.numbers, data.sidebarCountHeights,
+                )
+            }
+        }
+    }
+}

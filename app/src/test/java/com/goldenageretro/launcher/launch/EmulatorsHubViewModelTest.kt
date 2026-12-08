@@ -128,4 +128,71 @@ class EmulatorsHubViewModelTest {
         assertEquals("Citra (mmj)", result["org.citra.emu.mmj"])
         assertEquals("DuckStation", result["com.github.stenzek.duckstation"])
     }
+
+    @Test fun disambiguateEmulatorLabelsFallsBackToTwoSegmentsAndFullPackageOnCollision() {
+        val twoSegInput = linkedMapOf(
+            "com.alpha.emu" to "Emu",
+            "org.beta.emu" to "Emu",
+        )
+        val twoSeg = disambiguateEmulatorLabels(twoSegInput)
+        assertEquals("Emu (alpha.emu)", twoSeg["com.alpha.emu"])
+        assertEquals("Emu (beta.emu)", twoSeg["org.beta.emu"])
+
+        val fullPkgInput = linkedMapOf(
+            "com.same.emu" to "Emu",
+            "org.same.emu" to "Emu",
+        )
+        val fullPkg = disambiguateEmulatorLabels(fullPkgInput)
+        assertEquals("Emu (com.same.emu)", fullPkg["com.same.emu"])
+        assertEquals("Emu (org.same.emu)", fullPkg["org.same.emu"])
+    }
+
+    @Test fun overlappingSetSystemDefaultWritesAreSerializedWithoutLostUpdates() = runBlocking {
+        val firstSaveGate = CompletableDeferred<Boolean>()
+        val saveOrder = mutableListOf<String>()
+        val sample = EmulatorsHubSnapshot(
+            installed = emptyList(),
+            systems = listOf(
+                SystemDefaultSummary(
+                    platformId = "playstation",
+                    displayName = "PlayStation (PS1)",
+                    activeRouteId = null,
+                    availablePlayers = listOf(SystemPlayerOption("duckstation", "DuckStation", false)),
+                ),
+                SystemDefaultSummary(
+                    platformId = "snes",
+                    displayName = "SNES",
+                    activeRouteId = null,
+                    availablePlayers = listOf(SystemPlayerOption("snes9x", "Snes9x EX+", false)),
+                ),
+            ),
+        )
+        val repo = object : EmulatorsHubRepository {
+            override suspend fun scan(): EmulatorsHubSnapshot = sample
+            override suspend fun setSystemDefault(platformId: String, routeId: String?): Boolean {
+                saveOrder += "start:$platformId"
+                val ok = if (platformId == "playstation") firstSaveGate.await() else true
+                saveOrder += "end:$platformId"
+                return ok
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val vm = EmulatorsHubViewModel(repository = repo, ioDispatcher = Dispatchers.Unconfined, testScope = scope)
+        vm.ensureLoaded()
+
+        var ps1Ok: Boolean? = null
+        var snesOk: Boolean? = null
+        vm.setSystemDefault("playstation", "duckstation") { ps1Ok = it }
+        vm.setSystemDefault("snes", "snes9x") { snesOk = it }
+        // Second save must wait for opMutex until first save completes.
+        assertEquals(listOf("start:playstation"), saveOrder)
+
+        firstSaveGate.complete(true)
+        assertEquals(listOf("start:playstation", "end:playstation", "start:snes", "end:snes"), saveOrder)
+        assertEquals(true, ps1Ok)
+        assertEquals(true, snesOk)
+        assertEquals("duckstation", vm.state.value.systems.first { it.platformId == "playstation" }.activeRouteId)
+        assertEquals("snes9x", vm.state.value.systems.first { it.platformId == "snes" }.activeRouteId)
+        assertNull(vm.state.value.savingPlatformId)
+    }
 }

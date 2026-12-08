@@ -1,0 +1,120 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryPlatformFilter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Pure JVM state-transition tests for [ShellRouterState] (navigation, handback, overlays, and stale-turn guards). */
+class ShellRouterStateTest {
+
+    @Test fun selectTabClearsEphemeralNavigationAndResetsArtFirst() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name, initialSection = "scraper")
+        router.artFirst = true
+        router.highlight = "artwork"
+        router.manualRequest = ManualTopicRequest("topic-1")
+        router.handedBack = LocalReturn(Page.LIBRARY.name, "", "mario", false, LocalSearchScope.ALL)
+        val priorTurn = router.navigationTurn
+
+        router.selectTab(Page.LIBRARY)
+
+        assertEquals(Page.LIBRARY, router.page)
+        assertEquals("", router.section)
+        assertEquals(priorTurn + 1, router.navigationTurn)
+        assertFalse("artFirst clears when leaving Settings", router.artFirst)
+        assertNull(router.highlight)
+        assertNull(router.manualRequest)
+        assertNull(router.handedBack)
+        assertNull(router.returnTo)
+    }
+
+    @Test fun openPlatformRejectsStaleTurnOrPausedLibrary() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name, initialSection = "voice")
+        val view = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter("snes"))
+        val turn = router.navigationTurn
+
+        assertFalse(
+            "paused library rejects platform navigation",
+            router.openPlatform(
+                view, "zelda", false, LocalSearchScope.ALL, null, false, turn, Page.SETTINGS.name, "voice",
+            ),
+        )
+        assertFalse(
+            "stale turn rejects platform navigation",
+            router.openPlatform(
+                view, "zelda", false, LocalSearchScope.ALL, null, true, turn - 1, Page.SETTINGS.name, "voice",
+            ),
+        )
+        assertTrue(
+            "fresh turn opens platform and records return origin",
+            router.openPlatform(
+                view, "zelda", false, LocalSearchScope.ALL, null, true, turn, Page.SETTINGS.name, "voice",
+            ),
+        )
+        assertEquals(Page.LIBRARY, router.page)
+        assertEquals("", router.section)
+        assertEquals(view, router.platformRequest?.view)
+        assertNotNull(router.returnTo)
+    }
+
+    @Test fun handleLocalBackRestoresOriginAndAdvancesTurn() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name, initialSection = "voice")
+        val view = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter("nes"))
+        assertTrue(
+            router.openPlatform(
+                view, "metroid", true, LocalSearchScope.GAMES, null, true,
+                router.navigationTurn, Page.SETTINGS.name, "voice",
+            ),
+        )
+        val turnBeforeBack = router.navigationTurn
+
+        assertTrue(router.handleLocalBack())
+        assertEquals(Page.SETTINGS, router.page)
+        assertEquals("voice", router.section)
+        assertEquals(turnBeforeBack + 1, router.navigationTurn)
+        assertEquals("metroid", router.handedBack?.query)
+        assertTrue(router.handedBack?.heard == true)
+        assertNull(router.returnTo)
+        assertFalse("second back is a no-op", router.handleLocalBack())
+    }
+
+    @Test fun reconcileLandingClearsOrphanedLandingState() {
+        val router = ShellRouterState(initialPageName = Page.MANUAL.name)
+        router.manualRequest = ManualTopicRequest("intro")
+        router.highlight = "artwork"
+        val gba = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter("gba"))
+        router.platformRequest = PlatformLibraryRequest(gba)
+
+        router.reconcileLanding()
+        assertNotNull("manualRequest stays on Manual", router.manualRequest)
+        assertNull("highlight clears off Settings root", router.highlight)
+        assertNull("platformRequest clears off Library", router.platformRequest)
+    }
+
+    @Test fun dismissOverlaysClosesEveryModalFlag() {
+        val router = ShellRouterState()
+        router.quickOpen = true
+        router.randomOpen = true
+        router.androidOpen = true
+        router.collectionsOpen = true
+        router.discoverOpen = true
+        router.shortcutsOpen = true
+        assertTrue(router.overlayFlags().all { it })
+
+        router.dismissOverlays()
+        assertTrue(router.overlayFlags().none { it })
+    }
+}

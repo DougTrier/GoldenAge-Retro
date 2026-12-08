@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +62,7 @@ import com.goldenageretro.launcher.appearance.LookDropdown872
 import com.goldenageretro.launcher.appearance.LookOption872
 import com.goldenageretro.hardware.UsableSurfaces
 import com.goldenageretro.launcher.hardware.AndroidCapabilityObserver
+import com.goldenageretro.launcher.update.UpdateFeed
 import com.goldenageretro.persistence.NeedsReviewService
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -304,41 +306,58 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         val hintReserve = if (showHint) 36.dp else 0.dp
         val rows = (visible.size + columns - 1) / columns
         val least = ((boxMaxHeight - selector - hintReserve - gap * rows) / rows).coerceAtLeast(0.dp)
-        // Keep the original single page scroller. A fixed category row would steal large-text card space.
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(gap)) {
-            // About, then Update, then the group list (Doug, 2026-11-25; baseline 1235). They wrap onto their own line
-            // rather than being pushed off a narrow screen or at large text (INV-44).
-            FlowRow(Modifier.fillMaxWidth().onSizeChanged { selectorHeight = it.height },
-                horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap),
-                itemVerticalAlignment = Alignment.CenterVertically) {
-                Action(stringResource(R.string.about1235_button), theme, compact = true) { aboutOpen = true }
-                // Update opens the manual updater; enabled header notices can check availability separately.
-                if (com.goldenageretro.launcher.update.UpdateFeed.available) {
-                    Action(stringResource(R.string.about1235_update), theme, compact = true) {
-                        onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
+        // Pin GamepadHintBar cleanly at the bottom (matching Onboarding, Emulators Hub, Manual, and Apps)
+        // while keeping the single vertical page scroller for tiles and category controls.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                // About, then Update, then the group list (baseline 1235); wraps rather than clipping (INV-44).
+                FlowRow(
+                    Modifier.fillMaxWidth().onSizeChanged { selectorHeight = it.height },
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Action(stringResource(R.string.about1235_button), theme, compact = true) { aboutOpen = true }
+                    // Update opens the manual updater; enabled header notices can check availability separately.
+                    if (UpdateFeed.available) {
+                        Action(stringResource(R.string.about1235_update), theme, compact = true) {
+                            onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
+                        }
                     }
-                }
-                Action(stringResource(R.string.emulators_tile), theme,
-                    Modifier.focusRequester(emulatorsFocus), compact = true) {
-                    onOpened("emulators"); onSection("emulators")
-                }
-                // The list says what it is, not the group already chosen, and fits whole in two columns where it
-                // can (baseline 1137; Doug, 2026-11-04: no scrolling where there is room).
-                LookDropdown872(theme, stringResource(selected.label), options, selected.name, category,
-                    title = stringResource(R.string.settings), wide = true, onPick = choose)
-            }
-            if (aboutOpen) AboutCard1235(theme, onClose = { aboutOpen = false })
-            visible.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = least),
-                    horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach {
-                        SettingsTile(theme, it, Modifier.weight(1f).fillMaxHeight().onSizeChanged { size ->
-                            if (heights[it.key] != size.height) heights[it.key] = size.height
-                        }, first = it === first && returnTile != "emulators",
-                            highlighted = highlight != null && it.key.key == highlight)
+                    Action(
+                        stringResource(R.string.emulators_tile), theme,
+                        Modifier.focusRequester(emulatorsFocus), compact = true,
+                    ) {
+                        onOpened("emulators"); onSection("emulators")
                     }
-                    repeat(columns - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+                    // The list says what it is, not the group already chosen, and fits whole in two columns where it
+                    // can (baseline 1137; Doug, 2026-11-04: no scrolling where there is room).
+                    LookDropdown872(
+                        theme, stringResource(selected.label), options, selected.name, category,
+                        title = stringResource(R.string.settings), wide = true, onPick = choose,
+                    )
+                }
+                if (aboutOpen) AboutCard1235(theme, onClose = { aboutOpen = false })
+                visible.chunked(columns).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = least),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        row.forEach {
+                            SettingsTile(
+                                theme, it,
+                                Modifier.weight(1f).fillMaxHeight().onSizeChanged { size ->
+                                    if (heights[it.key] != size.height) heights[it.key] = size.height
+                                },
+                                first = it === first && returnTile != "emulators",
+                                highlighted = highlight != null && it.key.key == highlight,
+                            )
+                        }
+                        repeat(columns - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
             if (showHint) {
@@ -407,9 +426,13 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val iconEdge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f)
-            Box(Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
-                .border(1.dp, iconEdge, iconShape)
-                .padding(horizontal = 5.dp, vertical = 2.dp)) {
+            Box(
+                Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
+                    .border(1.dp, iconEdge, iconShape)
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Copy(settingsTileIcon(tile.key), theme, MetricRole.CAPTION,
                     if (focused) ColorRole.FOCUS else ColorRole.ACCENT, weight = 700, maxLines = 1)
             }
@@ -434,7 +457,7 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
 private fun settingsTileIcon(key: SettingsTileKey): String = when (key) {
     SettingsTileKey.FOLDERS -> "▦"
     SettingsTileKey.REVIEW -> "✓"
-    SettingsTileKey.IGNORED -> "◌"
+    SettingsTileKey.IGNORED -> "⊘"
     SettingsTileKey.BIOS -> "⊞"
     SettingsTileKey.ARRANGE -> "◫"
     SettingsTileKey.VOICE -> "◎"

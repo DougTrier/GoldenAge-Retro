@@ -759,7 +759,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="obtainium_website_refused">No browser accepted the official website, so nothing was opened.</string>
 
     <!-- The Apps page's hint with App actions (baseline 258). -->
-    <string name="apps_hint_actions">A open · X app actions · hold Y and say “open YouTube”</string>
+    <string name="apps_hint_actions">A Open · X App Actions · Hold Y for Voice</string>
 
     <!-- App actions: choosing a tile, and the dialog. %1$s: the app's name as Android shows it. -->
     <string name="apps_actions_choose">App actions</string>

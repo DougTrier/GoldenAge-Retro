@@ -211,8 +211,8 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
             ManualToolbar871(theme, state, view, showTopicActions = showTopicActions,
                 toggle = { id -> selection.toggle(id, followSaved)?.let(state::followChanged) }, onClose = onClose,
                 compactExtras = bookActions) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight()),
-                    verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Action(stringResource(R.string.workspace_switch_pane), theme, compact = true) { state.switchPane() }
                     ManualSettingLinks.section(state.openTopic)?.takeIf { showTopicActions }?.let { section ->
                         Action(stringResource(R.string.workspace_go_to,

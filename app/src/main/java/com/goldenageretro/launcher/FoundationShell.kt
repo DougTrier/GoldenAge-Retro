@@ -1,0 +1,549 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.goldenageretro.launcher.appearance.LocalThemeContextHost
+import com.goldenageretro.launcher.appearance.Scanlines
+import com.goldenageretro.launcher.appearance.ScreenScope
+import com.goldenageretro.launcher.appearance.ThemeViewSurface
+import com.goldenageretro.launcher.appearance.appearanceBackdrop
+import com.goldenageretro.launcher.appearance.rememberThemeContextRoot
+import com.goldenageretro.launcher.appearance.themeContextForRoot
+import com.goldenageretro.launcher.apps.AndroidGamesPanel
+import com.goldenageretro.launcher.apps.AppsPage
+import com.goldenageretro.launcher.capture.Capture
+import com.goldenageretro.launcher.capture.CaptureShortcut
+import com.goldenageretro.launcher.catalog.DiscoverPanel
+import com.goldenageretro.launcher.launch.GameLauncher
+import com.goldenageretro.launcher.launch.StillOpenNotice
+import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
+import com.goldenageretro.launcher.update.UpdateController
+import com.goldenageretro.launcher.update.UpdateFeed
+import com.goldenageretro.launcher.update.UpdateNoticeHeader
+import com.goldenageretro.launcher.update.UpdateNoticeObserver
+import com.goldenageretro.launcher.update.UpdateNoticeState
+import com.goldenageretro.launcher.update.UpdateNotices
+import com.goldenageretro.launcher.update.rememberUpdateNoticeForeground
+import com.goldenageretro.persistence.LaunchRecord
+import com.goldenageretro.persistence.LibraryFolderSelection
+import com.goldenageretro.persistence.LibraryScanController
+import com.goldenageretro.persistence.NeedsReviewService
+import com.goldenageretro.persistence.SearchGame
+import com.goldenageretro.persistence.SearchLibraryRead
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.ImageRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeLabel
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+internal enum class Page { BBS, LIBRARY, APPS, SETTINGS, MANUAL }
+
+/**
+ * Whether the header (wordmark and tabs) is shown (INV-556): always, except on the BBS while the on-screen keyboard is
+ * open, where the BBS's input and its choices need the height. Every tab is back the moment the keyboard closes.
+ */
+internal fun headerKept(onBbs: Boolean, keyboardOpen: Boolean): Boolean = !(onBbs && keyboardOpen)
+
+/**
+ * Wiring-test hooks for the shell's voice return only (baseline 116): in place of the launch journal's once-only
+ * return, the library read and the launch call. Production passes none and uses the real ones.
+ */
+internal class VoiceShellHooks(
+    val returns: suspend () -> LaunchRecord?,
+    val library: suspend () -> SearchLibraryRead,
+    val onChosen: (SearchGame, String?) -> Unit,
+    /** Fixture words searched once when Voice search opens, held in memory only (baseline 118 shell test). */
+    val restoreQuery: String? = null,
+    /** The Library's and Voice search's holds, for a local navigation shell test (baseline 537); none by default. */
+    val talk: TalkHooks? = null,
+)
+
+/**
+ * The shell's side of coming back from a game (same task, home screen, or a cold start after the app was killed).
+ * Each time the app resumes, the last dispatched launch is marked returned once (INV-21).
+ */
+@Composable
+private fun rememberVoiceReturn(
+    hooks: VoiceShellHooks?,
+    showingVoice: () -> Boolean,
+    openVoice: () -> Unit,
+): VoiceReturn? {
+    var voiceReturn by rememberSaveable(stateSaver = VoiceReturnSaver) { mutableStateOf<VoiceReturn?>(null) }
+    val context = LocalContext.current
+    val journal = remember { GameLauncher.open(context) }
+    val returnedOnce: suspend () -> LaunchRecord? = hooks?.returns ?: { journal.returned() }
+    val showing by rememberUpdatedState(showingVoice)
+    val open by rememberUpdatedState(openVoice)
+    val lifecycle = (context as? ComponentActivity)?.lifecycle
+    DisposableEffect(lifecycle) {
+        val scope = MainScope()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) scope.launch {
+                val returned = returnedOnce()
+                // The one claim of this return also offers to close the emulator (INV-770); never a relaunch.
+                returned?.let { back ->
+                    StillOpenNotice.forReturn(context, back.launchId, back.emulatorPackage)
+                        ?.let { StillOpenNotice.showing = it }
+                }
+                returned?.takeIf { it.returnSurface == RETURN_VOICE }?.let { back ->
+                    voiceReturn = VoiceReturn(back.launchId, back.gameId, back.platformId)
+                    if (!showing()) open()
+                }
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer); scope.cancel() }
+    }
+    val shown = showingVoice()
+    LaunchedEffect(shown) { if (!showing()) voiceReturn = null }
+    return voiceReturn
+}
+
+/**
+ * The launcher shell (concept R001, IMPLEMENTATION-BASELINE-50): a header row with the title on the left and the other
+ * pages on the right, and the page below it. Settings and the Manual are always one action away (INV-23).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FoundationShell(
+    theme: Theme,
+    folders: LibraryFolderSelection? = null,
+    scans: LibraryScanController? = null,
+    review: NeedsReviewService? = null,
+    onLibraryExit: () -> Unit = {},
+    libraryPaused: Boolean = false,
+    openBbs: Int = 0,
+    homeReturn: Int = 0,
+    voiceHooks: VoiceShellHooks? = null,
+    reviewRead880: (suspend () -> NeedsReviewService.Load)? = null,
+    openHomeSettings: () -> Boolean,
+) {
+    val router = rememberShellRouterState()
+    val settingsDeps = remember(openHomeSettings, review, folders, scans, libraryPaused, reviewRead880) {
+        ShellSettingsDeps(openHomeSettings, review, folders, scans, libraryPaused, reviewRead880)
+    }
+    val appContext = LocalContext.current.applicationContext
+    val shellActivity = LocalActivity.current as? MainActivity
+    DisposableEffect(shellActivity) {
+        val handler: () -> Unit = { if (!router.quickOpen && !router.randomOpen) router.quickOpen = true }
+        shellActivity?.unhandledMenu = handler
+        onDispose { if (shellActivity?.unhandledMenu === handler) shellActivity.unhandledMenu = null }
+    }
+    val captureShortcut = remember(router.pageName, router.section) { CaptureShortcut(appContext).read() }
+    val librarySession = rememberSaveableStateHolder()
+    val page = router.page
+    LaunchedEffect(openBbs) { if (openBbs > 0) router.openBbsTab() }
+    LaunchedEffect(homeReturn) { if (homeReturn > 0) router.openLibraryRoot() }
+    var previousPage by remember { mutableStateOf(page) }
+    BackHandler(enabled = page != Page.LIBRARY) { router.pageName = Page.LIBRARY.name }
+    BackHandler(enabled = page == Page.SETTINGS && router.section.isNotEmpty()) { router.section = "" }
+    LaunchedEffect(page) {
+        if (previousPage == Page.LIBRARY && page != Page.LIBRARY) onLibraryExit()
+        previousPage = page
+    }
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val availability = LocalNavigationAvailability(libraryAvailable = !libraryPaused, reviewAvailable = review != null)
+    val projection = remember(resources, configuration, availability) {
+        (LocalProjection.build(resources, availability) as? LocalProjectionBuild.Ready)?.projection
+    }
+    val liveProjection by rememberUpdatedState(projection)
+    val liveLibraryAvailable by rememberUpdatedState(!libraryPaused)
+    val navigationView = LocalView.current
+    LaunchedEffect(page, router.section) { router.reconcileLanding() }
+    val navigation = remember(projection, router.navigationTurn, router.pageName, router.section) {
+        val issuedTurn = router.navigationTurn
+        val issuedPage = router.pageName
+        val issuedSection = router.section
+        ShellNavigation(
+            projection,
+            current = { liveProjection },
+            open = { place, from, query, heard, scope ->
+                router.openLocalPlace(place, from, liveProjection, query, heard, scope).also { opened ->
+                    if (opened) putKeyboardAway(navigationView)
+                }
+            },
+            openSettings = { router.openSettingsSection("") },
+            openManual = { router.pageName = Page.MANUAL.name },
+            openPlatform = { view, query, heard, scope, supplied ->
+                router.openPlatform(
+                    view, query, heard, scope, supplied,
+                    liveLibraryAvailable, issuedTurn, issuedPage, issuedSection,
+                )
+            },
+        )
+    }
+    BackHandler(enabled = router.isOnLocalReturnLanding()) { router.handleLocalBack() }
+    val gap = theme.metric(MetricRole.GAP).dp
+    val padding = theme.metric(MetricRole.PADDING).dp
+    val voiceReturn = rememberVoiceReturn(
+        voiceHooks,
+        showingVoice = { router.pageName == Page.SETTINGS.name && router.section == "voice" },
+        openVoice = { router.openVoiceReturn() },
+    )
+    val primary = remember { FocusRequester() }
+    var steered by remember(page, router.section) { mutableStateOf(false) }
+    val input = LocalInputModeManager.current
+    val steer = rememberCoroutineScope()
+    val companion = rememberCompanionSurface()
+    val thorDeckBus = remember { ThorDeckBus() }
+    val activeModal = when {
+        thorDeckBus.broadcast != null -> ThorDeckModal.BROADCAST
+        router.randomOpen -> ThorDeckModal.RANDOM
+        router.collectionsOpen -> ThorDeckModal.COLLECTIONS
+        router.discoverOpen -> ThorDeckModal.DISCOVER
+        else -> ThorDeckModal.NONE
+    }
+    SideEffect {
+        thorDeckBus.activePage = page
+        thorDeckBus.activeModal = activeModal
+        thorDeckBus.settings = ThorSettingsDeckState(
+            selectedCategory = router.liveSettingsCategory,
+            activeSection = router.section,
+            onSelectCategory = { cat ->
+                router.settingsGroup = cat
+                val nextSection = if (cat == SettingsCategory882.SHARE.name) "share" else ""
+                router.openSettingsSection(nextSection)
+                thorDeckBus.settings = thorDeckBus.settings?.copy(
+                    selectedCategory = cat,
+                    activeSection = nextSection,
+                )
+            },
+            onBackToSettings = { router.section = "" },
+            onOpenUpdates = if (UpdateFeed.available) {
+                { router.openSettingsSection("updates") }
+            } else null,
+            onOpenEmulators = { router.openSettingsSection("emulators") },
+        )
+    }
+    // Apps and Android settings open on this companion screen, games on the Library's own (INV-613).
+    SideEffect { if (companion.resolved) CompanionLaunches.publish(companion.display?.displayId) }
+    // Games and emulators opened from the Apps page start on this, the Library's own screen (INV-620).
+    val shellView = LocalView.current
+    SideEffect { CompanionLaunches.publishLibrary(shellView.display?.displayId) }
+    CompositionLocalProvider(LocalThorDeckBus provides thorDeckBus) {
+        if (router.section != "arrange") CompanionRestingScreen(theme, companion)
+    }
+    StillOpenNotice.showing?.let { shown ->
+        CompositionLocalProvider(LocalCompanionSurface provides companion) {
+            EmulatorReturnNotice(theme, shown) { StillOpenNotice.showing = null }
+        }
+    }
+    val globalVoice = rememberGlobalSettingsVoice(router.pageName + ":" + router.section)
+    val themeContext = themeContextForRoot(page, router.section, libraryPaused, router.overlayFlags())
+    val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
+        router.selectTab(target.page, target.section)
+    }
+    CompositionLocalProvider(
+        LocalPrimary provides primary,
+        LocalShellNavigation provides navigation,
+        LocalCompanionSurface provides companion,
+        LocalGlobalVoiceCommand provides globalVoice.command,
+        LocalThemeContextHost provides themeNavigation,
+        LocalThorDeckBus provides thorDeckBus,
+    ) {
+        val pageOwnsCapture = when (page) {
+            Page.LIBRARY, Page.APPS -> true
+            Page.SETTINGS -> router.section == "voice"
+            else -> false
+        }
+        val globalHold = if (!pageOwnsCapture) {
+            key(router.pageName, router.section) {
+                rememberTalkHold(enabled = globalVoice.allowed) { heard ->
+                    if (heard.isNotBlank() && !libraryPaused) router.openGlobalVoiceSearch(heard)
+                }
+            }
+        } else null
+        DisposableEffect(shellActivity) {
+            val dismiss: () -> Unit = { router.dismissOverlays() }
+            shellActivity?.onGlobalVoiceStart = dismiss
+            onDispose { if (shellActivity?.onGlobalVoiceStart === dismiss) shellActivity.onGlobalVoiceStart = null }
+        }
+        ThemeViewSurface(
+            theme, ScreenScope.MAIN, "library", stringResource(R.string.library),
+            Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)),
+            enabled = themeNavigation.recordsLibrary(themeContext), privacy = themeNavigation.libraryPrivacy,
+        ) { _ ->
+            val (updateForeground, updateResumed) = rememberUpdateNoticeForeground()
+            UpdateNoticeObserver(updateForeground)
+            val updateNotice by UpdateNotices.state.collectAsState()
+            if (!appearanceBackdrop(theme, ScreenScope.MAIN) && theme.image(ImageRole.BACKDROP) == "arcade") {
+                Image(
+                    painterResource(R.drawable.backdrop_arcade), contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+                theme.overlay().let { (shade, strength) ->
+                    Box(Modifier.fillMaxSize().background(Color(shade).copy(alpha = strength)))
+                }
+            }
+            ShellModalsHost(theme, router, appContext)
+            val pageInset = if (page == Page.BBS) padding / 3 else padding
+            ShellViewports(
+                Modifier.fillMaxSize()
+                    .onPreviewKeyEvent {
+                        val code = it.nativeKeyEvent.keyCode
+                        if (code == captureShortcut) {
+                            if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
+                                if (Capture.busy) Capture.stop(appContext)
+                                else router.openSettingsSection("recordings")
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (code != KeyEvent.KEYCODE_BUTTON_START && code != KeyEvent.KEYCODE_MENU) {
+                            return@onPreviewKeyEvent false
+                        }
+                        if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP && !router.quickOpen && !router.randomOpen) {
+                            router.quickOpen = true
+                        }
+                        true
+                    }
+                    .globalVoiceKeys(globalHold)
+                    .onFocusChanged {
+                        if (it.hasFocus && !steered && input.inputMode == InputMode.Keyboard) {
+                            steered = true
+                            steer.launch {
+                                repeat(10) {
+                                    withFrameNanos { }
+                                    if (runCatching { primary.requestFocus() }.getOrDefault(false)) return@launch
+                                }
+                            }
+                        }
+                    }
+                    .focusGroup()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(
+                        start = pageInset, end = pageInset,
+                        bottom = if (page == Page.MANUAL) 0.dp else pageInset,
+                        top = if (page == Page.MANUAL) 0.dp else padding / 2,
+                    ),
+                gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
+                least = theme.metric(MetricRole.ACTION).dp,
+                key = page,
+                wholePageWhenTight = mainWholePageWhenTight(page, router.section),
+                topPadding = if (page == Page.MANUAL) padding / 2 else 0.dp,
+                bottomPadding = if (page == Page.MANUAL) padding else 0.dp,
+                header = {
+                    val keyboardOpen = rememberKeyboardShown()
+                    if (headerKept(page == Page.BBS, keyboardOpen)) {
+                        ShellHeaderBar(
+                            theme, page, router, gap, padding - pageInset,
+                            updateForeground, updateResumed, updateNotice, appContext,
+                        )
+                    }
+                    GlobalVoiceFeedback(theme, globalHold, globalVoice.message)
+                },
+                page = {
+                    Box(Modifier.fillMaxSize()) {
+                        when (page) {
+                            Page.BBS -> OpenPrivateBoard(theme)
+                            Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
+                                librarySession.SaveableStateProvider(Page.LIBRARY.name) {
+                                    LibraryBrowser(
+                                        theme,
+                                        onRandomGame = { router.randomOpen = true },
+                                        onAndroidGames = { router.androidOpen = true },
+                                        onCollections = { router.collectionsOpen = true },
+                                        onDiscover = { router.discoverOpen = true },
+                                        onShortcuts = { router.shortcutsOpen = true },
+                                        restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
+                                        landing = router.platformRequest,
+                                        onLandingTaken = router::consumePlatformRequest,
+                                        talkHooks = voiceHooks?.talk,
+                                        onRestoreTaken = router::consumeHandedBack,
+                                        onOpenEmulators = { router.openSettingsSection("emulators") },
+                                        onOpenSettings = { router.openSettingsSection("") },
+                                    ) { router.openSettingsSection("folders") }
+                                }
+                            }
+                            Page.APPS -> AppsPage(theme)
+                            Page.SETTINGS -> ShellSettingsHost(theme, router, settingsDeps, voiceReturn, voiceHooks)
+                            Page.MANUAL -> {
+                                val reading = rememberManualReading()
+                                ManualWorkspace(
+                                    theme, openHomeSettings, reading, router.manualRequest,
+                                    onRequestTaken = router::consumeManualRequest,
+                                    resources = router.manualResources,
+                                    onResources = { router.manualResources = it },
+                                    onClose = { router.pageName = Page.LIBRARY.name },
+                                ) { router.openSettingsSection(it) }
+                            }
+                        }
+                        ShowIncomingBoard(theme)
+                    }
+                },
+            )
+            Scanlines(theme)
+            BackHandler(enabled = thorDeckBus.cinemaMedia != null) { thorDeckBus.cinemaMedia?.onClose() }
+            ThorUpperCinemaOverlay(theme, thorDeckBus)
+        }
+    }
+}
+
+@Composable
+private fun ShellModalsHost(
+    theme: Theme,
+    router: ShellRouterState,
+    appContext: android.content.Context,
+) {
+    if (router.quickOpen) QuickActionsPanel(theme, onAction = { action ->
+        router.quickOpen = false
+        when (action) {
+            QuickAction.RandomGame -> router.randomOpen = true
+            QuickAction.Library -> router.openLibraryRoot()
+            QuickAction.VoiceSearch -> router.openSettingsSection("voice")
+            QuickAction.Apps -> router.pageName = Page.APPS.name
+            QuickAction.Manual -> router.pageName = Page.MANUAL.name
+            QuickAction.Settings -> router.openSettingsSection("")
+            QuickAction.Recording -> if (Capture.busy) {
+                Capture.stop(appContext)
+            } else {
+                router.openSettingsSection("recordings")
+            }
+        }
+    }, onClose = { router.quickOpen = false })
+    if (router.randomOpen) RandomGamePanel(theme, onHelp = router::openManualTopic) { router.randomOpen = false }
+    if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
+    if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
+    if (router.discoverOpen) DiscoverPanel(theme) { router.discoverOpen = false }
+    if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShellHeaderBar(
+    theme: Theme,
+    page: Page,
+    router: ShellRouterState,
+    gap: androidx.compose.ui.unit.Dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    updateForeground: Boolean,
+    updateResumed: Boolean,
+    updateNotice: UpdateNoticeState,
+    appContext: android.content.Context,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
+        val narrow = maxWidth < NARROW
+        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        val short = !narrow && windowHeight < SHORT_WINDOW
+        val brandUnit = rememberHeaderUnit(BRAND_UNIT)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+            verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+        ) {
+            Box(Modifier.align(Alignment.CenterVertically).onSizeChanged { brandUnit(it.height) }) {
+                BrandTitle(
+                    stringResource(R.string.brand_wordmark), theme,
+                    scale = if (narrow) NARROW_BRAND else if (short) SHORT_BRAND else 1f,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                itemVerticalAlignment = Alignment.Top,
+            ) {
+                // The record dot, left of the BBS (INV-559): recording is one press away.
+                RecordDot(theme) { router.openSettingsSection("recordings") }
+                HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, ThemeLabel.TAB_BBS) {
+                    router.openBbsTab()
+                }
+                HeaderTab(stringResource(R.string.library), theme, Page.LIBRARY, page, narrow, ThemeLabel.TAB_LIBRARY) {
+                    router.selectTab(Page.LIBRARY)
+                }
+                HeaderTab(stringResource(R.string.apps), theme, Page.APPS, page, narrow, ThemeLabel.TAB_APPS) {
+                    router.selectTab(Page.APPS)
+                }
+                HeaderTab(stringResource(R.string.manual), theme, Page.MANUAL, page, narrow, ThemeLabel.TAB_MANUAL) {
+                    router.selectTab(Page.MANUAL)
+                }
+                UpdateNoticeHeader(
+                    theme, updateForeground, updateResumed, updateNotice,
+                    onUpdate = { release ->
+                        router.selectTab(Page.SETTINGS, "updates")
+                        UpdateController.fromNotice(appContext, release)
+                    },
+                    onDismiss = { release, never ->
+                        UpdateNotices.dismiss(appContext, release.version.code, never)
+                    },
+                ) {
+                    HeaderTab(
+                        stringResource(R.string.settings), theme, Page.SETTINGS, page, narrow, ThemeLabel.TAB_SETTINGS,
+                    ) { router.selectTab(Page.SETTINGS) }
+                }
+            }
+        }
+    }
+}
+
+private const val BRAND_UNIT = "brand"
+private const val NARROW_BRAND = 0.4f
+internal const val NARROW_TAB = 13f / 18f
+private const val SHORT_BRAND = 0.55f
+private val SHORT_WINDOW = 420.dp

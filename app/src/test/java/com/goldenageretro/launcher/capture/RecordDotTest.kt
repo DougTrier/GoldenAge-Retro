@@ -32,23 +32,23 @@ class RecordDotTest {
     }
 
     @Test fun theDotSitsLeftOfTheBbsTabAndOnlyOpensAndroidsConsent() {
-        val main = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+        val shell = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/FoundationShell.kt",
             until = "phase 4: MainActivity's state holder (Q09)")
-        val dot = main.indexOf("RecordDot(theme)")
-        val bbs = main.indexOf("HeaderTab(stringResource(R.string.bbs_tab)")
+        val dot = shell.indexOf("RecordDot(theme)")
+        val bbs = shell.indexOf("HeaderTab(stringResource(R.string.bbs_tab)")
         assertTrue("the dot is in the header", dot > 0)
         assertTrue("left of the BBS tab", dot < bbs)
-        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("private fun ManualWorkspace("))
+        val body = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/ShellRecordDot.kt",
+            until = "phase 4: MainActivity's state holder (Q09)")
         assertTrue("it opens Android's consent", body.contains("CaptureConsentActivity"))
         assertTrue("it never starts capture itself", !body.contains("Capture.start("))
     }
 
     /** Baseline 658: the menu, as a row item, wrapped the header's tabs onto a second line on the Odin. */
     @Test fun theMenuOpensInsideTheDotNeverAsAHeaderItem() {
-        val main = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/MainActivity.kt",
+        val body = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/ShellRecordDot.kt",
             until = "phase 4: MainActivity's state holder (Q09)")
-        val body = main.substring(main.indexOf("private fun RecordDot("), main.indexOf("private fun ManualWorkspace("))
-        val dot = body.indexOf("Box(Modifier.onFocusChanged")
+        val dot = body.indexOf("Modifier.onFocusChanged")
         val menu = body.indexOf("Popup(")
         assertTrue("the dot is drawn", dot > 0)
         assertTrue("the menu is attached inside the dot", menu > dot)

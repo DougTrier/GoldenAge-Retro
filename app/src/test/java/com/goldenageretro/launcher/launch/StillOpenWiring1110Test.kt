@@ -25,7 +25,7 @@ class StillOpenWiring1110Test {
 
     @Test fun theNoticeUsesTheOneReturnClaim() {
         org.junit.Assume.assumeTrue("no source tree on this machine", root != null)
-        val main = source("MainActivity.kt")
+        val main = source("FoundationShell.kt")
         assertTrue("the claim is read once", "val returned = returnedOnce()" in main)
         assertTrue("the notice reads that claim", "StillOpenNotice.forReturn(context, back.launchId, back.emulatorPackage)" in main)
         assertTrue("voice uses the same claim", "returned?.takeIf { it.returnSurface == RETURN_VOICE }" in main)

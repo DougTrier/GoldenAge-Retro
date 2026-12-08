@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Verified core-inventory summary for an installed RetroArch build. */
@@ -102,6 +104,9 @@ internal class EmulatorsHubViewModel(
     val state: StateFlow<EmulatorsHubUiState> = _state.asStateFlow()
     private var loaded = false
     private var refreshJob: Job? = null
+    private val opMutex = Mutex()
+    private var mutationSeq = 0L
+    private var pendingSaves = 0
 
     private val workScope: CoroutineScope get() = testScope ?: viewModelScope
 
@@ -128,9 +133,14 @@ internal class EmulatorsHubViewModel(
 
     fun refresh() {
         refreshJob?.cancel()
+        val seq = ++mutationSeq
         _state.value = _state.value.copy(loading = true)
         refreshJob = workScope.launch {
-            val snap = withContext(ioDispatcher) { repository.scan() }
+            val snap = opMutex.withLock {
+                if (mutationSeq != seq) return@launch
+                withContext(ioDispatcher) { repository.scan() }
+            }
+            if (mutationSeq != seq) return@launch
             _state.value = _state.value.copy(
                 loading = false,
                 installed = snap.installed,
@@ -144,11 +154,19 @@ internal class EmulatorsHubViewModel(
         routeId: String?,
         onDone: (Boolean) -> Unit = {},
     ) {
-        // Cancel any in-flight scan so stale results cannot overwrite this user-confirmed write.
+        // Cancel any in-flight scan and serialize writes via opMutex so overlapping saves never race.
         refreshJob?.cancel()
+        mutationSeq++
+        pendingSaves++
         _state.value = _state.value.copy(loading = false, savingPlatformId = platformId)
         workScope.launch {
-            val ok = withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
+            val ok = try {
+                opMutex.withLock {
+                    withContext(ioDispatcher) { repository.setSystemDefault(platformId, routeId) }
+                }
+            } finally {
+                pendingSaves = (pendingSaves - 1).coerceAtLeast(0)
+            }
             val updated = if (ok) {
                 _state.value.systems.map { row ->
                     if (row.platformId == platformId) row.copy(activeRouteId = routeId) else row
@@ -156,7 +174,10 @@ internal class EmulatorsHubViewModel(
             } else {
                 _state.value.systems
             }
-            _state.value = _state.value.copy(systems = updated, savingPlatformId = null)
+            _state.value = _state.value.copy(
+                systems = updated,
+                savingPlatformId = if (pendingSaves == 0) null else _state.value.savingPlatformId,
+            )
             onDone(ok)
         }
     }
@@ -194,19 +215,39 @@ internal fun disambiguateEmulatorLabels(raw: Map<String, String>): Map<String, S
                     ?: otherPkg
                 otherLast.equals(lastSeg, ignoreCase = true)
             }
-            val suffix = if (sameLast > 1 && segs.size >= 2) segs.takeLast(2).joinToString(".") else lastSeg
+            val twoSeg = if (segs.size >= 2) segs.takeLast(2).joinToString(".") else lastSeg
+            val sameTwo = siblings.count { (otherPkg, _) ->
+                val otherSegs = otherPkg.split('.').filter { it.isNotBlank() && it.lowercase() !in generic }
+                val otherTwo = if (otherSegs.size >= 2) otherSegs.takeLast(2).joinToString(".")
+                else otherSegs.lastOrNull() ?: otherPkg
+                otherTwo.equals(twoSeg, ignoreCase = true)
+            }
+            val suffix = when {
+                sameLast <= 1 -> lastSeg
+                sameTwo <= 1 -> twoSeg
+                else -> pkg
+            }
             out[pkg] = "$label ($suffix)"
         }
     }
     return out
 }
 
-/** Fast, read-only count of installed emulator packages for onboarding checklists. */
+/** Fast, read-only count of installed emulator packages (including CustomRoutes) for onboarding checklists. */
 internal fun countInstalledEmulators(context: Context): Int {
     val routes = EmulatorRoutes.offered()
     val packages = LinkedHashSet<String>()
+    val systems = LinkedHashSet<String>()
     for (route in routes) {
-        if (BorrowedEmulatorPackages.allows(context, route)) packages += route.packageName
+        if (BorrowedEmulatorPackages.allows(context, route)) {
+            packages += route.packageName
+            systems += route.systems
+        }
+    }
+    for (sys in systems) {
+        for (custom in CustomRoutes.forSystem(context, sys)) {
+            packages += custom.packageName
+        }
     }
     val pm = context.packageManager
     var count = 0

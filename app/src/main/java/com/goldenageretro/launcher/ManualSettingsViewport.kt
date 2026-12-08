@@ -30,7 +30,7 @@ internal fun ManualSettingsViewport(theme: Theme, section: String, onBack: () ->
     val inner: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize()) {
             if (section.isNotEmpty()) {
-                val pad = if (glassFrame) Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp) else Modifier
+                val pad = if (glassFrame) Modifier.padding(start = 10.dp, top = 6.dp, end = 10.dp) else Modifier
                 Box(pad) {
                     Action(stringResource(R.string.workspace_settings_back), theme, compact = true, action = onBack)
                 }

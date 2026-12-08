@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,6 +65,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.GamepadHintBar
+import com.goldenageretro.launcher.LocalPrimary
+import com.goldenageretro.launcher.MainActivity
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.Panel
 import com.goldenageretro.launcher.R
@@ -74,6 +77,7 @@ import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.launcher.apps.sendToObtainium
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.primaryFocus
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -148,6 +152,21 @@ internal fun EmulatorsHubPage(
 
     LaunchedEffect(vm) { vm.ensureLoaded() }
     LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
+    val hostActivity = LocalActivity.current as? MainActivity
+    DisposableEffect(hostActivity, vm) {
+        val handler: (Int) -> Boolean = { keyCode ->
+            if (sourcesModal == null && pickingSystem == null &&
+                (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1)
+            ) {
+                vm.toggleTab()
+                true
+            } else false
+        }
+        hostActivity?.unhandledBumper = handler
+        onDispose {
+            if (hostActivity?.unhandledBumper === handler) hostActivity.unhandledBumper = null
+        }
+    }
 
     val activeModal = sourcesModal
     if (activeModal != null) {
@@ -234,7 +253,7 @@ internal fun EmulatorsHubPage(
             Action(
                 stringResource(R.string.emulators_hub_tab_installed),
                 theme,
-                Modifier.focusRequester(entryFocus),
+                Modifier.primaryFocus(LocalPrimary.current).focusRequester(entryFocus),
                 primary = uiState.tab == EmulatorsHubTab.INSTALLED,
                 compact = true,
             ) { vm.selectTab(EmulatorsHubTab.INSTALLED) }
@@ -303,16 +322,20 @@ internal fun EmulatorsHubPage(
                             Modifier.fillMaxWidth()
                                 .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
                                 .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f), cardShape)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Copy(stringResource(R.string.emulators_hub_unverified_banner), theme,
-                                MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f)
+                            Copy(
+                                stringResource(R.string.emulators_hub_unverified_banner), theme,
+                                MetricRole.CAPTION, ColorRole.TEXT, scale = 0.80f,
+                            )
                             unverified.forEach { ra ->
-                                Action("${stringResource(R.string.emulators_hub_grant_cores)}: ${ra.label}",
-                                    theme, compact = true) {
+                                Action(
+                                    "${stringResource(R.string.emulators_hub_grant_cores)}: ${ra.label}",
+                                    theme, compact = true,
+                                ) {
                                     requestRetroArchCoreAccess(ra.packageName)
                                 }
                             }
