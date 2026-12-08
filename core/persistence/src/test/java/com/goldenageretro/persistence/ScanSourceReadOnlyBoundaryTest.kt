@@ -80,8 +80,8 @@ class ScanSourceReadOnlyBoundaryTest {
             // Download/Goldenage, never a game source or any existing file (INV-158; baselines 591, 596, 597).
             "app/src/main/java/com/goldenageretro/launcher/controls/ControlsGuidance.kt" to
                 "resolver.openOutputStream(uri, \"w\")?.use { it.write(bytes) }",
-            "app/src/main/java/com/goldenageretro/launcher/appearance/Appearance.kt" to
-                "resolver.openOutputStream(uri, \"w\")?.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }",
+            "app/src/main/java/com/goldenageretro/launcher/appearance/AppearancePicturesAndPackages.kt" to
+                "resolver.openOutputStream(uri, \"w\")?.use {",
             // A platform's own apps and cores shared as a file (baseline 1090): its own new Download/Goldenage/Platforms row.
             "app/src/main/java/com/goldenageretro/launcher/launch/CustomRoutes1090.kt" to
                 "resolver.openOutputStream(uri, \"w\")?.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }",
