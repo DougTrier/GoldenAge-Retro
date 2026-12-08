@@ -123,17 +123,21 @@ internal fun ManualGlassBadge(theme: Theme, label: String, accent: Boolean = fal
 internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = Modifier,
     selected: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val bg = when {
-        selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
-        accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.20f)
-        else -> theme.ink(ColorRole.INSET).copy(alpha = 0.80f)
-    }
-    val edge = when {
-        focused -> theme.ink(ColorRole.FOCUS)
-        selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.85f)
-        accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.75f)
-        else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.34f)
-    }
+    val bg by rememberAnimatedColor(
+        when {
+            selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
+            accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.20f)
+            else -> theme.ink(ColorRole.INSET).copy(alpha = 0.80f)
+        },
+    )
+    val edge by rememberAnimatedColor(
+        when {
+            focused -> theme.ink(ColorRole.FOCUS)
+            selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.85f)
+            accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.75f)
+            else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.34f)
+        },
+    )
     val ink = when {
         selected -> ColorRole.FOCUS
         accent -> ColorRole.ACCENT
@@ -162,9 +166,13 @@ internal fun ManualGlassSettingsTile(theme: Theme, icon: String, label: String,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    val bg = if (focused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.20f)
-        else theme.ink(ColorRole.INSET).copy(alpha = 0.82f)
-    val edge = if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED).copy(alpha = 0.30f)
+    val bg by rememberAnimatedColor(
+        if (focused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.20f)
+        else theme.ink(ColorRole.INSET).copy(alpha = 0.82f),
+    )
+    val edge by rememberAnimatedColor(
+        if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED).copy(alpha = 0.30f),
+    )
     Row(modifier.fillMaxWidth().defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
         .onFocusChanged { focused = it.isFocused }
         .clip(shape).background(bg, shape)

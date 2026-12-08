@@ -126,7 +126,7 @@ internal fun safeString(
     fallback: String,
     vararg formatArgs: Any,
 ): String {
-    if (resources == null) return fallback
+    if (resources == null) return formatFallback(fallback, formatArgs)
     return try {
         if (formatArgs.isEmpty()) {
             resources.getString(resId)
@@ -136,14 +136,17 @@ internal fun safeString(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        if (formatArgs.isEmpty()) {
-            fallback
-        } else {
-            try {
-                String.format(fallback, *formatArgs)
-            } catch (_: Exception) {
-                fallback
-            }
-        }
+        formatFallback(fallback, formatArgs)
     }
 }
+
+private fun formatFallback(fallback: String, formatArgs: Array<out Any>): String =
+    if (formatArgs.isEmpty()) {
+        fallback
+    } else {
+        try {
+            String.format(fallback, *formatArgs)
+        } catch (_: Exception) {
+            fallback
+        }
+    }

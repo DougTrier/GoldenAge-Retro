@@ -161,6 +161,7 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val launcher = remember { GameLauncher.open(context) }
+    DisposableEffect(launcher) { onDispose { launcher.close() } }
     var refresh by remember { mutableIntStateOf(0) }
     var collections by remember { mutableStateOf<List<LibraryCollectionView>?>(null) }
     var games by remember { mutableStateOf<Map<UUID, LibraryGamePreview>>(emptyMap()) }

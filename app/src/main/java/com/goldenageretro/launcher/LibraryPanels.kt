@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.LaunchedEffect
@@ -128,6 +129,7 @@ internal fun LibraryPanels(theme: Theme, row: @Composable (label: String, onClic
     }
     if (!loaded || on?.isEmpty() != false) return
     val launcher = remember { GameLauncher.open(context) }
+    DisposableEffect(launcher) { onDispose { launcher.close() } }
     fun play(game: PanelGame) {
         scope.launch {
             val outcome = launcher.launch(LaunchTarget(game.gameId, game.platformId), RETURN_LIBRARY, null)

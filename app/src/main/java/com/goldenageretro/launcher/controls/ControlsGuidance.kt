@@ -133,7 +133,8 @@ internal object ControlsGuidance {
 
     /** The emulator package of [gameId]'s current Play with route, or null when it has none yet. */
     suspend fun emulatorOf(context: Context, gameId: String, platformId: String): String? {
-        val routeId = controlsRouteOf(GameLauncher.open(context).options(LaunchTarget(gameId, platformId))) ?: return null
+        val options = GameLauncher.open(context).use { it.options(LaunchTarget(gameId, platformId)) }
+        val routeId = controlsRouteOf(options) ?: return null
         return EmulatorRoutes.offered().firstOrNull { it.id == routeId }?.packageName
     }
 }

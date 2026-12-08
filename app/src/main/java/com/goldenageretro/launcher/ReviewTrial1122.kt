@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +97,7 @@ internal fun ReviewFileRow1122(theme: Theme, review: NeedsReviewService, group: 
     val host = LocalView.current
     val scope = rememberCoroutineScope()
     val launcher = remember { if (send == null) GameLauncher.open(context.applicationContext) else null }
+    DisposableEffect(launcher) { onDispose { launcher?.close() } }
     var selected by remember(file.documentId) { mutableStateOf<NeedsReviewService.System?>(null) }
     var emulators by remember(file.documentId) { mutableStateOf<List<RouteOption>?>(null) }
     var message by remember(file.documentId) { mutableStateOf<String?>(null) }

@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -122,8 +123,9 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     val style = theme.element(element ?: if (primary) ThemeElement.PRIMARY_BUTTON else ThemeElement.BUTTON)
     val shape = elementShape(theme, style.round)
     val focus = theme.ink(ColorRole.FOCUS)
-    val edge = if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT))
-    val fill = style.fill?.let { if (focused) focus else Color(it) }
+    val edge by rememberAnimatedColor(if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT)))
+    val fill = style.fill?.let { rememberAnimatedColor(if (focused) focus else Color(it)).value }
+    val scale by rememberFocusScale(focused, MotionTokens.BUTTON_FOCUS_SCALE)
     val drawn = style.height?.dp
     val touch = maxOf(theme.metric(MetricRole.ACTION).dp, drawn ?: 0.dp)
     Box(
@@ -136,10 +138,11 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.defaultMinSize(
-                minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
-                minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
-            )
+            Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+                .defaultMinSize(
+                    minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
+                    minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
+                )
                 .then(if (fill != null) Modifier.background(fill, shape) else Modifier)
                 .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
                 .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),

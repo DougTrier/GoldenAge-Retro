@@ -80,6 +80,7 @@ internal fun HeaderTab(
     val style = theme.element(ThemeElement.TAB)
     val shown = theme.label(themeLabel) ?: label
     val ink = if (current || focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT)
+    val barWidth by rememberAnimatedDp(MotionTokens.tabUnderlineTarget(current || focused))
     val unit = rememberHeaderUnit(role)
     Column(
         Modifier.onSizeChanged { unit(it.height) }.onFocusChanged { focused = it.isFocused }
@@ -94,8 +95,7 @@ internal fun HeaderTab(
     ) {
         Copy(shown, theme, ink = ink, weight = if (current) 600 else null, maxLines = 1,
             scale = if (narrow) NARROW_TAB else 1f)
-        Box(Modifier.padding(top = 2.dp).height(3.dp).width(if (current ||
-            focused) 32.dp else 0.dp).background(theme.ink(ColorRole.FOCUS)))
+        Box(Modifier.padding(top = 2.dp).height(3.dp).width(barWidth).background(theme.ink(ColorRole.FOCUS)))
     }
 }
 

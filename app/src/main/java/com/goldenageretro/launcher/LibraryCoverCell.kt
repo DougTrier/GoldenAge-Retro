@@ -93,9 +93,24 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         else RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
     val restEdge = theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
     val context = LocalContext.current
-    val still = remember(context) { reduceMotion(context) }
-    val scale by animateFloatAsState(if (view == LibraryView.CAROUSEL && !focused) CAROUSEL_REST else 1f,
-        if (still) snap() else tween(CAROUSEL_MS), label = "cover-cell-scale")
+    val still = LocalReducedMotion.current || remember(context) { reduceMotion(context) }
+    val targetScale = when {
+        view == LibraryView.CAROUSEL && !focused -> CAROUSEL_REST
+        view != LibraryView.CAROUSEL && focused && !still -> MotionTokens.COVER_GRID_FOCUS_SCALE
+        else -> 1f
+    }
+    val scale by animateFloatAsState(
+        targetScale,
+        if (still) snap() else tween(if (view == LibraryView.CAROUSEL) CAROUSEL_MS else MotionTokens.FOCUS_MS),
+        label = "cover-cell-scale",
+    )
+    val edge by rememberAnimatedColor(
+        when {
+            focused || active -> theme.ink(ColorRole.FOCUS)
+            ticked == true -> theme.ink(ColorRole.ACCENT)
+            else -> restEdge
+        },
+    )
     val sways = focused && com.goldenageretro.launcher.appearance.MotionSound.moving(
         com.goldenageretro.launcher.appearance.MotionSound.rememberOn(
             com.goldenageretro.launcher.appearance.MotionSound.Choice.COVER_SPIN), still)
@@ -109,11 +124,7 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     } else theme.metric(MetricRole.OUTLINE).dp
     Column(modifier.graphicsLayer { scaleX = scale; scaleY = scale; rotationY = sway; cameraDistance = 12f * density }
         .background(theme.glass(), shape)
-        .border(borderWidth, when {
-            focused || active -> theme.ink(ColorRole.FOCUS)
-            ticked == true -> theme.ink(ColorRole.ACCENT)
-            else -> restEdge
-        }, shape)
+        .border(borderWidth, edge, shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .then(if (selectionOccurrence != null) Modifier.ownedPress(selectionPress, Role.Button)

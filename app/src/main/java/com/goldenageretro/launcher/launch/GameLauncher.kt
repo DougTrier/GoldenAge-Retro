@@ -31,6 +31,7 @@ import com.goldenageretro.persistence.SearchLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import java.io.Closeable
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -118,7 +119,7 @@ internal class GameLauncher(
         ConvertedJavaGames.resolve(context, pkg, identity, uri) },
     private val convertedJavaCurrent: suspend (ConvertedJavaGames.Target) -> Boolean = {
         ConvertedJavaGames.matches(context, it) },
-) {
+) : Closeable {
     private val preferences = launches.preferences()
     private suspend fun resolve(command: LaunchChoiceCommand): LaunchChoiceResult =
         resolveChoice?.invoke(command) ?: preferences.resolve(command)
@@ -128,7 +129,7 @@ internal class GameLauncher(
     private val reads: CoroutineScope get() = readsDelegate.value
 
     /** Cancels any lazily-created pre-dispatch IO read scope when the owning screen disposes. */
-    fun close() {
+    override fun close() {
         if (readsDelegate.isInitialized()) readsDelegate.value.cancel()
     }
 

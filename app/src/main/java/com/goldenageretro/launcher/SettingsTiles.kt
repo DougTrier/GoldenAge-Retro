@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -406,13 +407,17 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
     val shape = elementShape(theme, panelStyle.round)
     val iconShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     // The tile local navigation found keeps the theme's accent outline until focus takes its place (baseline 248).
-    val edge = when {
-        focused -> theme.ink(ColorRole.FOCUS)
-        highlighted -> theme.ink(ColorRole.ACCENT)
-        else -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
-    }
+    val edge by rememberAnimatedColor(
+        when {
+            focused -> theme.ink(ColorRole.FOCUS)
+            highlighted -> theme.ink(ColorRole.ACCENT)
+            else -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
+        },
+    )
+    val scale by rememberFocusScale(focused, MotionTokens.CARD_FOCUS_SCALE)
     Column(
-        modifier.background(theme.glass(), shape)
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(theme.glass(), shape)
             .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
             // The first tile is the Settings page's starting point for a controller (concept R001).
             .then(if (first) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
@@ -425,7 +430,9 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
         // Concept R001's tile type: title 20, line 15, state 16 at the default theme, scaled from theme roles.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val iconEdge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f)
+            val iconEdge by rememberAnimatedColor(
+                theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f),
+            )
             Box(
                 Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
                     .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)

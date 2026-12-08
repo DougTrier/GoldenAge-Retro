@@ -273,7 +273,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             val made = withContext(NonCancellable + Dispatchers.IO) { runCatching { SlotSounds(app) }.getOrNull() }
             if (isActive) sounds = made else made?.close()
         }
-        onDispose { making.cancel(); sounds?.close(); sounds = null }
+        onDispose { making.cancel(); sounds?.close(); sounds = null; launcher.close() }
     }
     val handle = remember { Animatable(0f) }
     val spinFocus = remember { FocusRequester() }

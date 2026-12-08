@@ -158,7 +158,7 @@ private fun rememberVoiceReturn(
             }
         }
         lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); scope.cancel() }
+        onDispose { lifecycle?.removeObserver(observer); scope.cancel(); journal.close() }
     }
     val shown = showingVoice()
     LaunchedEffect(shown) { if (!showing()) voiceReturn = null }
@@ -300,6 +300,7 @@ internal fun FoundationShell(
     val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
         router.selectTab(target.page, target.section)
     }
+    val reducedMotion = remember(appContext) { reduceMotion(appContext) }
     CompositionLocalProvider(
         LocalPrimary provides primary,
         LocalShellNavigation provides navigation,
@@ -307,6 +308,7 @@ internal fun FoundationShell(
         LocalGlobalVoiceCommand provides globalVoice.command,
         LocalThemeContextHost provides themeNavigation,
         LocalThorDeckBus provides thorDeckBus,
+        LocalReducedMotion provides reducedMotion,
     ) {
         val pageOwnsCapture = when (page) {
             Page.LIBRARY, Page.APPS -> true

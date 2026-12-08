@@ -139,7 +139,7 @@ internal fun VoicePlayWithOverlays(
 internal fun VoiceAdaptivePanes(
     theme: Theme,
     context: Context,
-    keys: Modifier,
+    modifier: Modifier,
     talk: TalkState,
     open: Boolean,
     onDevice: Boolean,
@@ -272,7 +272,7 @@ internal fun VoiceAdaptivePanes(
         }
         val talkLimit = maxHeight * TALK_SHARE
         if (maxWidth < NARROW && maxHeight < SHORT_VOICE) {
-            Column(keys.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap)) {
                 VoicePanes(
                     Modifier.fillMaxWidth().heightIn(max = resultsFloor),
                     Modifier.fillMaxWidth().height(resultsFloor),
@@ -282,7 +282,7 @@ internal fun VoiceAdaptivePanes(
                 )
             }
         } else if (maxWidth < NARROW) {
-            Column(keys, verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) {
                 VoicePanes(
                     Modifier.fillMaxWidth().heightIn(max = talkLimit),
                     Modifier.fillMaxWidth().weight(1f),
@@ -291,7 +291,7 @@ internal fun VoiceAdaptivePanes(
                 )
             }
         } else {
-            Row(keys, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
                 val half = Modifier.weight(1f).fillMaxSize()
                 VoicePanes(half, half, half, stacked = false)
             }

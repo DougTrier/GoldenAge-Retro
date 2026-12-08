@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.sp
@@ -519,12 +520,16 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     val borderWidth = if (focused || active) {
         (theme.metric(MetricRole.OUTLINE) + 1).dp
     } else theme.metric(MetricRole.OUTLINE).dp
-    Column(modifier.fillMaxWidth().background(cardFill, shape)
-        .border(borderWidth, when {
+    val edge by rememberAnimatedColor(
+        when {
             focused || active -> theme.ink(ColorRole.FOCUS)
             ticked == true -> theme.ink(ColorRole.ACCENT)
             else -> restEdge
-        }, shape)
+        },
+    )
+    val scale by rememberFocusScale(focused, 1.015f)
+    Column(modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }.background(cardFill, shape)
+        .border(borderWidth, edge, shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         // Long press, or Select on a controller, opens the game's options (Doug, 2026-09-27: Hide).

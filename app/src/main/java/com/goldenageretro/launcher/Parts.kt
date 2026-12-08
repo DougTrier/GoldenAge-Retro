@@ -211,12 +211,15 @@ internal fun InsetRow(theme: Theme, onClick: (() -> Unit)? = null, onMore: (() -
     primary: Boolean = false, selected: Boolean = false, content: @Composable RowScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(theme.tight())
+    val edge by rememberAnimatedColor(
+        theme.ink(if (focused) ColorRole.FOCUS else if (selected) ColorRole.ACCENT else ColorRole.INSET),
+    )
     Row(
         Modifier.fillMaxWidth().defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
             .background(theme.ink(ColorRole.INSET), shape)
             .then(if (onClick == null) Modifier else Modifier
                 // Focus shows the focus ring; a touch-selected row (its card on the left) shows the accent edge.
-                .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(if (focused) ColorRole.FOCUS else if (selected) ColorRole.ACCENT else ColorRole.INSET), shape)
+                .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
                 .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused?.invoke() }
                 .onKeyEvent { event ->

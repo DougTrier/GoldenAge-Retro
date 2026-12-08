@@ -43,6 +43,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import com.goldenageretro.launcher.rememberAnimatedColor
+import com.goldenageretro.launcher.rememberFocusScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -388,11 +391,14 @@ private fun EmulatorCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val isRetroArch = item.coreStatus !is RetroArchCoreStatus.NotRetroArch
-    val borderColor = when {
-        focused -> theme.ink(ColorRole.FOCUS)
-        isRetroArch -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.50f)
-        else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
-    }
+    val borderColor by rememberAnimatedColor(
+        when {
+            focused -> theme.ink(ColorRole.FOCUS)
+            isRetroArch -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.50f)
+            else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
+        },
+    )
+    val scale by rememberFocusScale(focused, 1.015f)
     val systemsPreview = remember(item.systems) { item.systems.take(4).joinToString(", ") }
     val moreCount = (item.systems.size - 4).coerceAtLeast(0)
     val systemsLine = if (moreCount > 0) {
@@ -401,6 +407,7 @@ private fun EmulatorCard(
 
     Column(
         modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .onPreviewKeyEvent { event ->
@@ -483,12 +490,15 @@ private fun SystemDefaultCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val ready = system.availablePlayers.isNotEmpty()
-    val borderColor = when {
-        focused -> theme.ink(ColorRole.FOCUS)
-        system.activePlayerLabel != null -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
-        ready -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.35f)
-        else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
-    }
+    val borderColor by rememberAnimatedColor(
+        when {
+            focused -> theme.ink(ColorRole.FOCUS)
+            system.activePlayerLabel != null -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
+            ready -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.35f)
+            else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
+        },
+    )
+    val scale by rememberFocusScale(focused, 1.015f)
     val defaultText = when {
         saving -> stringResource(R.string.tile_counting)
         !ready -> stringResource(R.string.emulators_hub_default_none)
@@ -503,6 +513,7 @@ private fun SystemDefaultCard(
     }
     Column(
         modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onPick)
