@@ -243,9 +243,13 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     val category = rememberSaveable(highlight, artworkFirst, returnTile) {
         mutableStateOf(if (highlight == null && !artworkFirst && returned == null && group != null) group else start.key.category882().name)
     }
+    var appliedGroup by remember(highlight, artworkFirst, returnTile) { mutableStateOf(group) }
     LaunchedEffect(group) {
-        if (group != null && category.value != group && categories.any { it.name == group }) {
-            category.value = group
+        if (group != appliedGroup) {
+            appliedGroup = group
+            if (group != null && category.value != group && categories.any { it.name == group }) {
+                category.value = group
+            }
         }
     }
     val selected = categories.firstOrNull { it.name == category.value } ?: start.key.category882()
@@ -303,15 +307,13 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         val selector = with(LocalDensity.current) { selectorHeight.toDp() }
         // One indivisible card or category control needs the viewport; the other content can scroll away.
         SideEffect { report(maxOf(ordinaryFloor, measured, selector)) }
-        val showHint = boxMaxHeight >= 320.dp
+        val showHint = boxMaxHeight >= 250.dp && maxWidth >= NARROW && LocalDensity.current.fontScale <= 1.25f
         val hintReserve = if (showHint) 36.dp else 0.dp
         val rows = (visible.size + columns - 1) / columns
         val least = ((boxMaxHeight - selector - hintReserve - gap * rows) / rows).coerceAtLeast(0.dp)
-        // Pin GamepadHintBar cleanly at the bottom (matching Onboarding, Emulators Hub, Manual, and Apps)
-        // while keeping the single vertical page scroller for tiles and category controls.
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val tilesScroll: @Composable (Modifier) -> Unit = { scrollModifier ->
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                scrollModifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
                 // About, then Update, then the group list (baseline 1235); wraps rather than clipping (INV-44).
@@ -328,31 +330,33 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                             onOpened(SettingsTileKey.UPDATES.key); onSection("updates")
                         }
                     }
-                    Action(
-                        stringResource(R.string.emulators_tile), theme,
-                        Modifier.focusRequester(emulatorsFocus), compact = true,
-                    ) {
-                        onOpened("emulators"); onSection("emulators")
-                    }
                     // The list says what it is, not the group already chosen, and fits whole in two columns where it
                     // can (baseline 1137; Doug, 2026-11-04: no scrolling where there is room).
                     LookDropdown872(
                         theme, stringResource(selected.label), options, selected.name, category,
                         title = stringResource(R.string.settings), wide = true, onPick = choose,
                     )
+                    Action(
+                        stringResource(R.string.emulators_tile), theme,
+                        Modifier.focusRequester(emulatorsFocus), compact = true,
+                    ) {
+                        onOpened("emulators"); onSection("emulators")
+                    }
                 }
                 if (aboutOpen) AboutCard1235(theme, onClose = { aboutOpen = false })
                 visible.chunked(columns).forEach { row ->
-                    Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = least),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                    ) {
+                    val rowMod = Modifier.fillMaxWidth()
+                        .then(if (columns > 1) Modifier.height(IntrinsicSize.Min) else Modifier)
+                        .heightIn(min = least)
+                    Row(rowMod, horizontalArrangement = Arrangement.spacedBy(gap)) {
                         row.forEach {
-                            SettingsTile(
-                                theme, it,
-                                Modifier.weight(1f).fillMaxHeight().onSizeChanged { size ->
+                            val tileMod = Modifier.weight(1f)
+                                .then(if (columns > 1) Modifier.fillMaxHeight() else Modifier)
+                                .onSizeChanged { size ->
                                     if (heights[it.key] != size.height) heights[it.key] = size.height
-                                },
+                                }
+                            SettingsTile(
+                                theme, it, tileMod,
                                 first = it === first && returnTile != "emulators",
                                 highlighted = highlight != null && it.key.key == highlight,
                             )
@@ -361,9 +365,16 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
                     }
                 }
             }
-            if (showHint) {
+        }
+        // Pin GamepadHintBar cleanly at the bottom on landscape handheld screens while preserving
+        // the unboxed single-page scroller on compact or large-text viewports (INV-44).
+        if (showHint) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tilesScroll(Modifier.weight(1f))
                 GamepadHintBar(theme, stringResource(R.string.hint_settings_bar))
             }
+        } else {
+            tilesScroll(Modifier)
         }
     }
 }
@@ -414,39 +425,49 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
             else -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
         },
     )
-    val scale by rememberFocusScale(focused, MotionTokens.CARD_FOCUS_SCALE)
+    val surface by rememberAnimatedColor(
+        if (focused) theme.glass().copy(alpha = (theme.glass().alpha + 0.08f).coerceAtMost(1f)) else theme.glass(),
+    )
+    val iconScale by rememberFocusScale(focused, MotionTokens.COVER_GRID_FOCUS_SCALE)
+    val largeText = LocalDensity.current.fontScale >= 1.5f
+    val tilePadding = if (largeText) theme.tight() else theme.metric(MetricRole.GAP).dp
     Column(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(theme.glass(), shape)
+        modifier
+            .background(surface, shape)
             .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
             // The first tile is the Settings page's starting point for a controller (concept R001).
             .then(if (first) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = tile.open)
-            .padding(theme.metric(MetricRole.GAP).dp),
+            .padding(tilePadding),
         // The state sits at the tile's foot, level across the row; a tile without one simply flows from the top.
         verticalArrangement = if (tile.state != null) LastAtBottom(theme.tight()) else Arrangement.spacedBy(theme.tight()),
     ) {
         // Concept R001's tile type: title 20, line 15, state 16 at the default theme, scaled from theme roles.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val iconEdge by rememberAnimatedColor(
-                theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f),
-            )
-            Box(
-                Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
-                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
-                    .border(1.dp, iconEdge, iconShape)
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Copy(settingsTileIcon(tile.key), theme, MetricRole.CAPTION,
-                    if (focused) ColorRole.FOCUS else ColorRole.ACCENT, weight = 700, maxLines = 1)
+        val titleScale = if (tile.title.length >= 16 && !tile.title.contains(' ')) 1f else TILE_TITLE
+        if (!largeText) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val iconEdge by rememberAnimatedColor(
+                    theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f),
+                )
+                Box(
+                    Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                        .defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
+                        .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
+                        .border(1.dp, iconEdge, iconShape)
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Copy(settingsTileIcon(tile.key), theme, MetricRole.CAPTION,
+                        if (focused) ColorRole.FOCUS else ColorRole.ACCENT, weight = 700, maxLines = 1)
+                }
+                Box(Modifier.weight(1f)) {
+                    Copy(tile.title, theme, weight = 700, scale = titleScale)
+                }
             }
-            val titleScale = if (tile.title.length >= 16 && !tile.title.contains(' ')) 1f else TILE_TITLE
-            Box(Modifier.weight(1f)) {
-                Copy(tile.title, theme, weight = 700, scale = titleScale)
-            }
+        } else {
+            Copy(tile.title, theme, weight = 700, scale = titleScale)
         }
         Copy(tile.line, theme, MetricRole.CAPTION, ColorRole.MUTED)
         tile.state?.let { stateText ->

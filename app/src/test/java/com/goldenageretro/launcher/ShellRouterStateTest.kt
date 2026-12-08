@@ -127,4 +127,15 @@ class ShellRouterStateTest {
         router.dismissOverlays()
         assertTrue(router.overlayFlags().none { it })
     }
+
+    @Test fun lookUpDetailsClearsStaleSettingsGroupAndReturnsToSettingsRoot() {
+        val router = ShellRouterState(initialPageName = Page.SETTINGS.name)
+        router.settingsGroup = SettingsCategory882.DEVICE.name
+        router.section = "voice"
+
+        router.lookUpDetails()
+        assertTrue(router.artFirst)
+        assertEquals("", router.section)
+        assertNull("stale settingsGroup must not override Artwork category", router.settingsGroup)
+    }
 }

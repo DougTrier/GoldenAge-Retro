@@ -153,6 +153,7 @@ internal class ShellRouterState(
     fun lookUpDetails() {
         artFirst = true
         section = ""
+        settingsGroup = null
     }
 
     fun openGlobalVoiceSearch(heard: String) {
