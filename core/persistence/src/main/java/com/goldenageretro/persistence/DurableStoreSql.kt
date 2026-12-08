@@ -14,6 +14,8 @@ import androidx.room.Transactor
 import androidx.room.execSQL
 import androidx.sqlite.SQLiteStatement
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Low-level SQLite writer qualification, metadata initialization, bulk scan pragma fencing, and undo-history
@@ -80,10 +82,12 @@ internal object DurableStoreSql {
             writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { it.step() }
             return result
         } catch (t: Throwable) {
-            try {
-                writer.execSQL("PRAGMA synchronous = FULL")
-            } catch (_: Throwable) {
-                // Best-effort pragma restore on transaction failure.
+            withContext(NonCancellable) {
+                try {
+                    writer.execSQL("PRAGMA synchronous = FULL")
+                } catch (_: Throwable) {
+                    // Best-effort pragma restore on transaction failure.
+                }
             }
             throw t
         }

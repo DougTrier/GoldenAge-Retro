@@ -183,13 +183,6 @@ internal class AndroidBbsRelayEdits(private val elapsed: () -> Long) {
         nameEdit.also { nameEdit = next }
     }
 
-    fun clearForTesting() = synchronized(relaySaves) {
-        pendingRelayEdit = null
-        submittedRelayEdit = null
-        nameEdit = null
-        uncertainNameOwner = null
-    }
-
     companion object {
         private const val RELAY_EDIT_PAUSE_MS = 600L
     }

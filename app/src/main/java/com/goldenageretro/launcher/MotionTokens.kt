@@ -90,7 +90,6 @@ internal object MotionTokens {
     const val TAB_MS = 140
     const val STATE_MS = 150
     const val CARD_FOCUS_SCALE = 1.018f
-    const val BUTTON_FOCUS_SCALE = 1.02f
     const val COVER_GRID_FOCUS_SCALE = 1.028f
 
     /** Returns an instant [snap] spec under reduced motion, or a crisp [tween] curve otherwise. */
