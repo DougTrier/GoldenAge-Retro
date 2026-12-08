@@ -310,7 +310,7 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
         val selector = with(LocalDensity.current) { selectorHeight.toDp() }
         // One indivisible card or category control needs the viewport; the other content can scroll away.
         SideEffect { report(maxOf(ordinaryFloor, measured, selector)) }
-        val showHint = boxMaxHeight >= 250.dp && maxWidth >= NARROW && LocalDensity.current.fontScale <= 1.25f
+        val showHint = boxMaxHeight >= 250.dp && !shortNarrow && LocalDensity.current.fontScale <= 1.25f
         val hintReserve = if (showHint) 36.dp else 0.dp
         val rows = (visible.size + columns - 1) / columns
         val least = ((boxMaxHeight - selector - hintReserve - gap * rows) / rows).coerceAtLeast(0.dp)
