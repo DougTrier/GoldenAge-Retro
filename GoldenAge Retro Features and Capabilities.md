@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.6.0 · build 35**. The [release notes](docs/releases/v1.33.6.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.7.0 · build 36**. The [release notes](docs/releases/v1.33.7.0.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.7.0 · build 36.** See the [build notes](docs/releases/build36.md) for the ViewModel state-holder architecture across major screens, repo-wide decomposition of all production functions below 200 lines, elimination of all production `!!` assertions and `UNCHECKED_CAST` suppressions, hardened CI production static-analysis and SBOM drift checks, and expanded JVM + real-hardware verification. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
