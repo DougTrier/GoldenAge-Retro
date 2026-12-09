@@ -419,7 +419,10 @@ class RelayPoolSelectedTest {
             assertTrue("single Stop observer budget", System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(2_800))
             assertNull(pool.selectedHandle()); assertEquals(0, streams.rawCalls.get())
             release.countDown()
-            waitFor("late socket reclaimed", 3_000) { pool.selectedStatus()?.lifetime == RelayPool.SelectedLifetime.RETIRED }
+            waitFor("late socket reclaimed", 3_000) {
+                pool.selectedStatus()?.lifetime == RelayPool.SelectedLifetime.RETIRED &&
+                    streams.owner.get()?.isAlive != true
+            }
             assertTrue(pool.selectedStatus()!!.quarantined)
             assertEquals(1, streams.rawCalls.get()); assertEquals(1, streams.wrapperCalls.get())
             assertTrue(streams.frames().isEmpty()); assertEquals(1, calls.get())
@@ -439,7 +442,10 @@ class RelayPoolSelectedTest {
             assertEquals(1, streams.rawCalls.get()); assertEquals(1, streams.wrapperCalls.get())
             assertTrue(streams.owner.get().isAlive); assertTrue(status.quarantined)
             streams.wrapperRelease.countDown()
-            waitFor("late wrapper returned") { pool.selectedStatus()?.lifetime == RelayPool.SelectedLifetime.RETIRED }
+            waitFor("late wrapper returned") {
+                pool.selectedStatus()?.lifetime == RelayPool.SelectedLifetime.RETIRED &&
+                    streams.owner.get()?.isAlive != true
+            }
             assertTrue(pool.selectedStatus()!!.quarantined); assertEquals(1, calls.get())
         } finally { finish(pool, streams) }
     }
