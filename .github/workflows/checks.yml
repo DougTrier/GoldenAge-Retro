@@ -53,7 +53,7 @@ jobs:
 
       - name: Source checks
         run: |
-          python3 -B -X utf8 -m unittest scripts/test_check_style.py
+          python3 -B -X utf8 -m unittest scripts/test_check_style.py scripts/test_check_sbom.py
           python3 -B -X utf8 scripts/verify_source.py --include-untracked
           python3 -B -X utf8 scripts/check_style.py --production-guards
           python3 -B -X utf8 scripts/check_secrets.py
@@ -69,7 +69,11 @@ jobs:
       - name: Build, unit tests, lint and SBOM check
         run: |
           ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
-          python3 -B -X utf8 scripts/check_sbom.py
+          # Ubuntu CI compiles :core:sqlite with the Linux NDK 30.0.16248370 clang binary rather than
+          # the pinned Windows release-host clang.exe; --cross-host-native still strictly verifies all
+          # 99 external dependencies, verification-metadata.xml, licences, upstream native libs,
+          # :core:sqlite source pins, compile flags, and 4-ABI 16 KB ELF alignment.
+          python3 -B -X utf8 scripts/check_sbom.py --cross-host-native
 
       - name: Publish host test summary
         if: always()

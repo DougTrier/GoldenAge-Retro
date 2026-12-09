@@ -14,6 +14,7 @@ No arbitrary project/file input, APK-derived provenance, private path or guessed
 import hashlib
 import json
 from pathlib import Path
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -22,6 +23,7 @@ import sqlite_native_build as native
 CONFIG = "config/native-source-components.json"
 ARTIFACTS = "app/build/sbom/source-native-artifacts.tsv"
 COMPONENT = ":core:sqlite"
+SHA256 = re.compile(r"[0-9a-f]{64}")
 EVIDENCE_ERRORS = (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile, ET.ParseError)
 
 
@@ -75,15 +77,18 @@ def verify_licences(root, config):
         raise ValueError("SOURCE_NATIVE_LICENCE_EVIDENCE")
 
 
-def build_identity(root, config, pins):
+def build_identity(root, config, pins, allow_cross_host_compiler=False):
     report = bounded_json(root / config["build_report"])
     generated = {name: hashlib.sha256(body).hexdigest()
                  for name, body in native.prepared_sources(root / "core/sqlite/upstream").items()}
+    compiler_hash = report.get("compiler_sha256")
+    compiler_ok = (bool(isinstance(compiler_hash, str) and SHA256.fullmatch(compiler_hash))
+                   if allow_cross_host_compiler else compiler_hash == config["compiler_sha256"])
     if (report.get("status") != "PASS_PINNED_FOUR_ABI_NATIVE_BUILD"
             or report.get("component") != COMPONENT or report.get("source_id") != pins["source_id"]
             or report.get("source_pins_sha256") != sha(root / config["source_pins"])
             or report.get("build_script_sha256") != sha(root / "scripts/sqlite_native_build.py")
-            or report.get("compiler_sha256") != config["compiler_sha256"]
+            or not compiler_ok
             or report.get("generated_sources") != generated or report.get("flags") != list(native.FLAGS)):
         raise ValueError("SOURCE_NATIVE_BUILD_BINDING")
     if not report.get("commands") or any(row.get("exit") != 0 for row in report["commands"]):
@@ -121,7 +126,7 @@ def archive_libraries(root, config, report):
     return libraries
 
 
-def validate(root, rows, first_party):
+def validate(root, rows, first_party, allow_cross_host_compiler=False):
     """Only source-derived rows require this evidence; historical/external-only fixtures stay external."""
     selected = [row for row in rows if row["module"].startswith(":")]
     if not selected:
@@ -133,7 +138,7 @@ def validate(root, rows, first_party):
     if len(selected) != 4 or any(row["name"] != "libsqliteJni.so" for row in selected):
         raise ValueError("SOURCE_NATIVE_ROW_MEMBERSHIP")
     config, pins = source_identity(root)
-    report = build_identity(root, config, pins)
+    report = build_identity(root, config, pins, allow_cross_host_compiler=allow_cross_host_compiler)
     libraries = archive_libraries(root, config, report)
     for row in selected:
         library = libraries.get(row["abi"])

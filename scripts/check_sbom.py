@@ -26,10 +26,12 @@ Navigation and configuration only. It compares documents; it decides nothing abo
 dependency is appropriate, and a component it accepts is not a component anyone reviewed.
 """
 import argparse
+import copy
 import json
 from pathlib import Path
 import re
 import sys
+import uuid
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
@@ -122,7 +124,52 @@ def values(node):
         yield str(node)
 
 
-def findings(root):
+HOST_NATIVE_PROPERTIES = frozenset({
+    "goldenage:bytes",
+    "goldenage:compiler-sha256",
+    "goldenage:resolved-source-archive-sha256",
+})
+
+
+def _expected_serial(record):
+    spine = json.dumps(record.get("components", []), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return uuid.uuid5(uuid.NAMESPACE_URL, spine.decode("utf-8")).urn
+
+
+def _is_source_derived_native(item):
+    props = {entry.get("name"): entry.get("value") for entry in item.get("properties", [])}
+    return (item.get("bom-ref", "").startswith("native:")
+            and props.get("goldenage:artifact-role") == "source-derived-native"
+            and props.get("goldenage:bundled-by") == generate_sbom.source_native.COMPONENT)
+
+
+def _normalize_cross_host(record):
+    """Strip only host-compiled binary outputs of :core:sqlite while keeping every other claim exact."""
+    normalized = copy.deepcopy(record)
+    normalized.pop("serialNumber", None)
+    for item in normalized.get("components", []):
+        if not _is_source_derived_native(item):
+            continue
+        hashes = item.get("hashes", [])
+        if (len(hashes) != 1 or hashes[0].get("alg") != "SHA-256"
+                or not generate_sbom.SHA256.fullmatch(hashes[0].get("content", ""))):
+            raise ValueError("MALFORMED_SOURCE_NATIVE_HASH")
+        hashes[0]["content"] = "<host-native-sha256>"
+        for entry in item.get("properties", []):
+            name = entry.get("name")
+            value = entry.get("value", "")
+            if name == "goldenage:bytes":
+                if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+                    raise ValueError("MALFORMED_SOURCE_NATIVE_BYTES")
+                entry["value"] = "<host-native-bytes>"
+            elif name in HOST_NATIVE_PROPERTIES:
+                if not generate_sbom.SHA256.fullmatch(value):
+                    raise ValueError("MALFORMED_SOURCE_NATIVE_PROPERTY")
+                entry["value"] = "<host-native-sha256>"
+    return normalized
+
+
+def findings(root, cross_host_native=False):
     path = root / generate_sbom.SBOM
     if not path.exists():
         return "BLOCKED", [f"No SBOM committed at {generate_sbom.SBOM}; "
@@ -140,22 +187,39 @@ def findings(root):
     found = []
     committed = path.read_text(encoding="utf-8")
     try:
-        evidence = generate_sbom.source_native.validate(root, native, first_party)
-        current = generate_sbom.render(generate_sbom.document(external, first_party, native, licences, evidence))
+        evidence = generate_sbom.source_native.validate(
+            root, native, first_party, allow_cross_host_compiler=cross_host_native)
+        current_doc = generate_sbom.document(external, first_party, native, licences, evidence)
+        current = generate_sbom.render(current_doc)
     except generate_sbom.source_native.EVIDENCE_ERRORS as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         return "BLOCKED", ["Source-native evidence: " + detail]
-    if committed != current:
-        found.append(
-            "The committed SBOM does not match what the build resolves. Regenerate it with "
-            "`gradlew :app:sbomInputs` then `python scripts/generate_sbom.py --write`, and read "
-            "the diff: it is the dependency graph moving, which is the thing an SBOM exists to "
-            "make visible.")
 
     try:
         record = json.loads(committed)
     except json.JSONDecodeError as error:
         return "BLOCKED", [f"Malformed SBOM: {error}"]
+
+    if cross_host_native:
+        try:
+            committed_norm = _normalize_cross_host(record)
+            current_norm = _normalize_cross_host(current_doc)
+        except ValueError as error:
+            return "BLOCKED", ["Source-native evidence: " + str(error)]
+        if (record.get("serialNumber") != _expected_serial(record)
+                or current_doc.get("serialNumber") != _expected_serial(current_doc)
+                or committed_norm != current_norm):
+            found.append(
+                "The committed SBOM does not match what the build resolves (excluding host-compiled "
+                ":core:sqlite binary outputs). Regenerate it on the release host with "
+                "`gradlew :app:sbomInputs` then `python scripts/generate_sbom.py --write`, and read "
+                "the diff.")
+    elif committed != current:
+        found.append(
+            "The committed SBOM does not match what the build resolves. Regenerate it with "
+            "`gradlew :app:sbomInputs` then `python scripts/generate_sbom.py --write`, and read "
+            "the diff: it is the dependency graph moving, which is the thing an SBOM exists to "
+            "make visible.")
 
     metadata = root / METADATA
     if not metadata.exists():
@@ -198,8 +262,14 @@ def findings(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", action="store_true", help="Emit the schema 1 record")
+    parser.add_argument(
+        "--cross-host-native",
+        action="store_true",
+        help="Allow non-release host NDK compiler/AAR digests for :core:sqlite while strictly verifying "
+             "all source pins, compile flags, external dependencies, licences, and trust-list hashes",
+    )
     args = parser.parse_args(argv)
-    status, found = findings(ROOT)
+    status, found = findings(ROOT, cross_host_native=args.cross_host_native)
     if args.json:
         print(json.dumps({"schema": 1, "status": status, "findings": found,
                           "limits": "Compares documents; reviews no dependency."}, indent=2))
