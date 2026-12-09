@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,5 +78,18 @@ internal class RandomGameViewModel : ViewModel() {
 
     fun closeViewing() {
         mutable.update { it.copy(viewing = null) }
+    }
+
+    fun resetForExit() {
+        mutable.value = RandomGameUiState()
+    }
+
+    companion object {
+        val factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                requireNotNull(modelClass.cast(RandomGameViewModel())) {
+                    "Unsupported ViewModel class: ${modelClass.name}"
+                }
+        }
     }
 }

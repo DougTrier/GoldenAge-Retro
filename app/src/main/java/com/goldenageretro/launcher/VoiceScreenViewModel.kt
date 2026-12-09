@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.goldenageretro.hardware.ShownResults
 import com.goldenageretro.hardware.VoiceChoice
 import com.goldenageretro.hardware.VoiceChoiceState
@@ -43,9 +44,21 @@ internal data class VoiceScreenUiState(
  */
 internal class VoiceScreenViewModel(initialVoiceOn: Boolean = true) : ViewModel() {
     private val mutable = MutableStateFlow(VoiceScreenUiState(voiceOn = initialVoiceOn))
+    private var entryInitialized = true
     val state: StateFlow<VoiceScreenUiState> = mutable.asStateFlow()
 
     val current: VoiceScreenUiState get() = mutable.value
+
+    fun syncEntryIfNeeded(voiceOn: Boolean) {
+        if (entryInitialized) return
+        entryInitialized = true
+        mutable.value = VoiceScreenUiState(voiceOn = voiceOn)
+    }
+
+    fun resetForExit() {
+        entryInitialized = false
+        mutable.value = VoiceScreenUiState()
+    }
 
     fun setVoiceOn(enabled: Boolean) {
         mutable.update { it.copy(voiceOn = enabled) }
@@ -184,4 +197,13 @@ internal class VoiceScreenViewModel(initialVoiceOn: Boolean = true) : ViewModel(
 
     fun inList(game: SearchGame): Boolean =
         (mutable.value.outcome as? VoiceOutcome.Results)?.all?.any { it.game.gameId == game.gameId } == true
+
+    companion object {
+        fun factory(initialVoiceOn: Boolean = true): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                requireNotNull(modelClass.cast(VoiceScreenViewModel(initialVoiceOn))) {
+                    "Unsupported ViewModel class: ${modelClass.name}"
+                }
+        }
+    }
 }

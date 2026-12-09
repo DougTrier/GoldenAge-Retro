@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -89,6 +90,8 @@ import com.goldenageretro.launcher.asking
 import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.primaryFocus
+import com.goldenageretro.launcher.rebuilding
+import com.goldenageretro.launcher.rememberScreenViewModel
 import com.goldenageretro.launcher.rememberTalkHold
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -159,19 +162,23 @@ internal fun AppsPage(theme: Theme) {
 internal fun AppsPage(theme: Theme, installed: InstalledApps) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val vm = remember { AppsViewModel() }
+    val vm = rememberScreenViewModel(
+        modelClass = AppsViewModel::class.java,
+        factory = { AppsViewModel.factory },
+        resetOnExit = AppsViewModel::resetForExit,
+    )
     val ui by vm.state.collectAsState()
     DisposableEffect(installed) {
         val stop = installed.watch { vm.bumpRefresh() }
         vm.setLive(stop != null)
         onDispose { stop?.invoke() }
     }
-    val reopen = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val reopen = rememberSaveable { mutableStateOf<String?>(null) }
     val input = remember(reopen) { AppsPageInput(reopen) }
     val modal by input::modal
     val occurrence by input::occurrence
     val pressEpoch by input::pressEpoch
-    val isRebuilding = com.goldenageretro.launcher.rebuilding()
+    val isRebuilding = rebuilding()
     LaunchedEffect(installed, ui.refreshes) {
         val read = withContext(Dispatchers.IO) { installed.read() }
         val next = vm.current.view.after(read)
@@ -379,7 +386,7 @@ private fun AppsPageEffects(
             when (val target = token.target) {
                 is FocusReturn.Control -> focusIfPossible(target.requester)
                 is FocusReturn.Tile -> {
-                    val index = vm.current.view.apps?.indexOfFirst { tileKey(it) == target.key } ?: -1
+                    val index = findVisibleTileIndex(vm.current.filteredApps, target.key, ::tileKey)
                     if (index < 0 || vm.current.focusTileKey != target.key) return@withTimeoutOrNull
                     if (grid.layoutInfo.visibleItemsInfo.none { it.key == target.key }) grid.scrollToItem(index)
                     snapshotFlow {

@@ -11,6 +11,7 @@ package com.goldenageretro.launcher
 
 import android.net.Uri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.goldenageretro.persistence.LibraryEffectiveGenreAuthority
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,8 +72,20 @@ internal class LibraryBrowserViewModel(
     private val mutable = MutableStateFlow(
         LibraryBrowserUiState(started = initialStarted, anchorSettled = initialAnchorSettled),
     )
+    private var entryInitialized = true
     val state: StateFlow<LibraryBrowserUiState> = mutable.asStateFlow()
     val current: LibraryBrowserUiState get() = mutable.value
+
+    fun syncEntryIfNeeded(started: Boolean, hasAnchorRestore: Boolean) {
+        if (entryInitialized) return
+        entryInitialized = true
+        mutable.value = LibraryBrowserUiState(started = started, anchorSettled = !hasAnchorRestore)
+    }
+
+    fun resetForExit() {
+        entryInitialized = false
+        mutable.value = LibraryBrowserUiState()
+    }
 
     fun setStarted(started: Boolean) {
         mutable.update {
@@ -310,5 +323,17 @@ internal class LibraryBrowserViewModel(
 
     fun onCloseViewing() {
         mutable.update { it.copy(detailsReturn = null, gameLaunchNotice = null) }
+    }
+
+    companion object {
+        fun factory(
+            initialStarted: Boolean = true,
+            initialAnchorSettled: Boolean = true,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                requireNotNull(modelClass.cast(LibraryBrowserViewModel(initialStarted, initialAnchorSettled))) {
+                    "Unsupported ViewModel class: ${modelClass.name}"
+                }
+        }
     }
 }

@@ -10,7 +10,9 @@
 package com.goldenageretro.launcher
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.PressGestureScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import com.goldenageretro.persistence.SearchInterpreter
 import com.goldenageretro.persistence.SearchLibraryRead
 import com.goldenageretro.persistence.SearchPool
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -114,7 +117,13 @@ internal fun VoiceScreen(
     }
     LaunchedEffect(controller) { onController?.invoke(controller) }
 
-    val vm = remember { VoiceScreenViewModel(VoiceSwitch.on(context)) }
+    val initialVoiceOn = remember(context) { VoiceSwitch.on(context) }
+    val vm = rememberScreenViewModel(
+        modelClass = VoiceScreenViewModel::class.java,
+        factory = { VoiceScreenViewModel.factory(initialVoiceOn) },
+        onAttach = { it.syncEntryIfNeeded(initialVoiceOn) },
+        resetOnExit = VoiceScreenViewModel::resetForExit,
+    )
     val uiState by vm.state.collectAsState()
     val microphone = remember { MicrophoneAccess() }
     val permission = rememberMicrophonePermission(controller, microphone)
@@ -252,9 +261,9 @@ internal fun VoiceScreen(
 
 @Composable
 private fun rememberVoiceLocalSection(
-    context: android.content.Context,
-    configuration: android.content.res.Configuration,
-    workScope: kotlinx.coroutines.CoroutineScope,
+    context: Context,
+    configuration: Configuration,
+    workScope: CoroutineScope,
     shell: ShellNavigation?,
     vm: VoiceScreenViewModel,
     controller: VoiceController,

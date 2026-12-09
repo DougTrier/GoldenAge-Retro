@@ -115,11 +115,13 @@ internal class LibraryBrowserSession(
 internal fun rememberLibraryBrowserSession(
     restore: LocalReturn?,
     reload: Int,
+    lifecycle: Lifecycle = LocalLifecycleOwner.current.lifecycle,
+    anchor: LibraryGridAnchor = rememberSaveable(saver = LibraryGridAnchor.Saver) { LibraryGridAnchor() },
+    anchorRestore: Any? = remember { if (anchor.key != null) Any() else null },
 ): LibraryBrowserSession {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val hostView = LocalView.current
     val windowInfo = LocalWindowInfo.current
     val shelf = remember { LibraryShelf.open(context) }
@@ -137,7 +139,6 @@ internal fun rememberLibraryBrowserSession(
     val playWithSlot = remember(playWithFor) { LibraryPlayWithSlot<LibraryCoreAccess>(playWithFor) }
     val isRebuilding = rebuilding()
     val pageInput = remember { InputTurn() }
-    val anchor = rememberSaveable(saver = LibraryGridAnchor.Saver) { LibraryGridAnchor() }
     val anchorInput = remember { InputTurn() }
     val proofCardRenders = remember { mutableMapOf<String, ProofCardRender>() }
     val platformOwner = remember { PlatformSearchOwner() }
@@ -172,7 +173,6 @@ internal fun rememberLibraryBrowserSession(
     val platformMenuState = rememberSaveable { mutableStateOf<String?>(null) }
     val hiddenPlatformsOpenState = rememberSaveable { mutableStateOf(false) }
     val searchFirst = remember { restore != null }
-    val anchorRestore = remember { if (anchor.key != null) Any() else null }
     return remember(
         context, resources, scope, lifecycle, hostView, windowInfo, coverStyle, arrangement, matchSort, letterState,
     ) {

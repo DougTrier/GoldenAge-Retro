@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.rememberScreenViewModel
 import com.goldenageretro.persistence.DatabaseUpgradeStatus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -83,12 +84,22 @@ internal fun RecoveryScreen(
     }
     val scroll = rememberLazyListState()
     val alive = remember(view, lifecycle) { AtomicBoolean(true) }
-    val vm = remember(view, lifecycle) {
-        RecoveryViewModel(
-            initialWindowFocus = view.hasWindowFocus(),
-            initialResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-        )
-    }
+    val vm = rememberScreenViewModel(
+        modelClass = RecoveryViewModel::class.java,
+        factory = {
+            RecoveryViewModel.factory(
+                initialWindowFocus = view.hasWindowFocus(),
+                initialResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
+        },
+        onAttach = {
+            it.syncEntryIfNeeded(
+                hasWindowFocus = view.hasWindowFocus(),
+                resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+            )
+        },
+        resetOnExit = RecoveryViewModel::resetForExit,
+    )
     val ui by vm.state.collectAsState()
     val helpOrigin = remember { FocusRequester() }
     val appsOrigin = remember { FocusRequester() }

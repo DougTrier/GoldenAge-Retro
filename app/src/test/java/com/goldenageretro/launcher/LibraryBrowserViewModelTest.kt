@@ -107,4 +107,25 @@ class LibraryBrowserViewModelTest {
         assertFalse(vm.current.genreRetryPending)
         assertNull(vm.current.preparedGenreAuthority)
     }
+
+    @Test fun initialStateFactoryAndSyncEntryPreserveFrameOneStartedAndAnchorSettled() {
+        val vm = LibraryBrowserViewModel.factory(
+            initialStarted = false,
+            initialAnchorSettled = false,
+        ).create(LibraryBrowserViewModel::class.java)
+        assertFalse(vm.current.started)
+        assertFalse(vm.current.anchorSettled)
+
+        // Calling syncEntryIfNeeded while already initialized is a no-op (protects config-change survival).
+        vm.setAnchorSettled(true)
+        vm.syncEntryIfNeeded(started = true, hasAnchorRestore = true)
+        assertTrue(vm.current.anchorSettled)
+        assertFalse(vm.current.started)
+
+        // After resetForExit, syncEntryIfNeeded applies frame-1 entry flags synchronously.
+        vm.resetForExit()
+        vm.syncEntryIfNeeded(started = false, hasAnchorRestore = true)
+        assertFalse(vm.current.started)
+        assertFalse(vm.current.anchorSettled)
+    }
 }

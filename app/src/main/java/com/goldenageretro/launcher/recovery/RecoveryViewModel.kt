@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.goldenageretro.launcher.ManualTopic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,41 @@ internal class RecoveryViewModel(
 
     private var helpLoadJob: Job? = null
     private var appsLoadJob: Job? = null
+    private var entryInitialized = true
+
+    fun syncEntryIfNeeded(hasWindowFocus: Boolean, resumed: Boolean) {
+        if (entryInitialized) return
+        entryInitialized = true
+        mutable.value = RecoveryUiState(
+            hasWindowFocus = hasWindowFocus,
+            resumed = resumed,
+            viewToken = tokens.next(),
+            actionToken = tokens.next(),
+            helpReadToken = tokens.next(),
+            appsReadToken = tokens.next(),
+        )
+    }
+
+    fun resetForExit() {
+        helpLoadJob?.cancel()
+        helpLoadJob = null
+        appsLoadJob?.cancel()
+        appsLoadJob = null
+        entryInitialized = false
+        mutable.value = RecoveryUiState(
+            viewToken = tokens.next(),
+            actionToken = tokens.next(),
+            helpReadToken = tokens.next(),
+            appsReadToken = tokens.next(),
+        )
+    }
+
+    override fun onCleared() {
+        helpLoadJob?.cancel()
+        helpLoadJob = null
+        appsLoadJob?.cancel()
+        appsLoadJob = null
+    }
 
     fun setStatusMessage(message: String?) {
         mutable.update { it.copy(statusMessage = message) }
@@ -223,25 +259,38 @@ internal class RecoveryViewModel(
         context: Context,
         isLiveForeground: () -> Boolean,
     ) {
+        runAppsRead(scope, isLiveForeground) { previous ->
+            withContext(Dispatchers.IO) { RecoveryApps.read(context, previous) }
+        }
+    }
+
+    fun runAppsRead(
+        scope: CoroutineScope,
+        isLiveForeground: () -> Boolean,
+        read: suspend (RecoveryAppsSnapshot?) -> RecoveryAppsSnapshot,
+    ) {
         retireAppsRead()
         val capturedReadToken = current.appsReadToken
         val capturedViewToken = current.viewToken
         val previous = current.appsSnapshot
         mutable.update { it.copy(actionToken = tokens.next(), appsLoading = true) }
         appsLoadJob = scope.launch {
-            if (isLiveForeground() && current.viewToken == capturedViewToken &&
-                current.appsReadToken == capturedReadToken && current.mode == RecoveryMode.APPS
-            ) {
-                val next = withContext(Dispatchers.IO) { RecoveryApps.read(context, previous) }
+            try {
                 if (isLiveForeground() && current.viewToken == capturedViewToken &&
                     current.appsReadToken == capturedReadToken && current.mode == RecoveryMode.APPS
                 ) {
-                    mutable.update { it.copy(appsSnapshot = next, actionToken = tokens.next()) }
+                    val next = read(previous)
+                    if (isLiveForeground() && current.viewToken == capturedViewToken &&
+                        current.appsReadToken == capturedReadToken && current.mode == RecoveryMode.APPS
+                    ) {
+                        mutable.update { it.copy(appsSnapshot = next, actionToken = tokens.next()) }
+                    }
                 }
-            }
-            if (current.appsReadToken == capturedReadToken) {
-                appsLoadJob = null
-                mutable.update { it.copy(appsLoading = false) }
+            } finally {
+                if (current.appsReadToken == capturedReadToken) {
+                    appsLoadJob = null
+                    mutable.update { it.copy(appsLoading = false) }
+                }
             }
         }
     }
@@ -251,25 +300,50 @@ internal class RecoveryViewModel(
         resources: Resources,
         isLiveForeground: () -> Boolean,
     ) {
+        runHelpRead(scope, isLiveForeground) {
+            withContext(Dispatchers.IO) { RecoveryHelp.loadTopics(resources) }
+        }
+    }
+
+    fun runHelpRead(
+        scope: CoroutineScope,
+        isLiveForeground: () -> Boolean,
+        read: suspend () -> List<ManualTopic>,
+    ) {
         retireHelpRead()
         val capturedReadToken = current.helpReadToken
         val capturedViewToken = current.viewToken
         mutable.update { it.copy(helpLoading = true) }
         helpLoadJob = scope.launch {
-            if (isLiveForeground() && current.viewToken == capturedViewToken &&
-                current.helpReadToken == capturedReadToken && current.mode == RecoveryMode.HELP
-            ) {
-                val loaded = withContext(Dispatchers.IO) { RecoveryHelp.loadTopics(resources) }
+            try {
                 if (isLiveForeground() && current.viewToken == capturedViewToken &&
                     current.helpReadToken == capturedReadToken && current.mode == RecoveryMode.HELP
                 ) {
-                    mutable.update { it.copy(helpTopics = loaded) }
+                    val loaded = read()
+                    if (isLiveForeground() && current.viewToken == capturedViewToken &&
+                        current.helpReadToken == capturedReadToken && current.mode == RecoveryMode.HELP
+                    ) {
+                        mutable.update { it.copy(helpTopics = loaded) }
+                    }
+                }
+            } finally {
+                if (current.helpReadToken == capturedReadToken) {
+                    helpLoadJob = null
+                    mutable.update { it.copy(helpLoading = false) }
                 }
             }
-            if (current.helpReadToken == capturedReadToken) {
-                helpLoadJob = null
-                mutable.update { it.copy(helpLoading = false) }
-            }
+        }
+    }
+
+    companion object {
+        fun factory(
+            initialWindowFocus: Boolean = false,
+            initialResumed: Boolean = false,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                requireNotNull(modelClass.cast(RecoveryViewModel(initialWindowFocus, initialResumed))) {
+                    "Unsupported ViewModel class: ${modelClass.name}"
+                }
         }
     }
 }

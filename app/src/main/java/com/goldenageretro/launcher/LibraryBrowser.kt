@@ -21,10 +21,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLocale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.apps.AndroidGameList
 import com.goldenageretro.launcher.apps.liveStarted
@@ -67,13 +69,29 @@ internal fun LibraryBrowser(
     onOpenSettings: (() -> Unit)? = null,
     onOpenFolders: () -> Unit,
 ) {
-    val vm = remember { LibraryBrowserViewModel() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val anchor = rememberSaveable(saver = LibraryGridAnchor.Saver) { LibraryGridAnchor() }
+    val anchorRestore = remember { if (anchor.key != null) Any() else null }
+    val vm = rememberScreenViewModel(
+        modelClass = LibraryBrowserViewModel::class.java,
+        factory = {
+            LibraryBrowserViewModel.factory(
+                initialStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                initialAnchorSettled = anchorRestore == null,
+            )
+        },
+        onAttach = {
+            it.syncEntryIfNeeded(
+                started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                hasAnchorRestore = anchorRestore != null,
+            )
+        },
+        resetOnExit = LibraryBrowserViewModel::resetForExit,
+    )
     val ui by vm.state.collectAsState()
-    val s = rememberLibraryBrowserSession(restore = restore, reload = ui.reload)
-    LaunchedEffect(s.lifecycle) {
-        vm.setStarted(s.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        if (s.anchorRestore != null) vm.setAnchorSettled(false)
-    }
+    val s = rememberLibraryBrowserSession(
+        restore = restore, reload = ui.reload, lifecycle = lifecycle, anchor = anchor, anchorRestore = anchorRestore,
+    )
     DisposableEffect(s.lifecycle, s.jumpOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {

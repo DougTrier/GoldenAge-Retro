@@ -10,16 +10,26 @@
 package com.goldenageretro.launcher
 
 import com.goldenageretro.launcher.art.MediaKind
+import com.goldenageretro.launcher.keys.RaGameOutcome
+import com.goldenageretro.launcher.scrape.ScrapeLookup
+import com.goldenageretro.launcher.scrape.ScrapeOutcome
+import com.goldenageretro.launcher.scrape.ScrapedGame
+import com.goldenageretro.persistence.LibraryBackgroundBusyException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure JVM unit tests for [GameDetailsViewModel] state transitions and full-screen media stepping. */
+/** Pure JVM unit tests for [GameDetailsViewModel] state transitions, media stepping, and async coordination. */
 class GameDetailsViewModelTest {
     @Test fun bindGameResetsTransientModalsOnlyWhenGameChanges() {
-        val vm = GameDetailsViewModel()
+        val vm = GameDetailsViewModel.factory.create(GameDetailsViewModel::class.java)
         vm.bindGame("game-1")
         vm.setReportOpen(true)
         vm.setPicturesOpen(true)
@@ -43,6 +53,21 @@ class GameDetailsViewModelTest {
         assertFalse(vm.state.value.settingsOpen)
         assertFalse(vm.state.value.websiteRefused)
         assertEquals(0, vm.state.value.pictureRevision)
+        assertNull(vm.state.value.pendingMore)
+
+        vm.resetForExit()
+        assertEquals("", vm.state.value.gameId)
+    }
+
+    @Test fun chooseMoreActionClosesSettingsAndClearPendingMoreResetsIt() {
+        val vm = GameDetailsViewModel()
+        val action = GridAction("Edit", "✎") {}
+        vm.setSettingsOpen(true)
+        vm.chooseMoreAction(action)
+        assertFalse(vm.state.value.settingsOpen)
+        assertEquals(action, vm.state.value.pendingMore)
+
+        vm.clearPendingMore()
         assertNull(vm.state.value.pendingMore)
     }
 
@@ -86,5 +111,91 @@ class GameDetailsViewModelTest {
         vm.bumpPictureRevision()
         vm.bumpPictureRevision()
         assertEquals(2, vm.state.value.pictureRevision)
+    }
+
+    @Test fun runAchievementsLookupHandlesSuccessFailureAndStaleGame() = runBlocking {
+        val vm = GameDetailsViewModel()
+        val achievements = GameAchievementsState()
+        vm.runAchievementsLookup(this, achievements, isCurrentGame = { true }) {
+            RaGameOutcome.Progress(achieved = 7, total = 20)
+        }
+        // Let launched coroutine finish on runBlocking's event loop.
+        kotlinx.coroutines.yield()
+        assertFalse(achievements.asking)
+        assertEquals(RaGameOutcome.Progress(7, 20), achievements.outcome)
+
+        // Ordinary exceptions map to Unavailable rather than crashing.
+        vm.runAchievementsLookup(this, achievements, isCurrentGame = { true }) {
+            throw IllegalStateException("offline")
+        }
+        kotlinx.coroutines.yield()
+        assertFalse(achievements.asking)
+        assertEquals(RaGameOutcome.Unavailable, achievements.outcome)
+
+        // Stale game result is discarded when isCurrentGame() is false.
+        val staleState = GameAchievementsState()
+        vm.runAchievementsLookup(this, staleState, isCurrentGame = { false }) {
+            RaGameOutcome.Progress(1, 2)
+        }
+        kotlinx.coroutines.yield()
+        assertNull(staleState.outcome)
+    }
+
+    @Test fun runScrapeLookupHandlesFoundBusyAndCancellationCleanup() = runBlocking {
+        val vm = GameDetailsViewModel()
+        val input = GameViewInput()
+        val scrapes = GameScrapeState()
+        val foundGame = ScrapedGame(
+            id = "42",
+            title = "Metroid",
+            description = null,
+            year = "1986",
+            publisher = "Nintendo",
+            media = emptyMap(),
+        )
+
+        // Found path publishes offer and clears input.scrape.
+        vm.runScrapeLookup(
+            scope = this, input = input, scrapes = scrapes,
+            isCurrentGame = { true }, isInputFree = { true },
+        ) { onProgress ->
+            onProgress(1024L * 1024L, 2L * 1024L * 1024L)
+            ScrapeLookup.Found(foundGame)
+        }
+        kotlinx.coroutines.yield()
+        assertNull(input.scrape)
+        assertNull(scrapes.working)
+        assertEquals(foundGame, scrapes.offer?.game)
+
+        // LibraryBackgroundBusyException maps cleanly to BackgroundBusy outcome.
+        val busyScrapes = GameScrapeState()
+        vm.runScrapeLookup(
+            scope = this, input = input, scrapes = busyScrapes,
+            isCurrentGame = { true }, isInputFree = { true },
+        ) {
+            throw LibraryBackgroundBusyException()
+        }
+        kotlinx.coroutines.yield()
+        assertNull(input.scrape)
+        assertNull(busyScrapes.working)
+        assertEquals(ScrapeOutcome.BackgroundBusy, busyScrapes.outcome)
+
+        // Cancellation cleans up input.scrape and scrapes.working in finally.
+        val gate = CompletableDeferred<Unit>()
+        val cancelScrapes = GameScrapeState()
+        val childScope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())
+        vm.runScrapeLookup(
+            scope = childScope, input = input, scrapes = cancelScrapes,
+            isCurrentGame = { true }, isInputFree = { true },
+        ) {
+            gate.complete(Unit)
+            throw CancellationException("cancelled")
+        }
+        gate.await()
+        kotlinx.coroutines.yield()
+        childScope.cancel()
+        assertNull(input.scrape)
+        assertNull(cancelScrapes.working)
+        assertNotNull(vm.state.value)
     }
 }

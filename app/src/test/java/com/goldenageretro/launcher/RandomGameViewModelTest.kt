@@ -9,16 +9,19 @@
 
 package com.goldenageretro.launcher
 
+import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryTitleSource
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure JVM unit tests for [RandomGameViewModel] exclusion readiness and write tracking. */
+/** Pure JVM unit tests for [RandomGameViewModel] exclusion readiness, write tracking, and viewing/recovery modals. */
 class RandomGameViewModelTest {
     @Test fun spinRequiresExclusionsLoadedAndZeroPendingWrites() {
-        val vm = RandomGameViewModel()
+        val vm = RandomGameViewModel.factory.create(RandomGameViewModel::class.java)
         assertFalse(vm.current.canSpinExclusions)
 
         vm.onExclusionsLoaded(readable = true)
@@ -55,5 +58,37 @@ class RandomGameViewModelTest {
 
         vm.onSpinBegun()
         assertNull(vm.current.recovery)
+    }
+
+    @Test fun openViewingClearsRecoveryAndCloseViewingOrResetClearsPreview() {
+        val vm = RandomGameViewModel()
+        val reelGame = ReelGame(
+            id = "g2", title = "Super Metroid", platformId = "snes", identityLinkRevision = 1L, preview = null,
+        )
+        val preview = LibraryGamePreview(
+            gameId = UUID.randomUUID(),
+            platformId = "snes",
+            title = "Super Metroid",
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = true,
+            hidden = false,
+            favoriteRevision = 1L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 1L,
+            editable = true,
+        )
+        vm.showRecovery(reelGame)
+        vm.openViewing(preview)
+        assertNull(vm.current.recovery)
+        assertEquals(preview, vm.current.viewing)
+
+        vm.closeViewing()
+        assertNull(vm.current.viewing)
+
+        vm.openViewing(preview)
+        vm.resetForExit()
+        assertNull(vm.current.viewing)
+        assertFalse(vm.current.exclusionsReady)
     }
 }

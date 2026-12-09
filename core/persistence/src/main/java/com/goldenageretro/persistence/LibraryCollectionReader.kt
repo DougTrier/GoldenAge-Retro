@@ -91,91 +91,7 @@ internal object LibraryCollectionReader {
             throw IllegalStateException("Corrupt present flag in library_collection_member")
         }
 
-        val sql = when {
-            includeInactive && after == null ->
-                "SELECT c.collectionId, c.name, c.draftName, c.nameRevision, c.draftRevision, c.revision, " +
-                    "c.position, c.orderRevision, c.active, c.activeRevision, c.createdAtMillis, " +
-                    "(SELECT COUNT(*) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCount, " +
-                    "(SELECT typeof(COUNT(*)) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCountType, " +
-                    "CASE WHEN (" +
-                    "typeof(c.collectionId) = 'text' AND length(CAST(c.collectionId AS BLOB)) = 36 AND c.collectionId GLOB '$UUID_GLOB' " +
-                    "AND typeof(c.name) = 'text' AND length(CAST(c.name AS BLOB)) > 0 AND length(CAST(c.name AS BLOB)) <= 1024 " +
-                    "AND typeof(c.draftName) = 'text' AND length(CAST(c.draftName AS BLOB)) <= 1024 " +
-                    "AND typeof(c.nameRevision) = 'integer' AND c.nameRevision > 0 " +
-                    "AND typeof(c.draftRevision) = 'integer' AND c.draftRevision > 0 " +
-                    "AND typeof(c.revision) = 'integer' AND c.revision > 0 " +
-                    "AND typeof(c.position) = 'integer' AND c.position >= 0 AND c.position < 9223372036854775807 " +
-                    "AND typeof(c.orderRevision) = 'integer' AND c.orderRevision > 0 " +
-                    "AND typeof(c.active) = 'integer' AND c.active IN (0, 1) " +
-                    "AND typeof(c.activeRevision) = 'integer' AND c.activeRevision > 0 " +
-                    "AND typeof(c.createdAtMillis) = 'integer' AND c.createdAtMillis >= 0" +
-                    ") THEN 1 ELSE 0 END AS rowTyped " +
-                    "FROM library_collection c " +
-                    "ORDER BY c.position ASC, c.collectionId ASC LIMIT ?"
-            includeInactive && after != null ->
-                "SELECT c.collectionId, c.name, c.draftName, c.nameRevision, c.draftRevision, c.revision, " +
-                    "c.position, c.orderRevision, c.active, c.activeRevision, c.createdAtMillis, " +
-                    "(SELECT COUNT(*) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCount, " +
-                    "(SELECT typeof(COUNT(*)) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCountType, " +
-                    "CASE WHEN (" +
-                    "typeof(c.collectionId) = 'text' AND length(CAST(c.collectionId AS BLOB)) = 36 AND c.collectionId GLOB '$UUID_GLOB' " +
-                    "AND typeof(c.name) = 'text' AND length(CAST(c.name AS BLOB)) > 0 AND length(CAST(c.name AS BLOB)) <= 1024 " +
-                    "AND typeof(c.draftName) = 'text' AND length(CAST(c.draftName AS BLOB)) <= 1024 " +
-                    "AND typeof(c.nameRevision) = 'integer' AND c.nameRevision > 0 " +
-                    "AND typeof(c.draftRevision) = 'integer' AND c.draftRevision > 0 " +
-                    "AND typeof(c.revision) = 'integer' AND c.revision > 0 " +
-                    "AND typeof(c.position) = 'integer' AND c.position >= 0 AND c.position < 9223372036854775807 " +
-                    "AND typeof(c.orderRevision) = 'integer' AND c.orderRevision > 0 " +
-                    "AND typeof(c.active) = 'integer' AND c.active IN (0, 1) " +
-                    "AND typeof(c.activeRevision) = 'integer' AND c.activeRevision > 0 " +
-                    "AND typeof(c.createdAtMillis) = 'integer' AND c.createdAtMillis >= 0" +
-                    ") THEN 1 ELSE 0 END AS rowTyped " +
-                    "FROM library_collection c " +
-                    "WHERE (c.position > ? OR (c.position = ? AND c.collectionId > ?)) " +
-                    "ORDER BY c.position ASC, c.collectionId ASC LIMIT ?"
-            !includeInactive && after == null ->
-                "SELECT c.collectionId, c.name, c.draftName, c.nameRevision, c.draftRevision, c.revision, " +
-                    "c.position, c.orderRevision, c.active, c.activeRevision, c.createdAtMillis, " +
-                    "(SELECT COUNT(*) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCount, " +
-                    "(SELECT typeof(COUNT(*)) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCountType, " +
-                    "CASE WHEN (" +
-                    "typeof(c.collectionId) = 'text' AND length(CAST(c.collectionId AS BLOB)) = 36 AND c.collectionId GLOB '$UUID_GLOB' " +
-                    "AND typeof(c.name) = 'text' AND length(CAST(c.name AS BLOB)) > 0 AND length(CAST(c.name AS BLOB)) <= 1024 " +
-                    "AND typeof(c.draftName) = 'text' AND length(CAST(c.draftName AS BLOB)) <= 1024 " +
-                    "AND typeof(c.nameRevision) = 'integer' AND c.nameRevision > 0 " +
-                    "AND typeof(c.draftRevision) = 'integer' AND c.draftRevision > 0 " +
-                    "AND typeof(c.revision) = 'integer' AND c.revision > 0 " +
-                    "AND typeof(c.position) = 'integer' AND c.position >= 0 AND c.position < 9223372036854775807 " +
-                    "AND typeof(c.orderRevision) = 'integer' AND c.orderRevision > 0 " +
-                    "AND typeof(c.active) = 'integer' AND c.active IN (0, 1) " +
-                    "AND typeof(c.activeRevision) = 'integer' AND c.activeRevision > 0 " +
-                    "AND typeof(c.createdAtMillis) = 'integer' AND c.createdAtMillis >= 0" +
-                    ") THEN 1 ELSE 0 END AS rowTyped " +
-                    "FROM library_collection c " +
-                    "WHERE c.active = 1 " +
-                    "ORDER BY c.position ASC, c.collectionId ASC LIMIT ?"
-            else ->
-                "SELECT c.collectionId, c.name, c.draftName, c.nameRevision, c.draftRevision, c.revision, " +
-                    "c.position, c.orderRevision, c.active, c.activeRevision, c.createdAtMillis, " +
-                    "(SELECT COUNT(*) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCount, " +
-                    "(SELECT typeof(COUNT(*)) FROM library_collection_member m WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCountType, " +
-                    "CASE WHEN (" +
-                    "typeof(c.collectionId) = 'text' AND length(CAST(c.collectionId AS BLOB)) = 36 AND c.collectionId GLOB '$UUID_GLOB' " +
-                    "AND typeof(c.name) = 'text' AND length(CAST(c.name AS BLOB)) > 0 AND length(CAST(c.name AS BLOB)) <= 1024 " +
-                    "AND typeof(c.draftName) = 'text' AND length(CAST(c.draftName AS BLOB)) <= 1024 " +
-                    "AND typeof(c.nameRevision) = 'integer' AND c.nameRevision > 0 " +
-                    "AND typeof(c.draftRevision) = 'integer' AND c.draftRevision > 0 " +
-                    "AND typeof(c.revision) = 'integer' AND c.revision > 0 " +
-                    "AND typeof(c.position) = 'integer' AND c.position >= 0 AND c.position < 9223372036854775807 " +
-                    "AND typeof(c.orderRevision) = 'integer' AND c.orderRevision > 0 " +
-                    "AND typeof(c.active) = 'integer' AND c.active IN (0, 1) " +
-                    "AND typeof(c.activeRevision) = 'integer' AND c.activeRevision > 0 " +
-                    "AND typeof(c.createdAtMillis) = 'integer' AND c.createdAtMillis >= 0" +
-                    ") THEN 1 ELSE 0 END AS rowTyped " +
-                    "FROM library_collection c " +
-                    "WHERE c.active = 1 AND (c.position > ? OR (c.position = ? AND c.collectionId > ?)) " +
-                    "ORDER BY c.position ASC, c.collectionId ASC LIMIT ?"
-        }
+        val sql = buildCollectionListSql(includeInactive, hasAfter = after != null)
 
         val rawViews = db.usePrepared(sql) { statement ->
             if (after == null) {
@@ -433,55 +349,7 @@ internal object LibraryCollectionReader {
             }
         }
 
-        val sql = if (after == null) {
-            "SELECT m.gameId, m.identityLinkRevision, m.revision, m.present, " +
-                "g.gameId, g.kind, g.canonicalGameId, g.linkRevision, g.tombstoned, " +
-                "CASE WHEN (" +
-                "typeof(m.gameId) = 'text' AND length(CAST(m.gameId AS BLOB)) = 36 AND m.gameId GLOB '$UUID_GLOB' " +
-                "AND typeof(m.identityLinkRevision) = 'integer' AND m.identityLinkRevision > 0 " +
-                "AND typeof(m.revision) = 'integer' AND m.revision > 0 " +
-                "AND typeof(m.present) = 'integer' AND m.present = 1" +
-                ") THEN 1 ELSE 0 END AS memberTyped, " +
-                "CASE WHEN g.gameId IS NULL THEN (" +
-                "CASE WHEN g.kind IS NULL AND g.canonicalGameId IS NULL AND g.linkRevision IS NULL AND g.tombstoned IS NULL THEN 1 ELSE 0 END" +
-                ") ELSE (" +
-                "CASE WHEN (" +
-                "typeof(g.gameId) = 'text' AND length(CAST(g.gameId AS BLOB)) = 36 AND g.gameId GLOB '$UUID_GLOB' " +
-                "AND typeof(g.kind) = 'text' AND length(CAST(g.kind AS BLOB)) > 0 AND length(CAST(g.kind AS BLOB)) <= 64 " +
-                "AND (g.canonicalGameId IS NULL OR (typeof(g.canonicalGameId) = 'text' AND length(CAST(g.canonicalGameId AS BLOB)) = 36 AND g.canonicalGameId GLOB '$UUID_GLOB')) " +
-                "AND typeof(g.linkRevision) = 'integer' AND g.linkRevision > 0 " +
-                "AND typeof(g.tombstoned) = 'integer' AND g.tombstoned IN (0, 1)" +
-                ") THEN 2 ELSE 0 END" +
-                ") END AS identityTyped " +
-                "FROM library_collection_member m " +
-                "LEFT JOIN game_identity g ON g.gameId = m.gameId " +
-                "WHERE m.collectionId = ? AND m.present = 1 " +
-                "ORDER BY m.gameId ASC LIMIT ?"
-        } else {
-            "SELECT m.gameId, m.identityLinkRevision, m.revision, m.present, " +
-                "g.gameId, g.kind, g.canonicalGameId, g.linkRevision, g.tombstoned, " +
-                "CASE WHEN (" +
-                "typeof(m.gameId) = 'text' AND length(CAST(m.gameId AS BLOB)) = 36 AND m.gameId GLOB '$UUID_GLOB' " +
-                "AND typeof(m.identityLinkRevision) = 'integer' AND m.identityLinkRevision > 0 " +
-                "AND typeof(m.revision) = 'integer' AND m.revision > 0 " +
-                "AND typeof(m.present) = 'integer' AND m.present = 1" +
-                ") THEN 1 ELSE 0 END AS memberTyped, " +
-                "CASE WHEN g.gameId IS NULL THEN (" +
-                "CASE WHEN g.kind IS NULL AND g.canonicalGameId IS NULL AND g.linkRevision IS NULL AND g.tombstoned IS NULL THEN 1 ELSE 0 END" +
-                ") ELSE (" +
-                "CASE WHEN (" +
-                "typeof(g.gameId) = 'text' AND length(CAST(g.gameId AS BLOB)) = 36 AND g.gameId GLOB '$UUID_GLOB' " +
-                "AND typeof(g.kind) = 'text' AND length(CAST(g.kind AS BLOB)) > 0 AND length(CAST(g.kind AS BLOB)) <= 64 " +
-                "AND (g.canonicalGameId IS NULL OR (typeof(g.canonicalGameId) = 'text' AND length(CAST(g.canonicalGameId AS BLOB)) = 36 AND g.canonicalGameId GLOB '$UUID_GLOB')) " +
-                "AND typeof(g.linkRevision) = 'integer' AND g.linkRevision > 0 " +
-                "AND typeof(g.tombstoned) = 'integer' AND g.tombstoned IN (0, 1)" +
-                ") THEN 2 ELSE 0 END" +
-                ") END AS identityTyped " +
-                "FROM library_collection_member m " +
-                "LEFT JOIN game_identity g ON g.gameId = m.gameId " +
-                "WHERE m.collectionId = ? AND m.present = 1 AND m.gameId > ? " +
-                "ORDER BY m.gameId ASC LIMIT ?"
-        }
+        val sql = buildCollectionMembersSql(hasAfter = after != null)
 
         val rawMembers = db.usePrepared(sql) { statement ->
             if (after == null) {
@@ -592,5 +460,69 @@ internal object LibraryCollectionReader {
             items = items,
             next = nextCursor
         )
+    }
+
+    private fun buildCollectionListSql(includeInactive: Boolean, hasAfter: Boolean): String {
+        val whereClause = when {
+            includeInactive && !hasAfter -> ""
+            includeInactive -> "WHERE (c.position > ? OR (c.position = ? AND c.collectionId > ?)) "
+            !hasAfter -> "WHERE c.active = 1 "
+            else -> "WHERE c.active = 1 AND (c.position > ? OR (c.position = ? AND c.collectionId > ?)) "
+        }
+        return "SELECT c.collectionId, c.name, c.draftName, c.nameRevision, c.draftRevision, c.revision, " +
+            "c.position, c.orderRevision, c.active, c.activeRevision, c.createdAtMillis, " +
+            "(SELECT COUNT(*) FROM library_collection_member m " +
+            "WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCount, " +
+            "(SELECT typeof(COUNT(*)) FROM library_collection_member m " +
+            "WHERE m.collectionId = c.collectionId AND m.present = 1) AS memberCountType, " +
+            "CASE WHEN (" +
+            "typeof(c.collectionId) = 'text' AND length(CAST(c.collectionId AS BLOB)) = 36 " +
+            "AND c.collectionId GLOB '$UUID_GLOB' " +
+            "AND typeof(c.name) = 'text' AND length(CAST(c.name AS BLOB)) > 0 " +
+            "AND length(CAST(c.name AS BLOB)) <= 1024 " +
+            "AND typeof(c.draftName) = 'text' AND length(CAST(c.draftName AS BLOB)) <= 1024 " +
+            "AND typeof(c.nameRevision) = 'integer' AND c.nameRevision > 0 " +
+            "AND typeof(c.draftRevision) = 'integer' AND c.draftRevision > 0 " +
+            "AND typeof(c.revision) = 'integer' AND c.revision > 0 " +
+            "AND typeof(c.position) = 'integer' AND c.position >= 0 AND c.position < 9223372036854775807 " +
+            "AND typeof(c.orderRevision) = 'integer' AND c.orderRevision > 0 " +
+            "AND typeof(c.active) = 'integer' AND c.active IN (0, 1) " +
+            "AND typeof(c.activeRevision) = 'integer' AND c.activeRevision > 0 " +
+            "AND typeof(c.createdAtMillis) = 'integer' AND c.createdAtMillis >= 0" +
+            ") THEN 1 ELSE 0 END AS rowTyped " +
+            "FROM library_collection c " +
+            whereClause +
+            "ORDER BY c.position ASC, c.collectionId ASC LIMIT ?"
+    }
+
+    private fun buildCollectionMembersSql(hasAfter: Boolean): String {
+        val afterClause = if (hasAfter) "AND m.gameId > ? " else ""
+        return "SELECT m.gameId, m.identityLinkRevision, m.revision, m.present, " +
+            "g.gameId, g.kind, g.canonicalGameId, g.linkRevision, g.tombstoned, " +
+            "CASE WHEN (" +
+            "typeof(m.gameId) = 'text' AND length(CAST(m.gameId AS BLOB)) = 36 AND m.gameId GLOB '$UUID_GLOB' " +
+            "AND typeof(m.identityLinkRevision) = 'integer' AND m.identityLinkRevision > 0 " +
+            "AND typeof(m.revision) = 'integer' AND m.revision > 0 " +
+            "AND typeof(m.present) = 'integer' AND m.present = 1" +
+            ") THEN 1 ELSE 0 END AS memberTyped, " +
+            "CASE WHEN g.gameId IS NULL THEN (" +
+            "CASE WHEN g.kind IS NULL AND g.canonicalGameId IS NULL " +
+            "AND g.linkRevision IS NULL AND g.tombstoned IS NULL THEN 1 ELSE 0 END" +
+            ") ELSE (" +
+            "CASE WHEN (" +
+            "typeof(g.gameId) = 'text' AND length(CAST(g.gameId AS BLOB)) = 36 AND g.gameId GLOB '$UUID_GLOB' " +
+            "AND typeof(g.kind) = 'text' AND length(CAST(g.kind AS BLOB)) > 0 " +
+            "AND length(CAST(g.kind AS BLOB)) <= 64 " +
+            "AND (g.canonicalGameId IS NULL OR (typeof(g.canonicalGameId) = 'text' " +
+            "AND length(CAST(g.canonicalGameId AS BLOB)) = 36 AND g.canonicalGameId GLOB '$UUID_GLOB')) " +
+            "AND typeof(g.linkRevision) = 'integer' AND g.linkRevision > 0 " +
+            "AND typeof(g.tombstoned) = 'integer' AND g.tombstoned IN (0, 1)" +
+            ") THEN 2 ELSE 0 END" +
+            ") END AS identityTyped " +
+            "FROM library_collection_member m " +
+            "LEFT JOIN game_identity g ON g.gameId = m.gameId " +
+            "WHERE m.collectionId = ? AND m.present = 1 " +
+            afterClause +
+            "ORDER BY m.gameId ASC LIMIT ?"
     }
 }

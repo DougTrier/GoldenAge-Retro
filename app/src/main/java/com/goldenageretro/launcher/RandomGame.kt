@@ -108,6 +108,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
@@ -194,12 +195,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
-    val resources = androidx.compose.ui.platform.LocalResources.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state = remember { RandomGamePanelState() }
-    val vm = remember { RandomGameViewModel() }
+    val vm = rememberScreenViewModel(
+        modelClass = RandomGameViewModel::class.java,
+        factory = { RandomGameViewModel.factory },
+        resetOnExit = RandomGameViewModel::resetForExit,
+    )
     val ui by vm.state.collectAsState()
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->

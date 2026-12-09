@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.apps
 
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.goldenageretro.launcher.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,7 @@ internal enum class AppCategory(@param:StringRes val labelRes: Int) {
 
 /** Classifies an installed Android app into an [AppCategory] for quick filtering. */
 internal fun classifyAppCategory(app: AppEntry): AppCategory =
-    classifyAppCategory(app.component.packageName, app.label)
+    classifyAppCategory(app.component.packageName.orEmpty(), app.label)
 
 /** Pure package/label classifier backing [classifyAppCategory] for deterministic JVM testing. */
 internal fun classifyAppCategory(packageName: String, label: String): AppCategory {
@@ -46,6 +47,26 @@ internal fun classifyAppCategory(packageName: String, label: String): AppCategor
     }
 }
 
+/** Filters [apps] to [category] (or returns all when [AppCategory.ALL]), preserving null while loading. */
+internal fun <T> filterAppsForCategory(
+    apps: List<T>?,
+    category: AppCategory,
+    classify: (T) -> AppCategory,
+): List<T>? {
+    if (apps == null) return null
+    return if (category == AppCategory.ALL) apps else apps.filter { classify(it) == category }
+}
+
+/** Picks [focused] if present in [visible], otherwise falls back to the first visible app. */
+internal fun <T> selectHighlightedApp(visible: List<T>?, focused: T?): T? {
+    if (visible == null) return null
+    return focused?.takeIf { visible.contains(it) } ?: visible.firstOrNull()
+}
+
+/** Resolves the scroll index for focus-return inside the currently visible [filteredApps] list. */
+internal fun <T> findVisibleTileIndex(filteredApps: List<T>?, targetKey: String, keyOf: (T) -> String): Int =
+    filteredApps?.indexOfFirst { keyOf(it) == targetKey } ?: -1
+
 /**
  * Immutable UI state for [AppsPage].
  *
@@ -62,17 +83,10 @@ internal data class AppsUiState(
     val focusTileKey: String? = null,
 ) {
     val filteredApps: List<AppEntry>?
-        get() {
-            val all = view.apps ?: return null
-            return if (activeCategory == AppCategory.ALL) all
-            else all.filter { classifyAppCategory(it) == activeCategory }
-        }
+        get() = filterAppsForCategory(view.apps, activeCategory, ::classifyAppCategory)
 
     val highlightedApp: AppEntry?
-        get() {
-            val visible = filteredApps ?: return null
-            return focusedApp?.takeIf { visible.contains(it) } ?: visible.firstOrNull()
-        }
+        get() = selectHighlightedApp(filteredApps, focusedApp)
 }
 
 /** State holder for [AppsPage] exposing immutable [AppsUiState] snapshots. */
@@ -107,5 +121,18 @@ internal class AppsViewModel : ViewModel() {
 
     fun setFocusTileKey(key: String?) {
         mutable.update { it.copy(focusTileKey = key) }
+    }
+
+    fun resetForExit() {
+        mutable.value = AppsUiState()
+    }
+
+    companion object {
+        val factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                requireNotNull(modelClass.cast(AppsViewModel())) {
+                    "Unsupported ViewModel class: ${modelClass.name}"
+                }
+        }
     }
 }

@@ -178,7 +178,13 @@ internal fun GameDetailsContent(
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
-    val vm = remember(id) { GameDetailsViewModel().apply { bindGame(id) } }
+    val vm = rememberScreenViewModel(
+        modelClass = GameDetailsViewModel::class.java,
+        factory = { GameDetailsViewModel.factory },
+        key = "game-details:$id",
+        onAttach = { it.bindGame(id) },
+        resetOnExit = GameDetailsViewModel::resetForExit,
+    )
     val uiState by vm.state.collectAsState()
     LaunchedEffect(id, launchStatus, installHelp) { vm.clearWebsiteRefused() }
 

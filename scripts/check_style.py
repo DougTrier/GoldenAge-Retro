@@ -12,13 +12,13 @@ exempt, since a URL cannot wrap); spaces around a declaration's `=`; a space aft
 never written out inline; a suppression gives its reason, on its own line or in the comment just above it (INV-864);
 `runBlocking` in production code only as a blocking bridge that says which callback it serves (INV-870); no Compose
 state typed as a Pair or Triple (INV-871); no `!!` non-null assertions or `UNCHECKED_CAST` suppressions in production
-code (`src/main`); and no `@Composable` function of 200 lines or more in production code.
+code (`src/main`); and no production function (composable or non-composable) of 200 lines or more.
 
 Usage: check_style.py [--base REV] [--files PATH ...] [--production-guards]
   default              lines changed since the last commit, and every line of a new Kotlin file
   --base               lines changed since REV, in the working tree (a pull request's target, in CI)
   --files              every line of the named files
-  --production-guards  audit all production Kotlin (`src/main`) for `!!`, `UNCHECKED_CAST`, and composables >= 200 lines
+  --production-guards  audit all production Kotlin (`src/main`) for `!!`, `UNCHECKED_CAST`, and functions >= 200 lines
 Exit 0 when nothing breaks a rule, 1 otherwise; each problem printed as path:line: rule.
 """
 import argparse
@@ -30,73 +30,199 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 120
 MAX_COMPOSABLE_LINES = 200
+MAX_FUNCTION_LINES = 200
 SUFFIXES = (".kt", ".kts")
-STRING = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'')
 DECLARATION = re.compile(r"\b(?:val|var)\s+`?\w+`?(?:\s*:\s*[\w<>?, .*]+)?(\S=(?!=)|\s*=(?=[^\s=]))")
 COMMA = re.compile(r",(?=[^\s)\]>}])")
 QUALIFIED = re.compile(r"(?<![\w.])com\.goldenageretro(?:\.[a-z]\w*)+\.[A-Z]")
 SUPPRESSION = re.compile(r"@(?:file:)?Suppress(?:Lint)?\(")
-UNCHECKED_CAST = re.compile(r'@(?:\w+:)?Suppress\([^)]*"UNCHECKED_CAST"')
+SUPPRESS_OPEN = re.compile(r"@(?:\w+:)?Suppress\s*\(")
+UNCHECKED_CAST_LITERAL = re.compile(r'"UNCHECKED_CAST"')
 NON_NULL_ASSERT = re.compile(r"!!")
 RUN_BLOCKING = re.compile(r"\brunBlocking\b")
 TUPLE_STATE = re.compile(r"\bmutableStateOf<(?:Pair|Triple)<")
-FUN_DECL = re.compile(r"\bfun\s+([A-Za-z0-9_<>.]+)")
+FUN_DECL = re.compile(r"\bfun\s+(?:<[^>]+>\s*)?([A-Za-z0-9_<>.`]+)")
+FUN_INTERFACE = re.compile(r"\bfun\s+interface\b")
+COMPOSABLE_ANN = re.compile(r"@Composable\b")
+CONTINUATION_END = (".", "?.", "&&", "||", "+", "-", "*", "/", "?:", "=", "->", ",", "(")
+CONTINUATION_START = (".", "?.", "&&", "||", "?:", ")", "}", "else", "catch", "finally")
 
 
-def code_of(line: str, in_raw_string: bool = False) -> str:
+def _lex_lines(lines: list[str], keep_strings: bool = False) -> list[str]:
+    """Stateful Kotlin lexer over [lines].
+
+    Handles nested `/* ... */` block comments, `//` line comments, character literals, double-quoted strings,
+    multi-line `\"\"\"...\"\"\"` raw strings, and `${...}` template expressions.
+    When [keep_strings] is False (default), literal text is replaced with `""` / `''` while `${...}` template
+    expressions are preserved as code so `!!` inside templates is inspected and braces/comments never fool callers.
+    When [keep_strings] is True, comments are stripped while string literals remain intact (for annotation inspection).
     """
-    The line's code without its string and character literals or trailing comment, so rules never look inside text. A
-    string template's `${...}` may itself hold quotes (`"${a ?: "-"}"`), so this scans rather than matches.
-    """
-    return scan_code(line, in_raw_string)[0]
+    out_lines: list[str] = []
+    block_depth = 0
+    in_raw = False
+    # Stack for active `${...}` template expressions: entries are ("str" | "raw", open_brace_depth)
+    template_stack: list[list] = []
+
+    def emit_string_literal(line: str, i: int, out: list[str]) -> int:
+        n = len(line)
+        if keep_strings:
+            out.append('"')
+        i += 1
+        while i < n:
+            ch = line[i]
+            if ch == "\\":
+                if keep_strings:
+                    out.append(line[i:i + 2])
+                i += 2
+                continue
+            if line.startswith("${", i):
+                if keep_strings:
+                    out.append("${")
+                else:
+                    out.append('"" (')
+                template_stack.append(["str", 1])
+                return i + 2
+            if ch == '"':
+                out.append('"' if keep_strings else '""')
+                return i + 1
+            if keep_strings:
+                out.append(ch)
+            i += 1
+        if not keep_strings:
+            out.append('""')
+        return i
+
+    for raw_line in lines:
+        line = raw_line.rstrip("\r")
+        out: list[str] = []
+        i, n = 0, len(line)
+        while i < n:
+            if block_depth > 0:
+                if line.startswith("/*", i):
+                    block_depth += 1
+                    i += 2
+                elif line.startswith("*/", i):
+                    block_depth -= 1
+                    i += 2
+                    out.append(" ")
+                else:
+                    i += 1
+                continue
+
+            if in_raw:
+                if line.startswith("${", i):
+                    in_raw = False
+                    template_stack.append(["raw", 1])
+                    out.append("${" if keep_strings else " (")
+                    i += 2
+                elif line.startswith('"""', i):
+                    start_q = i
+                    i += 3
+                    while i < n and line[i] == '"':
+                        i += 1
+                    in_raw = False
+                    out.append(line[start_q:i] if keep_strings else '""')
+                else:
+                    if keep_strings:
+                        out.append(line[i])
+                    i += 1
+                continue
+
+            ch = line[i]
+            if template_stack and ch == "{":
+                template_stack[-1][1] += 1
+                out.append(ch)
+                i += 1
+                continue
+            if template_stack and ch == "}":
+                template_stack[-1][1] -= 1
+                if template_stack[-1][1] == 0:
+                    kind = template_stack.pop()[0]
+                    out.append("}" if keep_strings else ") ")
+                    i += 1
+                    if kind == "raw":
+                        in_raw = True
+                    else:
+                        # Continue scanning the enclosing double-quoted string on this line.
+                        while i < n:
+                            c2 = line[i]
+                            if c2 == "\\":
+                                if keep_strings:
+                                    out.append(line[i:i + 2])
+                                i += 2
+                                continue
+                            if line.startswith("${", i):
+                                template_stack.append(["str", 1])
+                                out.append("${" if keep_strings else " (")
+                                i += 2
+                                break
+                            if c2 == '"':
+                                out.append('"' if keep_strings else '""')
+                                i += 1
+                                break
+                            if keep_strings:
+                                out.append(c2)
+                            i += 1
+                    continue
+                out.append(ch)
+                i += 1
+                continue
+
+            if line.startswith("//", i):
+                break
+            if line.startswith("/*", i):
+                block_depth = 1
+                i += 2
+                continue
+            if ch == "'":
+                if i + 1 < n and line[i + 1] == "\\":
+                    end = line.find("'", i + 2)
+                    end_pos = n if end < 0 else end + 1
+                    out.append(line[i:end_pos] if keep_strings else "''")
+                    i = end_pos
+                    continue
+                if i + 2 < n and line[i + 2] == "'":
+                    out.append(line[i:i + 3] if keep_strings else "''")
+                    i += 3
+                    continue
+            if ch == '"':
+                if line.startswith('"""', i):
+                    in_raw = True
+                    if keep_strings:
+                        out.append('"""')
+                    i += 3
+                    continue
+                i = emit_string_literal(line, i, out)
+                continue
+            out.append(ch)
+            i += 1
+        out_lines.append("".join(out))
+    return out_lines
+
+
+def lex_kotlin_lines(lines: list[str]) -> list[str]:
+    """Return comment-free, literal-stripped code for each line in [lines], preserving `${...}` template code."""
+    return _lex_lines(lines, keep_strings=False)
+
+
+def strip_comments_only(lines: list[str]) -> list[str]:
+    """Return comment-free lines preserving string literals (used for multi-line `@Suppress` inspection)."""
+    return _lex_lines(lines, keep_strings=True)
 
 
 def scan_code(line: str, in_raw_string: bool = False) -> tuple[str, bool]:
-    """Return `(code_without_literals_or_comments, ends_in_raw_string)` for [line]."""
-    out, i, n = [], 0, len(line)
-    while i < n:
-        if in_raw_string:
-            end = line.find('"""', i)
-            if end < 0:
-                return "".join(out), True
-            out.append('""')
-            i = end + 3
-            in_raw_string = False
-            continue
-        ch = line[i]
-        if line.startswith("//", i):
-            break
-        if ch == "'" and i + 2 < n and (line[i + 1] != "\\" and line[i + 2] == "'"):
-            out.append("''"); i += 3; continue
-        if ch == "'" and line.startswith("\\", i + 1):
-            end = line.find("'", i + 2)
-            out.append("''"); i = n if end < 0 else end + 1; continue
-        if ch == '"':
-            triple = line.startswith('"""', i)
-            i += 3 if triple else 1
-            depth = 0
-            closed = False
-            while i < n:
-                if depth == 0 and not triple and line[i] == "\\":
-                    i += 2; continue
-                if line.startswith("${", i):
-                    depth += 1; i += 2; continue
-                if depth and line[i] == "}":
-                    depth -= 1; i += 1; continue
-                if depth and line[i] == '"':
-                    close = line.find('"', i + 1)
-                    i = n if close < 0 else close + 1; continue
-                if depth == 0 and (line.startswith('"""', i) if triple else line[i] == '"'):
-                    i += 3 if triple else 1
-                    closed = True
-                    break
-                i += 1
-            out.append('""')
-            if triple and not closed:
-                return "".join(out), True
-            continue
-        out.append(ch); i += 1
-    return "".join(out), False
+    """Return `(code_without_literals_or_comments, ends_in_raw_string)` for a single [line]."""
+    prefix = ['"""'] if in_raw_string else []
+    lexed = _lex_lines(prefix + [line], keep_strings=False)[-1]
+    # Determine whether an unclosed raw string extends past [line].
+    probe = _lex_lines(prefix + [line, '"""probe_sentinel'], keep_strings=False)[-1]
+    ends_in_raw = "probe_sentinel" in probe
+    return lexed, ends_in_raw
+
+
+def code_of(line: str, in_raw_string: bool = False) -> str:
+    """Single-line helper returning code without string/char literal bodies or comments."""
+    return scan_code(line, in_raw_string)[0]
 
 
 def raw_string_states(lines: list[str]) -> list[bool]:
@@ -109,7 +235,8 @@ def raw_string_states(lines: list[str]) -> list[bool]:
     return states
 
 
-def problems(line: str, previous: str = "", production: bool = False, in_raw_string: bool = False) -> list[str]:
+def problems(line: str, previous: str = "", production: bool = False, in_raw_string: bool = False,
+             lexed_code: str | None = None, comment_free: str | None = None) -> list[str]:
     """
     Every rule [line] breaks; [previous] is the line above it, where a suppression's reason may be; [production] says
     the line is in shipping code (a `src/main` source set).
@@ -121,10 +248,10 @@ def problems(line: str, previous: str = "", production: bool = False, in_raw_str
         found.append("trailing space")
     if len(line) > LIMIT and "://" not in line:
         found.append(f"over {LIMIT} columns ({len(line)})")
-    stripped = line.lstrip()
-    if stripped.startswith(("*", "/*", "//")):
+    code = lexed_code if lexed_code is not None else code_of(line, in_raw_string)
+    if not code.strip():
         return found
-    code = code_of(line, in_raw_string)
+    stripped = code.lstrip()
     if DECLARATION.search(code):
         found.append("a declaration's = without spaces")
     if COMMA.search(code):
@@ -132,12 +259,13 @@ def problems(line: str, previous: str = "", production: bool = False, in_raw_str
     if not stripped.startswith(("import ", "package ")) and QUALIFIED.search(code):
         found.append("a project type written out inline; import it")
     above = previous.strip()
-    reasoned = "//" in line or above.startswith(("//", "*")) or above.endswith("*/")
+    reasoned = "//" in line or "/*" in line or above.startswith(("//", "*")) or above.endswith("*/")
     if SUPPRESSION.search(code) and not reasoned:
         found.append("a suppression without its reason; say why on its line or the comment above")
     if production and NON_NULL_ASSERT.search(code):
         found.append("`!!` non-null assertion in production code; use checkNotNull(...) { \"why\" } or safe null handling")
-    if production and UNCHECKED_CAST.search(line.split("//", 1)[0]):
+    no_comments = comment_free if comment_free is not None else strip_comments_only([line])[0]
+    if production and SUPPRESS_OPEN.search(no_comments) and UNCHECKED_CAST_LITERAL.search(no_comments):
         found.append("UNCHECKED_CAST suppression in production code; use a typed wrapper or runtime type check")
     if production and RUN_BLOCKING.search(code) and not reasoned:
         found.append("runBlocking in production code without saying which blocking callback it bridges; inside a "
@@ -147,62 +275,215 @@ def problems(line: str, previous: str = "", production: bool = False, in_raw_str
     return found
 
 
-def composable_length_violations(path: str, lines: list[str]) -> list[str]:
-    """Flag any `@Composable` function in [lines] that spans [MAX_COMPOSABLE_LINES] or more lines."""
-    found = []
-    states = raw_string_states(lines)
-    i, n = 0, len(lines)
+def unchecked_cast_violations(path: str, lines: list[str], comment_free: list[str] | None = None) -> list[str]:
+    """Detect single-line AND multi-line `@Suppress(..., "UNCHECKED_CAST", ...)` in [lines]."""
+    clean = comment_free if comment_free is not None else strip_comments_only(lines)
+    found: list[str] = []
+    n = len(clean)
+    i = 0
     while i < n:
-        if not states[i] and lines[i].strip().startswith("@Composable"):
-            j = i + 1
-            while j < n and (lines[j].strip().startswith("@") or lines[j].strip() == ""):
-                j += 1
-            if j < n and FUN_DECL.search(code_of(lines[j], states[j])):
-                k = j
-                paren = 0
-                brace = 0
-                started = False
-                expr_body = False
-                while k < n:
-                    code = code_of(lines[k], states[k])
-                    for ch in code:
-                        if not started:
-                            if ch == "(":
-                                paren += 1
-                            elif ch == ")":
-                                paren -= 1
-                            elif ch == "=" and paren == 0:
-                                expr_body = True
-                                break
-                            elif ch == "{" and paren == 0:
-                                started = True
-                                brace = 1
-                        else:
-                            if ch == "{":
-                                brace += 1
-                            elif ch == "}":
-                                brace -= 1
-                    if expr_body or (started and brace == 0):
-                        break
-                    k += 1
-                if started and brace == 0:
-                    length = k - i + 1
-                    if length >= MAX_COMPOSABLE_LINES:
-                        m = FUN_DECL.search(lines[j])
-                        name = m.group(1) if m else "?"
-                        found.append(
-                            f"{path}:{i + 1}: @Composable `{name}` is {length} lines "
-                            f"(max {MAX_COMPOSABLE_LINES - 1}); extract child composables or a ViewModel",
-                        )
-                    i = k + 1
-                    continue
+        for match in SUPPRESS_OPEN.finditer(clean[i]):
+            depth = 1
+            k = i
+            pos = match.end()
+            flagged = False
+            while k < n and depth > 0:
+                seg_start = pos if k == i else 0
+                line = clean[k]
+                j = seg_start
+                while j < len(line) and depth > 0:
+                    if line[j] == "(":
+                        depth += 1
+                    elif line[j] == ")":
+                        depth -= 1
+                    j += 1
+                chunk = line[seg_start:j]
+                if not flagged and UNCHECKED_CAST_LITERAL.search(chunk):
+                    found.append(
+                        f"{path}:{k + 1}: UNCHECKED_CAST suppression in production code; "
+                        "use a typed wrapper or runtime type check",
+                    )
+                    flagged = True
+                k += 1
         i += 1
     return found
 
 
+def _annotation_block_start_and_composable(code_lines: list[str], fun_idx: int) -> tuple[int, bool]:
+    """Walk backward from [fun_idx] across annotations and blank lines; return `(start_idx, is_composable)`."""
+    fun_line = code_lines[fun_idx]
+    fun_pos = FUN_DECL.search(fun_line).start()
+    is_composable = bool(COMPOSABLE_ANN.search(fun_line[:fun_pos]))
+    start = fun_idx
+    p = fun_idx - 1
+    paren_balance = 0
+    while p >= 0:
+        s = code_lines[p].strip()
+        if not s:
+            p -= 1
+            continue
+        # Count parens in reverse so multi-line annotations like `@OptIn(\n Foo::class\n)` stay attached.
+        if paren_balance > 0 or s.endswith(")"):
+            opens = s.count("(")
+            closes = s.count(")")
+            next_balance = paren_balance + closes - opens
+            if next_balance > 0 or (paren_balance > 0 and next_balance == 0):
+                paren_balance = next_balance
+                if COMPOSABLE_ANN.search(s):
+                    is_composable = True
+                start = p
+                p -= 1
+                continue
+        if s.startswith("@"):
+            if COMPOSABLE_ANN.search(s):
+                is_composable = True
+            start = p
+            p -= 1
+            continue
+        break
+    return start, is_composable
+
+
+def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
+    """Return inclusive end line index of the function declared at [fun_idx], or None for bodyless declarations."""
+    n = len(code_lines)
+    m = FUN_DECL.search(code_lines[fun_idx])
+    if not m:
+        return None
+    k = fun_idx
+    paren = 0
+    angle = 0
+    started_block = False
+    brace = 0
+    expr_mode = False
+    expr_depth = 0
+    expr_saw_open = False
+    pos = m.end()
+    while k < n:
+        line = code_lines[k]
+        start_col = pos if k == fun_idx else 0
+        if not started_block and not expr_mode:
+            for ch in line[start_col:]:
+                if ch == "(":
+                    paren += 1
+                elif ch == ")":
+                    paren = max(0, paren - 1)
+                elif ch == "<" and paren == 0:
+                    angle += 1
+                elif ch == ">" and paren == 0 and angle > 0:
+                    angle -= 1
+                elif ch == "=" and paren == 0:
+                    expr_mode = True
+                    # Scan the remainder of this line after `=`
+                    rest = line[line.find("=", start_col) + 1:]
+                    for rch in rest:
+                        if rch in "({[":
+                            expr_depth += 1
+                            expr_saw_open = True
+                        elif rch in ")}]":
+                            expr_depth = max(0, expr_depth - 1)
+                    break
+                elif ch == "{" and paren == 0:
+                    started_block = True
+                    brace = 1
+                    # Continue scanning rest of line after opening `{`
+                    idx_brace = line.find("{", start_col)
+                    for rch in line[idx_brace + 1:]:
+                        if rch == "{":
+                            brace += 1
+                        elif rch == "}":
+                            brace -= 1
+                            if brace == 0:
+                                return k
+                    break
+            if expr_mode:
+                if expr_depth == 0:
+                    # Check if next line continues the expression
+                    if not _expr_continues(code_lines, k, expr_saw_open):
+                        return k
+            elif not started_block:
+                # Abstract / interface / external function with no body stops before next declaration or closing brace
+                if k > fun_idx and line.strip().startswith(("fun ", "val ", "var ", "class ", "interface ", "}", "@")):
+                    return None
+        elif started_block:
+            for ch in line:
+                if ch == "{":
+                    brace += 1
+                elif ch == "}":
+                    brace -= 1
+                    if brace == 0:
+                        return k
+        else:
+            # Expression-bodied function continuation lines
+            for ch in line:
+                if ch in "({[":
+                    expr_depth += 1
+                    expr_saw_open = True
+                elif ch in ")}]":
+                    expr_depth = max(0, expr_depth - 1)
+            if expr_depth == 0 and not _expr_continues(code_lines, k, expr_saw_open):
+                return k
+        k += 1
+    return None
+
+
+def _expr_continues(code_lines: list[str], idx: int, saw_open: bool) -> bool:
+    """True when an expression-bodied function at balanced depth 0 continues on the following line."""
+    cur = code_lines[idx].strip()
+    if cur.endswith(CONTINUATION_END):
+        return True
+    nxt_idx = idx + 1
+    while nxt_idx < len(code_lines) and not code_lines[nxt_idx].strip():
+        nxt_idx += 1
+    if nxt_idx >= len(code_lines):
+        return False
+    nxt = code_lines[nxt_idx].strip()
+    # If the `=` line itself had nothing after `=`, the expression begins on the next non-blank line.
+    if not saw_open and cur.endswith("="):
+        return True
+    return nxt.startswith(CONTINUATION_START)
+
+
+def function_length_violations(path: str, lines: list[str], code_lines: list[str] | None = None,
+                               composables_only: bool = False) -> list[str]:
+    """Flag production functions spanning [MAX_FUNCTION_LINES] or more lines (all or `@Composable` only)."""
+    code = code_lines if code_lines is not None else lex_kotlin_lines(lines)
+    found: list[str] = []
+    n = len(code)
+    for i in range(n):
+        line = code[i]
+        if line.lstrip().startswith(("import ", "package ")):
+            continue
+        if FUN_INTERFACE.search(line):
+            continue
+        m = FUN_DECL.search(line)
+        if not m:
+            continue
+        start_idx, is_composable = _annotation_block_start_and_composable(code, i)
+        if composables_only and not is_composable:
+            continue
+        end_idx = _measure_function_end(code, i)
+        if end_idx is None:
+            continue
+        span_start = start_idx if is_composable else i
+        length = end_idx - span_start + 1
+        limit = MAX_COMPOSABLE_LINES if is_composable else MAX_FUNCTION_LINES
+        if length >= limit:
+            name = m.group(1)
+            kind = "@Composable" if is_composable else "function"
+            advice = "extract child composables or a ViewModel" if is_composable else "extract focused helper functions"
+            found.append(f"{path}:{span_start + 1}: {kind} `{name}` is {length} lines (max {limit - 1}); {advice}")
+    return found
+
+
+def composable_length_violations(path: str, lines: list[str]) -> list[str]:
+    """Flag any `@Composable` function in [lines] spanning [MAX_COMPOSABLE_LINES] or more lines."""
+    return function_length_violations(path, lines, composables_only=True)
+
+
 def check_production_guards() -> tuple[list[str], int]:
-    """Scan every production `.kt` file under `src/main` for `!!`, `UNCHECKED_CAST`, and composables >= 200 lines."""
-    found = []
+    """Scan every production `.kt` file under `src/main` for `!!`, `UNCHECKED_CAST`, and functions >= 200 lines."""
+    found: list[str] = []
     scanned = 0
     for root_name in ("app", "core", "bbs"):
         base = ROOT / root_name
@@ -214,23 +495,16 @@ def check_production_guards() -> tuple[list[str], int]:
                 continue
             scanned += 1
             lines = kt.read_text(encoding="utf-8", errors="replace").splitlines()
-            states = raw_string_states(lines)
-            for idx, line in enumerate(lines):
-                stripped = line.lstrip()
-                if stripped.startswith(("*", "/*", "//")):
-                    continue
-                code = code_of(line, states[idx])
+            code_lines = lex_kotlin_lines(lines)
+            comment_free = strip_comments_only(lines)
+            for idx, code in enumerate(code_lines):
                 if NON_NULL_ASSERT.search(code):
                     found.append(
                         f"{rel}:{idx + 1}: `!!` non-null assertion in production code; "
                         "use checkNotNull(...) { \"why\" } or safe null handling",
                     )
-                if UNCHECKED_CAST.search(line.split("//", 1)[0]):
-                    found.append(
-                        f"{rel}:{idx + 1}: UNCHECKED_CAST suppression in production code; "
-                        "use a typed wrapper or runtime type check",
-                    )
-            found.extend(composable_length_violations(rel, lines))
+            found.extend(unchecked_cast_violations(rel, lines, comment_free))
+            found.extend(function_length_violations(rel, lines, code_lines, composables_only=False))
     return found, scanned
 
 
@@ -267,7 +541,8 @@ def main(argv=None) -> int:
     if args.production_guards:
         found, scanned = check_production_guards()
         print("\n".join(found) if found else
-              f"PASS production guards: {scanned} Kotlin files (0 !!, 0 UNCHECKED_CAST, 0 composables >= {MAX_COMPOSABLE_LINES} lines)")
+              f"PASS production guards: {scanned} Kotlin files "
+              f"(0 !!, 0 UNCHECKED_CAST, 0 functions >= {MAX_FUNCTION_LINES} lines)")
         return 1 if found else 0
     if args.files:
         lines = {f: [(i, line.rstrip("\r")) for i, line in enumerate(Path(f).read_text(encoding="utf-8").split("\n"), 1)]
@@ -277,15 +552,20 @@ def main(argv=None) -> int:
     found = []
     for path, entries in sorted(lines.items()):
         file = ROOT / path if not Path(path).is_absolute() else Path(path)
-        text = file.read_text(encoding="utf-8", errors="replace").split("\n") if file.is_file() else []
-        states = raw_string_states(text)
+        text = [l.rstrip("\r") for l in file.read_text(encoding="utf-8", errors="replace").split("\n")] if file.is_file() else []
+        code_lines = lex_kotlin_lines(text) if text else []
+        comment_free = strip_comments_only(text) if text else []
         production = "/src/main/" in "/" + Path(path).as_posix()
         for number, line in entries:
-            previous = text[number - 2].rstrip("\r") if 1 < number <= len(text) + 1 else ""
-            in_raw = states[number - 1] if 0 < number <= len(states) else False
-            found += [f"{path}:{number}: {rule}" for rule in problems(line, previous, production, in_raw)]
+            previous = text[number - 2] if 1 < number <= len(text) + 1 else ""
+            lexed = code_lines[number - 1] if 0 < number <= len(code_lines) else None
+            cf = comment_free[number - 1] if 0 < number <= len(comment_free) else None
+            found += [f"{path}:{number}: {rule}" for rule in problems(line, previous, production, lexed_code=lexed, comment_free=cf)]
         if production and path.endswith(".kt") and text:
-            found.extend(composable_length_violations(path, [l.rstrip("\r") for l in text]))
+            found.extend(unchecked_cast_violations(path, text, comment_free))
+            found.extend(function_length_violations(path, text, code_lines, composables_only=False))
+    # Deduplicate while preserving order (single-line UNCHECKED_CAST could be reported by both per-line and multi-line)
+    found = list(dict.fromkeys(found))
     print("\n".join(found) if found else f"PASS style: {sum(map(len, lines.values()))} changed Kotlin lines")
     return 1 if found else 0
 

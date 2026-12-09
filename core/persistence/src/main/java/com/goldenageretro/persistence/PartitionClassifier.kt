@@ -267,237 +267,263 @@ internal object PartitionClassifier {
         }
 
         // Step 1: Scoped descriptor parsing (only if this partition actually contains .cue/.m3u/.gdi files)
-        val descriptorEdges = mutableListOf<ScanPartitionDescriptorEdgeRow>()
-        val descriptorReason = HashMap<String, String>()
-        val suppressedBy = HashMap<String, String>()
-        val cueDataTrackFile = HashMap<String, Triple<PartitionObservedFile, Long, String>>()
-
-        if (walked.descriptorCount > 0L && bytesReader != null) {
-            val descriptorFiles = walked.files.filter {
-                DescriptorEligibility.grammarForDisplayName(it.displayName) != null
-            }
-            for (desc in descriptorFiles) {
-                if (isStopped()) throw CancellationException("Stopped")
-                if (desc.sizeBytes > MAX_DESCRIPTOR_BYTES) {
-                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
-                    continue
-                }
-                opens++
-                val bytes = bytesReader.readPrefix(root, desc.documentId, MAX_DESCRIPTOR_BYTES + 1)
-                if (bytes == null) {
-                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.ReadUnavailable.name
-                    continue
-                }
-                if (bytes.size > MAX_DESCRIPTOR_BYTES) {
-                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
-                    continue
-                }
-                when (val parsed = DescriptorSyntaxReader.read(desc.displayName, bytes)) {
-                    is DescriptorSyntaxReadResult.Parsed -> {
-                        val baseDir = desc.parentDocumentId ?: walked.folderDocumentId
-                        val syntax = parsed.syntax
-                        var allQualified = true
-                        val resolvedTargets = mutableListOf<PartitionObservedFile>()
-                        syntax.locators.forEachIndexed { ordinal, locator ->
-                            val segments = descriptorReferenceSegments(locator)
-                            val target = if (segments != null) resolveRelativeFile(baseDir, segments) else null
-                            val isSelf = target?.documentId == desc.documentId
-                            val validTarget = target?.takeUnless { isSelf }
-                            val isChildDesc = validTarget != null &&
-                                DescriptorEligibility.grammarForDisplayName(validTarget.displayName) != null
-                            val role = if (isChildDesc) "descriptor" else "member"
-                            descriptorEdges += ScanPartitionDescriptorEdgeRow(
-                                rootId = root.rootId,
-                                partitionKey = walked.partitionKey,
-                                parentDocumentId = desc.documentId,
-                                ordinal = ordinal.toLong(),
-                                targetDocumentId = validTarget?.documentId,
-                                role = role,
-                                qualified = if (validTarget != null) 1L else 0L,
-                            )
-                            if (validTarget != null) {
-                                resolvedTargets += validTarget
-                            } else {
-                                allQualified = false
-                            }
-                        }
-                        if (allQualified) {
-                            for (target in resolvedTargets) {
-                                // First qualifying descriptor suppresses covered member tracks/child sheets
-                                suppressedBy.putIfAbsent(target.documentId, desc.documentId)
-                            }
-                            if (syntax.format == DescriptorSyntaxFormat.Cue) {
-                                val dataTrack = DiscImageReader.dataTrack(syntax)
-                                if (dataTrack != null) {
-                                    val (track, offset) = dataTrack
-                                    val segments = descriptorReferenceSegments(syntax.locators[track.memberOrdinal])
-                                    val member = segments?.let { resolveRelativeFile(baseDir, it) }
-                                    if (member != null && member.documentId != desc.documentId) {
-                                        cueDataTrackFile[desc.documentId] = Triple(member, offset, track.mode)
-                                    }
-                                }
-                            }
-                        } else {
-                            descriptorReason[desc.documentId] = DescriptorUnresolvedReason.OwnershipUnresolved.name
-                        }
-                    }
-                    DescriptorSyntaxReadResult.LimitReached ->
-                        descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
-                    DescriptorSyntaxReadResult.InvalidStructure ->
-                        descriptorReason[desc.documentId] = DescriptorUnresolvedReason.InvalidStructure.name
-                    DescriptorSyntaxReadResult.ReferenceIneligible ->
-                        descriptorReason[desc.documentId] = DescriptorUnresolvedReason.ReferenceIneligible.name
-                    DescriptorSyntaxReadResult.UnsupportedFormat ->
-                        descriptorReason[desc.documentId] = DescriptorUnresolvedReason.UnsupportedFormat.name
-                }
-            }
-        }
+        val descriptorPass = parsePartitionDescriptors(
+            root = root,
+            walked = walked,
+            bytesReader = bytesReader,
+            resolveRelativeFile = ::resolveRelativeFile,
+            isStopped = isStopped,
+        )
+        opens += descriptorPass.opens
 
         // Step 2: Classify every file inside this partition
         val classified = ArrayList<ClassifiedPartitionFile>(walked.files.size)
         for (file in walked.files) {
             if (isStopped()) throw CancellationException("Stopped")
-            val name = file.displayName
-            val descReason = descriptorReason[file.documentId]
-            val isDescriptor = DescriptorEligibility.grammarForDisplayName(name) != null
-
-            // Pending/unpublished guard matches PendingLibraryEntries1201
-            if (NonGameFiles.unpublished(name) && !isDescriptor) {
-                classified += ClassifiedPartitionFile(
-                    file = file,
-                    platformId = null,
-                    classification = "NonGameFile",
-                    disposition = "ignored",
-                    reason = null,
-                    mappingId = null,
-                    mappingRevision = null,
-                    suppressedByDocumentId = null,
-                    headerState = "NotApplicable",
-                    headerPlatformId = null,
-                    headerTitle = null,
-                )
-                continue
-            }
-
-            // Manual mapping lookup (O(1) in RAM)
-            val ext = PlatformRecognition.extensionOf(name)
-            val mappingRes = manualMappings.resolve(file.documentId, ext, ancestorDocIds(file))
-            val selectedMapping = (mappingRes as? PartitionManualMappingIndex.Resolution.Selected)?.record
-            val mappingConflict = mappingRes is PartitionManualMappingIndex.Resolution.Conflict
-            val mappedPlatform = selectedMapping?.selectedPlatformId?.takeIf { it in registeredPlatforms }
-            val mappingUnavailable = selectedMapping != null && mappedPlatform == null
-
-            // Non-game check (including O(1) CloneCD sibling companion check)
-            val parentDoc = file.parentDocumentId ?: walked.folderDocumentId
-            val isNonGame = !isDescriptor && selectedMapping == null && !mappingConflict && run {
-                if (PlatformRecognition.nonGame(name, file.ancestors) != null) true
-                else {
-                    val siblings = siblingNamesByParent[parentDoc].orEmpty()
-                    val candidates = NonGameFiles.companionSiblings(name)
-                    if (candidates.isEmpty()) false
-                    else {
-                        val present = candidates.filterTo(HashSet()) { c ->
-                            siblings.any { it.equals(c, ignoreCase = true) }
-                        }
-                        NonGameFiles.discCompanion(name, present)
-                    }
-                }
-            }
-
-            // Platform recognition by folder + extension
-            val formatReader = FormatReaders.forName(name)
-            val folderDecision = if (selectedMapping == null && !mappingConflict && !isNonGame) {
-                PlatformRecognition.decide(name, file.ancestors)
-            } else null
-
-            var headerPlatform: String? = null
-            var headerState = "NotApplicable"
-
-            if (selectedMapping == null && !mappingConflict && !isNonGame) {
-                val recognised = folderDecision as? PlatformRecognitionResult.Recognised
-                if (recognised != null && deferUnambiguousHeaders) {
-                    // Project Warp Speed: folder + extension already classified the game -> 0 file opens!
-                    headerState = if (formatReader != null) "Deferred" else "NotApplicable"
-                } else if (
-                    bytesReader != null &&
-                    (formatReader != null || cueDataTrackFile.containsKey(file.documentId))
-                ) {
-                    // Genuinely ambiguous file (NeedsPlatform) or eager header mode: sniff header now
-                    val cueTarget = cueDataTrackFile[file.documentId]
-                    val evidence = if (cueTarget != null) {
-                        opens++
-                        val prefix = bytesReader.readPrefix(
-                            root,
-                            cueTarget.first.documentId,
-                            DiscImageReader.REQUIRED_PREFIX_BYTES,
-                            cueTarget.second,
-                        )
-                        prefix?.let { DiscImageReader.readTrack(it, cueTarget.third) }
-                    } else if (formatReader != null) {
-                        opens++
-                        val prefix = bytesReader.readPrefix(root, file.documentId, formatReader.prefixBytes, 0L)
-                        prefix?.let { formatReader.read(it, file.sizeBytes) }
-                    } else null
-
-                    if (evidence != null &&
-                        evidence.status == AutomaticClassification.ValidatedEvidence.Status.Validated &&
-                        evidence.platformIds.size == 1 &&
-                        evidence.platformIds[0] in registeredPlatforms
-                    ) {
-                        headerPlatform = evidence.platformIds[0]
-                        headerState = "Verified"
-                    }
-                }
-            }
-
-            val recognisedPair: Pair<String, String>? =
-                if (selectedMapping == null && !mappingConflict && !isNonGame && headerPlatform == null) {
-                    val rec = folderDecision as? PlatformRecognitionResult.Recognised
-                    if (rec != null && rec.platformId in registeredPlatforms) {
-                        val cls = if (rec.mismatchFolderPlatform != null) "FolderMismatch" else rec.tier.name
-                        rec.platformId to cls
-                    } else null
-                } else null
-
-            val finalPlatform = mappedPlatform ?: headerPlatform ?: recognisedPair?.first
-            val finalClassification = when {
-                mappingConflict -> "MappingConflict"
-                mappingUnavailable -> "MappingUnavailable"
-                selectedMapping != null -> "ManualMapping"
-                headerPlatform != null -> "ValidatedReader"
-                isNonGame -> "NonGameFile"
-                recognisedPair != null -> recognisedPair.second
-                else -> "NeedsPlatform"
-            }
-
-            val suppressor = suppressedBy[file.documentId]
-            val finalDisposition = when {
-                suppressor != null && descReason == null -> "suppressed"
-                descReason != null || mappingConflict || mappingUnavailable -> "review"
-                isNonGame -> "ignored"
-                else -> "visible"
-            }
-
-            classified += ClassifiedPartitionFile(
+            val (entry, fileOpens) = classifySingleFile(
+                root = root,
+                walked = walked,
                 file = file,
-                platformId = finalPlatform,
-                classification = finalClassification,
-                disposition = finalDisposition,
-                reason = descReason,
-                mappingId = selectedMapping?.mappingId,
-                mappingRevision = selectedMapping?.mappingRevision,
-                suppressedByDocumentId = if (finalDisposition == "suppressed") suppressor else null,
-                headerState = headerState,
-                headerPlatformId = headerPlatform,
-                headerTitle = null,
+                registeredPlatforms = registeredPlatforms,
+                manualMappings = manualMappings,
+                bytesReader = bytesReader,
+                deferUnambiguousHeaders = deferUnambiguousHeaders,
+                siblingNamesByParent = siblingNamesByParent,
+                ancestorDocIds = ::ancestorDocIds,
+                descriptors = descriptorPass,
             )
+            opens += fileOpens
+            classified += entry
         }
 
         return ClassifiedPartition(
             walked = walked,
             games = classified,
-            descriptorEdges = descriptorEdges,
+            descriptorEdges = descriptorPass.descriptorEdges,
             eagerFileOpens = opens,
         )
+    }
+
+    private data class DescriptorPassResult(
+        val descriptorEdges: List<ScanPartitionDescriptorEdgeRow>,
+        val descriptorReason: Map<String, String>,
+        val suppressedBy: Map<String, String>,
+        val cueDataTrackFile: Map<String, Triple<PartitionObservedFile, Long, String>>,
+        val opens: Int,
+    )
+
+    private suspend fun parsePartitionDescriptors(
+        root: PartitionRootSpec,
+        walked: WalkedPartition,
+        bytesReader: PartitionBytesReader?,
+        resolveRelativeFile: (String, List<String>) -> PartitionObservedFile?,
+        isStopped: () -> Boolean,
+    ): DescriptorPassResult {
+        val descriptorEdges = mutableListOf<ScanPartitionDescriptorEdgeRow>()
+        val descriptorReason = HashMap<String, String>()
+        val suppressedBy = HashMap<String, String>()
+        val cueDataTrackFile = HashMap<String, Triple<PartitionObservedFile, Long, String>>()
+        var opens = 0
+        if (walked.descriptorCount <= 0L || bytesReader == null) {
+            return DescriptorPassResult(descriptorEdges, descriptorReason, suppressedBy, cueDataTrackFile, 0)
+        }
+        val descriptorFiles = walked.files.filter {
+            DescriptorEligibility.grammarForDisplayName(it.displayName) != null
+        }
+        for (desc in descriptorFiles) {
+            if (isStopped()) throw CancellationException("Stopped")
+            if (desc.sizeBytes > MAX_DESCRIPTOR_BYTES) {
+                descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
+                continue
+            }
+            opens++
+            val bytes = bytesReader.readPrefix(root, desc.documentId, MAX_DESCRIPTOR_BYTES + 1)
+            if (bytes == null) {
+                descriptorReason[desc.documentId] = DescriptorUnresolvedReason.ReadUnavailable.name
+                continue
+            }
+            if (bytes.size > MAX_DESCRIPTOR_BYTES) {
+                descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
+                continue
+            }
+            when (val parsed = DescriptorSyntaxReader.read(desc.displayName, bytes)) {
+                is DescriptorSyntaxReadResult.Parsed -> {
+                    val baseDir = desc.parentDocumentId ?: walked.folderDocumentId
+                    val syntax = parsed.syntax
+                    var allQualified = true
+                    val resolvedTargets = mutableListOf<PartitionObservedFile>()
+                    syntax.locators.forEachIndexed { ordinal, locator ->
+                        val segments = descriptorReferenceSegments(locator)
+                        val target = if (segments != null) resolveRelativeFile(baseDir, segments) else null
+                        val validTarget = target?.takeUnless { it.documentId == desc.documentId }
+                        val isChildDesc = validTarget != null &&
+                            DescriptorEligibility.grammarForDisplayName(validTarget.displayName) != null
+                        descriptorEdges += ScanPartitionDescriptorEdgeRow(
+                            rootId = root.rootId,
+                            partitionKey = walked.partitionKey,
+                            parentDocumentId = desc.documentId,
+                            ordinal = ordinal.toLong(),
+                            targetDocumentId = validTarget?.documentId,
+                            role = if (isChildDesc) "descriptor" else "member",
+                            qualified = if (validTarget != null) 1L else 0L,
+                        )
+                        if (validTarget != null) resolvedTargets += validTarget else allQualified = false
+                    }
+                    if (allQualified) {
+                        for (target in resolvedTargets) {
+                            suppressedBy.putIfAbsent(target.documentId, desc.documentId)
+                        }
+                        if (syntax.format == DescriptorSyntaxFormat.Cue) {
+                            val dataTrack = DiscImageReader.dataTrack(syntax)
+                            if (dataTrack != null) {
+                                val (track, offset) = dataTrack
+                                val segments = descriptorReferenceSegments(syntax.locators[track.memberOrdinal])
+                                val member = segments?.let { resolveRelativeFile(baseDir, it) }
+                                if (member != null && member.documentId != desc.documentId) {
+                                    cueDataTrackFile[desc.documentId] = Triple(member, offset, track.mode)
+                                }
+                            }
+                        }
+                    } else {
+                        descriptorReason[desc.documentId] = DescriptorUnresolvedReason.OwnershipUnresolved.name
+                    }
+                }
+                DescriptorSyntaxReadResult.LimitReached ->
+                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.LimitReached.name
+                DescriptorSyntaxReadResult.InvalidStructure ->
+                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.InvalidStructure.name
+                DescriptorSyntaxReadResult.ReferenceIneligible ->
+                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.ReferenceIneligible.name
+                DescriptorSyntaxReadResult.UnsupportedFormat ->
+                    descriptorReason[desc.documentId] = DescriptorUnresolvedReason.UnsupportedFormat.name
+            }
+        }
+        return DescriptorPassResult(descriptorEdges, descriptorReason, suppressedBy, cueDataTrackFile, opens)
+    }
+
+    private suspend fun classifySingleFile(
+        root: PartitionRootSpec,
+        walked: WalkedPartition,
+        file: PartitionObservedFile,
+        registeredPlatforms: Set<String>,
+        manualMappings: PartitionManualMappingIndex,
+        bytesReader: PartitionBytesReader?,
+        deferUnambiguousHeaders: Boolean,
+        siblingNamesByParent: Map<String, Set<String>>,
+        ancestorDocIds: (PartitionObservedFile) -> List<String>,
+        descriptors: DescriptorPassResult,
+    ): Pair<ClassifiedPartitionFile, Int> {
+        val name = file.displayName
+        val descReason = descriptors.descriptorReason[file.documentId]
+        val isDescriptor = DescriptorEligibility.grammarForDisplayName(name) != null
+        if (NonGameFiles.unpublished(name) && !isDescriptor) {
+            return ClassifiedPartitionFile(
+                file = file, platformId = null, classification = "NonGameFile", disposition = "ignored",
+                reason = null, mappingId = null, mappingRevision = null, suppressedByDocumentId = null,
+                headerState = "NotApplicable", headerPlatformId = null, headerTitle = null,
+            ) to 0
+        }
+
+        val ext = PlatformRecognition.extensionOf(name)
+        val mappingRes = manualMappings.resolve(file.documentId, ext, ancestorDocIds(file))
+        val selectedMapping = (mappingRes as? PartitionManualMappingIndex.Resolution.Selected)?.record
+        val mappingConflict = mappingRes is PartitionManualMappingIndex.Resolution.Conflict
+        val mappedPlatform = selectedMapping?.selectedPlatformId?.takeIf { it in registeredPlatforms }
+        val mappingUnavailable = selectedMapping != null && mappedPlatform == null
+
+        val parentDoc = file.parentDocumentId ?: walked.folderDocumentId
+        val isNonGame = !isDescriptor && selectedMapping == null && !mappingConflict && run {
+            if (PlatformRecognition.nonGame(name, file.ancestors) != null) true
+            else {
+                val siblings = siblingNamesByParent[parentDoc].orEmpty()
+                val candidates = NonGameFiles.companionSiblings(name)
+                if (candidates.isEmpty()) false
+                else {
+                    val present = candidates.filterTo(HashSet()) { c ->
+                        siblings.any { it.equals(c, ignoreCase = true) }
+                    }
+                    NonGameFiles.discCompanion(name, present)
+                }
+            }
+        }
+
+        val formatReader = FormatReaders.forName(name)
+        val folderDecision = if (selectedMapping == null && !mappingConflict && !isNonGame) {
+            PlatformRecognition.decide(name, file.ancestors)
+        } else null
+
+        var headerPlatform: String? = null
+        var headerState = "NotApplicable"
+        var opens = 0
+        if (selectedMapping == null && !mappingConflict && !isNonGame) {
+            val recognised = folderDecision as? PlatformRecognitionResult.Recognised
+            if (recognised != null && deferUnambiguousHeaders) {
+                headerState = if (formatReader != null) "Deferred" else "NotApplicable"
+            } else if (
+                bytesReader != null &&
+                (formatReader != null || descriptors.cueDataTrackFile.containsKey(file.documentId))
+            ) {
+                val cueTarget = descriptors.cueDataTrackFile[file.documentId]
+                val evidence = if (cueTarget != null) {
+                    opens++
+                    val prefix = bytesReader.readPrefix(
+                        root, cueTarget.first.documentId, DiscImageReader.REQUIRED_PREFIX_BYTES, cueTarget.second,
+                    )
+                    prefix?.let { DiscImageReader.readTrack(it, cueTarget.third) }
+                } else if (formatReader != null) {
+                    opens++
+                    val prefix = bytesReader.readPrefix(root, file.documentId, formatReader.prefixBytes, 0L)
+                    prefix?.let { formatReader.read(it, file.sizeBytes) }
+                } else null
+                if (evidence != null &&
+                    evidence.status == AutomaticClassification.ValidatedEvidence.Status.Validated &&
+                    evidence.platformIds.size == 1 &&
+                    evidence.platformIds[0] in registeredPlatforms
+                ) {
+                    headerPlatform = evidence.platformIds[0]
+                    headerState = "Verified"
+                }
+            }
+        }
+
+        val recognisedPair: Pair<String, String>? =
+            if (selectedMapping == null && !mappingConflict && !isNonGame && headerPlatform == null) {
+                val rec = folderDecision as? PlatformRecognitionResult.Recognised
+                if (rec != null && rec.platformId in registeredPlatforms) {
+                    val cls = if (rec.mismatchFolderPlatform != null) "FolderMismatch" else rec.tier.name
+                    rec.platformId to cls
+                } else null
+            } else null
+
+        val finalPlatform = mappedPlatform ?: headerPlatform ?: recognisedPair?.first
+        val finalClassification = when {
+            mappingConflict -> "MappingConflict"
+            mappingUnavailable -> "MappingUnavailable"
+            selectedMapping != null -> "ManualMapping"
+            headerPlatform != null -> "ValidatedReader"
+            isNonGame -> "NonGameFile"
+            recognisedPair != null -> recognisedPair.second
+            else -> "NeedsPlatform"
+        }
+        val suppressor = descriptors.suppressedBy[file.documentId]
+        val finalDisposition = when {
+            suppressor != null && descReason == null -> "suppressed"
+            descReason != null || mappingConflict || mappingUnavailable -> "review"
+            isNonGame -> "ignored"
+            else -> "visible"
+        }
+        return ClassifiedPartitionFile(
+            file = file,
+            platformId = finalPlatform,
+            classification = finalClassification,
+            disposition = finalDisposition,
+            reason = descReason,
+            mappingId = selectedMapping?.mappingId,
+            mappingRevision = selectedMapping?.mappingRevision,
+            suppressedByDocumentId = if (finalDisposition == "suppressed") suppressor else null,
+            headerState = headerState,
+            headerPlatformId = headerPlatform,
+            headerTitle = null,
+        ) to opens
     }
 }

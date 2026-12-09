@@ -68,6 +68,48 @@ internal object PartitionedBrowseSqlPublisher {
         val initialBrowseClock = LibraryBrowseEpoch.current(db) ?: 0L
         val userStateEpoch = LibraryGameStateEpoch.current(db) ?: 0L
 
+        insertBrowseBuildRow(db, browseId, meta, buildId, nextProjectionHeadRevision, titles, initialBrowseClock)
+        populateBrowseEntries(db, browseId, buildId, priorBrowseHead, titles)
+        populateBrowseChoiceCounts(db, browseId, userStateEpoch)
+        finalizeBrowseHead(
+            db = db,
+            browseId = browseId,
+            buildId = buildId,
+            priorBrowseHead = priorBrowseHead,
+            nextBrowseHeadRevision = nextBrowseHeadRevision,
+            entryCount = entryCount,
+            visibleCount = visibleCount,
+            unavailableCount = unavailableCount,
+            unclassifiedCount = unclassifiedCount,
+        )
+
+        // 4. Publish unified_library_* in pure SQL when no external provider targets exist
+        val hasProviderTargets = db.usePrepared("SELECT 1 FROM game_provider_target LIMIT 1") { it.step() }
+        if (!hasProviderTargets) {
+            publishUnifiedSql(db, meta, browseId, nextBrowseHeadRevision, titles)
+        }
+
+        val accurateReviewCount = LibraryProjectionCounts.needsReview(db, buildId)
+        return PartitionCommitOutcome(
+            published = LibraryScanStatus.Published(
+                completeScope = completeScope,
+                gameCount = visibleCount,
+                unavailableCount = unavailableCount,
+                reviewCount = accurateReviewCount,
+            ),
+            needsProviderUnifiedRebuild = hasProviderTargets,
+        )
+    }
+
+    private suspend fun insertBrowseBuildRow(
+        db: PooledConnection,
+        browseId: String,
+        meta: StoreMeta,
+        buildId: String,
+        nextProjectionHeadRevision: Long,
+        titles: LibraryBrowseTitles,
+        initialBrowseClock: Long,
+    ) {
         db.usePrepared(
             "INSERT INTO library_browse_build(" +
                 "browseId, ownerGeneration, sourceBuildId, sourceHeadRevision, localeTag, sortVersion, " +
@@ -85,8 +127,15 @@ internal object PartitionedBrowseSqlPublisher {
             st.bindLong(8, initialBrowseClock + 1L)
             st.step()
         }
+    }
 
-        // Fast pure-SQL sort-key reuse for unchanged games when locale/sortVersion matches previous browse head.
+    private suspend fun populateBrowseEntries(
+        db: PooledConnection,
+        browseId: String,
+        buildId: String,
+        priorBrowseHead: PriorBrowseHead?,
+        titles: LibraryBrowseTitles,
+    ) {
         if (priorBrowseHead != null && priorBrowseHead.sameSortConfig) {
             db.usePrepared(
                 "INSERT INTO library_browse_entry(" +
@@ -109,8 +158,6 @@ internal object PartitionedBrowseSqlPublisher {
                 st.step()
             }
         }
-
-        // Compute ICU sort keys ONLY for games not already copied from the prior browse head.
         val pendingBrowseRows = mutableListOf<PendingBrowseRow>()
         db.usePrepared(
             "SELECT s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, e.classification, " +
@@ -136,7 +183,6 @@ internal object PartitionedBrowseSqlPublisher {
                 )
             }
         }
-        // Multi-row batch INSERT into library_browse_entry (150 rows * 14 cols = 2,100 params)
         for (chunk in pendingBrowseRows.chunked(150)) {
             val placeholders = chunk.joinToString(",") { "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)" }
             db.usePrepared(
@@ -167,8 +213,13 @@ internal object PartitionedBrowseSqlPublisher {
                 st.step()
             }
         }
+    }
 
-        // Single pure-SQL GROUP BY to populate library_browse_choice_count (all + per-platform)
+    private suspend fun populateBrowseChoiceCounts(
+        db: PooledConnection,
+        browseId: String,
+        userStateEpoch: Long,
+    ) {
         db.usePrepared(
             "INSERT INTO library_browse_choice_count(" +
                 "browseId, scopeKind, scopeId, choiceEpoch, sourceCount, sourceUnavailable, sourceUnclassified, " +
@@ -220,8 +271,19 @@ internal object PartitionedBrowseSqlPublisher {
             st.bindText(3, browseId)
             st.step()
         }
+    }
 
-        // Finalize library_browse_build + library_browse_head with exact clock alignment (+2)
+    private suspend fun finalizeBrowseHead(
+        db: PooledConnection,
+        browseId: String,
+        buildId: String,
+        priorBrowseHead: PriorBrowseHead?,
+        nextBrowseHeadRevision: Long,
+        entryCount: Long,
+        visibleCount: Long,
+        unavailableCount: Long,
+        unclassifiedCount: Long,
+    ) {
         val browseClockBeforePublish = LibraryBrowseEpoch.current(db) ?: 0L
         val lastGameId = db.usePrepared(
             "SELECT gameId FROM library_projection_selection WHERE buildId = ? ORDER BY gameId DESC LIMIT 1"
@@ -260,23 +322,6 @@ internal object PartitionedBrowseSqlPublisher {
                 st.step()
             }
         }
-
-        // 4. Publish unified_library_* in pure SQL when no external provider targets exist
-        val hasProviderTargets = db.usePrepared("SELECT 1 FROM game_provider_target LIMIT 1") { it.step() }
-        if (!hasProviderTargets) {
-            publishUnifiedSql(db, meta, browseId, nextBrowseHeadRevision, titles)
-        }
-
-        val accurateReviewCount = LibraryProjectionCounts.needsReview(db, buildId)
-        return PartitionCommitOutcome(
-            published = LibraryScanStatus.Published(
-                completeScope = completeScope,
-                gameCount = visibleCount,
-                unavailableCount = unavailableCount,
-                reviewCount = accurateReviewCount,
-            ),
-            needsProviderUnifiedRebuild = hasProviderTargets,
-        )
     }
 
     private suspend fun publishUnifiedSql(

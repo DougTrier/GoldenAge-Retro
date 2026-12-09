@@ -56,6 +56,82 @@ internal object PartitionedLibraryCommitter {
         }
 
         // Retire any other lingering activeSlot on scan_action / library_projection_build / library_browse_build
+        retireLingeringActiveSlots(db, claimedActionId)
+
+        val registryRevision = db.usePrepared("SELECT revision FROM library_root_registry WHERE id = 1") { st ->
+            if (st.step()) st.getLong(0) else 0L
+        }
+        val nextScanSequence = maxOf(
+            1L,
+            db.usePrepared("SELECT nextSequence FROM scan_admission_meta WHERE id = 1") { st ->
+                if (st.step()) st.getLong(0) else 1L
+            },
+        )
+        val completeScope = unavailableRootIds.isEmpty()
+
+        val actionId = claimedActionId
+        val prepAttemptId = UUID.randomUUID().toString()
+        val buildId = UUID.randomUUID().toString()
+        val priorBuildId = priorProjectionHead?.first
+        val priorHeadRevision = priorProjectionHead?.second ?: 0L
+        val nextProjectionHeadRevision = priorHeadRevision + 1L
+
+        val rootGenByRootId = recordScanActionAndRootGenerations(
+            db = db,
+            actionId = actionId,
+            registryRevision = registryRevision,
+            allRoots = allRoots,
+            priorGenByRootId = priorGenByRootId,
+            completedInputs = completedInputs,
+            unavailableRootIds = unavailableRootIds,
+        )
+
+        materializeProjectionBuildAndEntries(
+            db = db,
+            meta = meta,
+            actionId = actionId,
+            prepAttemptId = prepAttemptId,
+            buildId = buildId,
+            registryRevision = registryRevision,
+            nextScanSequence = nextScanSequence,
+            priorBuildId = priorBuildId,
+            priorHeadRevision = priorHeadRevision,
+            allRoots = allRoots,
+            rootGenByRootId = rootGenByRootId,
+            unavailableRootIds = unavailableRootIds,
+            completeScope = completeScope,
+        )
+
+        val counts = writeProjectionCountsAndHead(
+            db = db,
+            buildId = buildId,
+            priorProjectionHead = priorProjectionHead,
+            nextProjectionHeadRevision = nextProjectionHeadRevision,
+        )
+
+        return PartitionedBrowseSqlPublisher.publishBrowseAndUnified(
+            db = db,
+            meta = meta,
+            buildId = buildId,
+            nextProjectionHeadRevision = nextProjectionHeadRevision,
+            priorBrowseHead = priorBrowseHead,
+            titles = titles,
+            entryCount = counts.entryCount,
+            visibleCount = counts.visibleCount,
+            unavailableCount = counts.unavailableCount,
+            unclassifiedCount = counts.unclassifiedCount,
+            completeScope = completeScope,
+        )
+    }
+
+    private data class ProjectionPublishCounts(
+        val entryCount: Long,
+        val visibleCount: Long,
+        val unavailableCount: Long,
+        val unclassifiedCount: Long,
+    )
+
+    private suspend fun retireLingeringActiveSlots(db: PooledConnection, claimedActionId: String) {
         db.usePrepared(
             "UPDATE scan_action SET phase = 'abandoned', activeSlot = NULL, " +
                 "actionRevision = actionRevision + 1 WHERE activeSlot IS NOT NULL AND actionId != ?"
@@ -79,25 +155,17 @@ internal object PartitionedLibraryCommitter {
             st.bindLong(1, browseClockBeforeAbandon + 1L)
             st.step()
         }
+    }
 
-        val registryRevision = db.usePrepared("SELECT revision FROM library_root_registry WHERE id = 1") { st ->
-            if (st.step()) st.getLong(0) else 0L
-        }
-        val nextScanSequence = maxOf(
-            1L,
-            db.usePrepared("SELECT nextSequence FROM scan_admission_meta WHERE id = 1") { st ->
-                if (st.step()) st.getLong(0) else 1L
-            },
-        )
-        val completeScope = unavailableRootIds.isEmpty()
-
-        val actionId = claimedActionId
-        val prepAttemptId = UUID.randomUUID().toString()
-        val buildId = UUID.randomUUID().toString()
-        val priorBuildId = priorProjectionHead?.first
-        val priorHeadRevision = priorProjectionHead?.second ?: 0L
-        val nextProjectionHeadRevision = priorHeadRevision + 1L
-
+    private suspend fun recordScanActionAndRootGenerations(
+        db: PooledConnection,
+        actionId: String,
+        registryRevision: Long,
+        allRoots: List<PartitionRootSpec>,
+        priorGenByRootId: Map<String, String>,
+        completedInputs: List<RootPublishInput>,
+        unavailableRootIds: Set<String>,
+    ): Map<String, Pair<String, Long>> {
         val claimedExists = db.usePrepared("SELECT 1 FROM scan_action WHERE actionId = ?") { st ->
             st.bindText(1, actionId)
             st.step()
@@ -146,129 +214,161 @@ internal object PartitionedLibraryCommitter {
                 if (st.step()) st.getLong(0) + 1L else 1L
             }
             rootGenByRootId[root.rootId] = genId to nextReceiptRev
+            writeRootGenerationAndObservations(
+                db = db,
+                actionId = actionId,
+                root = root,
+                genId = genId,
+                nextReceiptRev = nextReceiptRev,
+                rootInput = completedByRootId[root.rootId],
+                priorGen = priorGenByRootId[root.rootId],
+            )
+        }
+        return rootGenByRootId
+    }
 
-            db.usePrepared(
-                "INSERT INTO scan_generation(" +
-                    "generationId, rootId, rootAvailabilityRevision, state, attempt, rootGrantUri, " +
-                    "rootAndroidProfile, rootProviderAuthority, rootTreeDocumentId, cleanupRevision, cleanupCursor" +
-                    ") VALUES (?, ?, ?, 'complete_staged', 1, ?, ?, ?, ?, 0, NULL)"
-            ) { st ->
-                st.bindText(1, genId)
-                st.bindText(2, root.rootId)
-                st.bindLong(3, root.availabilityRevision)
-                st.bindText(4, root.grantUri.toString())
-                st.bindText(5, root.androidProfile)
-                st.bindText(6, root.providerAuthority)
-                st.bindText(7, root.treeDocumentId)
-                st.step()
-            }
-            LibraryFolderScopeQueries.freeze(db, genId, root.rootId)
-            db.usePrepared(
-                "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, " +
-                    "requestedGenerationId, receiptRevision) " +
-                    "VALUES (?, ?, ?, 'available', 'completed', ?, ?)"
-            ) { st ->
-                st.bindText(1, actionId)
-                st.bindText(2, root.rootId)
-                st.bindLong(3, root.availabilityRevision)
-                st.bindText(4, genId)
-                st.bindLong(5, nextReceiptRev)
-                st.step()
-            }
-            db.usePrepared(
-                "INSERT INTO scan_publication_receipt(rootId, generationId, rootAvailabilityRevision, " +
-                    "receiptRevision) VALUES (?, ?, ?, ?) " +
-                    "ON CONFLICT(rootId) DO UPDATE SET generationId=excluded.generationId, " +
-                    "rootAvailabilityRevision=excluded.rootAvailabilityRevision, " +
-                    "receiptRevision=excluded.receiptRevision"
-            ) { st ->
-                st.bindText(1, root.rootId)
-                st.bindText(2, genId)
-                st.bindLong(3, root.availabilityRevision)
-                st.bindLong(4, nextReceiptRev)
-                st.step()
-            }
+    private suspend fun writeRootGenerationAndObservations(
+        db: PooledConnection,
+        actionId: String,
+        root: PartitionRootSpec,
+        genId: String,
+        nextReceiptRev: Long,
+        rootInput: RootPublishInput?,
+        priorGen: String?,
+    ) {
+        db.usePrepared(
+            "INSERT INTO scan_generation(" +
+                "generationId, rootId, rootAvailabilityRevision, state, attempt, rootGrantUri, " +
+                "rootAndroidProfile, rootProviderAuthority, rootTreeDocumentId, cleanupRevision, cleanupCursor" +
+                ") VALUES (?, ?, ?, 'complete_staged', 1, ?, ?, ?, ?, 0, NULL)"
+        ) { st ->
+            st.bindText(1, genId)
+            st.bindText(2, root.rootId)
+            st.bindLong(3, root.availabilityRevision)
+            st.bindText(4, root.grantUri.toString())
+            st.bindText(5, root.androidProfile)
+            st.bindText(6, root.providerAuthority)
+            st.bindText(7, root.treeDocumentId)
+            st.step()
+        }
+        LibraryFolderScopeQueries.freeze(db, genId, root.rootId)
+        db.usePrepared(
+            "INSERT INTO scan_action_root(actionId, rootId, availabilityRevision, availability, phase, " +
+                "requestedGenerationId, receiptRevision) " +
+                "VALUES (?, ?, ?, 'available', 'completed', ?, ?)"
+        ) { st ->
+            st.bindText(1, actionId)
+            st.bindText(2, root.rootId)
+            st.bindLong(3, root.availabilityRevision)
+            st.bindText(4, genId)
+            st.bindLong(5, nextReceiptRev)
+            st.step()
+        }
+        db.usePrepared(
+            "INSERT INTO scan_publication_receipt(rootId, generationId, rootAvailabilityRevision, " +
+                "receiptRevision) VALUES (?, ?, ?, ?) " +
+                "ON CONFLICT(rootId) DO UPDATE SET generationId=excluded.generationId, " +
+                "rootAvailabilityRevision=excluded.rootAvailabilityRevision, " +
+                "receiptRevision=excluded.receiptRevision"
+        ) { st ->
+            st.bindText(1, root.rootId)
+            st.bindText(2, genId)
+            st.bindLong(3, root.availabilityRevision)
+            st.bindLong(4, nextReceiptRev)
+            st.step()
+        }
 
-            val rootInput = completedByRootId[root.rootId]
-            val resolvedName = rootInput?.complete?.resolvedRootDisplayName ?: root.rootDisplayName
-            val rootLabel = resolvedName?.takeIf { it.isNotEmpty() && it.length <= ScanRootLabels.MAX_LENGTH }
-            if (rootLabel != null) {
-                ScanRootLabels.record(db, genId, rootLabel)
-            }
-
-            val priorGen = priorGenByRootId[root.rootId]
-            if (priorGen != null) {
-                db.usePrepared(
-                    "INSERT OR IGNORE INTO scan_observation(" +
-                        "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
-                        "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
-                        ") SELECT ?, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
-                        "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion " +
-                        "FROM scan_observation " +
-                        "WHERE generationId = ? AND mimeType = 'vnd.android.document/directory'"
-                ) { st ->
-                    st.bindText(1, genId)
-                    st.bindText(2, priorGen)
-                    st.step()
-                }
-            }
-            val dirtyDirs = rootInput?.classifiedPartitions
-                ?.flatMap { it.walked.directories }
-                ?.filter { it.documentId != root.treeDocumentId }
-                .orEmpty()
-            for (chunk in dirtyDirs.chunked(200)) {
-                val placeholders = chunk.joinToString(",") {
-                    "(?,?,?,'vnd.android.document/directory',?,0,?,?,NULL,'')"
-                }
-                db.usePrepared(
-                    "INSERT OR REPLACE INTO scan_observation(" +
-                        "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
-                        "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
-                        ") VALUES $placeholders"
-                ) { st ->
-                    chunk.forEachIndexed { idx, dir ->
-                        val b = idx * 6
-                        st.bindText(b + 1, genId)
-                        st.bindText(b + 2, dir.documentId)
-                        if (dir.parentDocumentId == null) st.bindNull(b + 3)
-                        else st.bindText(b + 3, dir.parentDocumentId)
-                        st.bindText(b + 4, dir.displayName)
-                        st.bindLong(b + 5, dir.lastModifiedMillis)
-                        st.bindLong(b + 6, dir.flags)
-                    }
-                    st.step()
-                }
-            }
-            db.usePrepared(
-                "INSERT OR IGNORE INTO scan_observation(" +
-                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
-                    "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
-                    ") SELECT ?, folderDocumentId, ?, 'vnd.android.document/directory', folderDisplayName, 0, 0, " +
-                    "0, NULL, '' " +
-                    "FROM scan_platform_partition WHERE rootId = ? AND folderDocumentId != ? AND partitionKey != " +
-                    "'__root__'"
-            ) { st ->
-                st.bindText(1, genId)
-                st.bindText(2, root.treeDocumentId)
-                st.bindText(3, root.rootId)
-                st.bindText(4, root.treeDocumentId)
-                st.step()
-            }
-
+        val resolvedName = rootInput?.complete?.resolvedRootDisplayName ?: root.rootDisplayName
+        val rootLabel = resolvedName?.takeIf { it.isNotEmpty() && it.length <= ScanRootLabels.MAX_LENGTH }
+        if (rootLabel != null) {
+            ScanRootLabels.record(db, genId, rootLabel)
+        }
+        if (priorGen != null) {
             db.usePrepared(
                 "INSERT OR IGNORE INTO scan_observation(" +
                     "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
                     "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
                     ") SELECT ?, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
-                    "lastModifiedMillis, flags, NULL, '' " +
-                    "FROM scan_partition_game WHERE rootId = ?"
+                    "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion " +
+                    "FROM scan_observation " +
+                    "WHERE generationId = ? AND mimeType = 'vnd.android.document/directory'"
             ) { st ->
                 st.bindText(1, genId)
-                st.bindText(2, root.rootId)
+                st.bindText(2, priorGen)
                 st.step()
             }
         }
+        val dirtyDirs = rootInput?.classifiedPartitions
+            ?.flatMap { it.walked.directories }
+            ?.filter { it.documentId != root.treeDocumentId }
+            .orEmpty()
+        for (chunk in dirtyDirs.chunked(200)) {
+            val placeholders = chunk.joinToString(",") {
+                "(?,?,?,'vnd.android.document/directory',?,0,?,?,NULL,'')"
+            }
+            db.usePrepared(
+                "INSERT OR REPLACE INTO scan_observation(" +
+                    "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                    "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                    ") VALUES $placeholders"
+            ) { st ->
+                chunk.forEachIndexed { idx, dir ->
+                    val b = idx * 6
+                    st.bindText(b + 1, genId)
+                    st.bindText(b + 2, dir.documentId)
+                    if (dir.parentDocumentId == null) st.bindNull(b + 3)
+                    else st.bindText(b + 3, dir.parentDocumentId)
+                    st.bindText(b + 4, dir.displayName)
+                    st.bindLong(b + 5, dir.lastModifiedMillis)
+                    st.bindLong(b + 6, dir.flags)
+                }
+                st.step()
+            }
+        }
+        db.usePrepared(
+            "INSERT OR IGNORE INTO scan_observation(" +
+                "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                ") SELECT ?, folderDocumentId, ?, 'vnd.android.document/directory', folderDisplayName, 0, 0, " +
+                "0, NULL, '' " +
+                "FROM scan_platform_partition WHERE rootId = ? AND folderDocumentId != ? AND partitionKey != " +
+                "'__root__'"
+        ) { st ->
+            st.bindText(1, genId)
+            st.bindText(2, root.treeDocumentId)
+            st.bindText(3, root.rootId)
+            st.bindText(4, root.treeDocumentId)
+            st.step()
+        }
+        db.usePrepared(
+            "INSERT OR IGNORE INTO scan_observation(" +
+                "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                "lastModifiedMillis, flags, referenceNameKey, referenceKeyVersion" +
+                ") SELECT ?, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
+                "lastModifiedMillis, flags, NULL, '' " +
+                "FROM scan_partition_game WHERE rootId = ?"
+        ) { st ->
+            st.bindText(1, genId)
+            st.bindText(2, root.rootId)
+            st.step()
+        }
+    }
 
+    private suspend fun materializeProjectionBuildAndEntries(
+        db: PooledConnection,
+        meta: StoreMeta,
+        actionId: String,
+        prepAttemptId: String,
+        buildId: String,
+        registryRevision: Long,
+        nextScanSequence: Long,
+        priorBuildId: String?,
+        priorHeadRevision: Long,
+        allRoots: List<PartitionRootSpec>,
+        rootGenByRootId: Map<String, Pair<String, Long>>,
+        unavailableRootIds: Set<String>,
+        completeScope: Boolean,
+    ) {
         val sourceEvidenceRevision = ProjectionEvidenceEpoch.current(db) ?: 0L
         val initialProjClock = LibraryProjectionEpoch.current(db) ?: 0L
         db.usePrepared(
@@ -378,7 +478,14 @@ internal object PartitionedLibraryCommitter {
                 st.step()
             }
         }
+    }
 
+    private suspend fun writeProjectionCountsAndHead(
+        db: PooledConnection,
+        buildId: String,
+        priorProjectionHead: Pair<String, Long>?,
+        nextProjectionHeadRevision: Long,
+    ): ProjectionPublishCounts {
         val inputCount = PartitionedBrowseSqlPublisher.queryLong(
             db, "SELECT COUNT(*) FROM library_projection_input WHERE buildId = ?", buildId,
         )
@@ -466,19 +573,11 @@ internal object PartitionedLibraryCommitter {
                 st.step()
             }
         }
-
-        return PartitionedBrowseSqlPublisher.publishBrowseAndUnified(
-            db = db,
-            meta = meta,
-            buildId = buildId,
-            nextProjectionHeadRevision = nextProjectionHeadRevision,
-            priorBrowseHead = priorBrowseHead,
-            titles = titles,
+        return ProjectionPublishCounts(
             entryCount = entryCount,
             visibleCount = visibleCount,
             unavailableCount = unavailableCount,
             unclassifiedCount = unclassifiedCount,
-            completeScope = completeScope,
         )
     }
 

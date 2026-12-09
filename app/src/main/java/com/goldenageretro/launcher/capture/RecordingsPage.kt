@@ -25,6 +25,7 @@ import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,8 @@ import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -325,9 +329,9 @@ internal fun RecordingsPage(theme: Theme) {
 @Composable
 private fun RecordingsRecoverySection(
     theme: Theme,
-    app: android.content.Context,
+    app: Context,
     recovery: CaptureRecoveryNotice?,
-    recoveryScope: kotlinx.coroutines.CoroutineScope,
+    recoveryScope: CoroutineScope,
     onCancelAttempt: () -> Unit,
     onSetAttempt: (Job) -> Unit,
 ) {
@@ -354,7 +358,7 @@ private fun RecordingsRecoverySection(
                         withContext(Dispatchers.IO) {
                             val job = currentCoroutineContext()
                             runCatching { CaptureRecovery.recover(app) { job.ensureActive() } }
-                                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                                .onFailure { if (it is CancellationException) throw it }
                         }
                     },
                 )
@@ -369,12 +373,12 @@ private fun RecordingsRecoverySection(
 @Composable
 private fun RecordingsClipsSection(
     theme: Theme,
-    context: android.content.Context,
+    context: Context,
     clips: List<Clip>,
     clip: Clip?,
     onSelectClip: (String) -> Unit,
     onStatus: (Int) -> Unit,
-    onLaunchDelete: (androidx.activity.result.IntentSenderRequest) -> Unit,
+    onLaunchDelete: (IntentSenderRequest) -> Unit,
     onRefresh: () -> Unit,
 ) {
     if (clip == null) {
@@ -384,7 +388,7 @@ private fun RecordingsClipsSection(
             theme, clip.name, clips.map { LookOption872(it.uri.toString(), it.name) },
             clip.uri.toString(), clips, onPick = onSelectClip,
         )
-        androidx.compose.runtime.key(clip.uri, clip) {
+        key(clip.uri, clip) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
                 Action(stringResource(R.string.capture_play), theme, compact = true) {
                     if (!Clips.play(context, clip)) onStatus(R.string.capture_no_player)
@@ -396,7 +400,7 @@ private fun RecordingsClipsSection(
                 Action(stringResource(R.string.capture_delete), theme, compact = true) {
                     val ask = Clips.deleteRequest(context, clip)
                     if (ask == null) onStatus(R.string.capture_delete_failed)
-                    else onLaunchDelete(androidx.activity.result.IntentSenderRequest.Builder(ask).build())
+                    else onLaunchDelete(IntentSenderRequest.Builder(ask).build())
                 }
             }
         }

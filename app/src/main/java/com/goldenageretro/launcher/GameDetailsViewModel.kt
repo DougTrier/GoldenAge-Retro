@@ -74,6 +74,10 @@ internal class GameDetailsViewModel : ViewModel() {
         mutable.value = GameDetailsUiState(gameId = gameId)
     }
 
+    fun resetForExit() {
+        mutable.value = GameDetailsUiState()
+    }
+
     fun clearWebsiteRefused() {
         mutable.update { if (it.websiteRefused) it.copy(websiteRefused = false) else it }
     }
@@ -189,10 +193,21 @@ internal class GameDetailsViewModel : ViewModel() {
         achievements: GameAchievementsState,
         isCurrentGame: () -> Boolean,
     ) {
+        runAchievementsLookup(scope, achievements, isCurrentGame) {
+            RaGameLookup.progress(appContext, gameId, game.platformId, game.title.orEmpty())
+        }
+    }
+
+    fun runAchievementsLookup(
+        scope: CoroutineScope,
+        achievements: GameAchievementsState,
+        isCurrentGame: () -> Boolean,
+        lookup: suspend () -> RaGameOutcome,
+    ) {
         achievements.started()
         scope.launch {
             val outcome = try {
-                RaGameLookup.progress(appContext, gameId, game.platformId, game.title.orEmpty())
+                lookup()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -212,23 +227,34 @@ internal class GameDetailsViewModel : ViewModel() {
         isCurrentGame: () -> Boolean,
         isInputFree: () -> Boolean,
     ) {
+        runScrapeLookup(scope, input, scrapes, isCurrentGame, isInputFree) { onProgress ->
+            withContext(Dispatchers.IO) {
+                LibraryBackgroundWork.run { scraper.lookup(game, onProgress) }
+            }
+        }
+    }
+
+    fun runScrapeLookup(
+        scope: CoroutineScope,
+        input: GameViewInput,
+        scrapes: GameScrapeState,
+        isCurrentGame: () -> Boolean,
+        isInputFree: () -> Boolean,
+        lookup: suspend (onProgress: (Long, Long) -> Unit) -> ScrapeLookup,
+    ) {
         val op = Any()
         input.scrape = op
         scrapes.lookupStarted()
         scope.launch {
             try {
-                val found = withContext(Dispatchers.IO) {
-                    try {
-                        LibraryBackgroundWork.run {
-                            scraper.lookup(game) { read, of ->
-                                if (input.scrape === op && isCurrentGame() && of >= SHOW_READING_BYTES) {
-                                    scrapes.reading((read * 100 / of).toInt())
-                                }
-                            }
+                val found = try {
+                    lookup { read, of ->
+                        if (input.scrape === op && isCurrentGame() && of >= SHOW_READING_BYTES) {
+                            scrapes.reading((read * 100 / of).toInt())
                         }
-                    } catch (_: LibraryBackgroundBusyException) {
-                        ScrapeLookup.Stopped(ScrapeOutcome.BackgroundBusy)
                     }
+                } catch (_: LibraryBackgroundBusyException) {
+                    ScrapeLookup.Stopped(ScrapeOutcome.BackgroundBusy)
                 }
                 if (input.scrape !== op || !isCurrentGame()) return@launch
                 input.scrape = null

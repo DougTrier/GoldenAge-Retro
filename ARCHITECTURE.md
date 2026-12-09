@@ -116,17 +116,14 @@ when it is available and the selected emulator can open it.
 
 ## Where to start reading
 
-1. `MainActivity.kt` — how the app starts, picks its screens and recovers from a bad start.
-2. `LibraryBrowser.kt` — the main screen. It is large; read it alongside `LibraryFilterSession.kt`.
-3. `launch/GameLauncher.kt` — from Play to the emulator.
-4. `core/persistence/.../DurableStore.kt` — how every write becomes durable.
+1. `MainActivity.kt` and `FoundationShell.kt` — how the app starts, picks its screens and recovers from a bad start.
+2. `LibraryBrowser.kt`, `LibraryBrowserViewModel.kt`, and `LibraryBrowserRegions.kt` — the main screen, its immutable `UiState` ViewModel, and focused UI regions; read alongside `LibraryFilterSession.kt`.
+3. Screen state holders — major screens (`LibraryBrowserViewModel`, `VoiceScreenViewModel`, `GameDetailsViewModel`, `RecoveryViewModel`, `RandomGameViewModel`, `AppsViewModel`, `EmulatorsHubViewModel`, `RecordingsViewModel`, `GenreEditorViewModel`) expose immutable `UiState` via `StateFlow` and take explicit UI events so screen logic can be unit-tested on the JVM without Compose.
+4. `launch/GameLauncher.kt` — from Play to the emulator.
+5. `core/persistence/.../DurableStore.kt` — how every write becomes durable.
 
-Tests sit beside the code: `src/test` (fast JVM tests) and `src/androidTest` (on a device or emulator).
+Tests sit beside the code: `src/test` (fast JVM tests) and `src/androidTest` (on a device or emulator). CI runs `scripts/check_style.py --production-guards` across all shipping Kotlin (`src/main`) to enforce zero `!!`, zero `UNCHECKED_CAST`, and bounded function lengths (`< 200` lines).
 
 ## Known rough edges
 
-Some files are very large (`LibraryBrowser.kt` is over 3,000 lines), and many comments cite internal records such as
-"baseline 862" or "INV-406". Those refer to the maintainer's engineering baselines and invariant register, which are
-not part of the selected public source snapshot. Read the source, its ownership comments and the adjacent tests
-together. Private device captures, credentials and raw evidence stay outside the public source. Existing quality
-findings and bounded review exceptions are not erased by successful builds.
+Many comments and older test files cite internal records such as "baseline 862" or "INV-406". Those refer to the maintainer's engineering baselines and invariant register, which are not part of the selected public source snapshot. Read the source, its ownership comments and the adjacent tests together. New files and symbols use semantic names (see `CONTRIBUTING.md`). Private device captures, credentials and raw evidence stay outside the public source. Existing quality findings and bounded review exceptions are not erased by successful builds.

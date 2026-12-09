@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher
 
+import android.content.Context
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,6 +65,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -100,6 +104,7 @@ import com.goldenageretro.theme.ImageRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -329,17 +334,17 @@ private fun FoundationShellSurface(
     page: Page,
     router: ShellRouterState,
     settingsDeps: ShellSettingsDeps,
-    librarySession: androidx.compose.runtime.saveable.SaveableStateHolder,
-    appContext: android.content.Context,
+    librarySession: SaveableStateHolder,
+    appContext: Context,
     shellActivity: MainActivity?,
     captureShortcut: Int?,
-    gap: androidx.compose.ui.unit.Dp,
-    padding: androidx.compose.ui.unit.Dp,
+    gap: Dp,
+    padding: Dp,
     primary: FocusRequester,
     steered: Boolean,
     onSteered: () -> Unit,
-    input: androidx.compose.ui.input.InputModeManager,
-    steer: kotlinx.coroutines.CoroutineScope,
+    input: InputModeManager,
+    steer: CoroutineScope,
     thorDeckBus: ThorDeckBus,
     globalVoice: GlobalSettingsVoice,
     themeContext: ThemeContext?,

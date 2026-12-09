@@ -53,6 +53,7 @@ jobs:
 
       - name: Source checks
         run: |
+          python3 -B -X utf8 -m unittest scripts/test_check_style.py
           python3 -B -X utf8 scripts/verify_source.py --include-untracked
           python3 -B -X utf8 scripts/check_style.py --production-guards
           python3 -B -X utf8 scripts/check_secrets.py
@@ -65,18 +66,26 @@ jobs:
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-37.0" "build-tools;36.0.0" "ndk;30.0.16248370"
 
-      - name: Build, unit tests and lint
-        run: ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug
+      - name: Build, unit tests, lint and SBOM check
+        run: |
+          ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
+          python3 -B -X utf8 scripts/check_sbom.py
 
       - name: Publish host test summary
         if: always()
         run: |
           python3 - <<'PY'
           from collections import defaultdict
+          import os
           from pathlib import Path
           import xml.etree.ElementTree as ET
+          # Count each module once: JVM modules emit test-results/test, Android modules emit test-results/testDebugUnitTest
+          # (plus testReleaseUnitTest, which runs the same host tests and would otherwise double-count Android modules).
+          allowed_parents = {"test", "testDebugUnitTest"}
           totals = defaultdict(lambda: [0, 0, 0])
           for report in sorted(Path('.').rglob('TEST-*.xml')):
+              if report.parent.name not in allowed_parents or report.parent.parent.name != 'test-results':
+                  continue
               root = ET.parse(report).getroot()
               mod = report.parts[0] if len(report.parts) > 1 else 'root'
               if mod in ('core', 'bbs') and len(report.parts) > 2 and report.parts[1] != 'build':
@@ -84,8 +93,18 @@ jobs:
               totals[mod][0] += int(root.get('tests', 0))
               totals[mod][1] += int(root.get('failures', 0)) + int(root.get('errors', 0))
               totals[mod][2] += int(root.get('skipped', 0))
+          lines = ["| Module | Tests | Failed | Skipped |", "| --- | ---: | ---: | ---: |"]
+          grand = [0, 0, 0]
           for mod, (tests, bad, skipped) in sorted(totals.items()):
               print(f"{mod:20s} tests={tests:5d} failed={bad:3d} skipped={skipped:3d}")
+              lines.append(f"| `{mod}` | {tests} | {bad} | {skipped} |")
+              grand[0] += tests; grand[1] += bad; grand[2] += skipped
+          print(f"{'TOTAL':20s} tests={grand[0]:5d} failed={grand[1]:3d} skipped={grand[2]:3d}")
+          lines.append(f"| **Total** | **{grand[0]}** | **{grand[1]}** | **{grand[2]}** |")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("## Host Unit Test Summary\n\n" + "\n".join(lines) + "\n")
           PY
 
       - name: Explain failed host tests
