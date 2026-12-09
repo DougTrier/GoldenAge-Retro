@@ -203,6 +203,8 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
     val vm = rememberScreenViewModel(
         modelClass = RandomGameViewModel::class.java,
         factory = { RandomGameViewModel.factory },
+        attachKey = state,
+        onAttach = { it.onReattachHostState() },
         resetOnExit = RandomGameViewModel::resetForExit,
     )
     val ui by vm.state.collectAsState()

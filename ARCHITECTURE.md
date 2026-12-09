@@ -118,7 +118,7 @@ when it is available and the selected emulator can open it.
 
 1. `MainActivity.kt` and `FoundationShell.kt` — how the app starts, picks its screens and recovers from a bad start.
 2. `LibraryBrowser.kt`, `LibraryBrowserViewModel.kt`, and `LibraryBrowserRegions.kt` — the main screen, its immutable `UiState` ViewModel, and focused UI regions; read alongside `LibraryFilterSession.kt`.
-3. Screen state holders — major screens (`LibraryBrowserViewModel`, `VoiceScreenViewModel`, `GameDetailsViewModel`, `RecoveryViewModel`, `RandomGameViewModel`, `AppsViewModel`, `EmulatorsHubViewModel`, `RecordingsViewModel`, `GenreEditorViewModel`) expose immutable `UiState` via `StateFlow` and take explicit UI events so screen logic can be unit-tested on the JVM without Compose.
+3. Screen state holders — major screens (`LibraryBrowserViewModel`, `VoiceScreenViewModel`, `GameDetailsViewModel`, `RecoveryViewModel`, `RandomGameViewModel`, `AppsViewModel`, `EmulatorsHubViewModel`, plus `GenreWorkspace` and `CaptureConsentMemory`) expose immutable state via `StateFlow` / Compose state and take explicit UI events so screen logic can be unit-tested on the JVM without Compose.
 4. `launch/GameLauncher.kt` — from Play to the emulator.
 5. `core/persistence/.../DurableStore.kt` — how every write becomes durable.
 

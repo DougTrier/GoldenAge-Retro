@@ -31,12 +31,13 @@ internal fun <T : ViewModel> rememberScreenViewModel(
     modelClass: Class<T>,
     factory: () -> ViewModelProvider.Factory,
     key: String? = null,
+    attachKey: Any? = null,
     onAttach: ((T) -> Unit)? = null,
     resetOnExit: ((T) -> Unit)? = null,
 ): T {
     val activity = LocalActivity.current
     val owner = activity as? ViewModelStoreOwner
-    val vm = remember(owner, key) {
+    val vm = remember(owner, key, attachKey) {
         val built = if (owner != null) {
             val provider = ViewModelProvider(owner, factory())
             if (key != null) provider.get(key, modelClass) else provider[modelClass]

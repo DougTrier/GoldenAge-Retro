@@ -80,6 +80,7 @@ internal fun LibraryBrowser(
                 initialAnchorSettled = anchorRestore == null,
             )
         },
+        attachKey = anchorRestore,
         onAttach = {
             it.syncEntryIfNeeded(
                 started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),

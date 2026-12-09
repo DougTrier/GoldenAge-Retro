@@ -116,16 +116,25 @@ class LibraryBrowserViewModelTest {
         assertFalse(vm.current.started)
         assertFalse(vm.current.anchorSettled)
 
-        // Calling syncEntryIfNeeded while already initialized is a no-op (protects config-change survival).
+        // Calling syncEntryIfNeeded while already initialized (config-change reattach) preserves surviving state
+        // while refreshing live started state and resetting anchorSettled when an anchor restore is pending (INV-21).
         vm.setAnchorSettled(true)
+        vm.setMessage("Preserved across rotation")
         vm.syncEntryIfNeeded(started = true, hasAnchorRestore = true)
+        assertFalse(vm.current.anchorSettled)
+        assertTrue(vm.current.started)
+        assertEquals("Preserved across rotation", vm.current.message)
+
+        // When no anchor restore is pending, anchorSettled remains unchanged on reattach.
+        vm.setAnchorSettled(true)
+        vm.syncEntryIfNeeded(started = true, hasAnchorRestore = false)
         assertTrue(vm.current.anchorSettled)
-        assertFalse(vm.current.started)
 
         // After resetForExit, syncEntryIfNeeded applies frame-1 entry flags synchronously.
         vm.resetForExit()
         vm.syncEntryIfNeeded(started = false, hasAnchorRestore = true)
         assertFalse(vm.current.started)
         assertFalse(vm.current.anchorSettled)
+        assertNull(vm.current.message)
     }
 }

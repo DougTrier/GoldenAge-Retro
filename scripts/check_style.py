@@ -176,7 +176,7 @@ def _lex_lines(lines: list[str], keep_strings: bool = False) -> list[str]:
                 continue
             if ch == "'":
                 if i + 1 < n and line[i + 1] == "\\":
-                    end = line.find("'", i + 2)
+                    end = line.find("'", i + 3) if i + 2 < n else -1
                     end_pos = n if end < 0 else end + 1
                     out.append(line[i:end_pos] if keep_strings else "''")
                     i = end_pos
@@ -287,15 +287,26 @@ def unchecked_cast_violations(path: str, lines: list[str], comment_free: list[st
             k = i
             pos = match.end()
             flagged = False
+            in_str = False
             while k < n and depth > 0:
                 seg_start = pos if k == i else 0
                 line = clean[k]
                 j = seg_start
                 while j < len(line) and depth > 0:
-                    if line[j] == "(":
-                        depth += 1
-                    elif line[j] == ")":
-                        depth -= 1
+                    ch = line[j]
+                    if in_str:
+                        if ch == "\\":
+                            j += 2
+                            continue
+                        if ch == '"':
+                            in_str = False
+                    else:
+                        if ch == '"':
+                            in_str = True
+                        elif ch == "(":
+                            depth += 1
+                        elif ch == ")":
+                            depth -= 1
                     j += 1
                 chunk = line[seg_start:j]
                 if not flagged and UNCHECKED_CAST_LITERAL.search(chunk):
@@ -344,6 +355,41 @@ def _annotation_block_start_and_composable(code_lines: list[str], fun_idx: int) 
     return start, is_composable
 
 
+def _extract_fun_name(line: str, fun_match: re.Match) -> str:
+    """Extract the declared function name even when generic type parameters have nested angle brackets."""
+    idx = fun_match.start() + 3
+    n = len(line)
+    while idx < n and line[idx].isspace():
+        idx += 1
+    if idx < n and line[idx] == "<":
+        depth = 0
+        while idx < n:
+            if line[idx] == "<":
+                depth += 1
+            elif line[idx] == ">":
+                depth -= 1
+                if depth == 0:
+                    idx += 1
+                    break
+            idx += 1
+        while idx < n and line[idx].isspace():
+            idx += 1
+    # Read receiver + identifier up to `(` or whitespace
+    start = idx
+    depth = 0
+    while idx < n:
+        ch = line[idx]
+        if ch == "<":
+            depth += 1
+        elif ch == ">" and depth > 0:
+            depth -= 1
+        elif depth == 0 and (ch == "(" or ch.isspace()):
+            break
+        idx += 1
+    name = line[start:idx].strip()
+    return name or fun_match.group(1)
+
+
 def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
     """Return inclusive end line index of the function declared at [fun_idx], or None for bodyless declarations."""
     n = len(code_lines)
@@ -358,12 +404,12 @@ def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
     expr_mode = False
     expr_depth = 0
     expr_saw_open = False
-    pos = m.end()
+    pos = m.start() + 3
     while k < n:
         line = code_lines[k]
         start_col = pos if k == fun_idx else 0
         if not started_block and not expr_mode:
-            for ch in line[start_col:]:
+            for col, ch in enumerate(line[start_col:], start=start_col):
                 if ch == "(":
                     paren += 1
                 elif ch == ")":
@@ -372,23 +418,19 @@ def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
                     angle += 1
                 elif ch == ">" and paren == 0 and angle > 0:
                     angle -= 1
-                elif ch == "=" and paren == 0:
+                elif ch == "=" and paren == 0 and angle == 0:
                     expr_mode = True
-                    # Scan the remainder of this line after `=`
-                    rest = line[line.find("=", start_col) + 1:]
-                    for rch in rest:
+                    for rch in line[col + 1:]:
                         if rch in "({[":
                             expr_depth += 1
                             expr_saw_open = True
                         elif rch in ")}]":
                             expr_depth = max(0, expr_depth - 1)
                     break
-                elif ch == "{" and paren == 0:
+                elif ch == "{" and paren == 0 and angle == 0:
                     started_block = True
                     brace = 1
-                    # Continue scanning rest of line after opening `{`
-                    idx_brace = line.find("{", start_col)
-                    for rch in line[idx_brace + 1:]:
+                    for rch in line[col + 1:]:
                         if rch == "{":
                             brace += 1
                         elif rch == "}":
@@ -398,11 +440,9 @@ def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
                     break
             if expr_mode:
                 if expr_depth == 0:
-                    # Check if next line continues the expression
                     if not _expr_continues(code_lines, k, expr_saw_open):
                         return k
             elif not started_block:
-                # Abstract / interface / external function with no body stops before next declaration or closing brace
                 if k > fun_idx and line.strip().startswith(("fun ", "val ", "var ", "class ", "interface ", "}", "@")):
                     return None
         elif started_block:
@@ -414,7 +454,6 @@ def _measure_function_end(code_lines: list[str], fun_idx: int) -> int | None:
                     if brace == 0:
                         return k
         else:
-            # Expression-bodied function continuation lines
             for ch in line:
                 if ch in "({[":
                     expr_depth += 1
@@ -469,7 +508,7 @@ def function_length_violations(path: str, lines: list[str], code_lines: list[str
         length = end_idx - span_start + 1
         limit = MAX_COMPOSABLE_LINES if is_composable else MAX_FUNCTION_LINES
         if length >= limit:
-            name = m.group(1)
+            name = _extract_fun_name(line, m)
             kind = "@Composable" if is_composable else "function"
             advice = "extract child composables or a ViewModel" if is_composable else "extract focused helper functions"
             found.append(f"{path}:{span_start + 1}: {kind} `{name}` is {length} lines (max {limit - 1}); {advice}")

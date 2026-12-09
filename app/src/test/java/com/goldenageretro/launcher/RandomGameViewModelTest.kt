@@ -87,6 +87,15 @@ class RandomGameViewModelTest {
         assertNull(vm.current.viewing)
 
         vm.openViewing(preview)
+        vm.onExclusionsLoaded(readable = true)
+        assertTrue(vm.current.canSpinExclusions)
+        // Reattaching to a recreated RandomGamePanelState (rotation) clears exclusionsReady until reloaded,
+        // while preserving surviving preview state.
+        vm.onReattachHostState()
+        assertFalse(vm.current.exclusionsReady)
+        assertFalse(vm.current.canSpinExclusions)
+        assertEquals(preview, vm.current.viewing)
+
         vm.resetForExit()
         assertNull(vm.current.viewing)
         assertFalse(vm.current.exclusionsReady)

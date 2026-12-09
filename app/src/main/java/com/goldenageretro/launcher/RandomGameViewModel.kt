@@ -80,6 +80,10 @@ internal class RandomGameViewModel : ViewModel() {
         mutable.update { it.copy(viewing = null) }
     }
 
+    fun onReattachHostState() {
+        mutable.update { it.copy(exclusionsReady = false) }
+    }
+
     fun resetForExit() {
         mutable.value = RandomGameUiState()
     }

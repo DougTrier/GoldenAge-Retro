@@ -113,7 +113,10 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
+          allowed_parents = {"test", "testDebugUnitTest"}
           for report in sorted(Path('.').rglob('TEST-*.xml')):
+              if report.parent.name not in allowed_parents or report.parent.parent.name != 'test-results':
+                  continue
               for case in ET.parse(report).getroot().findall('testcase'):
                   for result in list(case):
                       if result.tag in ('failure', 'error'):

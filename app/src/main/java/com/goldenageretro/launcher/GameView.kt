@@ -181,7 +181,8 @@ internal fun GameDetailsContent(
     val vm = rememberScreenViewModel(
         modelClass = GameDetailsViewModel::class.java,
         factory = { GameDetailsViewModel.factory },
-        key = "game-details:$id",
+        key = if (preview) "game-details:preview" else "game-details",
+        attachKey = id,
         onAttach = { it.bindGame(id) },
         resetOnExit = GameDetailsViewModel::resetForExit,
     )

@@ -108,6 +108,35 @@ class CheckStyleLexerAndGuardsTest(unittest.TestCase):
         lines = ["@Composable", "fun SmallCard() {", "    val x = 1", "}"]
         self.assertEqual([], check_style.function_length_violations("Small.kt", lines))
 
+    def test_default_lambda_param_on_signature_line_does_not_bypass_length_guard(self):
+        lines = ["@Composable fun BigWithDefault(onClick: () -> Unit = {}) {"] + ["    val x = 1"] * 205 + ["}"]
+        found = check_style.composable_length_violations("DefaultLambda.kt", lines)
+        self.assertEqual(1, len(found))
+        self.assertIn("BigWithDefault", found[0])
+
+    def test_default_param_with_equals_does_not_bypass_expr_body_guard(self):
+        lines = ["@Composable fun BigExpr(flag: Boolean = true) = Box {"] + ["    val x = 1"] * 205 + ["}"]
+        found = check_style.composable_length_violations("DefaultExpr.kt", lines)
+        self.assertEqual(1, len(found))
+        self.assertIn("BigExpr", found[0])
+
+    def test_escaped_single_quote_char_literal_is_lexed_cleanly(self):
+        lines = ["val q = '\\'' + foo!!"]
+        lexed = check_style.lex_kotlin_lines(lines)
+        found = check_style.problems(lines[0], production=True, lexed_code=lexed[0])
+        self.assertTrue(any("!!" in p for p in found), f"Expected !! after escaped quote, got {found}")
+
+    def test_suppress_with_paren_inside_string_still_catches_unchecked_cast(self):
+        lines = ['@Suppress("foo)", "UNCHECKED_CAST")', "fun bad(x: Any) = x as String"]
+        found = check_style.unchecked_cast_violations("Paren.kt", lines)
+        self.assertEqual(1, len(found))
+
+    def test_nested_generic_bounds_extracts_real_function_name(self):
+        lines = ["fun <T : Comparable<T>> List<T>.sortBig() {"] + ["    val x = 1"] * 205 + ["}"]
+        found = check_style.function_length_violations("Generic.kt", lines)
+        self.assertEqual(1, len(found))
+        self.assertIn("List<T>.sortBig", found[0])
+
 
 if __name__ == "__main__":
     unittest.main()

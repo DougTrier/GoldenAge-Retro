@@ -77,9 +77,18 @@ internal class LibraryBrowserViewModel(
     val current: LibraryBrowserUiState get() = mutable.value
 
     fun syncEntryIfNeeded(started: Boolean, hasAnchorRestore: Boolean) {
-        if (entryInitialized) return
-        entryInitialized = true
-        mutable.value = LibraryBrowserUiState(started = started, anchorSettled = !hasAnchorRestore)
+        if (!entryInitialized) {
+            entryInitialized = true
+            mutable.value = LibraryBrowserUiState(started = started, anchorSettled = !hasAnchorRestore)
+            return
+        }
+        // Configuration-change reattach: preserve surviving state while refreshing live lifecycle & anchor restore.
+        mutable.update {
+            it.copy(
+                started = started,
+                anchorSettled = if (hasAnchorRestore) false else it.anchorSettled,
+            )
+        }
     }
 
     fun resetForExit() {
