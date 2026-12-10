@@ -200,31 +200,33 @@ jobs:
             echo "ERROR: /dev/kvm is not readable/writable." >&2
             exit 1
           fi
+          export ANDROID_AVD_HOME="${HOME}/.android/avd"
+          mkdir -p "${ANDROID_AVD_HOME}"
           "${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager" create avd --force \
-            -n ci_api34 -k "system-images;android-34;default;x86_64" --device pixel_6 <<< "no"
+            -n ci_api34 -k "system-images;android-34;default;x86_64" \
+            --path "${ANDROID_AVD_HOME}/ci_api34.avd" --device pixel_6 <<< "no"
           nohup "${ANDROID_HOME}/emulator/emulator" -avd ci_api34 \
             -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
             -memory 3072 > "${RUNNER_TEMP}/emulator.log" 2>&1 &
           EMU_PID=$!
-          timeout 180 "${ANDROID_HOME}/platform-tools/adb" wait-for-device
           ready=0
-          for i in $(seq 1 120); do
+          for i in $(seq 1 150); do
             if ! kill -0 "${EMU_PID}" 2>/dev/null; then
               echo "ERROR: emulator process ${EMU_PID} exited during boot." >&2
               tail -n 120 "${RUNNER_TEMP}/emulator.log" >&2 || true
               exit 1
             fi
-            booted="$("${ANDROID_HOME}/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            anim="$("${ANDROID_HOME}/platform-tools/adb" shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r' || true)"
-            if [ "${booted}" = "1" ] && [ "${anim}" = "stopped" ] && \
-               "${ANDROID_HOME}/platform-tools/adb" shell pm path android >/dev/null 2>&1; then
+            booted="$(timeout 5 "${ANDROID_HOME}/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            anim="$(timeout 5 "${ANDROID_HOME}/platform-tools/adb" shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r' || true)"
+            if [ "${booted}" = "1" ] && { [ -z "${anim}" ] || [ "${anim}" = "stopped" ]; } && \
+               timeout 5 "${ANDROID_HOME}/platform-tools/adb" shell pm path android >/dev/null 2>&1; then
               ready=1
               break
             fi
             sleep 2
           done
           if [ "${ready}" != "1" ]; then
-            echo "ERROR: Android emulator did not become ready within 240s." >&2
+            echo "ERROR: Android emulator did not become ready within 300s." >&2
             tail -n 120 "${RUNNER_TEMP}/emulator.log" >&2 || true
             exit 1
           fi
@@ -326,4 +328,4 @@ jobs:
           echo "=== Tail of emulator.log ==="
           tail -n 120 "${RUNNER_TEMP}/emulator.log" || true
           echo "=== Tail of logcat ==="
-          "${ANDROID_HOME}/platform-tools/adb" logcat -d -t 500 || true
+          timeout 15 "${ANDROID_HOME}/platform-tools/adb" logcat -d -t 500 || true

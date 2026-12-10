@@ -324,9 +324,9 @@ def _iter_repo_files(root: Path) -> list[Path]:
             stderr=subprocess.DEVNULL,
         )
         paths = [root / name for name in out.decode("utf-8", "replace").split("\0") if name]
-        return sorted(p for p in paths if p.is_file())
+        return sorted((p for p in paths if p.is_file()), key=lambda p: p.relative_to(root).as_posix())
     except (OSError, subprocess.CalledProcessError):
-        return sorted(p for p in root.rglob("*") if p.is_file())
+        return sorted((p for p in root.rglob("*") if p.is_file()), key=lambda p: p.relative_to(root).as_posix())
 
 
 def collect_invariants(root: Path) -> dict[int, dict]:
