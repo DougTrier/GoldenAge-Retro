@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.8.0 · build 37**. The [release notes](docs/releases/v1.33.8.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.9.0 · build 38**. The [release notes](docs/releases/v1.33.9.0.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.9.0 · build 38.** See the [build notes](docs/releases/build38.md) for the adversarial production hardening pass: SMB2 directory offset upper-bound validation (`INV-821`), non-blocking locked `NearbyServer` responses, dual-screen cinema `KEYCODE_BUTTON_Y` voice-hijack protection, single-dispatch `CompanionActivity` key forwarding (`INV-179`/`INV-321`), `PublicBbsFileRoute` thread-start rollback, `SystemDefaultPickerDialog` gamepad focus restoration, and persistence cancellation/slot-cleanup hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
