@@ -157,4 +157,18 @@ class SmbAttackTest {
         }
         assertEquals("Pokémon – Édition Rouge (France).gb", SmbPaths.plainName("Pokémon – Édition Rouge (France).gb"))
     }
+
+    @Test fun backwardOrOversizedDirectoryEntryOffsetIsRefusedImmediately() {
+        // 0xFFFFFFB8L truncates to -72 as signed Int and would jump backward in a 144-byte reply (INV-821).
+        for (bad in listOf(0xFFFF_FFB8L, 0x8000_0000L, 152L, 76L, 64L)) {
+            val refused = try {
+                SmbClient.validatedNextEntryOffset(bad, 10, 72)
+                false
+            } catch (_: SmbMalformed) {
+                true
+            }
+            assertEquals("offset 0x${java.lang.Long.toHexString(bad)} must be refused", true, refused)
+        }
+        assertEquals(80, SmbClient.validatedNextEntryOffset(80L, 10, 144))
+    }
 }

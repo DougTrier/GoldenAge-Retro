@@ -75,10 +75,17 @@ internal class WriterScheduler {
                 item.execute()
             } catch (cancelled: CancellationException) {
                 if (!coroutineContext.isActive) {
-                    synchronized(lock) {
+                    val stranded = synchronized(lock) {
                         if (selection.registration == null) acceptedForeground-- else runningNavigation = null
+                        val remaining = ArrayList<WriterWork>(foreground.size + navigation.size)
+                        while (foreground.isNotEmpty()) remaining.add(foreground.removeFirst())
+                        acceptedForeground = 0
+                        navigation.values.forEach { remaining.add(it.work) }
+                        navigation.clear()
+                        remaining
                     }
                     item.failed(cancelled)
+                    stranded.forEach { it.failed(cancelled) }
                     throw cancelled
                 }
                 failure = cancelled

@@ -247,8 +247,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
                     }
                     if (next == 0L) break
                     // Each entry must move forward and stay aligned: a loop or a jump outside the reply ends it (INV-821).
-                    if (next < 64 + nameLength || next % 8 != 0L) throw SmbMalformed("entry offset")
-                    at += next.toInt()
+                    at += validatedNextEntryOffset(next, nameLength, data.size - at)
                     if (at >= data.size) throw SmbMalformed("entry past the reply")
                 }
             }
@@ -494,6 +493,15 @@ internal class SmbClient private constructor(private val socket: Socket, private
                 return reply
             }
         }
+
+        /** Validates SMB2 directory NextEntryOffset against alignment and remaining buffer bounds (INV-821). */
+        internal fun validatedNextEntryOffset(next: Long, nameLength: Int, remaining: Int): Int {
+            if (next < 64L + nameLength || next % 8 != 0L || next > remaining.toLong()) {
+                throw SmbMalformed("entry offset")
+            }
+            return next.toInt()
+        }
+
         private const val DIALECT_311 = 0x0311
         private const val SIGNING_ENABLED = 1
         private const val CAP_LARGE_MTU = 0x4L

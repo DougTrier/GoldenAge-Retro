@@ -149,7 +149,14 @@ internal class PublicBbsFileRoute(private val host: Boolean) : PublicFileRoute {
     }
     private fun launch(request: Map<String, Any?>?) {
         cleanupRetired = false
-        worker = Thread({ run(request) }, "goldenage-bbs-public-files").also { it.start() }
+        val thread = Thread({ run(request) }, "goldenage-bbs-public-files")
+        try {
+            thread.start()
+            worker = thread
+        } catch (t: Throwable) {
+            cleanupRetired = true
+            throw t
+        }
     }
     private fun run(request: Map<String, Any?>?) {
         val watchdog = Executors.newSingleThreadScheduledExecutor { task -> Thread(task, "goldenage-bbs-public-deadline") }
@@ -235,9 +242,16 @@ internal class PublicBbsFileRoute(private val host: Boolean) : PublicFileRoute {
             if (!host) control.close() else {
                 control.soTimeout = 15_000
                 routeLease.registerThread()
-                controlWorker = Thread({
+                val thread = Thread({
                     try { keepControl(control) } finally { routeLease.exitThread() }
-                }, "goldenage-bbs-public-control").also { it.start() }
+                }, "goldenage-bbs-public-control")
+                try {
+                    thread.start()
+                    controlWorker = thread
+                } catch (t: Throwable) {
+                    routeLease.exitThread()
+                    throw t
+                }
             }
             phase = "JOIN_SESSION"
             val raw = connect(endpoint)
@@ -256,9 +270,16 @@ internal class PublicBbsFileRoute(private val host: Boolean) : PublicFileRoute {
                 lastReceived = SystemClock.elapsedRealtime(); outgoingSignal = null; ready = true
                 encrypted.soTimeout = 5000
                 routeLease.registerThread()
-                writer = Thread({
+                val thread = Thread({
                     try { writeFrames(output) } finally { routeLease.exitThread() }
-                }, "goldenage-bbs-public-writer").also { it.start() }
+                }, "goldenage-bbs-public-writer")
+                try {
+                    thread.start()
+                    writer = thread
+                } catch (t: Throwable) {
+                    routeLease.exitThread()
+                    throw t
+                }
                 while (!stopped.get()) {
                     val first = try { input.readUnsignedByte() } catch (_: SocketTimeoutException) {
                         check(SystemClock.elapsedRealtime() - lastReceived < 30_000) { "public peer silent" }; continue

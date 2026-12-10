@@ -15,6 +15,7 @@ import com.goldenageretro.launcher.EmulatorFaultHarness.Companion.FIXTURE
 import com.goldenageretro.launcher.EmulatorFaultHarness.Companion.LABEL
 import com.goldenageretro.launcher.EmulatorFaultHarness.Companion.PLACE
 import com.goldenageretro.launcher.launch.LaunchOutcome
+import com.goldenageretro.launcher.launch.PlatformLaunchProblem
 import com.goldenageretro.persistence.LaunchState
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
@@ -81,7 +82,8 @@ class EmulatorFaultIsolationTest {
         assertTrue("it is hung, not gone", faults.pidOf(Fault.Hangs.process).isNotEmpty())
         assertTrue("the launcher answers while the emulator hangs", faults.mainAnswers())
         assertEquals("a press is admitted while the emulator hangs",
-            LaunchOutcome.Refused(LaunchOutcome.Reason.NoEmulator), faults.nextPress(journal))
+            LaunchOutcome.Refused(LaunchOutcome.Reason.NoEmulator, platformProblem = PlatformLaunchProblem.NoEmulator),
+            faults.nextPress(journal))
         faults.comeBack(0, "hangs")
         faults.dismissFixtureDialog()
     }
@@ -122,7 +124,11 @@ class EmulatorFaultIsolationTest {
             assertTrue("no resume claimed a refused launch", claims.all().all { it.record == null })
             assertNull("a refused launch is never returned to", runBlocking { launcher.returned() })
             assertTrue("the launcher answers", faults.mainAnswers())
-            assertEquals("the next press is admitted", LaunchOutcome.Refused(LaunchOutcome.Reason.NoEmulator),
+            assertEquals("the next press is admitted",
+                LaunchOutcome.Refused(
+                    LaunchOutcome.Reason.NoEmulator,
+                    platformProblem = PlatformLaunchProblem.NoEmulator,
+                ),
                 faults.nextPress(journal))
             assertEquals("the library is unchanged", library, faults.libraryDigest())
         } finally {
@@ -173,7 +179,11 @@ class EmulatorFaultIsolationTest {
             }
             assertTrue("the launcher is in front", faults.resumed())
             assertTrue("the launcher answers", faults.mainAnswers())
-            assertEquals("the next press is admitted", LaunchOutcome.Refused(LaunchOutcome.Reason.NoEmulator),
+            assertEquals("the next press is admitted",
+                LaunchOutcome.Refused(
+                    LaunchOutcome.Reason.NoEmulator,
+                    platformProblem = PlatformLaunchProblem.NoEmulator,
+                ),
                 faults.nextPress(journal))
             assertEquals("the library is unchanged", library, faults.libraryDigest())
         } finally {

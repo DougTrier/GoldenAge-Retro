@@ -211,4 +211,12 @@ class NearbyServerTest {
             idle.forEach { runCatching { it.close() } }
         }
     }
+
+    /** Locked pairing writes outside synchronized(lock) so a locked peer gets 423 without stalling server state. */
+    @Test fun lockedPairReturns423WithoutStallingServerLock() {
+        repeat(10) { assertEquals(403, get("/c/000000").status) }
+        assertEquals(423, get("/c/000000").status)
+        assertEquals(0, server.installed)
+        assertEquals(0, server.different)
+    }
 }

@@ -78,14 +78,16 @@ internal class PartitionedLibraryScanner(
 
     fun stop() {
         stopped.set(true)
+        var deferredCancel: CancellationException? = null
         for (sig in activeSignals) {
             try {
                 sig.cancel()
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                if (deferredCancel == null) deferredCancel = cancelled
             } catch (_: Exception) {
             }
         }
+        if (deferredCancel != null) throw deferredCancel
     }
 
     /** Full or incremental global scan across all registered library roots. */

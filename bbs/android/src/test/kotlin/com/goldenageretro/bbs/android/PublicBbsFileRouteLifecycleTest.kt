@@ -61,6 +61,25 @@ class PublicBbsFileRouteLifecycleTest {
         assertTrue(retired.get())
     }
 
+    @Test fun rolledBackThreadStartFailureStillReleasesPermitAndDeletesAlias() {
+        val sem = Semaphore(1)
+        assertTrue(sem.tryAcquire())
+        val deletes = AtomicInteger(0)
+        val retired = AtomicBoolean(false)
+        val lease = RouteCleanupLease(
+            deleteAlias = { deletes.incrementAndGet(); true },
+            releasePermit = { sem.release() },
+            onRetired = { retired.set(true) },
+        )
+        lease.markPermitAcquired()
+        lease.registerThread() // writer about to start
+        lease.exitThread() // rollback when Thread.start() throws
+        lease.exitThread() // primary worker exits
+        assertEquals(1, deletes.get())
+        assertEquals(1, sem.availablePermits())
+        assertTrue(retired.get())
+    }
+
     @Test fun keystoreDeleteFailureStillReleasesSemaphorePermitWithoutPermanentSlotLeak() {
         val sem = Semaphore(1)
         assertTrue(sem.tryAcquire())

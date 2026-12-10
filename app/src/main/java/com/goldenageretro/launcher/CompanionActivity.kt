@@ -190,15 +190,7 @@ class CompanionActivity : ComponentActivity() {
                             catch (_: SecurityException) { }
                         }
                     }
-                    if (!main.dispatchActiveLocalDialogKeyEvent(event)) {
-                        main.dispatchControllerInput(event) { translated ->
-                            if (translated.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-                                main.dispatchGlobalVoiceY(translated)
-                            } else {
-                                false
-                            }
-                        }
-                    }
+                    main.dispatchActiveLocalDialogKeyEvent(event)
                 } else {
                     main.dispatchKeyEvent(event)
                 }

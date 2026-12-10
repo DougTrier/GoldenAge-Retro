@@ -63,6 +63,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -617,11 +618,14 @@ private fun SystemDefaultPickerDialog(
     onChoose: (SystemPlayerOption?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val initialFocus = remember { FocusRequester() }
-    LaunchedEffect(system.platformId) { runCatching { initialFocus.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
         LibraryDialogInput()
         RegisterLocalCompanionInput()
+        val initialFocus = remember { FocusRequester() }
+        val window = LocalWindowInfo.current
+        LaunchedEffect(system.platformId, window.isWindowFocused) {
+            if (window.isWindowFocused) runCatching { initialFocus.requestFocus() }
+        }
         Panel(theme) {
             Copy(stringResource(R.string.emulators_hub_pick_title, system.displayName), theme,
                 MetricRole.HEAD, ColorRole.ACCENT, weight = 700)

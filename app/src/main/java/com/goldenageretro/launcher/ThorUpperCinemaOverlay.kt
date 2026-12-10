@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.view.KeyEvent
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -65,6 +67,11 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
     val cinemaOccurrence = remember(cinema.uri) { Any() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val hostView = LocalView.current
+    val mainActivity = LocalActivity.current as? MainActivity
+    DisposableEffect(mainActivity) {
+        mainActivity?.cinemaOverlayOpen = true
+        onDispose { mainActivity?.cinemaOverlayOpen = false }
+    }
     val prevDescription = stringResource(R.string.view401_prev_asset)
     val nextDescription = stringResource(R.string.view401_next_asset)
     val barState = rememberLazyListState()

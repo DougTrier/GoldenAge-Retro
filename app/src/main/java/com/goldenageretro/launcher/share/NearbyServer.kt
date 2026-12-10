@@ -164,29 +164,39 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
         }
     }
 
+    private sealed interface PairDecision {
+        data object Locked : PairDecision
+        data object Rejected : PairDecision
+        data class Paired(val token: String) : PairDecision
+    }
+
     private fun pair(out: OutputStream, typed: String): Boolean {
-        val token = synchronized(lock) {
+        val decision = synchronized(lock) {
             when {
-                locked -> return page(out, NearbyPage.closed(), 423)
+                locked -> PairDecision.Locked
                 typed.length == CODE_LENGTH && typed.all { it in '0'..'9' } && constantTimeEquals(typed, code) -> {
                     wrong = 0
-                    token().also {
-                        if (sessions.size >= MAX_SESSIONS) {
-                            val oldest = sessions.iterator().run { next().also { remove() } }
-                            reports.remove(oldest)
-                        }
-                        sessions += it
+                    val issued = token()
+                    if (sessions.size >= MAX_SESSIONS) {
+                        val oldest = sessions.iterator().run { next().also { remove() } }
+                        reports.remove(oldest)
                     }
+                    sessions += issued
+                    PairDecision.Paired(issued)
                 }
                 else -> {
                     wrong++; wrongTotal++
                     if (wrongTotal >= MAX_WRONG_TOTAL) locked = true
                     else if (wrong >= MAX_WRONG) { code = newCode(); wrong = 0 }
-                    null
+                    PairDecision.Rejected
                 }
             }
-        } ?: return page(out, NearbyPage.codeForm(wrongTried = true), 403)
-        return redirect(out, "/s/$token/")
+        }
+        return when (decision) {
+            PairDecision.Locked -> page(out, NearbyPage.closed(), 423)
+            PairDecision.Rejected -> page(out, NearbyPage.codeForm(wrongTried = true), 403)
+            is PairDecision.Paired -> redirect(out, "/s/${decision.token}/")
+        }
     }
 
     private fun session(request: Request, out: OutputStream, rest: String): Boolean {

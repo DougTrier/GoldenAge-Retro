@@ -347,6 +347,9 @@ internal fun OwnedRow(
 }
 
 /** Routes a Library dialog window's controller/Back presses through MainActivity's shared press policy (260 C4). */
+/** Marker for a dialog window callback that already routes through [MainActivity.dispatchControllerInput]. */
+internal interface LibraryDialogKeyCallback : Window.Callback
+
 @Composable
 internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> Unit)? = null) {
     val activity = LocalActivity.current as? MainActivity
@@ -360,7 +363,7 @@ internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> 
         view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         val previous = window?.callback
         val installed = if (window != null && previous != null && (activity != null || press != null)) {
-            object : Window.Callback by previous {
+            object : LibraryDialogKeyCallback, Window.Callback by previous {
                 override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                     val back = event.keyCode in BACK_KEYS
                     if (back && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) press?.began()

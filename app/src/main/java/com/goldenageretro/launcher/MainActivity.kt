@@ -332,18 +332,30 @@ class MainActivity : ComponentActivity() {
     internal fun dispatchActiveLocalDialogKeyEvent(event: KeyEvent): Boolean {
         val target = activeLocalDialogViews.lastOrNull { it.isAttachedToWindow } ?: return false
         val window = (target.parent as? DialogWindowProvider)?.window
-        return window?.callback?.dispatchKeyEvent(event) ?: target.rootView.dispatchKeyEvent(event)
+        val callback = window?.callback
+        if (callback is LibraryDialogKeyCallback) return callback.dispatchKeyEvent(event)
+        return dispatchControllerInput(event) { translated ->
+            val handled = callback?.dispatchKeyEvent(translated) ?: target.rootView.dispatchKeyEvent(translated)
+            if (!handled && translated.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                dispatchGlobalVoiceY(translated)
+            } else {
+                handled
+            }
+        }
     }
 
     /** Count of currently open Baseline-260 press-owned dialogs (e.g. Play with…) blocking global Y voice capture. */
     internal var modalPressDialogCount: Int = 0
+
+    /** True while the full-bleed upper-display cinema overlay is open, blocking hidden global Y voice capture. */
+    internal var cinemaOverlayOpen: Boolean = false
 
     internal fun hasControllerQuestion(): Boolean =
         ::controllers.isInitialized && controllers.questionToken != null
 
     /** Routes a translated global Y hold/release from a dialog or companion window to the active voice owner. */
     internal fun dispatchGlobalVoiceY(event: KeyEvent): Boolean {
-        if (hasControllerQuestion() || modalPressDialogCount > 0) return false
+        if (hasControllerQuestion() || modalPressDialogCount > 0 || cinemaOverlayOpen) return false
         val y = unhandledY ?: return false
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0 && !event.isCanceled) {
@@ -417,6 +429,7 @@ class MainActivity : ComponentActivity() {
         ) return true
         val y = unhandledY
         if (y == null || keyCode != KeyEvent.KEYCODE_BUTTON_Y) return super.onKeyDown(keyCode, event)
+        if (cinemaOverlayOpen) return true
         if (event.repeatCount == 0) y(true)
         return true
     }
@@ -429,6 +442,7 @@ class MainActivity : ComponentActivity() {
         }
         val y = unhandledY
         if (y == null || keyCode != KeyEvent.KEYCODE_BUTTON_Y) return super.onKeyUp(keyCode, event)
+        if (cinemaOverlayOpen) return true
         y(false)
         return true
     }

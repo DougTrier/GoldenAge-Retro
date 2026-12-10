@@ -80,8 +80,10 @@ internal class NavigationQueue(private val scheduler: WriterScheduler,
         val registration = (registered as RegistrationResult.Registered).registration
         return try {
             val initial = read(slot)
-            if (!registration.restoration.bind(initial) || scheduler.load().closing) NavigationOpen.Rejected(NavigationResult.Closed)
-            else NavigationOpen.Opened(NavigationHandle(id, registration, origin, initial))
+            if (!registration.restoration.bind(initial) || scheduler.load().closing) {
+                scheduler.unregister(registration)
+                NavigationOpen.Rejected(NavigationResult.Closed)
+            } else NavigationOpen.Opened(NavigationHandle(id, registration, origin, initial))
         } catch (error: Exception) {
             scheduler.unregister(registration)
             coroutineContext.ensureActive()
