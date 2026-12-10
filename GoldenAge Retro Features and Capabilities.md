@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.7.0 · build 36**. The [release notes](docs/releases/v1.33.7.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.8.0 · build 37**. The [release notes](docs/releases/v1.33.8.0.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.8.0 · build 37.** See the [build notes](docs/releases/build37.md) for the AYN Thor dual-screen full-screen cinema fixes (non-clipped artwork, Video staying on the top screen, responsive bottom-screen cinema controls), the new API 34 Android Emulator instrumentation job in CI, automated `docs/CODE-METRICS.md` and `docs/INVARIANTS.md` freshness verification, semantic transfer-module renaming, and security/persistence/Compose hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
