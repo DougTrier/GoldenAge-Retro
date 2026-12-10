@@ -6,7 +6,7 @@
 
 A free, controller-first Android launcher for the games and emulators you already own. Pick a folder, browse your collection by box art, and press **Play**. Your library works offline on one screen or two. You can set it up entirely on the handheld.
 
-**Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. The work follows 900+ documented engineering invariants and includes engineering reviews, automated release gates and live testing on physical devices. Doug directs the product and release decisions.
+**Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. Engineering guarantees are cross-referenced inline and mapped in the [public invariant index](docs/INVARIANTS.md) and [design rules](docs/DESIGN-RULES.md), backed by automated CI/release gates and live testing on physical devices. Doug directs the product and release decisions.
 
 **[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.7.0.md) · [Get help](SUPPORT.md)
 
@@ -71,7 +71,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 36 APK passed production signature, 16 KiB alignment, source provenance, manifest/package/SBOM release surface, and checksum verification, validated on physical hardware across **Retroid Pocket 5 · Android 13** (18/18 refactored-screen & operator suites, 102/102 tests PASS) and **Retroid Pocket Flip 2 · Android 13** (17/17 suites, 84/84 tests PASS), with Build 35's 5-device verification across **Anbernic RG556 · Android 13** (52/52 tests), **AYN Thor · Dual-Screen Android 13** (114/114 tests + live Display 0 & Display 4 Lower Deck sync), and **Samsung Galaxy S25 · Android 16 Portrait** (113/113 tests) retained. See the [exact qualification scope](docs/releases/build36.md#qualification). Earlier Build 34 in-place Thor/S25/RG556 checks, Build 33 dual-screen Manual checks, Build 31 emulator/concurrent-search checks, and Build 30 Project Warp Speed/Search device checks are retained; inherited editions were not all retested on this APK.
+The signed build 36 APK passed production signature, 16 KiB alignment, source provenance, manifest/package/SBOM release surface, and checksum verification. In addition to the public GitHub Actions host and Android API 34 emulator smoke checks, the maintainer attested physical-device test runs (private lab receipts, not published as CI artifacts) across **Retroid Pocket 5 · Android 13** (18/18 refactored-screen & operator suites, 102/102 tests PASS) and **Retroid Pocket Flip 2 · Android 13** (17/17 suites, 84/84 tests PASS), with Build 35's 5-device verification across **Anbernic RG556 · Android 13** (52/52 tests), **AYN Thor · Dual-Screen Android 13** (114/114 tests + live Display 0 & Display 4 Lower Deck sync), and **Samsung Galaxy S25 · Android 16 Portrait** (113/113 tests) retained. See the [exact qualification scope](docs/releases/build36.md#qualification). Earlier Build 34 in-place Thor/S25/RG556 checks, Build 33 dual-screen Manual checks, Build 31 emulator/concurrent-search checks, and Build 30 Project Warp Speed/Search device checks are retained; inherited editions were not all retested on this APK.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -92,7 +92,7 @@ The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cov
 
 For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING.md), then run `./gradlew assembleDebug` (in Windows PowerShell, `.\gradlew.bat assembleDebug`).
 
-- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
+- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Public invariant index](docs/INVARIANTS.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
 - **Get help** · [Player support and bug reports](SUPPORT.md) · [Report a security issue privately](SECURITY.md)
 
 ## License and credits

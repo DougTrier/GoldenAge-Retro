@@ -16,6 +16,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /**
  * Android's AtomicFile with two of its silent failures made visible (Codex release re-audit 14, findings 14-01 and
@@ -55,6 +57,15 @@ class KeptAtomicFile(base: File) : AtomicFile(base) {
             Os.rename(pending.path, baseFile.path)
         } catch (failure: ErrnoException) {
             throw IOException("${baseFile.name} was not replaced", failure)
+        }
+        baseFile.parentFile?.let { parent ->
+            try {
+                FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            } catch (_: IOException) {
+                // Best-effort directory metadata sync; rename already succeeded.
+            } catch (_: UnsupportedOperationException) {
+                // Filesystem does not support directory channel sync.
+            }
         }
     }
 }

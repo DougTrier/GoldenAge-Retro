@@ -47,7 +47,10 @@ class PlayHistoryMigrationTest {
             } finally { store.close() }
             val active = DatabaseGenerations.activeFile(context, fixture.name)
             assertEquals(listOf(listOf("66")), providerUpgradeRows(fixture.source, "PRAGMA user_version"))
-            assertEquals(listOf(listOf("73")), providerUpgradeRows(active, "PRAGMA user_version"))
+            assertEquals(
+            listOf(listOf(DatabaseGenerations.VERSION.toString())),
+            providerUpgradeRows(active, "PRAGMA user_version"),
+        )
             assertArrayEquals("the original generation keeps its bytes", bytes, fixture.source.readBytes())
             assertEquals("every schema 66 value is retained", fingerprint, DatabaseGenerations.fingerprint(active, 66))
             assertEquals(launches, providerUpgradeRows(active, "SELECT * FROM launch_record ORDER BY sequence"))

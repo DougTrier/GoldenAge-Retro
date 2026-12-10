@@ -1,7 +1,7 @@
 # How Goldenage Retro is built
 
 A map for anyone opening the code for the first time: what each part owns, how the main journeys flow, and where to
-start reading. The rules every change must keep are in [docs/DESIGN-RULES.md](docs/DESIGN-RULES.md).
+start reading. The rules every change must keep are in [docs/DESIGN-RULES.md](docs/DESIGN-RULES.md), the public index of inline `INV-xxx` guarantees is in [docs/INVARIANTS.md](docs/INVARIANTS.md), and deterministic structural counts are in [docs/CODE-METRICS.md](docs/CODE-METRICS.md).
 
 ## The stack
 
@@ -122,7 +122,7 @@ when it is available and the selected emulator can open it.
 4. `launch/GameLauncher.kt` — from Play to the emulator.
 5. `core/persistence/.../DurableStore.kt` — how every write becomes durable.
 
-Tests sit beside the code: `src/test` (fast JVM tests) and `src/androidTest` (on a device or emulator). CI runs `scripts/check_style.py --production-guards` across all shipping Kotlin (`src/main`) to enforce zero `!!`, zero `UNCHECKED_CAST`, and bounded function lengths (`< 200` lines).
+Tests sit beside the code: `src/test` (fast JVM tests) and `src/androidTest` (on a device or emulator). CI runs `scripts/check_style.py --production-guards` across all shipping Kotlin (`src/main`) to enforce zero `!!`, zero `UNCHECKED_CAST`, zero `mutableStateOf<Pair|Triple>`, zero `runBlocking` inside `suspend fun`, and bounded function lengths (`< 200` lines), plus `--base` checks that forbid newly added numeric-suffixed production filenames.
 
 ## Known rough edges
 

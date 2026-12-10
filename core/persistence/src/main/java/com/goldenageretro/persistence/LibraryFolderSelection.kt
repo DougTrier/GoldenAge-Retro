@@ -134,6 +134,8 @@ class LibraryFolderSelection private constructor(
         }
         val registered = try {
             roots.register(candidate)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         }

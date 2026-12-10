@@ -99,7 +99,11 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
         }
     }
     /** Read-only relay target identity; it never selects a folder or takes a permission. */
-    fun relayTargetIdentity(): String? = runCatching { relayPermit()?.takeIf { it.isNotEmpty() } }.getOrNull()
+    fun relayTargetIdentity(): String? = try {
+        relayPermit()?.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    }
 
     /** Pure selected-backend capability check: no provider/stream/listing IO and no implicit adapter. */
     internal fun relayPublicationSupported(): Boolean = folder is RelayPublicationFolder
@@ -265,10 +269,15 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
             if (ended) return null
             ended = true
             try {
-                val flushed = runCatching { out.flush() }.isSuccess
-                closeSucceeded = runCatching { out.close() }.isSuccess
-                val synced = closeSucceeded && runCatching { partial.sync() }.isSuccess
-                val whole = flushed && synced && written == size && runCatching { MessageDigest.isEqual(hash(partial.input()), sha256) }.getOrDefault(false) && beforePublish()
+                val flushed = try { out.flush(); true } catch (_: Exception) { false }
+                closeSucceeded = try { out.close(); true } catch (_: Exception) { false }
+                val synced = closeSucceeded && try { partial.sync(); true } catch (_: Exception) { false }
+                val hashOk = try {
+                    MessageDigest.isEqual(hash(partial.input()), sha256)
+                } catch (_: Exception) {
+                    false
+                }
+                val whole = flushed && synced && written == size && hashOk && beforePublish()
                 if (!whole) { partial.delete(); return null }
                 val (base, ext) = split(name)
                 val taken = folder.names().toMutableSet()
@@ -373,11 +382,16 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
 
         private fun cleanupRelayPartial(): RelayAbandon {
             relayCleanup?.let { return it }
-            val deleted = try { partial.delete(); resume?.discard(); true } catch (_: Exception) { false }
+            val deleted = try { partial.delete(); true } catch (_: Exception) { false }
+            val resumeDiscarded = try { resume?.discard(); true } catch (_: Exception) { false }
             val presence = try { (folder as? RelayPublicationFolder)?.relayPartialPresence(partial) }
                 catch (_: Exception) { RelayPublicationFolder.PartialPresence.UNKNOWN }
             val absent = presence == RelayPublicationFolder.PartialPresence.ABSENT
-            val outcome = if (closeSucceeded && relayHashCloseSucceeded && deleted && absent) RelayAbandon.Removed else RelayAbandon.Unknown
+            val outcome = if (closeSucceeded && relayHashCloseSucceeded && deleted && resumeDiscarded && absent) {
+                RelayAbandon.Removed
+            } else {
+                RelayAbandon.Unknown
+            }
             if (outcome === RelayAbandon.Removed) writing.remove(this)
             relayCleanup = outcome
             return outcome
@@ -417,8 +431,11 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
                     }
                     is RelayPublicationFolder.Result.Published -> {
                         terminal = result
-                        resume?.published()
-                        writing.remove(this@Incoming)
+                        try {
+                            resume?.published()
+                        } finally {
+                            writing.remove(this@Incoming)
+                        }
                     }
                     else -> terminal = result
                 }
@@ -438,9 +455,19 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
         }
 
         /** Explicit cleanup observation for controlled relay targets; failures remain visible to their caller. */
-        fun relayCleanupComplete(): Boolean = closeSucceeded && runCatching { folder.partials().none { it.name == partial.name } }.getOrDefault(false)
+        fun relayCleanupComplete(): Boolean = closeSucceeded && try {
+            folder.partials().none { it.name == partial.name }
+        } catch (_: Exception) {
+            false
+        }
 
-        fun abandon() { if (!ended) { ended = true; closeSucceeded = runCatching { out.close() }.isSuccess; partial.delete(); writing.remove(this) } }
+        fun abandon() {
+            if (!ended) {
+                ended = true
+                closeSucceeded = try { out.close(); true } catch (_: Exception) { false }
+                try { partial.delete() } finally { writing.remove(this) }
+            }
+        }
     }
 
     /** A new incoming file, or null: no usable name, too large, or not enough space. Old leftovers are swept first. */
@@ -451,7 +478,7 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
         val free = folder.freeBytes()
         if (free >= 0 && free < size + SPACE_MARGIN) return null
         val partial = folder.createPartial(PART_PREFIX + ByteArray(8).also(random::nextBytes).joinToString("") { "%02x".format(it) }) ?: return null
-        return runCatching { Incoming(name, size, partial) }.getOrElse { partial.delete(); null }
+        return try { Incoming(name, size, partial) } catch (_: Exception) { partial.delete(); null }
     }
 
     /** Relay keeps its exact setup partial observable even if opening or deleting it fails. */
@@ -467,7 +494,12 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
                 ?: return RelayBegin(null)
         } catch (_: Exception) { return RelayBegin(null, cleanupError = true) }
         return try { RelayBegin(Incoming(name, size, partial)) } catch (_: Exception) {
-            val clean = runCatching { partial.delete(); folder.partials().none { it.name == partial.name } }.getOrDefault(false)
+            val clean = try {
+                partial.delete()
+                folder.partials().none { it.name == partial.name }
+            } catch (_: Exception) {
+                false
+            }
             RelayBegin(null, cleanupError = !clean)
         }
     }
@@ -655,7 +687,7 @@ class DirectoryFolder(private val dir: File, private val sync: FileSync = FileSy
         dir.mkdirs()
         val file = File(dir, name)
         if (file.canonicalFile.parentFile != dir.canonicalFile) return null
-        return if (runCatching { file.createNewFile() }.getOrDefault(false)) Part(file) else null
+        return try { if (file.createNewFile()) Part(file) else null } catch (_: IOException) { null }
     }
 
     override fun publish(partial: InboxFolder.Partial, name: String): Received? {

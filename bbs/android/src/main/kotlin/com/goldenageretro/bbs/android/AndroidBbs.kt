@@ -343,7 +343,7 @@ object AndroidBbs {
         }
 
     private fun storageFolder(context: Context, name: String): File =
-        File(testingStorageRoot ?: context.noBackupFilesDir, name)
+        File(testingStorageRoot?.takeIf { DebugHookGuard.isDebuggable(context) } ?: context.noBackupFilesDir, name)
 
     /**
      * The BBS's durable state in Goldenage's private no-backup folder (never shared storage, never a backup or export;
@@ -393,7 +393,67 @@ object AndroidBbs {
         val network: Boolean = true,
         val relayPolicy: BbsState.RelayPolicy? = null, val hostRelay: BbsEngine.RelayStatus? = null,
         val relaySaveWaiting: Boolean = false, val hostReceivingUnavailable: Boolean = false,
-        val nameEdit: NameEditView? = null)
+        val nameEdit: NameEditView? = null) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is View) return false
+            return on == other.on && name == other.name && welcome == other.welcome && number == other.number &&
+                friendsOn == other.friendsOn && limit == other.limit && waiting == other.waiting &&
+                missed == other.missed && connected == other.connected && devices == other.devices &&
+                connectedKeys == other.connectedKeys && chat == other.chat && green == other.green &&
+                greeting.contentEquals(other.greeting) && greetingMs == other.greetingMs &&
+                voiceOn == other.voiceOn && messages == other.messages && boards == other.boards &&
+                posts == other.posts && sounds == other.sounds && areas == other.areas &&
+                shared == other.shared && notices == other.notices && writeFailed == other.writeFailed &&
+                startProblem == other.startProblem && acknowledgmentFailed == other.acknowledgmentFailed &&
+                storageProblem == other.storageProblem && noticeHistory == other.noticeHistory &&
+                noticeAdmissionFailed == other.noticeAdmissionFailed &&
+                noticeAcknowledgmentFailed == other.noticeAcknowledgmentFailed && network == other.network &&
+                relayPolicy == other.relayPolicy && hostRelay == other.hostRelay &&
+                relaySaveWaiting == other.relaySaveWaiting &&
+                hostReceivingUnavailable == other.hostReceivingUnavailable && nameEdit == other.nameEdit
+        }
+
+        override fun hashCode(): Int {
+            var result = on.hashCode()
+            result = 31 * result + name.hashCode()
+            result = 31 * result + welcome.hashCode()
+            result = 31 * result + (number?.hashCode() ?: 0)
+            result = 31 * result + friendsOn
+            result = 31 * result + limit
+            result = 31 * result + waiting.hashCode()
+            result = 31 * result + missed.hashCode()
+            result = 31 * result + connected.hashCode()
+            result = 31 * result + devices.hashCode()
+            result = 31 * result + connectedKeys.hashCode()
+            result = 31 * result + chat.hashCode()
+            result = 31 * result + green.hashCode()
+            result = 31 * result + (greeting?.contentHashCode() ?: 0)
+            result = 31 * result + greetingMs.hashCode()
+            result = 31 * result + voiceOn.hashCode()
+            result = 31 * result + messages.hashCode()
+            result = 31 * result + boards.hashCode()
+            result = 31 * result + posts.hashCode()
+            result = 31 * result + sounds.hashCode()
+            result = 31 * result + areas.hashCode()
+            result = 31 * result + shared.hashCode()
+            result = 31 * result + notices.hashCode()
+            result = 31 * result + writeFailed.hashCode()
+            result = 31 * result + (startProblem?.hashCode() ?: 0)
+            result = 31 * result + acknowledgmentFailed.hashCode()
+            result = 31 * result + (storageProblem?.hashCode() ?: 0)
+            result = 31 * result + noticeHistory.hashCode()
+            result = 31 * result + noticeAdmissionFailed.hashCode()
+            result = 31 * result + noticeAcknowledgmentFailed.hashCode()
+            result = 31 * result + network.hashCode()
+            result = 31 * result + (relayPolicy?.hashCode() ?: 0)
+            result = 31 * result + (hostRelay?.hashCode() ?: 0)
+            result = 31 * result + relaySaveWaiting.hashCode()
+            result = 31 * result + hostReceivingUnavailable.hashCode()
+            result = 31 * result + (nameEdit?.hashCode() ?: 0)
+            return result
+        }
+    }
 
     /** Acknowledge only the exact load shown by this button; never clear a later load or erase kept-aside files. */
     fun acknowledgeNotices(shown: List<BbsState.Notice>) = synchronized(lock) {
@@ -562,8 +622,9 @@ object AndroidBbs {
     /** Tests only: where recordings come from instead of the microphone (a generated tone; no test opens a microphone). */
     @Volatile var pcmForTesting: (() -> PcmSource)? = null
 
-    /** The microphone, or the test's tone; null when Android refuses the microphone. */
-    fun pcm(): PcmSource? = pcmForTesting?.invoke() ?: MicrophoneSource.open()
+    /** The microphone, or the test's tone in debuggable builds only; null when Android refuses the microphone. */
+    fun pcm(context: Context): PcmSource? =
+        pcmForTesting.takeIf { DebugHookGuard.isDebuggable(context) }?.invoke() ?: MicrophoneSource.open()
 
     /** Keeps [audio] as the greeting; false, nothing changed, when the check refuses it (INV-270). */
     fun setGreeting(context: Context, audio: ByteArray): Boolean =

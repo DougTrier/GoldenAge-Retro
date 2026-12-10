@@ -29,8 +29,8 @@ class RelayPoolTest {
         NostrEvent.signed(key, System.currentTimeMillis() / 1000, kind, listOf(listOf("t", tag)), content)
 
     private fun waitUntil(ms: Long, what: String, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!condition()) { check(System.currentTimeMillis() < end) { "$what did not happen" }; Thread.sleep(20) }
+        val end = System.nanoTime() + ms * 1_000_000L
+        while (!condition()) { check(System.nanoTime() < end) { "$what did not happen" }; Thread.sleep(20) }
     }
 
     private fun connected(pool: RelayPool, n: Int = pool.status().size) =
@@ -247,7 +247,7 @@ class RelayPoolTest {
                 waitUntil(5_000, "connected") { connected(sub) }
                 r.dropAll()
                 waitUntil(5_000, "reconnected") { sub.status().single().attempts >= 2 && connected(sub) }
-                Thread.sleep(200)
+                waitUntil(5_000, "resubscribed") { r.requests.count { it == "s" } >= 2 }
                 pool(r).use { pub ->
                     waitUntil(5_000, "publisher connected") { connected(pub) }
                     pub.publish(event("after the restart"))

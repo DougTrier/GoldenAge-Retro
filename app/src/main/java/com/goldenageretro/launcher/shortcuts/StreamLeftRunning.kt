@@ -51,12 +51,14 @@ internal object LeftRunning {
  * the host to quit (its own undo steps close the app and put the display back). A host that does not answer says
  * nothing; nothing is asked again until Goldenage sends another title.
  */
+private data class RunningStreamApp(val host: GameStreamHost, val appId: Int)
+
 @Composable
 internal fun StreamLeftRunning(theme: Theme) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    var shown by remember { mutableStateOf<Pair<GameStreamHost, Int>?>(null) }
+    var shown by remember { mutableStateOf<RunningStreamApp?>(null) }
     var quitting by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(lifecycle) {
@@ -65,7 +67,13 @@ internal fun StreamLeftRunning(theme: Theme) {
             val host = withContext(Dispatchers.IO) { GameStreamHosts.all(context) }.firstOrNull { it.id == hostId }
             if (host == null) { MoonlightStarts.lastSent = null; return@repeatOnLifecycle }
             val app = withContext(Dispatchers.IO) { GameStreamHosts.running(host) } ?: return@repeatOnLifecycle
-            if (app == 0) { MoonlightStarts.lastSent = null; shown = null } else { said = null; shown = host to app }
+            if (app == 0) {
+                MoonlightStarts.lastSent = null
+                shown = null
+            } else {
+                said = null
+                shown = RunningStreamApp(host, app)
+            }
         }
     }
     val current = shown

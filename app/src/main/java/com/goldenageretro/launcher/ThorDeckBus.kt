@@ -78,13 +78,19 @@ internal data class ThorCinemaMedia(
     val uri: Uri,
     val tabs: List<Pair<MediaKind, String>>,
     val art: GameArt,
+    val gameFileName: String? = null,
+    val pictureRevision: Int = 0,
+    val soundOn: Boolean = true,
+    val onToggleSound: (() -> Unit)? = null,
     val onSelectKind: (MediaKind) -> Unit,
     val onStep: (Int) -> Unit,
     val onClose: () -> Unit,
 ) {
     fun sameData(other: ThorCinemaMedia): Boolean =
         title == other.title && kind == other.kind && kindLabel == other.kindLabel &&
-            uri == other.uri && tabs == other.tabs && art === other.art
+            uri == other.uri && tabs == other.tabs && art === other.art &&
+            gameFileName == other.gameFileName && pictureRevision == other.pictureRevision &&
+            soundOn == other.soundOn && (onToggleSound != null) == (other.onToggleSound != null)
 }
 
 /** Read-only snapshot + callbacks owned by RandomGamePanel for the Lower Nostalgia Jackpot Console. */

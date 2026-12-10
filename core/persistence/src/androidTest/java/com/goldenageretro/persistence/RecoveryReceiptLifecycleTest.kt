@@ -269,7 +269,7 @@ class RecoveryReceiptLifecycleTest {
         val again = DurableStore.open(context, name).also { store = it }
         again.inspectRecovery()
         refusedLegacyAfterReopen(chosen, legacy.operation)
-        assertEquals("staging really reached the current schema before the legacy guard", 69,
+        assertEquals("staging really reached the current schema before the legacy guard", DatabaseGenerations.VERSION,
             DatabaseGenerations.version(target(legacy.operation)))
     }
 

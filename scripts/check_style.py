@@ -40,7 +40,9 @@ SUPPRESS_OPEN = re.compile(r"@(?:\w+:)?Suppress\s*\(")
 UNCHECKED_CAST_LITERAL = re.compile(r'"UNCHECKED_CAST"')
 NON_NULL_ASSERT = re.compile(r"!!")
 RUN_BLOCKING = re.compile(r"\brunBlocking\b")
-TUPLE_STATE = re.compile(r"\bmutableStateOf<(?:Pair|Triple)<")
+MUTABLE_PAIR_STATE = re.compile(
+    r"\bmutableStateOf\s*(?:<\s*(?:Pair|Triple)\b|\(\s*(?:Pair|Triple)\s*\(|\([^()\n]*\bto\b)"
+)
 FUN_DECL = re.compile(r"\bfun\s+(?:<[^>]+>\s*)?([A-Za-z0-9_<>.`]+)")
 FUN_INTERFACE = re.compile(r"\bfun\s+interface\b")
 COMPOSABLE_ANN = re.compile(r"@Composable\b")
@@ -270,7 +272,7 @@ def problems(line: str, previous: str = "", production: bool = False, in_raw_str
     if production and RUN_BLOCKING.search(code) and not reasoned:
         found.append("runBlocking in production code without saying which blocking callback it bridges; inside a "
                      "coroutine, call the suspend function instead (ARCHITECTURE.md, Concurrency)")
-    if TUPLE_STATE.search(code):
+    if MUTABLE_PAIR_STATE.search(code):
         found.append("Compose state typed as a Pair or Triple; name its parts in a small data class")
     return found
 
@@ -520,8 +522,56 @@ def composable_length_violations(path: str, lines: list[str]) -> list[str]:
     return function_length_violations(path, lines, composables_only=True)
 
 
+def run_blocking_in_suspend_violations(path: str, code_lines: list[str]) -> list[str]:
+    """Flag `runBlocking` called inside a `suspend fun` body (deadlock / dispatcher starvation hazard)."""
+    found: list[str] = []
+    n = len(code_lines)
+    i = 0
+    while i < n:
+        line = code_lines[i]
+        if re.search(r"\bsuspend\s+fun\b", line):
+            end_idx = _measure_function_end(code_lines, i)
+            if end_idx is not None:
+                for k in range(i, end_idx + 1):
+                    if re.search(r"\brunBlocking\b", code_lines[k]):
+                        found.append(
+                            f"{path}:{k + 1}: `runBlocking` inside a `suspend fun`; "
+                            "call the suspending function directly instead of blocking a coroutine thread",
+                        )
+                i = end_idx + 1
+                continue
+        i += 1
+    return found
+
+
+NUMERIC_SUFFIX_PROD_FILE = re.compile(r"[A-Za-z]\d{3,4}\.kt$")
+ALLOWED_NUMERIC_PROD_FILES = {"Bip340.kt"}
+
+
+def numeric_suffix_prod_file_violations(paths: list[str]) -> list[str]:
+    """Flag newly added production Kotlin files carrying numeric ticket/baseline suffixes."""
+    found: list[str] = []
+    for raw in paths:
+        posix = Path(raw).as_posix()
+        name = Path(posix).name
+        if "/src/main/" in "/" + posix and NUMERIC_SUFFIX_PROD_FILE.search(name) and name not in ALLOWED_NUMERIC_PROD_FILES:
+            found.append(
+                f"{posix}:1: new production Kotlin file carries a numeric ticket suffix (`{name}`); "
+                "use a descriptive feature name and keep the ID in KDoc"
+            )
+    return found
+
+
+def newly_added_kotlin_files(base: str | None) -> list[str]:
+    spec = [f"*{s}" for s in SUFFIXES]
+    added = git("diff", base or "HEAD", "--name-only", "--diff-filter=AR", "--", *spec).splitlines()
+    untracked = git("ls-files", "--others", "--exclude-standard", "--", *spec).splitlines()
+    return sorted(set(added + untracked))
+
+
 def check_production_guards() -> tuple[list[str], int]:
-    """Scan every production `.kt` file under `src/main` for `!!`, `UNCHECKED_CAST`, and functions >= 200 lines."""
+    """Scan every production `.kt` file under `src/main` for `!!`, `UNCHECKED_CAST`, functions >= 200 lines,
+    `mutableStateOf<Pair|Triple>`, and `runBlocking` inside `suspend fun`."""
     found: list[str] = []
     scanned = 0
     for root_name in ("app", "core", "bbs"):
@@ -542,8 +592,14 @@ def check_production_guards() -> tuple[list[str], int]:
                         f"{rel}:{idx + 1}: `!!` non-null assertion in production code; "
                         "use checkNotNull(...) { \"why\" } or safe null handling",
                     )
+                if MUTABLE_PAIR_STATE.search(code):
+                    found.append(
+                        f"{rel}:{idx + 1}: `mutableStateOf<Pair|Triple>` in production code; "
+                        "define a named data class instead of an anonymous tuple",
+                    )
             found.extend(unchecked_cast_violations(rel, lines, comment_free))
             found.extend(function_length_violations(rel, lines, code_lines, composables_only=False))
+            found.extend(run_blocking_in_suspend_violations(rel, code_lines))
     return found, scanned
 
 
@@ -554,7 +610,7 @@ def git(*args: str) -> str:
 def changed_lines(base: str | None) -> dict[str, list[tuple[int, str]]]:
     """Each Kotlin file's added or edited lines, by number: the working tree against [base] (None: the last commit)."""
     spec = [f"*{s}" for s in SUFFIXES]
-    diff = git("diff", base or "HEAD", "-U0", "--no-color", "--diff-filter=AM", "--", *spec)
+    diff = git("diff", base or "HEAD", "-U0", "--no-color", "--diff-filter=AMR", "--", *spec)
     lines: dict[str, list[tuple[int, str]]] = {}
     path, number = None, 0
     for raw in diff.splitlines():
@@ -581,7 +637,8 @@ def main(argv=None) -> int:
         found, scanned = check_production_guards()
         print("\n".join(found) if found else
               f"PASS production guards: {scanned} Kotlin files "
-              f"(0 !!, 0 UNCHECKED_CAST, 0 functions >= {MAX_FUNCTION_LINES} lines)")
+              f"(0 !!, 0 UNCHECKED_CAST, 0 mutableStateOf<Pair|Triple>, 0 suspend runBlocking, "
+              f"0 functions >= {MAX_FUNCTION_LINES} lines)")
         return 1 if found else 0
     if args.files:
         lines = {f: [(i, line.rstrip("\r")) for i, line in enumerate(Path(f).read_text(encoding="utf-8").split("\n"), 1)]
@@ -603,6 +660,8 @@ def main(argv=None) -> int:
         if production and path.endswith(".kt") and text:
             found.extend(unchecked_cast_violations(path, text, comment_free))
             found.extend(function_length_violations(path, text, code_lines, composables_only=False))
+    if not args.files:
+        found.extend(numeric_suffix_prod_file_violations(newly_added_kotlin_files(args.base)))
     # Deduplicate while preserving order (single-line UNCHECKED_CAST could be reported by both per-line and multi-line)
     found = list(dict.fromkeys(found))
     print("\n".join(found) if found else f"PASS style: {sum(map(len, lines.values()))} changed Kotlin lines")

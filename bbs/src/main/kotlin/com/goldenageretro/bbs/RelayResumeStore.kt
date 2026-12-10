@@ -54,6 +54,15 @@ internal class RelayResumeStore private constructor(
             data.flush(); raw.fd.sync()
         }
         Files.move(stage.toPath(), journal.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        try {
+            journal.parentFile?.toPath()?.let { parent ->
+                java.nio.channels.FileChannel.open(parent, java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+            }
+        } catch (_: java.io.IOException) {
+            // Best-effort directory sync on filesystems that disallow directory channels.
+        } catch (_: UnsupportedOperationException) {
+            // Best-effort directory sync on virtual filesystems.
+        }
         durable = written
     }
     /** The closed checkpoint may survive; it cannot be written again until a new approved owner revalidates it. */
@@ -178,7 +187,10 @@ internal class RelayResumeStore private constructor(
             } finally {
                 admission?.release()
                 if (!adopted) {
-                    if (opened != null) { runCatching { opened.output.close() }; opened.discard() }
+                    if (opened != null) {
+                        try { opened.output.close() } catch (_: Exception) { }
+                        opened.discard()
+                    }
                     else { lock.release(); lockFile.close() }
                     created?.delete()
                 }

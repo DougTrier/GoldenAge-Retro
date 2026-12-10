@@ -27,32 +27,37 @@ internal object Md4 {
         var c = 0x98badcfe.toInt()
         var d = 0x10325476
         val x = IntArray(16)
-        for (block in message.indices step 64) {
-            for (i in 0 until 16) {
-                val at = block + 4 * i
-                x[i] = (message[at].toInt() and 0xff) or ((message[at + 1].toInt() and 0xff) shl 8) or
-                    ((message[at + 2].toInt() and 0xff) shl 16) or ((message[at + 3].toInt() and 0xff) shl 24)
+        try {
+            for (block in message.indices step 64) {
+                for (i in 0 until 16) {
+                    val at = block + 4 * i
+                    x[i] = (message[at].toInt() and 0xff) or ((message[at + 1].toInt() and 0xff) shl 8) or
+                        ((message[at + 2].toInt() and 0xff) shl 16) or ((message[at + 3].toInt() and 0xff) shl 24)
+                }
+                val aa = a; val bb = b; val cc = c; val dd = d
+                for (i in 0 until 16 step 4) {
+                    a = (a + f(b, c, d) + x[i]).rotateLeft(3)
+                    d = (d + f(a, b, c) + x[i + 1]).rotateLeft(7)
+                    c = (c + f(d, a, b) + x[i + 2]).rotateLeft(11)
+                    b = (b + f(c, d, a) + x[i + 3]).rotateLeft(19)
+                }
+                for (i in 0 until 4) {
+                    a = (a + g(b, c, d) + x[i] + ROUND_2).rotateLeft(3)
+                    d = (d + g(a, b, c) + x[i + 4] + ROUND_2).rotateLeft(5)
+                    c = (c + g(d, a, b) + x[i + 8] + ROUND_2).rotateLeft(9)
+                    b = (b + g(c, d, a) + x[i + 12] + ROUND_2).rotateLeft(13)
+                }
+                for (i in intArrayOf(0, 2, 1, 3)) {
+                    a = (a + h(b, c, d) + x[i] + ROUND_3).rotateLeft(3)
+                    d = (d + h(a, b, c) + x[i + 8] + ROUND_3).rotateLeft(9)
+                    c = (c + h(d, a, b) + x[i + 4] + ROUND_3).rotateLeft(11)
+                    b = (b + h(c, d, a) + x[i + 12] + ROUND_3).rotateLeft(15)
+                }
+                a += aa; b += bb; c += cc; d += dd
             }
-            val aa = a; val bb = b; val cc = c; val dd = d
-            for (i in 0 until 16 step 4) {
-                a = (a + f(b, c, d) + x[i]).rotateLeft(3)
-                d = (d + f(a, b, c) + x[i + 1]).rotateLeft(7)
-                c = (c + f(d, a, b) + x[i + 2]).rotateLeft(11)
-                b = (b + f(c, d, a) + x[i + 3]).rotateLeft(19)
-            }
-            for (i in 0 until 4) {
-                a = (a + g(b, c, d) + x[i] + ROUND_2).rotateLeft(3)
-                d = (d + g(a, b, c) + x[i + 4] + ROUND_2).rotateLeft(5)
-                c = (c + g(d, a, b) + x[i + 8] + ROUND_2).rotateLeft(9)
-                b = (b + g(c, d, a) + x[i + 12] + ROUND_2).rotateLeft(13)
-            }
-            for (i in intArrayOf(0, 2, 1, 3)) {
-                a = (a + h(b, c, d) + x[i] + ROUND_3).rotateLeft(3)
-                d = (d + h(a, b, c) + x[i + 8] + ROUND_3).rotateLeft(9)
-                c = (c + h(d, a, b) + x[i + 4] + ROUND_3).rotateLeft(11)
-                b = (b + h(c, d, a) + x[i + 12] + ROUND_3).rotateLeft(15)
-            }
-            a += aa; b += bb; c += cc; d += dd
+        } finally {
+            message.fill(0)
+            x.fill(0)
         }
         val out = ByteArray(16)
         for ((n, word) in intArrayOf(a, b, c, d).withIndex()) for (i in 0 until 4) out[4 * n + i] = (word ushr (8 * i)).toByte()

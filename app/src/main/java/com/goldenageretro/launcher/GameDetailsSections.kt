@@ -10,9 +10,11 @@
 package com.goldenageretro.launcher
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,25 +22,44 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,6 +67,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.launcher.art.FreeBoxArt
 import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.art.GameCardArt
@@ -66,6 +89,14 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 
+/** True when an expanded game asset (images and video alike) should promote to the upper dual-screen display. */
+internal fun shouldPromoteToUpperCinema(
+    onCompanion: Boolean,
+    hasDeckBus: Boolean,
+    expanded: MediaKind?,
+    hasUri: Boolean,
+): Boolean = onCompanion && hasDeckBus && expanded != null && hasUri
+
 /** Full-screen manual reader, Thor upper-cinema promotion, full-screen art/video, and scrape chooser overlays. */
 @Composable
 internal fun GameDetailsFullScreenOverlays(
@@ -74,6 +105,7 @@ internal fun GameDetailsFullScreenOverlays(
     art: GameArt,
     title: String,
     media: GameMedia?,
+    mediaLoaded: Boolean = true,
     tabs: List<MediaKind>,
     pictureRevision: Int,
     viewOccurrence: Any,
@@ -81,7 +113,6 @@ internal fun GameDetailsFullScreenOverlays(
     offer: ScrapeLookup.Found?,
     reading: Int?,
     expanded: MediaKind?,
-    admitted: (Any) -> Boolean,
     onFetchScrape: (ScrapeLookup.Found, ScrapeChoice.Choice) -> Unit,
     onCancelScrape: (ScrapeLookup.Found) -> Unit,
     onSelectKind: (MediaKind) -> Unit,
@@ -97,6 +128,9 @@ internal fun GameDetailsFullScreenOverlays(
         )
     }
     val manual = media?.kinds?.get(MediaKind.MANUAL)
+    LaunchedEffect(mediaLoaded, reading, manual) {
+        if (mediaLoaded && reading != null && manual == null) onCloseReading()
+    }
     reading?.let { page ->
         if (manual != null) {
             ManualReader(
@@ -109,26 +143,44 @@ internal fun GameDetailsFullScreenOverlays(
             )
         }
     }
+    val context = LocalContext.current
     val onCompanion = LocalCompanionEntry.current != null
     val deckBus = LocalThorDeckBus.current
     val expandedUri = expanded?.let { media?.kinds?.get(it) }
-    val promoteToUpperCinema = onCompanion && deckBus != null && expanded != null &&
-        expanded != MediaKind.VIDEO && expandedUri != null
+    LaunchedEffect(mediaLoaded, expanded, expandedUri) {
+        if (mediaLoaded && expanded != null && expandedUri == null) onCloseExpanded()
+    }
+    var cinemaSoundOn by remember(expanded != null) { mutableStateOf(VideoSound.on(context)) }
+    val toggleCinemaSound: () -> Unit = {
+        val next = !cinemaSoundOn
+        cinemaSoundOn = next
+        VideoSound.set(context, next)
+    }
+    val promoteToUpperCinema = shouldPromoteToUpperCinema(
+        onCompanion = onCompanion,
+        hasDeckBus = deckBus != null,
+        expanded = expanded,
+        hasUri = expandedUri != null,
+    )
     val cinemaTabLabels = tabs.map { it to tabLabel(it, game.title ?: "") }
     val expandedKindLabel = expanded?.let { tabLabel(it, game.title ?: "") } ?: ""
-    DisposableEffect(promoteToUpperCinema, expanded, expandedUri, title, deckBus) {
+    SideEffect {
         if (promoteToUpperCinema) {
             val hostBus = requireNotNull(deckBus)
             val kindVal = requireNotNull(expanded)
             val uriVal = requireNotNull(expandedUri)
             hostBus.cinemaMedia = ThorCinemaMedia(
                 title = title, kind = kindVal, kindLabel = expandedKindLabel, uri = uriVal,
-                tabs = cinemaTabLabels, art = art, onSelectKind = onSelectKind,
-                onStep = { onStepKind(kindVal, it) }, onClose = onCloseExpanded,
+                tabs = cinemaTabLabels, art = art, gameFileName = game.title,
+                pictureRevision = pictureRevision, soundOn = cinemaSoundOn,
+                onToggleSound = if (kindVal == MediaKind.VIDEO) toggleCinemaSound else null,
+                onSelectKind = onSelectKind, onStep = { onStepKind(kindVal, it) }, onClose = onCloseExpanded,
             )
-        } else {
-            deckBus?.cinemaMedia = null
+        } else if (deckBus?.cinemaMedia != null) {
+            deckBus.cinemaMedia = null
         }
+    }
+    DisposableEffect(promoteToUpperCinema, deckBus) {
         onDispose { if (deckBus?.cinemaMedia != null) deckBus.cinemaMedia = null }
     }
     expanded?.let { selected ->
@@ -137,8 +189,9 @@ internal fun GameDetailsFullScreenOverlays(
                 GameDetailsCinemaDialog(
                     theme = theme, title = title, expandedKindLabel = expandedKindLabel, selected = selected,
                     tabs = tabs, cinemaTabLabels = cinemaTabLabels, viewOccurrence = viewOccurrence,
-                    admitted = admitted, onSelectKind = onSelectKind, onStepKind = onStepKind,
-                    onClose = onCloseExpanded,
+                    soundOn = cinemaSoundOn,
+                    onToggleSound = if (selected == MediaKind.VIDEO) toggleCinemaSound else null,
+                    onSelectKind = onSelectKind, onStepKind = onStepKind, onClose = onCloseExpanded,
                 )
             } else {
                 FullScreenMedia(
@@ -151,8 +204,16 @@ internal fun GameDetailsFullScreenOverlays(
     }
 }
 
+/** Modal admission guard for [GameDetailsCinemaDialog]: bound to the dialog's own window or live companion lease. */
+internal fun cinemaDialogAdmitted(
+    pressed: Any,
+    dialogOccurrence: Any,
+    dialogWindowFocused: Boolean,
+    lifecycleStarted: Boolean,
+): Boolean = pressed === dialogOccurrence && dialogWindowFocused && lifecycleStarted
+
 @Composable
-private fun GameDetailsCinemaDialog(
+internal fun GameDetailsCinemaDialog(
     theme: Theme,
     title: String,
     expandedKindLabel: String,
@@ -160,17 +221,65 @@ private fun GameDetailsCinemaDialog(
     tabs: List<MediaKind>,
     cinemaTabLabels: List<Pair<MediaKind, String>>,
     viewOccurrence: Any,
-    admitted: (Any) -> Boolean,
+    soundOn: Boolean = true,
+    onToggleSound: (() -> Unit)? = null,
     onSelectKind: (MediaKind) -> Unit,
     onStepKind: (MediaKind, Int) -> Unit,
     onClose: () -> Unit,
 ) {
-    CompanionDialog(onDismissRequest = onClose, dismissOnClickOutside = false) {
+    val modalOccurrence = remember(viewOccurrence) { Any() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val companionEntry = LocalCompanionEntry.current
+    var host by remember { mutableStateOf<View?>(null) }
+    var containerFocused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val tabsState = rememberLazyListState()
+    LaunchedEffect(selected, cinemaTabLabels) {
+        val index = cinemaTabLabels.indexOfFirst { it.first == selected }
+        if (index >= 0) tabsState.animateScrollToItem(index)
+    }
+    val dialogInFront: () -> Boolean = { host?.hasWindowFocus() == true || companionEntry?.inFront() == true }
+    fun dialogAdmitted(pressed: Any): Boolean = cinemaDialogAdmitted(
+        pressed = pressed,
+        dialogOccurrence = modalOccurrence,
+        dialogWindowFocused = dialogInFront(),
+        lifecycleStarted = liveStarted(lifecycle),
+    )
+    CompanionDialog(
+        onDismissRequest = { if (dialogAdmitted(modalOccurrence)) onClose() },
+        dismissOnClickOutside = false,
+    ) {
         LibraryDialogInput()
+        val view = LocalView.current
+        val window = LocalWindowInfo.current
+        DisposableEffect(view) { host = view; onDispose { if (host === view) host = null } }
+        LaunchedEffect(modalOccurrence, view, window.isWindowFocused) {
+            if (window.isWindowFocused && !screenReaderNavigating(view.context)) runCatching { focus.requestFocus() }
+        }
         val cardShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
         Column(
-            Modifier.fillMaxWidth().padding(18.dp).themedSurface(theme)
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(18.dp).themedSurface(theme)
                 .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), cardShape)
+                .onPreviewKeyEvent {
+                    if (tabs.size <= 1 || !dialogAdmitted(modalOccurrence)) return@onPreviewKeyEvent false
+                    val delta = when (it.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                        KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                        KeyEvent.KEYCODE_DPAD_LEFT -> if (containerFocused) -1 else return@onPreviewKeyEvent false
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> if (containerFocused) 1 else return@onPreviewKeyEvent false
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
+                        onStepKind(selected, delta)
+                    }
+                    true
+                }
+                .onFocusChanged { containerFocused = it.isFocused }
+                .focusRequester(focus)
+                .focusable()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp).testTag("media401-fullscreen"),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -180,31 +289,41 @@ private fun GameDetailsCinemaDialog(
                 MetricRole.CAPTION, ColorRole.FOCUS, maxLines = 1,
             )
             if (tabs.size > 1) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    state = tabsState,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    cinemaTabLabels.forEach { (kindOption, labelText) ->
-                        ViewTab(theme, labelText, kindOption == selected, viewOccurrence, solid = true) {
-                            if (admitted(it)) onSelectKind(kindOption)
+                    items(cinemaTabLabels, key = { it.first.name }) { (kindOption, labelText) ->
+                        ViewTab(
+                            theme, labelText, kindOption == selected, modalOccurrence,
+                            solid = true, inFront = dialogInFront,
+                        ) {
+                            if (dialogAdmitted(it)) onSelectKind(kindOption)
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OwnedAction(
-                        stringResource(R.string.cinema_prev_short), theme, viewOccurrence,
-                        Modifier.weight(1f), compact = true,
-                    ) { if (admitted(it)) onStepKind(selected, -1) }
+                        stringResource(R.string.cinema_prev_short), theme, modalOccurrence,
+                        Modifier.weight(1f), compact = true, inFront = dialogInFront,
+                    ) { if (dialogAdmitted(it)) onStepKind(selected, -1) }
                     OwnedAction(
-                        stringResource(R.string.cinema_next_short), theme, viewOccurrence,
-                        Modifier.weight(1f), compact = true,
-                    ) { if (admitted(it)) onStepKind(selected, 1) }
+                        stringResource(R.string.cinema_next_short), theme, modalOccurrence,
+                        Modifier.weight(1f), compact = true, inFront = dialogInFront,
+                    ) { if (dialogAdmitted(it)) onStepKind(selected, 1) }
                 }
             }
+            if (selected == MediaKind.VIDEO && onToggleSound != null) {
+                OwnedAction(
+                    stringResource(if (soundOn) R.string.video_sound_on else R.string.video_sound_off),
+                    theme, modalOccurrence, Modifier.fillMaxWidth(), compact = true, inFront = dialogInFront,
+                ) { if (dialogAdmitted(it)) onToggleSound() }
+            }
             OwnedAction(
-                stringResource(R.string.view_close), theme, viewOccurrence,
-                Modifier.fillMaxWidth(), primary = true,
-            ) { if (admitted(it)) onClose() }
+                stringResource(R.string.view_close), theme, modalOccurrence,
+                Modifier.fillMaxWidth(), primary = true, inFront = dialogInFront,
+            ) { if (dialogAdmitted(it)) onClose() }
         }
     }
 }

@@ -29,12 +29,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.lang.reflect.Modifier
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -135,7 +132,7 @@ class UpgradeStatus761Test {
             val root = File(context.noBackupFilesDir,
                 "database-" + Backups.sha256("goldenage-retro.db".toByteArray(Charsets.UTF_8)).take(32))
             val current = File(File(root, "g-$active"), "database.db")
-            verifyFields(current, 69); verifyFields(legacy, 7)
+            verifyFields(current, KnownGoodGeneration.CURRENT_SCHEMA_VERSION); verifyFields(legacy, 7)
             assertEquals(data.getString("logical"), logical(current))
             assertEquals(data.getString("legacyHash"), hash(legacy))
             assertTrue(data.has("heldAt")); assertTrue(data.has("releasedAt"))

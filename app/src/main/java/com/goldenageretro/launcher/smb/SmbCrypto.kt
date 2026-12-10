@@ -79,7 +79,8 @@ internal object SmbCrypto {
             val next = if (i < 15) (input[i + 1].toInt() and 0xff) ushr 7 else 0
             out[i] = (((input[i].toInt() and 0xff) shl 1) or next).toByte()
         }
-        if (input[0].toInt() and 0x80 != 0) out[15] = (out[15].toInt() xor 0x87).toByte()
+        val carryMask = -((input[0].toInt() and 0x80) ushr 7)
+        out[15] = (out[15].toInt() xor (0x87 and carryMask)).toByte()
         return out
     }
 

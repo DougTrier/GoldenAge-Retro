@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.apps
 
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.themedSurface
 import android.view.KeyEvent
 import android.view.Window
@@ -228,6 +229,7 @@ internal fun ObtainiumSourcesDialog(theme: Theme, modal: ObtainiumModal, onSend:
     val gap = theme.metric(MetricRole.GAP).dp
     Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ObtainiumDialogInput()
+        RegisterLocalCompanionInput()
         Column(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)).padding(gap / 2)
             .themedSurface(theme)
             .padding(gap), verticalArrangement = Arrangement.spacedBy(gap / 2)) {

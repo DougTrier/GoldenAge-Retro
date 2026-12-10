@@ -137,6 +137,53 @@ class CheckStyleLexerAndGuardsTest(unittest.TestCase):
         self.assertEqual(1, len(found))
         self.assertIn("List<T>.sortBig", found[0])
 
+    def test_run_blocking_inside_suspend_fun_is_flagged(self):
+        lines = [
+            "suspend fun loadData(): Int {",
+            "    return runBlocking { 42 }",
+            "}",
+            "fun syncBoundary(): Int = runBlocking { 1 }",
+        ]
+        lexed = check_style.lex_kotlin_lines(lines)
+        found = check_style.run_blocking_in_suspend_violations("Sample.kt", lexed)
+        self.assertEqual(1, len(found))
+        self.assertIn("Sample.kt:2", found[0])
+
+    def test_mutable_state_pair_pattern_catches_tuple_state(self):
+        self.assertIsNotNone(check_style.MUTABLE_PAIR_STATE.search("var x by remember { mutableStateOf<Pair<Int, Int>?>(null) }"))
+        self.assertIsNotNone(check_style.MUTABLE_PAIR_STATE.search("val t = mutableStateOf<Triple<String, Int, Boolean>?>(null)"))
+        self.assertIsNotNone(check_style.MUTABLE_PAIR_STATE.search("var spot by remember { mutableStateOf(place.x to place.y) }"))
+        self.assertIsNotNone(check_style.MUTABLE_PAIR_STATE.search("var counts by remember { mutableStateOf(Triple(0, 0, 0)) }"))
+        self.assertIsNotNone(check_style.MUTABLE_PAIR_STATE.search("var p by remember { mutableStateOf(Pair(1, 2)) }"))
+        self.assertIsNone(check_style.MUTABLE_PAIR_STATE.search("var x by remember { mutableStateOf<NamedState?>(null) }"))
+        self.assertIsNone(check_style.MUTABLE_PAIR_STATE.search('var m by remember { mutableStateOf(mapOf("a" to 1)) }'))
+        self.assertTrue(any("Pair or Triple" in p for p in check_style.problems(
+            "var spot by remember { mutableStateOf(place.x to place.y) }", production=True,
+        )))
+        self.assertFalse(any("Pair or Triple" in p for p in check_style.problems(
+            'var m by remember { mutableStateOf(mapOf("a" to 1)) }', production=True,
+        )))
+
+    def test_numeric_suffix_prod_file_guard(self):
+        bad = check_style.numeric_suffix_prod_file_violations([
+            "app/src/main/java/com/goldenageretro/launcher/NewPanel1299.kt",
+            "app/src/main/java/com/goldenageretro/launcher/smb/Md4.kt",
+            "core/peer/src/main/kotlin/com/goldenageretro/peer/Bip340.kt",
+            "app/src/test/java/com/goldenageretro/launcher/LegacyTest1299.kt",
+        ])
+        self.assertEqual(1, len(bad), bad)
+        self.assertIn("NewPanel1299.kt", bad[0])
+
+    def test_problems_flags_long_lines_inline_project_types_and_unreasoned_suppress(self):
+        long_line = "val x = \"" + ("a" * 130) + "\""
+        self.assertTrue(any("120 columns" in p for p in check_style.problems(long_line, production=True)))
+        url_line = "// https://example.com/" + ("a" * 130)
+        self.assertFalse(any("120 columns" in p for p in check_style.problems(url_line, production=True)))
+        inline_type = "val f = com.goldenageretro.persistence.LibraryShelf.open(ctx)"
+        self.assertTrue(any("inline" in p for p in check_style.problems(inline_type, production=True)))
+        self.assertTrue(any("suppression without its reason" in p for p in check_style.problems('@Suppress("DEPRECATION")', production=True)))
+        self.assertFalse(any("suppression without its reason" in p for p in check_style.problems('@Suppress("DEPRECATION") // API 30 min', production=True)))
+
 
 if __name__ == "__main__":
     unittest.main()

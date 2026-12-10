@@ -148,7 +148,7 @@ class LibraryFolderChoiceEpochTest {
         store { s ->
             s.assetTransaction {
                 // Baseline434 and the retained66 export define the current schema independently; baseline497 adds 67, 558 adds 68, 620 adds 69.
-                assertEquals(71L, number("PRAGMA user_version"))
+                assertEquals(DatabaseGenerations.VERSION.toLong(), number("PRAGMA user_version"))
                 assertEquals(FolderChoiceClock.Valid(0L), LibraryFolderChoiceEpoch.current(this))
                 assertEquals(listOf("1|0|integer"), epochRows())
                 assertEquals(expected, usePrepared("SELECT name,tbl_name FROM $PERSISTENT") {

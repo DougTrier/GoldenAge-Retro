@@ -52,13 +52,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="deck_collections_sub">Custom lists</string>
     <string name="deck_discover_sub">Catalog</string>
 
-    <!-- Upper & Lower Cinema Deck -->
-    <string name="deck_cinema_badge">CINEMA DECK</string>
-    <string name="deck_cinema_viewing">Viewing %1$s on Upper Display</string>
-    <string name="deck_cinema_prev">Previous Media</string>
-    <string name="deck_cinema_prev_sub">Step left</string>
-    <string name="deck_cinema_next">Next Media</string>
-    <string name="deck_cinema_next_sub">Step right</string>
+    <!-- Upper & Lower Cinema Controls -->
     <string name="cinema_showing_upper">Showing %1$s full-screen on Upper Display</string>
     <string name="cinema_prev_short">◀ Previous</string>
     <string name="cinema_next_short">Next ▶</string>

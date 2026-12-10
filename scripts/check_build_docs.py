@@ -13,6 +13,11 @@ It is not a factual review of all prose, verification of native test results or 
 from pathlib import Path
 from collections import Counter
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate_code_metrics  # noqa: E402
+import generate_invariants_index  # noqa: E402
 
 
 def check(root: Path) -> list[str]:
@@ -38,6 +43,16 @@ def check(root: Path) -> list[str]:
     notes = read(f"docs/releases/build{build}.md")
     if not notes.startswith(f"# GoldenAge Retro {version} · build {build}"):
         errors.append("source notes heading does not match Gradle")
+    metrics = read("docs/CODE-METRICS.md")
+    if f"Version {version} · build {build}" not in metrics:
+        errors.append("docs/CODE-METRICS.md does not match Gradle version/build (run scripts/generate_code_metrics.py --write)")
+    elif (root / "config/sbom-release-runtime.json").is_file() and (root / "docs/critical/PLATFORM-TABLE.md").is_file():
+        errors.extend(generate_code_metrics.check_freshness(root))
+    invariants_doc = read("docs/INVARIANTS.md")
+    if "Publicly indexed invariants:" not in invariants_doc:
+        errors.append("docs/INVARIANTS.md missing or incomplete (run scripts/generate_invariants_index.py --write)")
+    elif (root / "core/persistence/src/main").is_dir():
+        errors.extend(generate_invariants_index.check_freshness(root))
     about = read("app/src/main/java/com/goldenageretro/launcher/AboutCard1235.kt")
     if "R.string.about1235_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE" not in about:
         errors.append("About must use both generated version fields")

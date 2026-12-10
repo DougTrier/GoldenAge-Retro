@@ -12,7 +12,6 @@ package com.goldenageretro.persistence
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import android.util.Log
 import androidx.room.PooledConnection
 import java.util.Locale
@@ -82,6 +81,8 @@ internal class PartitionedLibraryScanner(
         for (sig in activeSignals) {
             try {
                 sig.cancel()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
             }
         }
@@ -413,6 +414,8 @@ internal class PartitionedLibraryScanner(
                         st.step()
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
             }
         }

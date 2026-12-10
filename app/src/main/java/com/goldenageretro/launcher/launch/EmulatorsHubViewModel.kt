@@ -27,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -112,6 +113,9 @@ internal class EmulatorsHubViewModel(
     private var mutationSeq = 0L
     private var pendingSaves = 0
 
+    /** Rotation-safe pending RetroArch SAF core access request owned by the ViewModel across picker trips. */
+    var pendingCoreRequest: RetroArchCoreAccessRequest? = null
+
     private val workScope: CoroutineScope get() = testScope ?: viewModelScope
 
     /** Cancels [viewModelScope] when instantiated outside a [ViewModelStoreOwner] fallback path. */
@@ -127,24 +131,24 @@ internal class EmulatorsHubViewModel(
     }
 
     fun selectTab(tab: EmulatorsHubTab) {
-        if (_state.value.tab != tab) {
-            _state.value = _state.value.copy(tab = tab)
-        }
+        _state.update { current -> if (current.tab == tab) current else current.copy(tab = tab) }
     }
 
     fun toggleTab() {
-        val next = if (_state.value.tab == EmulatorsHubTab.INSTALLED) {
-            EmulatorsHubTab.BY_SYSTEM
-        } else {
-            EmulatorsHubTab.INSTALLED
+        _state.update { current ->
+            val next = if (current.tab == EmulatorsHubTab.INSTALLED) {
+                EmulatorsHubTab.BY_SYSTEM
+            } else {
+                EmulatorsHubTab.INSTALLED
+            }
+            current.copy(tab = next)
         }
-        _state.value = _state.value.copy(tab = next)
     }
 
     fun refresh() {
         refreshJob?.cancel()
         val seq = ++mutationSeq
-        _state.value = _state.value.copy(loading = true)
+        _state.update { it.copy(loading = true) }
         refreshJob = workScope.launch {
             val snap = try {
                 opMutex.withLock {
@@ -154,15 +158,17 @@ internal class EmulatorsHubViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (mutationSeq == seq) _state.value = _state.value.copy(loading = false)
+                if (mutationSeq == seq) _state.update { it.copy(loading = false) }
                 return@launch
             }
             if (mutationSeq != seq) return@launch
-            _state.value = _state.value.copy(
-                loading = false,
-                installed = snap.installed,
-                systems = snap.systems,
-            )
+            _state.update {
+                it.copy(
+                    loading = false,
+                    installed = snap.installed,
+                    systems = snap.systems,
+                )
+            }
         }
     }
 
@@ -175,7 +181,7 @@ internal class EmulatorsHubViewModel(
         refreshJob?.cancel()
         mutationSeq++
         pendingSaves++
-        _state.value = _state.value.copy(loading = false, savingPlatformId = platformId)
+        _state.update { it.copy(loading = false, savingPlatformId = platformId) }
         workScope.launch {
             var ok = false
             try {
@@ -188,21 +194,23 @@ internal class EmulatorsHubViewModel(
                 ok = false
             } finally {
                 pendingSaves = (pendingSaves - 1).coerceAtLeast(0)
-                if (pendingSaves == 0 && _state.value.savingPlatformId != null && !ok) {
-                    _state.value = _state.value.copy(savingPlatformId = null)
+                if (pendingSaves == 0 && !ok) {
+                    _state.update { if (it.savingPlatformId != null) it.copy(savingPlatformId = null) else it }
                 }
             }
-            val updated = if (ok) {
-                _state.value.systems.map { row ->
-                    if (row.platformId == platformId) row.copy(activeRouteId = routeId) else row
+            _state.update { current ->
+                val updated = if (ok) {
+                    current.systems.map { row ->
+                        if (row.platformId == platformId) row.copy(activeRouteId = routeId) else row
+                    }
+                } else {
+                    current.systems
                 }
-            } else {
-                _state.value.systems
+                current.copy(
+                    systems = updated,
+                    savingPlatformId = if (pendingSaves == 0) null else current.savingPlatformId,
+                )
             }
-            _state.value = _state.value.copy(
-                systems = updated,
-                savingPlatformId = if (pendingSaves == 0) null else _state.value.savingPlatformId,
-            )
             onDone(ok)
         }
     }

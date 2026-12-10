@@ -61,6 +61,8 @@ import kotlinx.coroutines.launch
  * library, or a share typed in here. A folder is chosen through [choose], the same admission the folder picker's
  * result goes through, so a share's folder is kept, scanned and listed like any other.
  */
+private data class ShareStatusMessage(val text: String, val color: ColorRole)
+
 @Composable
 internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, choose: suspend (Intent) -> Boolean,
     close: () -> Unit) {
@@ -74,7 +76,7 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
     var loaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<Pair<String, ColorRole>?>(null) }
+    var message by remember { mutableStateOf<ShareStatusMessage?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val first = remember { FocusRequester() }
     val current = path.lastOrNull()
@@ -121,9 +123,15 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                             try {
                                 val selected = browser.selection(current)
                                 if (selected != null && choose(selected)) close()
-                                else message = resources.getString(R.string.storage_unavailable) to ColorRole.ACCENT
+                                else message = ShareStatusMessage(
+                                    resources.getString(R.string.storage_unavailable), ColorRole.ACCENT,
+                                )
                             } catch (cancelled: CancellationException) { throw cancelled }
-                            catch (_: Exception) { message = resources.getString(R.string.storage_unavailable) to ColorRole.ACCENT }
+                            catch (_: Exception) {
+                                message = ShareStatusMessage(
+                                    resources.getString(R.string.storage_unavailable), ColorRole.ACCENT,
+                                )
+                            }
                             finally { busy = false }
                         }
                     }
@@ -136,12 +144,16 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                             try {
                                 val ended = share?.let { shares.forgetting(it) } ?: SmbShares.Forgetting.NOT_FORGOTTEN
                                 message = when (ended) {
-                                    SmbShares.Forgetting.FORGOTTEN ->
-                                        resources.getString(R.string.smb_forgotten, current.name) to ColorRole.MUTED
-                                    SmbShares.Forgetting.UNCONFIRMED -> resources.getString(
-                                        R.string.smb_forget_unconfirmed, current.name) to ColorRole.ACCENT
-                                    SmbShares.Forgetting.NOT_FORGOTTEN ->
-                                        resources.getString(R.string.smb_forget_failed) to ColorRole.ACCENT
+                                    SmbShares.Forgetting.FORGOTTEN -> ShareStatusMessage(
+                                        resources.getString(R.string.smb_forgotten, current.name), ColorRole.MUTED,
+                                    )
+                                    SmbShares.Forgetting.UNCONFIRMED -> ShareStatusMessage(
+                                        resources.getString(R.string.smb_forget_unconfirmed, current.name),
+                                        ColorRole.ACCENT,
+                                    )
+                                    SmbShares.Forgetting.NOT_FORGOTTEN -> ShareStatusMessage(
+                                        resources.getString(R.string.smb_forget_failed), ColorRole.ACCENT,
+                                    )
                                 }
                                 if (ended != SmbShares.Forgetting.NOT_FORGOTTEN) path = emptyList()
                             } finally { busy = false }

@@ -85,7 +85,7 @@ def sections(data):
     return found
 
 
-def findings(root):
+def findings(root, cross_host_native=False):
     path = root / SURFACE
     if not path.exists():
         return "BLOCKED", [f"Missing reviewed package surface: {SURFACE}"]
@@ -112,7 +112,8 @@ def findings(root):
     if problem:
         return "BLOCKED", [problem]
     try:
-        generate_sbom.source_native.validate(root, rows, first_party)
+        generate_sbom.source_native.validate(
+            root, rows, first_party, allow_cross_host_compiler=cross_host_native)
     except generate_sbom.source_native.EVIDENCE_ERRORS as error:
         detail = str(error) if isinstance(error, ValueError) else type(error).__name__
         return "BLOCKED", ["Source-native evidence: " + detail]
@@ -192,8 +193,14 @@ def findings(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", action="store_true", help="Emit the schema 1 record")
+    parser.add_argument(
+        "--cross-host-native",
+        action="store_true",
+        help="Allow a different OS host's NDK clang binary for :core:sqlite while strictly verifying "
+             "packaged native bytes, ELF sections, symbol tables, and source pins.",
+    )
     args = parser.parse_args(argv)
-    status, found = findings(ROOT)
+    status, found = findings(ROOT, cross_host_native=args.cross_host_native)
     if args.json:
         print(json.dumps({"schema": 1, "status": status, "findings": found,
                           "limits": "Configuration only; reviews no bundled library."}, indent=2))

@@ -314,7 +314,9 @@ private fun RecoveryLifecycleEffects(
         view.viewTreeObserver.addOnWindowFocusChangeListener(windowFocusListener)
         onDispose {
             alive.set(false)
-            view.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener)
+            if (view.viewTreeObserver.isAlive) {
+                view.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener)
+            }
             vm.retireAllUnsent()
             onClearFocusReturn()
         }

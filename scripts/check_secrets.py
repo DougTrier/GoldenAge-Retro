@@ -46,13 +46,16 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".zip", ".jar", ".aar", ".apk",
           ".so", ".ttf", ".otf", ".pdf", ".keystore", ".jks", ".p12", ".bin", ".dex"}
 # Files that must never be tracked at all, whatever they contain.
-FORBIDDEN_NAMES = re.compile(r"(?i)\.(jks|keystore|p12|pfx|pem|key)$|(^|/)id_(rsa|dsa|ecdsa|ed25519)$")
+FORBIDDEN_NAMES = re.compile(
+    r"(?i)\.(jks|keystore|p12|pfx|pem|key|p8|kdbx)$"
+    r"|(^|/)(id_(rsa|dsa|ecdsa|ed25519)|local\.properties|google-services\.json)$"
+)
 
 CREDENTIAL_SHAPES = (
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("AWS access key id", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("GitHub token", re.compile(r"\bgh[pousr]_[0-9A-Za-z]{36,}\b")),
+    ("GitHub token", re.compile(r"\b(gh[pousr]_[0-9A-Za-z]{36,}|github_pat_[0-9A-Za-z_]{22,})\b")),
     ("Slack token", re.compile(r"\bxox[abprs]-[0-9A-Za-z-]{10,}\b")),
     ("JSON Web Token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.")),
     ("URL with embedded password",
@@ -138,21 +141,29 @@ def scan_text(name, text, seen=None):
     """
     found = []
     for number, line in enumerate(text.splitlines(), 1):
-        if len(line) > 4000:
-            continue
         if seen is not None:
             if line in seen:
                 continue
             seen.add(line)
-        for label, pattern in CREDENTIAL_SHAPES:
-            if pattern.search(line):
-                found.append(f"{name}:{number} {label}")
-        match = ASSIGNMENT.search(line)
-        if match:
-            value = next((group for group in match.groups() if group), "")
-            if looks_like_a_secret(value):
-                found.append(
-                    f"{name}:{number} assignment to a credential-shaped literal")
+        # Bound per-window regex work while still scanning long lines so secrets cannot hide past column 4000.
+        chunks = [line] if len(line) <= 4000 else [
+            line[pos:pos + 4000] for pos in range(0, len(line), 3800)
+        ]
+        reported_shapes = set()
+        reported_assignment = False
+        for chunk in chunks:
+            for label, pattern in CREDENTIAL_SHAPES:
+                if label not in reported_shapes and pattern.search(chunk):
+                    reported_shapes.add(label)
+                    found.append(f"{name}:{number} {label}")
+            if not reported_assignment:
+                for match in ASSIGNMENT.finditer(chunk):
+                    value = next((group for group in match.groups() if group), "")
+                    if looks_like_a_secret(value):
+                        reported_assignment = True
+                        found.append(
+                            f"{name}:{number} assignment to a credential-shaped literal")
+                        break
     return found
 
 

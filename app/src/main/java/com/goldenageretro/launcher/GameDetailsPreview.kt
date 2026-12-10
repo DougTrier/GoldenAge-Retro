@@ -40,7 +40,10 @@ internal fun GameDetailsPreview(theme: Theme, game: LibraryGamePreview, art: Gam
 internal fun GameDetailsWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     if (LocalGameDetailsReadOnly.current) {
         CompositionLocalProvider(LocalSurfaceElement provides ThemeElement.DIALOG, content = content)
-    } else CompanionDialog(onDismissRequest = onDismiss, content = content)
+    } else CompanionDialog(onDismissRequest = onDismiss) {
+        LibraryDialogInput()
+        content()
+    }
 }
 
 @Composable

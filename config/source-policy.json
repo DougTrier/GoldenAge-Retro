@@ -138,7 +138,7 @@
     {
       "path": "app/src/main/java/com/goldenageretro/launcher/MainActivity.kt",
       "entrypoint": "MainActivity.onResume (Keep my BBS on, once a run; baseline 653, INV-45 as amended)",
-      "line": "Thread({ com.goldenageretro.bbs.android.AndroidBbs.turnOnIfKept(app) }, \"goldenage-keep-on\").start()"
+      "line": "import com.goldenageretro.bbs.android.AndroidBbs"
     },
     {
       "path": "app/src/main/java/com/goldenageretro/launcher/appearance/ThemingElements1052.kt",

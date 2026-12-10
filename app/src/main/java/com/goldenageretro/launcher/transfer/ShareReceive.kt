@@ -214,12 +214,18 @@ internal class ShareReceiveActivity : ComponentActivity() {
 
     /** Whether [authority] is one of this app's own providers; true when Android cannot say, so it is refused. */
     @Suppress("DEPRECATION") // The flags overload of resolveContentProvider is API 33; the minimum is 30.
-    private fun ownAuthority(authority: String): Boolean = authority.startsWith("$packageName.") || runCatching {
-        val provider = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
-            packageManager.resolveContentProvider(authority, android.content.pm.PackageManager.ComponentInfoFlags.of(0))
-        else packageManager.resolveContentProvider(authority, 0)
-        provider?.packageName == packageName
-    }.getOrDefault(true)
+    private fun ownAuthority(authority: String): Boolean {
+        val host = authority.substringAfterLast('@')
+        if (authority.contains('@') || host.startsWith("$packageName.")) return true
+        return runCatching {
+            val provider = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveContentProvider(host, android.content.pm.PackageManager.ComponentInfoFlags.of(0))
+            } else {
+                packageManager.resolveContentProvider(host, 0)
+            }
+            provider?.packageName == packageName
+        }.getOrDefault(true)
+    }
 
     @Suppress("DEPRECATION") // The typed getParcelableExtra is API 33; the minimum is 30.
     private fun stream(intent: Intent): Uri? = intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri ?: intent.clipData?.getItemAt(0)?.uri
@@ -459,7 +465,7 @@ internal object ShareAdmission {
     )
 
     fun admits(scheme: String?, authority: String?, ownAuthority: (String) -> Boolean): Boolean =
-        scheme == "content" && !authority.isNullOrEmpty() && !ownAuthority(authority)
+        scheme == "content" && !authority.isNullOrEmpty() && !authority.contains('@') && !ownAuthority(authority)
 
     /**
      * Chooses one system-only document picker even when multiple system pickers are installed and `resolveActivity`
@@ -518,9 +524,12 @@ internal class LauncherAudioFocus(context: Context, private val onLost: () -> Un
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
         .setOnAudioFocusChangeListener { change ->
-            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) onLost()
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                held = false
+                onLost()
+            }
         }.build()
-    private var held = false
+    @Volatile private var held = false
 
     /** True when Goldenage may play now. */
     fun take(): Boolean {

@@ -29,12 +29,36 @@ class ScanSourceReadOnlyBoundaryTest {
         File(requireNotNull(root), module).walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }.toList()
     }
 
+    private fun offendersInText(name: String, text: String, rule: Regex): List<String> {
+        val lines = text.lines()
+        return rule.findAll(text).mapNotNull { match ->
+            val startLine = text.substring(0, match.range.first).count { it == '\n' }
+            val endLine = text.substring(0, match.range.last + 1).count { it == '\n' }
+            val span = lines.subList(startLine, (endLine + 1).coerceAtMost(lines.size)).joinToString("\n")
+            val allowed = ALLOWED.any { (path, snippet) -> name == path && snippet in span }
+            if (!allowed) "$name:${startLine + 1}: ${lines[startLine].trim()}" else null
+        }.toList()
+    }
+
     private fun offenders(files: List<File>, rule: Regex): List<String> = files.flatMap { file ->
         val name = file.relativeTo(requireNotNull(root)).invariantSeparatorsPath
-        file.readLines().mapIndexedNotNull { index, line ->
-            val allowed = ALLOWED.any { (path, text) -> name == path && text in line }
-            if (rule.containsMatchIn(line) && !allowed) "$name:${index + 1}: ${line.trim()}" else null
-        }
+        offendersInText(name, file.readText(), rule)
+    }
+
+    /** Regression: multiline and parenthesized-arg openFileDescriptor(..., "w") calls cannot bypass WRITE_MODE. */
+    @Test fun multilineWriteModeIsDetected() {
+        val sample = """
+            val pfd = resolver.openFileDescriptor(
+                uri.toUri(),
+                "w",
+            )
+            val pfd2 = resolver.openFileDescriptor(DocumentsContract.buildDocumentUriUsingTree(tree, id), "rw")
+        """.trimIndent()
+        val found = offendersInText("synthetic/Sample.kt", sample, WRITE_MODE)
+        assertTrue(
+            "multiline and parenthesized write-mode calls must both be flagged: $found",
+            found.size == 2 && "synthetic/Sample.kt:1:" in found[0] && "synthetic/Sample.kt:5:" in found[1],
+        )
     }
 
     /** INV-01 (T01): no shipping code calls a Storage Access Framework or ContentResolver write API on a document. */
@@ -62,7 +86,13 @@ class ScanSourceReadOnlyBoundaryTest {
     }
 
     private companion object {
-        val SHIPPING = listOf("core/persistence/src/main", "app/src/main")
+        val SHIPPING = listOf(
+            "core/persistence/src/main",
+            "core/security/src/main",
+            "core/hardware/src/main",
+            "bbs/android/src/main",
+            "app/src/main",
+        )
 
         /** The scanner's provider, folder and document readers: everything that touches a game source's bytes or name. */
         val SOURCE_READERS = listOf("SafChildReader.kt", "OwnedGameDocumentsProvider.kt", "OwnedGameStorage.kt",
@@ -109,7 +139,7 @@ class ScanSourceReadOnlyBoundaryTest {
                 "resolver.openFileDescriptor(uri, \"rw\")",
             // Zero-byte receiving materialization (1200): only the IS_PENDING row returned by this method's
             // immediately preceding Downloads insert. Exact owner and sync statement; no existing game source.
-            "app/src/main/java/com/goldenageretro/launcher/transfer/TransferMedia1200.kt" to
+            "app/src/main/java/com/goldenageretro/launcher/transfer/TransferMedia.kt" to
                 "resolver.openFileDescriptor(uri, \"rw\")?.use { it.fileDescriptor.sync(); true } == true",
             "app/src/main/java/com/goldenageretro/launcher/transfer/ShareReceive.kt" to
                 "resolver.openOutputStream(target, \"w\")",
@@ -131,13 +161,33 @@ class ScanSourceReadOnlyBoundaryTest {
                 "DocumentsContract.renameDocument(context.contentResolver, doc, name)",
             "app/src/main/java/com/goldenageretro/launcher/storage/GameCopies.kt" to
                 "else DocumentsContract.deleteDocument(context.contentResolver, uri)",
+            // Reviewed BBS picked-inbox folder writes (INV-143, INV-263, INV-596): writes only inside the user's
+            // chosen BBS received-files folder, never a game source.
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "override fun output(): OutputStream = requireNotNull(resolver.openOutputStream(uri, \"w\"))",
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "override fun delete() { try { DocumentsContract.deleteDocument(resolver, uri) } " +
+                    "catch (_: Exception) { } }",
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "val descriptor = resolver.openFileDescriptor(uri, \"rw\") ?: throw IOException(\"no file to sync\")",
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "DocumentsContract.createDocument(resolver, folder, Document.MIME_TYPE_DIR, clean)?.let { " +
+                    "DocumentsContract.getDocumentId(it) }",
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "DocumentsContract.createDocument(resolver, folder, \"application/octet-stream\", name)",
+            "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
+                "val moved = try { DocumentsContract.renameDocument(resolver, from, name) } catch (_: Exception) { " +
+                    "null } ?: return null",
         )
 
         val DOCUMENT_WRITE = Regex("\\bopenOutputStream\\s*\\(|\\bDocumentsContract\\s*\\.\\s*" +
             "(?:createDocument|deleteDocument|renameDocument|moveDocument|removeDocument|copyDocument)\\s*\\(")
 
-        val WRITE_MODE = Regex("\\b(?:openFileDescriptor|openAssetFileDescriptor|openTypedAssetFileDescriptor|openFile|parseMode)" +
-            "\\s*\\([^\\n]*\"(?:w|wa|wt|rw|rwt)\"|ParcelFileDescriptor\\s*\\.\\s*MODE_(?:WRITE_ONLY|READ_WRITE|TRUNCATE|APPEND|CREATE)")
+        val WRITE_MODE = Regex(
+            "\\b(?:openFileDescriptor|openAssetFileDescriptor|openTypedAssetFileDescriptor|openFile|parseMode)" +
+                "\\s*\\((?:[^()]|\\([^()]*\\)){0,240}\"(?:w|wa|wt|rw|rwt)\"" +
+                "|ParcelFileDescriptor\\s*\\.\\s*MODE_(?:WRITE_ONLY|READ_WRITE|TRUNCATE|APPEND|CREATE)",
+        )
 
         val FILE_WRITE = Regex("\\b(?:FileOutputStream|FileWriter|RandomAccessFile|PrintWriter)\\b|\\bFiles\\s*\\.\\s*" +
             "(?:write|writeString|newOutputStream|newBufferedWriter|delete|deleteIfExists|move|copy|createFile|createDirector(?:y|ies)|" +

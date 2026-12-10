@@ -36,6 +36,7 @@ import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -115,7 +116,9 @@ internal fun BackupPage(theme: Theme) {
                     busy = true
                     scope.launch {
                         var why: Backups.Failure? = null
-                        val done = withContext(Dispatchers.IO) { Backups.restore(context, backup, chosen) { why = it } }
+                        val done = withContext(NonCancellable + Dispatchers.IO) {
+                            Backups.restore(context, backup, chosen) { why = it }
+                        }
                         busy = false
                         if (done == null) status = resources.getString(if (why == Backups.Failure.TOO_LARGE)
                             R.string.backup_no_recovery_too_large else R.string.backup_no_recovery)

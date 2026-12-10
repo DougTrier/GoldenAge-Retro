@@ -354,6 +354,8 @@ internal object GameCopies {
                             if (job?.isActive == false) Long.MAX_VALUE else 0L
                         }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Exception) { null }
                 if (digest == file.sha256 && identity(context, uri) == before) proven[uri.toString()] = before
             }

@@ -143,10 +143,20 @@ def _is_source_derived_native(item):
             and props.get("goldenage:bundled-by") == generate_sbom.source_native.COMPONENT)
 
 
-def _normalize_cross_host(record):
+def _strict_object_pairs(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError(f"DUPLICATE_JSON_KEY:{key}")
+        out[key] = value
+    return out
+
+
+def _normalize_cross_host(record, expected_compiler_sha=None):
     """Strip only host-compiled binary outputs of :core:sqlite while keeping every other claim exact."""
     normalized = copy.deepcopy(record)
     normalized.pop("serialNumber", None)
+    archive_hashes = set()
     for item in normalized.get("components", []):
         if not _is_source_derived_native(item):
             continue
@@ -159,13 +169,21 @@ def _normalize_cross_host(record):
             name = entry.get("name")
             value = entry.get("value", "")
             if name == "goldenage:bytes":
-                if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+                if (not value.isascii() or not value.isdecimal()
+                        or not (0 < int(value) <= (1 << 63) - 1)):
                     raise ValueError("MALFORMED_SOURCE_NATIVE_BYTES")
                 entry["value"] = "<host-native-bytes>"
             elif name in HOST_NATIVE_PROPERTIES:
                 if not generate_sbom.SHA256.fullmatch(value):
                     raise ValueError("MALFORMED_SOURCE_NATIVE_PROPERTY")
+                if name == "goldenage:compiler-sha256" and expected_compiler_sha is not None:
+                    if value != expected_compiler_sha:
+                        raise ValueError("COMMITTED_COMPILER_PIN_MISMATCH")
+                if name == "goldenage:resolved-source-archive-sha256":
+                    archive_hashes.add(value)
                 entry["value"] = "<host-native-sha256>"
+    if archive_hashes and len(archive_hashes) != 1:
+        raise ValueError("NON_UNIFORM_SOURCE_ARCHIVE_SHA256")
     return normalized
 
 
@@ -196,17 +214,19 @@ def findings(root, cross_host_native=False):
         return "BLOCKED", ["Source-native evidence: " + detail]
 
     try:
-        record = json.loads(committed)
-    except json.JSONDecodeError as error:
+        record = json.loads(committed, object_pairs_hook=_strict_object_pairs)
+    except (json.JSONDecodeError, ValueError) as error:
         return "BLOCKED", [f"Malformed SBOM: {error}"]
 
     if cross_host_native:
+        expected_compiler = evidence["config"]["compiler_sha256"] if evidence else None
         try:
-            committed_norm = _normalize_cross_host(record)
+            committed_norm = _normalize_cross_host(record, expected_compiler_sha=expected_compiler)
             current_norm = _normalize_cross_host(current_doc)
         except ValueError as error:
             return "BLOCKED", ["Source-native evidence: " + str(error)]
-        if (record.get("serialNumber") != _expected_serial(record)
+        if (generate_sbom.render(record) != committed
+                or record.get("serialNumber") != _expected_serial(record)
                 or current_doc.get("serialNumber") != _expected_serial(current_doc)
                 or committed_norm != current_norm):
             found.append(

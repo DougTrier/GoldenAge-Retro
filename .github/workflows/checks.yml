@@ -6,9 +6,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The checks CONTRIBUTING.md asks of every change, run from a clean checkout on every push to main and every pull
-# request (INV-862). No third-party action runs here: the checkout is plain git, the JDK and Android SDK are the
-# runner's own, and the Gradle wrapper verifies its distribution's checksum. The token can only read. Signing, device
-# tests and publication stay in their own controlled path, never here.
+# request (INV-862). No third-party action runs here: the checkout is plain git, the JDK is the runner's own, Android
+# SDK/NDK/emulator packages come directly from Google's sdkmanager, and the Gradle wrapper verifies its distribution's
+# checksum. The token can only read. Signing, physical-device qualification and publication stay in their own controlled
+# path, never here.
 name: Checks
 
 on:
@@ -31,12 +32,16 @@ jobs:
       - name: Check out the commit under test
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          # Include the parents so the pull request's base is available to the style check.
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${BASE_SHA}" ]; then
+            git -c 'credential.helper=!gh auth git-credential' fetch -q --no-tags --depth=1 origin "${BASE_SHA}"
+          fi
           git -c 'credential.helper=!gh auth git-credential' fetch -q --no-tags --depth=2 origin "${GITHUB_SHA}"
-          git checkout -q --detach FETCH_HEAD
+          git checkout -q --detach "${GITHUB_SHA}"
 
       - name: Use the runner's JDK 17 and Python
         run: |
@@ -53,7 +58,7 @@ jobs:
 
       - name: Source checks
         run: |
-          python3 -B -X utf8 -m unittest scripts/test_check_style.py scripts/test_check_sbom.py
+          python3 -B -X utf8 -m unittest scripts/test_check_style.py scripts/test_check_sbom.py scripts/test_build_docs.py
           python3 -B -X utf8 scripts/verify_source.py --include-untracked
           python3 -B -X utf8 scripts/check_style.py --production-guards
           python3 -B -X utf8 scripts/check_secrets.py
@@ -62,18 +67,23 @@ jobs:
 
       - name: Install the Android SDK packages the build names
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          (yes || true) | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-37.0" "build-tools;36.0.0" "ndk;30.0.16248370"
 
-      - name: Build, unit tests, lint and SBOM check
+      - name: Build, unit tests, lint, release surface and SBOM check
         run: |
-          ./gradlew --no-daemon --stacktrace test lintDebug assembleDebug :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
+          ./gradlew --no-daemon --stacktrace \
+            test :app:pomXmlSelfTest lintDebug lintVitalRelease assembleDebug assembleRelease \
+            :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
           # Ubuntu CI compiles :core:sqlite with the Linux NDK 30.0.16248370 clang binary rather than
           # the pinned Windows release-host clang.exe; --cross-host-native still strictly verifies all
           # 99 external dependencies, verification-metadata.xml, licences, upstream native libs,
-          # :core:sqlite source pins, compile flags, and 4-ABI 16 KB ELF alignment.
+          # :core:sqlite source pins, compile flags, canonical JSON, committed compiler pin, and
+          # 4-ABI 16 KB ELF alignment.
           python3 -B -X utf8 scripts/check_sbom.py --cross-host-native
+          python3 -B -X utf8 scripts/check_manifest_surface.py
+          python3 -B -X utf8 scripts/check_package_surface.py --cross-host-native
 
       - name: Publish host test summary
         if: always()
@@ -83,14 +93,20 @@ jobs:
           import os
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          # Count each module once: JVM modules emit test-results/test, Android modules emit test-results/testDebugUnitTest
-          # (plus testReleaseUnitTest, which runs the same host tests and would otherwise double-count Android modules).
+          # Count each module once in the main table (test / testDebugUnitTest), while separately surfacing any
+          # release-only unit test failures from testReleaseUnitTest so release regressions are never hidden.
           allowed_parents = {"test", "testDebugUnitTest"}
           totals = defaultdict(lambda: [0, 0, 0])
+          release_failures = 0
           for report in sorted(Path('.').rglob('TEST-*.xml')):
-              if report.parent.name not in allowed_parents or report.parent.parent.name != 'test-results':
+              if report.parent.parent.name != 'test-results':
                   continue
               root = ET.parse(report).getroot()
+              if report.parent.name == 'testReleaseUnitTest':
+                  release_failures += int(root.get('failures', 0)) + int(root.get('errors', 0))
+                  continue
+              if report.parent.name not in allowed_parents:
+                  continue
               mod = report.parts[0] if len(report.parts) > 1 else 'root'
               if mod in ('core', 'bbs') and len(report.parts) > 2 and report.parts[1] != 'build':
                   mod = f"{mod}/{report.parts[1]}"
@@ -105,6 +121,9 @@ jobs:
               grand[0] += tests; grand[1] += bad; grand[2] += skipped
           print(f"{'TOTAL':20s} tests={grand[0]:5d} failed={grand[1]:3d} skipped={grand[2]:3d}")
           lines.append(f"| **Total** | **{grand[0]}** | **{grand[1]}** | **{grand[2]}** |")
+          if release_failures:
+              print(f"RELEASE-VARIANT FAILURES: {release_failures}")
+              lines.append(f"\n> Release-variant unit test failures (`testReleaseUnitTest`): **{release_failures}**")
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as fh:
@@ -117,12 +136,194 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          allowed_parents = {"test", "testDebugUnitTest"}
+          allowed_parents = {"test", "testDebugUnitTest", "testReleaseUnitTest"}
           for report in sorted(Path('.').rglob('TEST-*.xml')):
               if report.parent.name not in allowed_parents or report.parent.parent.name != 'test-results':
                   continue
               for case in ET.parse(report).getroot().findall('testcase'):
                   for result in list(case):
                       if result.tag in ('failure', 'error'):
+                          print(f"[{report.parent.name}] {case.get('classname')}.{case.get('name')}: {result.get('message', result.tag)}")
+          PY
+
+  android-emulator-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git -c 'credential.helper=!gh auth git-credential' fetch -q --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git checkout -q --detach "${GITHUB_SHA}"
+
+      - name: Use the runner's JDK 17 and Python
+        run: |
+          echo "JAVA_HOME=${JAVA_HOME_17_X64}" >> "${GITHUB_ENV}"
+          mkdir -p "${RUNNER_TEMP}/bin"
+          ln -sf "$(command -v python3)" "${RUNNER_TEMP}/bin/python"
+          echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
+
+      - name: Install Android SDK, emulator, and API 34 x86_64 image
+        run: |
+          (yes || true) | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.0" "build-tools;36.0.0" "ndk;30.0.16248370" \
+            "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          sdk = Path(os.environ["ANDROID_HOME"])
+          for rel in ("emulator/package.xml", "platform-tools/package.xml", "system-images/android-34/default/x86_64/package.xml"):
+              p = sdk / rel
+              if not p.exists():
+                  continue
+              root = ET.parse(p).getroot()
+              rev = root.find(".//{*}revision")
+              if rev is not None:
+                  parts = [rev.findtext(f"{{*}}{k}") for k in ("major", "minor", "micro") if rev.findtext(f"{{*}}{k}")]
+                  print(f"Installed {rel}: revision={'.'.join(parts)}")
+          PY
+
+      - name: Boot headless Android API 34 emulator
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "ERROR: /dev/kvm is unavailable on this runner; refusing software-emulated timeout." >&2
+            exit 1
+          fi
+          sudo chgrp kvm /dev/kvm || true
+          sudo chmod 666 /dev/kvm || true
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "ERROR: /dev/kvm is not readable/writable." >&2
+            exit 1
+          fi
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/avdmanager" create avd --force \
+            -n ci_api34 -k "system-images;android-34;default;x86_64" --device pixel_6 <<< "no"
+          nohup "${ANDROID_HOME}/emulator/emulator" -avd ci_api34 \
+            -accel on -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -memory 3072 > "${RUNNER_TEMP}/emulator.log" 2>&1 &
+          EMU_PID=$!
+          timeout 180 "${ANDROID_HOME}/platform-tools/adb" wait-for-device
+          ready=0
+          for i in $(seq 1 120); do
+            if ! kill -0 "${EMU_PID}" 2>/dev/null; then
+              echo "ERROR: emulator process ${EMU_PID} exited during boot." >&2
+              tail -n 120 "${RUNNER_TEMP}/emulator.log" >&2 || true
+              exit 1
+            fi
+            booted="$("${ANDROID_HOME}/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            anim="$("${ANDROID_HOME}/platform-tools/adb" shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r' || true)"
+            if [ "${booted}" = "1" ] && [ "${anim}" = "stopped" ] && \
+               "${ANDROID_HOME}/platform-tools/adb" shell pm path android >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${ready}" != "1" ]; then
+            echo "ERROR: Android emulator did not become ready within 240s." >&2
+            tail -n 120 "${RUNNER_TEMP}/emulator.log" >&2 || true
+            exit 1
+          fi
+          "${ANDROID_HOME}/platform-tools/adb" shell settings put global window_animation_scale 0
+          "${ANDROID_HOME}/platform-tools/adb" shell settings put global transition_animation_scale 0
+          "${ANDROID_HOME}/platform-tools/adb" shell settings put global animator_duration_scale 0
+          "${ANDROID_HOME}/platform-tools/adb" shell input keyevent KEYCODE_WAKEUP || true
+          "${ANDROID_HOME}/platform-tools/adb" shell wm dismiss-keyguard || true
+
+      - name: Run Android instrumentation smoke suites
+        run: |
+          set +e
+          rc=0
+          ./gradlew --stacktrace \
+            :core:sqlite:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.sqlite.NativeDriverTest
+          rc=$((rc | $?))
+          # Preserve NativeDriverTest XML before the isolated NativeOpenAllocationTest run wipes connected/.
+          if [ -d core/sqlite/build/outputs/androidTest-results/connected ]; then
+            rm -rf core/sqlite/build/outputs/androidTest-results/native-driver-preserved
+            mv core/sqlite/build/outputs/androidTest-results/connected \
+              core/sqlite/build/outputs/androidTest-results/native-driver-preserved
+          fi
+          ./gradlew --stacktrace \
+            :core:sqlite:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.sqlite.NativeOpenAllocationTest
+          rc=$((rc | $?))
+          ./gradlew --stacktrace \
+            :bbs:android:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.bbs.android.CallSoundsTest
+          rc=$((rc | $?))
+          ./gradlew --stacktrace \
+            :core:security:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.security.KeystoreRecordsTest,com.goldenageretro.security.VaultJournalTest
+          rc=$((rc | $?))
+          ./gradlew --stacktrace \
+            :core:persistence:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.persistence.FolderChoiceMigrationTest,com.goldenageretro.persistence.MissingSchemaMigration760Test,com.goldenageretro.persistence.GameContentHashMigrationTest,com.goldenageretro.persistence.PartitionedScanMigrationTest,com.goldenageretro.persistence.RecoveryReceiptCompatibilityTest,com.goldenageretro.persistence.RecoveryReceiptLifecycleTest
+          rc=$((rc | $?))
+          ./gradlew --stacktrace \
+            :app:connectedDebugAndroidTest \
+            -Pgoldenage.debugSuffix=.proof \
+            -Pandroid.testInstrumentationRunnerArguments.landing882-mode=operator \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.launcher.DualScreenCinemaOverlayTest,com.goldenageretro.launcher.AboutCard1235Test,com.goldenageretro.launcher.LibraryEmptySearchTest,com.goldenageretro.launcher.GameDetailsLaunchNoticeTest,com.goldenageretro.launcher.SettingsLanding882Test
+          rc=$((rc | $?))
+          exit "${rc}"
+
+      - name: Stop Gradle daemon
+        if: always()
+        run: ./gradlew --stop || true
+
+      - name: Publish instrumentation test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from collections import defaultdict
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          totals = defaultdict(lambda: [0, 0, 0])
+          for report in sorted(Path('.').rglob('TEST-*.xml')):
+              if 'androidTest-results' not in report.parts:
+                  continue
+              root = ET.parse(report).getroot()
+              mod = report.parts[0] if len(report.parts) > 1 else 'root'
+              if mod in ('core', 'bbs') and len(report.parts) > 2 and report.parts[1] != 'build':
+                  mod = f"{mod}/{report.parts[1]}"
+              totals[mod][0] += int(root.get('tests', 0))
+              totals[mod][1] += int(root.get('failures', 0)) + int(root.get('errors', 0))
+              totals[mod][2] += int(root.get('skipped', 0))
+          lines = ["| Module | Device Tests | Failed | Skipped |", "| --- | ---: | ---: | ---: |"]
+          grand = [0, 0, 0]
+          for mod, (tests, bad, skipped) in sorted(totals.items()):
+              print(f"{mod:20s} tests={tests:5d} failed={bad:3d} skipped={skipped:3d}")
+              lines.append(f"| `{mod}` | {tests} | {bad} | {skipped} |")
+              grand[0] += tests; grand[1] += bad; grand[2] += skipped
+          print(f"{'TOTAL':20s} tests={grand[0]:5d} failed={grand[1]:3d} skipped={grand[2]:3d}")
+          lines.append(f"| **Total** | **{grand[0]}** | **{grand[1]}** | **{grand[2]}** |")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("## Android Emulator Instrumentation Summary\n\n" + "\n".join(lines) + "\n")
+          PY
+
+      - name: Explain failed instrumentation tests and emulator diagnostics
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for report in sorted(Path('.').rglob('TEST-*.xml')):
+              if 'androidTest-results' not in report.parts:
+                  continue
+              for case in ET.parse(report).getroot().findall('testcase'):
+                  for result in list(case):
+                      if result.tag in ('failure', 'error'):
                           print(f"{case.get('classname')}.{case.get('name')}: {result.get('message', result.tag)}")
           PY
+          echo "=== Tail of emulator.log ==="
+          tail -n 120 "${RUNNER_TEMP}/emulator.log" || true
+          echo "=== Tail of logcat ==="
+          "${ANDROID_HOME}/platform-tools/adb" logcat -d -t 500 || true

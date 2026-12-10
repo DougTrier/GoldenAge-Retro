@@ -104,40 +104,47 @@ class GameStreamPairing(private val random: SecureRandom = SecureRandom()) {
         fun unpair() { if (unpairOnFailure) host.unpair() }
         fun failed(step: Int): GameStreamPairingResult = GameStreamPairingResult.Failed(step).also { unpair() }
         val salt = bytes(16)
-        val key = sha256(salt + pin.toByteArray(Charsets.UTF_8)).copyOf(16)
+        val pinBytes = pin.toByteArray(Charsets.UTF_8)
+        val key = sha256(salt + pinBytes).copyOf(16)
+        pinBytes.fill(0)
+        var secret: ByteArray? = null
+        try {
+            val first = host.pair("phrase=getservercert&salt=${hex(salt)}&clientcert=${hex(identity.certificatePem)}")
+                ?.let(GameStreamXml::read) ?: return GameStreamPairingResult.Failed(1)
+            if (first.status != OK || first.field("paired") != "1") return GameStreamPairingResult.Failed(1)
+            val plain = first.field("plaincert")
+            if (plain.isNullOrEmpty()) { unpair(); return GameStreamPairingResult.AlreadyPairing }
+            val certificate = unhex(plain)?.let(host::certificate) ?: return failed(1)
 
-        val first = host.pair("phrase=getservercert&salt=${hex(salt)}&clientcert=${hex(identity.certificatePem)}")
-            ?.let(GameStreamXml::read) ?: return GameStreamPairingResult.Failed(1)
-        if (first.status != OK || first.field("paired") != "1") return GameStreamPairingResult.Failed(1)
-        val plain = first.field("plaincert")
-        if (plain.isNullOrEmpty()) { unpair(); return GameStreamPairingResult.AlreadyPairing }
-        val certificate = unhex(plain)?.let(host::certificate) ?: return failed(1)
+            val challenge = bytes(16)
+            val second = step(host, "clientchallenge=${hex(aes(key, challenge, Cipher.ENCRYPT_MODE))}")
+                ?: return failed(2)
+            val answer = second.field("challengeresponse")?.let(::unhex)?.takeIf { it.size >= 48 && it.size % 16 == 0 }
+                ?.let { aes(key, it, Cipher.DECRYPT_MODE) } ?: return failed(2)
+            val hostHash = answer.copyOfRange(0, 32)
+            val hostChallenge = answer.copyOfRange(32, 48)
 
-        val challenge = bytes(16)
-        val second = step(host, "clientchallenge=${hex(aes(key, challenge, Cipher.ENCRYPT_MODE))}")
-            ?: return failed(2)
-        val answer = second.field("challengeresponse")?.let(::unhex)?.takeIf { it.size >= 48 && it.size % 16 == 0 }
-            ?.let { aes(key, it, Cipher.DECRYPT_MODE) } ?: return failed(2)
-        val hostHash = answer.copyOfRange(0, 32)
-        val hostChallenge = answer.copyOfRange(32, 48)
+            val clientSecret = bytes(16).also { secret = it }
+            val response = sha256(hostChallenge + identity.certificateSignature + clientSecret)
+            val third = step(host, "serverchallengeresp=${hex(aes(key, response, Cipher.ENCRYPT_MODE))}")
+                ?: return failed(3)
+            val pairing = third.field("pairingsecret")?.let(::unhex)?.takeIf { it.size > 16 } ?: return failed(3)
+            val hostSecret = pairing.copyOfRange(0, 16)
+            if (!certificate.verifies(hostSecret, pairing.copyOfRange(16, pairing.size))) {
+                unpair(); return GameStreamPairingResult.BadSignature
+            }
+            if (!MessageDigest.isEqual(sha256(challenge + certificate.signature + hostSecret), hostHash)) {
+                unpair(); return GameStreamPairingResult.WrongPin
+            }
 
-        val secret = bytes(16)
-        val response = sha256(hostChallenge + identity.certificateSignature + secret)
-        val third = step(host, "serverchallengeresp=${hex(aes(key, response, Cipher.ENCRYPT_MODE))}")
-            ?: return failed(3)
-        val pairing = third.field("pairingsecret")?.let(::unhex)?.takeIf { it.size > 16 } ?: return failed(3)
-        val hostSecret = pairing.copyOfRange(0, 16)
-        if (!certificate.verifies(hostSecret, pairing.copyOfRange(16, pairing.size))) {
-            unpair(); return GameStreamPairingResult.BadSignature
+            step(host, "clientpairingsecret=${hex(clientSecret + identity.sign(clientSecret))}") ?: return failed(4)
+            val fifth = host.pairChallenge(certificate.encoded)?.let(GameStreamXml::read)
+            if (fifth == null || fifth.status != OK || fifth.field("paired") != "1") return failed(5)
+            return GameStreamPairingResult.Paired(certificate.encoded.copyOf())
+        } finally {
+            key.fill(0)
+            secret?.fill(0)
         }
-        if (!MessageDigest.isEqual(sha256(challenge + certificate.signature + hostSecret), hostHash)) {
-            unpair(); return GameStreamPairingResult.WrongPin
-        }
-
-        step(host, "clientpairingsecret=${hex(secret + identity.sign(secret))}") ?: return failed(4)
-        val fifth = host.pairChallenge(certificate.encoded)?.let(GameStreamXml::read)
-        if (fifth == null || fifth.status != OK || fifth.field("paired") != "1") return failed(5)
-        return GameStreamPairingResult.Paired(certificate.encoded.copyOf())
     }
 
     /** One phase's reply, or null unless the host answered 200 and paired. */

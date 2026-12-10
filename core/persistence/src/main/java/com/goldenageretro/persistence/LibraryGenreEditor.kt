@@ -164,6 +164,8 @@ class LibraryGenreEditor private constructor(private val queue: UserGenreQueue, 
             throw cancelled
         } catch (_: DatabaseRecoveryRequired) {
             null to LibraryGenreUnavailable.RECOVERY_REQUIRED
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: IllegalStateException) {
             null to LibraryGenreUnavailable.CLOSED
         } catch (_: Exception) {
@@ -276,6 +278,8 @@ class LibraryGenreEditor private constructor(private val queue: UserGenreQueue, 
             throw cancelled
         } catch (_: DatabaseRecoveryRequired) {
             LibraryGenreOpen.Unavailable(LibraryGenreUnavailable.RECOVERY_REQUIRED)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: IllegalStateException) {
             LibraryGenreOpen.Unavailable(LibraryGenreUnavailable.CLOSED)
         } catch (_: Exception) {

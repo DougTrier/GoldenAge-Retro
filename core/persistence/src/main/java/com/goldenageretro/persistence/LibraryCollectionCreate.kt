@@ -77,6 +77,8 @@ object LibraryCollectionCreate {
         throw cancelled
     } catch (_: DatabaseRecoveryRequired) {
         CollectionCreateAdmission.Refused(CollectionCreateRefusal.RECOVERY_REQUIRED)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: IllegalStateException) {
         CollectionCreateAdmission.Refused(CollectionCreateRefusal.CLOSED)
     } catch (_: Exception) {

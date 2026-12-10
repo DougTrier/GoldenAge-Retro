@@ -1,0 +1,294 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.backup
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Process
+import android.os.UserManager
+import com.goldenageretro.launcher.ManualFollowStorage
+import com.goldenageretro.launcher.PanelChoice
+import com.goldenageretro.launcher.appearance.Appearance
+import com.goldenageretro.launcher.appearance.AppearancePictures
+import com.goldenageretro.launcher.appearance.Look
+import com.goldenageretro.launcher.apps.AndroidGameChoices
+import com.goldenageretro.launcher.custom.CustomProviders
+import com.goldenageretro.launcher.scrape.MediaExtras
+import com.goldenageretro.launcher.scrape.ScrapeChoice
+import com.goldenageretro.launcher.storage.WholeJson
+import com.goldenageretro.persistence.CollectionListCursor
+import com.goldenageretro.persistence.CollectionListRead
+import com.goldenageretro.persistence.GameLaunches
+import com.goldenageretro.persistence.KeptAtomicFile
+import com.goldenageretro.persistence.LaunchSource
+import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.PortableSettingsBackup
+import com.goldenageretro.persistence.SearchLibrary
+import com.goldenageretro.persistence.ShelfWrite
+import com.goldenageretro.theme.ThemeResolver
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Section-by-section restore handlers and bounded file helpers supporting [Backups]. */
+internal object BackupRestoreHandlers {
+
+    fun restoreAppearance(context: Context, bytes: ByteArray, pictures: Map<String, ByteArray>): SectionResult {
+        val look = Look.of(WholeJson.obj(String(bytes, Charsets.UTF_8)))
+        var missing = 0
+        val kept = look.backdrops.filterValues { hash ->
+            val stored = pictures[hash]?.let { AppearancePictures.store(context, it).first }
+            (stored == hash).also { if (!it) missing++ }
+        }
+        // A cover overlay whose picture is not in the backup is left out and counted, never drawn missing (INV-695).
+        val overlays = look.overrides.filterKeys(ThemeResolver::isOverlayKey).filter { (_, hash) ->
+            val stored = pictures[hash]?.let { AppearancePictures.store(context, it).first }
+            (stored == hash).also { if (!it) missing++ }
+        }
+        val overrides = look.overrides.filterKeys { !ThemeResolver.isOverlayKey(it) } + overlays
+        val restored = look.copy(backdrops = kept, overrides = overrides)
+        val ok = Appearance.commit(restored)
+        return SectionResult(
+            BackupSection.APPEARANCE,
+            if (ok) Backups.appearanceCount984(restored) else 0,
+            missing,
+            if (ok) 0 else 1,
+        )
+    }
+
+    suspend fun restoreSettings(context: Context, bytes: ByteArray, settingsFiles: List<String>): SectionResult {
+        val json = WholeJson.obj(String(bytes, Charsets.UTF_8))
+        val legacy = if (json.has("manual-follow") || json.has("manual-follow.pending")) {
+            ManualFollowStorage.restoring(context) {
+                restoreSettingsEntries(context, json, settingsFiles)
+            }
+        } else restoreSettingsEntries(context, json, settingsFiles)
+        var applied = legacy.applied
+        var failed = legacy.failed
+        for (name in PortableSettingsBackup.names.filter { json.has(it) }) {
+            val restored = try {
+                PortableSettingsBackup.restore(context, name, json.getString(name))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (restored) applied++ else failed++
+        }
+        return legacy.copy(applied = applied, failed = failed)
+    }
+
+    suspend fun restoreFlags(context: Context, bytes: ByteArray, local: LocalGames, favorite: Boolean): SectionResult {
+        val shelf = LibraryShelf.open(context)
+        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
+        val seenGameIds = HashSet<UUID>()
+        var applied = 0
+        var notFound = 0
+        var failed = 0
+        for (index in 0 until list.length()) {
+            val ref = GameRef.of(list.getJSONObject(index)) ?: continue
+            val game = local.find(ref)
+            if (game == null) { notFound++; continue }
+            if (!seenGameIds.add(game.gameId)) continue
+            if ((if (favorite) game.favorite else game.hidden) == true) { applied++; continue }
+            try {
+                val write = if (favorite) shelf.favorite(game, true) else shelf.hide(game, true)
+                if (write == ShelfWrite.Saved) applied++ else failed++
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+        val section = if (favorite) BackupSection.FAVORITES else BackupSection.HIDDEN
+        return SectionResult(section, applied, notFound, failed)
+    }
+
+    suspend fun restoreCollections(context: Context, bytes: ByteArray, local: LocalGames): SectionResult {
+        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
+        var applied = 0
+        var notFound = 0
+        var failed = 0
+        var full = 0
+        // Restoring again adds to the collection of the same name, never a duplicate (INV-598).
+        val existing = existingCollections(context)
+            ?: return SectionResult(BackupSection.COLLECTIONS, 0, 0, list.length())
+        for (index in 0 until list.length()) {
+            val item = list.getJSONObject(index)
+            val name = item.getString("name")
+            val (id, create) = Backups.collectionTarget(existing, name) { UUID.randomUUID() }
+            if (create) {
+                when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), id)) {
+                    BackupCollectionWrites.Created.YES -> existing[name] = id
+                    // At the device's limit the rest are named as such, not as failures (INV-614).
+                    BackupCollectionWrites.Created.FULL -> { full++; continue }
+                    BackupCollectionWrites.Created.NO -> { failed++; continue }
+                }
+            }
+            val members = item.optJSONArray("members") ?: JSONArray()
+            for (m in 0 until members.length()) {
+                val game = GameRef.of(members.getJSONObject(m))?.let { local.find(it) }
+                if (game == null) { notFound++; continue }
+                if (BackupCollectionWrites.member(context, id, game)) applied++ else failed++
+            }
+        }
+        return SectionResult(BackupSection.COLLECTIONS, applied, notFound, failed, full)
+    }
+
+    private suspend fun existingCollections(context: Context): MutableMap<String, UUID>? {
+        repeat(2) {
+            val reads = BackupCollectionReads.open(context)
+            val found = HashMap<String, UUID>()
+            var cursor: CollectionListCursor? = null
+            var whole = true
+            do {
+                val page = reads.list(cursor) as? CollectionListRead.Ready
+                if (page == null) { whole = false; break }
+                page.items.forEach { found.putIfAbsent(it.name, it.collectionId) }
+                cursor = page.next
+            } while (cursor != null)
+            if (whole) return found
+        }
+        return null
+    }
+
+    fun restoreAndroid(context: Context, bytes: ByteArray): SectionResult {
+        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
+        val serial = (context.getSystemService(Context.USER_SERVICE) as? UserManager)
+            ?.getSerialNumberForUser(Process.myUserHandle())
+            ?: return SectionResult(BackupSection.ANDROID_GAMES, 0, 0, 1)
+        var applied = 0
+        var notFound = 0
+        var failed = 0
+        val choices = AndroidGameChoices(context)
+        for (index in 0 until list.length()) {
+            val pkg = list.optString(index)
+            val installed = try {
+                context.packageManager.getApplicationInfo(pkg, 0)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+            if (!installed) { notFound++; continue }
+            if (choices.set(pkg, serial, add = true)) applied++ else failed++
+        }
+        return SectionResult(BackupSection.ANDROID_GAMES, applied, notFound, failed)
+    }
+
+    fun restoreCustom(context: Context, bytes: ByteArray): SectionResult {
+        if (WholeJson.obj(String(bytes, Charsets.UTF_8)).length() == 0) {
+            return SectionResult(BackupSection.CUSTOM_SOURCE, 0, 0, 0)
+        }
+        return when (CustomProviders.restore(context, bytes)) {
+            CustomProviders.Restoring.APPLIED -> SectionResult(BackupSection.CUSTOM_SOURCE, 1, 0, 0)
+            CustomProviders.Restoring.KEPT_EXISTING -> SectionResult(BackupSection.CUSTOM_SOURCE, 0, 1, 0)
+            CustomProviders.Restoring.FAILED -> SectionResult(BackupSection.CUSTOM_SOURCE, 0, 0, 1)
+        }
+    }
+}
+
+/** This device's games, indexed by platform and plain title once per restore (IMP-11.03 identity linkage). */
+internal class LocalGames(private val context: Context) {
+    private var index: Map<Pair<String, String>, List<LibraryGamePreview>>? = null
+    private val launches = GameLaunches.open(context)
+
+    suspend fun find(ref: GameRef): LibraryGamePreview? {
+        val all = index ?: LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null)
+            .mapNotNull { game ->
+                val platform = game.platformId ?: return@mapNotNull null
+                val title = game.title ?: return@mapNotNull null
+                (SearchLibrary.canonicalSystem(platform) to plain(title)) to game
+            }
+            .groupBy({ it.first }, { it.second }).also { index = it }
+        val candidates = all[SearchLibrary.canonicalSystem(ref.platform) to plain(ref.title)].orEmpty()
+        if (candidates.size <= 1 || ref.file == null) return candidates.singleOrNull()
+        return candidates.filter { game ->
+            (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/') ==
+                ref.file
+        }.singleOrNull()
+    }
+
+    private fun plain(title: String) = title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+}
+
+/** Ends a read past [limit] bytes, so a huge or endless file cannot fill memory. */
+internal class CountingStream(private val input: InputStream, private val limit: Long) : InputStream() {
+    class TooLong : IOException("too long")
+    private var count = 0L
+    override fun read(): Int = input.read().also { if (it >= 0 && ++count > limit) throw TooLong() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = input.read(b, off, len).also {
+        if (it > 0) { count += it; if (count > limit) throw TooLong() }
+    }
+    override fun close() = input.close()
+}
+
+private const val SMALL_SETTING_BYTES = 64 * 1024
+
+/** Settings file capture preserves unrelated legacy bytes and bounds the two Manual values. */
+internal fun captureSettingsFiles(context: Context, names: List<String>): JSONObject {
+    val settings = JSONObject()
+    names.forEach { name ->
+        if (name == PanelChoice.SAVED) {
+            PanelChoice(context).backupValue()?.let { settings.put(name, it) }
+        } else if (name == "manual-follow" || name == "manual-follow.pending") {
+            ManualFollowStorage(context).backupValue(name)?.let { settings.put(name, it) }
+        } else if (name == "media-extras" || name == "scrape-choice") {
+            val file = File(context.filesDir, name)
+            val bytes = try {
+                KeptAtomicFile(file).readFully()
+            } catch (missing: FileNotFoundException) {
+                if (file.exists() || File(file.path + ".bak").exists()) throw missing else null
+            }
+            bytes?.takeIf { it.size < SMALL_SETTING_BYTES }?.let { settings.put(name, String(it, Charsets.UTF_8)) }
+        } else File(context.filesDir, name).takeIf { it.isFile && it.length() < SMALL_SETTING_BYTES }
+            ?.let { settings.put(name, it.readText()) }
+    }
+    return settings
+}
+
+internal fun restoreSettingsEntries(context: Context, json: JSONObject, names: List<String>): SectionResult {
+    var applied = 0
+    var failed = 0
+    for (name in json.keys()) {
+        if (name !in names) continue
+        if (name == PanelChoice.SAVED) {
+            val kept = try {
+                PanelChoice(context).save(PanelChoice.decode(json.getString(name)))
+            } catch (_: IOException) {
+                false
+            } catch (_: SecurityException) {
+                false
+            }
+            if (kept) applied++ else failed++
+            continue
+        }
+        if (name == "manual-follow" || name == "manual-follow.pending") {
+            val kept = ManualFollowStorage(context).restoreValue(name, json.getString(name))
+            if (kept) applied++ else failed++
+            continue
+        }
+        val value = json.getString(name)
+        val kept = when (name) {
+            "media-extras" -> value.trim().let { it == "0" || it == "1" } &&
+                MediaExtras.set(context, value.trim() == "1")
+            "scrape-choice" -> ScrapeChoice.parse(value)?.let { ScrapeChoice(context).save(it) } == true
+            else -> false
+        }
+        if (kept) applied++ else failed++
+    }
+    return SectionResult(BackupSection.SETTINGS, applied, 0, failed)
+}

@@ -80,6 +80,8 @@ private enum class CatalogFilter { All, NotInLibrary, InLibrary, Uncertain, Rate
  * Discovery-only releases have no Play; a catalog favorite links to the Library's Favorite once the game is there.
  * Nothing is ever downloaded or acquired.
  */
+private data class CatalogReadProgress(val done: Int, val total: Int)
+
 @Composable
 internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -90,7 +92,7 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
     var platform by remember { mutableStateOf<String?>(null) }
     var list by remember { mutableStateOf<CatalogList?>(null) }
     var matcher by remember { mutableStateOf<LibraryMatcher?>(null) }
-    var reading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var reading by remember { mutableStateOf<CatalogReadProgress?>(null) }
     var filter by remember { mutableStateOf(CatalogFilter.All) }
     var decade by remember { mutableStateOf<Int?>(null) }
     var faved by remember { mutableStateOf(favorites.read()) }
@@ -124,11 +126,11 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
     LaunchedEffect(platform, refresh) { list = platform?.let { p -> withContext(Dispatchers.IO) { cache.read(p) } } }
     fun read(p: String) {
         if (reading != null) return
-        reading = 0 to 0; status = null
+        reading = CatalogReadProgress(0, 0); status = null
         scope.launch {
             val fetched = withContext(Dispatchers.IO) {
                 try { WikidataCatalog.fetch(AppProviderPauses.client(context), p) { done,
-                    total -> reading = done to total } }
+                    total -> reading = CatalogReadProgress(done, total) } }
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
             }
             reading = null
@@ -248,7 +250,7 @@ private fun DiscoverCatalogView(
     faved: Set<String>,
     favorites: CatalogFavorites,
     listState: androidx.compose.foundation.lazy.LazyListState,
-    reading: Pair<Int, Int>?,
+    reading: CatalogReadProgress?,
     onFilterChange: (CatalogFilter) -> Unit,
     onDecadeChange: (Int?) -> Unit,
     onRead: (String) -> Unit,

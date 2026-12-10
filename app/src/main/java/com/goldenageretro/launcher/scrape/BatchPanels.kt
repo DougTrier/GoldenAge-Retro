@@ -57,6 +57,8 @@ import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.launch.CustomRoutesRow
 import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.launcher.storage.ArtLimit
+import com.goldenageretro.launcher.storage.StorageCare
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -303,21 +305,24 @@ private fun ScrapeAllRow(theme: Theme, withoutArt: Int?, dailyLimit: Int?, perGa
  * The space a run would take, from what a scraped game takes on this device, beside the free space (baseline 611; Doug,
  * October 14: "I may not have room to store it all"). Before any game has art only the free space is shown.
  */
+private data class ScrapeRoomEstimate(val average: Long?, val free: Long?)
+
+private data class ArtLimitUsage(val cap: Long, val used: Long)
+
 @Composable
 private fun RoomLine(theme: Theme, withoutArt: Int?) {
     val context = LocalContext.current
-    var room by remember { mutableStateOf<Pair<Long?, Long?>?>(null) }
+    var room by remember { mutableStateOf<ScrapeRoomEstimate?>(null) }
     // The person's art limit and the art kept now, shown only when a limit is set (INV-643).
-    var limit by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var limit by remember { mutableStateOf<ArtLimitUsage?>(null) }
     LaunchedEffect(withoutArt) {
         limit = withContext(Dispatchers.IO) {
-            com.goldenageretro.launcher.storage.ArtLimit(context).read()?.let { cap ->
-                cap to com.goldenageretro.launcher.storage.StorageCare.bytes(java.io.File(context.filesDir, "scraped"))
+            ArtLimit(context).read()?.let { cap ->
+                ArtLimitUsage(cap, StorageCare.bytes(java.io.File(context.filesDir, "scraped")))
             }
         }
         room = withContext(Dispatchers.IO) {
-            com.goldenageretro.launcher.storage.StorageCare.scrapedAverage(context) to
-                com.goldenageretro.launcher.storage.StorageCare.free(context)
+            ScrapeRoomEstimate(StorageCare.scrapedAverage(context), StorageCare.free(context))
         }
     }
     val (average, free) = room ?: return

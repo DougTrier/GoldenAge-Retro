@@ -167,12 +167,15 @@ class StartupMigrationDeath758Test {
             }
             verifyFields(db, version); assertEquals(data.getString("logical"), logical(db)); version
         }.sorted()
-        assertEquals(if (cut == "AfterSnapshot") listOf(7) else listOf(7, 69), versions)
+        assertEquals(
+            if (cut == "AfterSnapshot") listOf(7) else listOf(7, KnownGoodGeneration.CURRENT_SCHEMA_VERSION),
+            versions,
+        )
         assertEquals(published, File(root, "active.record").exists())
         if (published) {
             val active = requireNotNull(KnownGoodGeneration.active(context))
             assertEquals(active, KnownGoodGeneration.recorded(context.noBackupFilesDir))
-            verifyFields(File(File(root, "g-$active"), "database.db"), 69)
+            verifyFields(File(File(root, "g-$active"), "database.db"), KnownGoodGeneration.CURRENT_SCHEMA_VERSION)
         } else assertNull(KnownGoodGeneration.recorded(context.noBackupFilesDir))
         data.put("verified", true).put("readbackPid", Process.myPid())
         save(data)

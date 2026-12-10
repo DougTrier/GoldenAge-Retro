@@ -112,9 +112,9 @@ class RelayPool(
         @Volatile var failedConnect: WebSocket.SelectedConnectResult.Failure? = null
         @Volatile var view = SelectedStatus(SelectedLifetime.CONNECTING, generation, SelectedStage.CONNECTOR,
             null, null, false, false)
-        var original: Throwable? = null
-        var cleanup: Throwable? = null
-        var stage: SelectedStage = SelectedStage.CONNECTOR
+        @Volatile var original: Throwable? = null
+        @Volatile var cleanup: Throwable? = null
+        @Volatile var stage: SelectedStage = SelectedStage.CONNECTOR
     }
     private class SelectedConnection(
         val socket: WebSocket, val writer: RelayWriter, val generation: Long, val handle: SelectedHandle,
@@ -878,69 +878,75 @@ class RelayPool(
         }
 
         private fun runLegacy() {
-            while (!closed) {
-                state = State.CONNECTING
-                attempts.incrementAndGet()
-                val ws = try {
-                    connector(uri)
-                } catch (e: Exception) {
-                    lastProblem = e.message ?: e.javaClass.simpleName
-                    state = State.WAITING
-                    val wait = retry.connectFailed()
-                    onRetry(uri, retry.failuresInARow, wait)
-                    pause(wait)
-                    continue
-                }
-                if (closed) { ws.close(); break }
-                retry.connected(elapsed())
-                val connectedGeneration = synchronized(admission) {
-                    if (closed || generations.get() == Long.MAX_VALUE) null else {
-                        val next = generations.incrementAndGet()
-                        generation = next
-                        socket = ws
-                        next
+            try {
+                while (!closed) {
+                    state = State.CONNECTING
+                    attempts.incrementAndGet()
+                    val ws = try {
+                        connector(uri)
+                    } catch (e: Exception) {
+                        lastProblem = e.message ?: e.javaClass.simpleName
+                        state = State.WAITING
+                        val wait = retry.connectFailed()
+                        onRetry(uri, retry.failuresInARow, wait)
+                        try { pause(wait) } catch (_: InterruptedException) { break }
+                        continue
                     }
-                }
-                if (connectedGeneration == null) {
-                    if (!closed) lastProblem = "relay generation exhausted"
-                    ws.close()
-                    break
-                }
-                state = State.CONNECTED
-                subscriptions.forEach { (id, registration) ->
-                    if (registration.relay == null || matches(registration.relay)) send(listOf("REQ", id, registration.filter))
-                }
-                try {
-                    val pinger = Thread({
-                        try {
-                            while (!closed && socket === ws) {
-                                Thread.sleep(settings.pingEveryMs)
-                                if (socket === ws) ws.ping()
-                            }
-                        } catch (_: Exception) { }
-                    }, "relay ping ${uri.host}").apply { isDaemon = true; start() }
-                    while (!closed) {
-                        when (val m = ws.receive()) {
-                            is WebSocket.Message.Closed -> { lastProblem = "closed ${m.code}"; break }
-                            is WebSocket.Message.Text -> handle(m.text, ws, connectedGeneration)
+                    if (closed) { ws.close(); break }
+                    retry.connected(elapsed())
+                    val connectedGeneration = synchronized(admission) {
+                        if (closed || generations.get() == Long.MAX_VALUE) null else {
+                            val next = generations.incrementAndGet()
+                            generation = next
+                            socket = ws
+                            next
                         }
                     }
-                    pinger.interrupt()
-                } catch (e: Exception) {
-                    if (!closed) lastProblem = e.message ?: e.javaClass.simpleName
-                } finally {
-                    synchronized(admission) { generation = 0L; socket = null }
-                    ws.close()
+                    if (connectedGeneration == null) {
+                        if (!closed) lastProblem = "relay generation exhausted"
+                        ws.close()
+                        break
+                    }
+                    state = State.CONNECTED
+                    subscriptions.forEach { (id, registration) ->
+                        if (registration.relay == null || matches(registration.relay)) {
+                            send(listOf("REQ", id, registration.filter))
+                        }
+                    }
+                    var pinger: Thread? = null
+                    try {
+                        pinger = Thread({
+                            try {
+                                while (!closed && socket === ws) {
+                                    Thread.sleep(settings.pingEveryMs)
+                                    if (socket === ws) ws.ping()
+                                }
+                            } catch (_: Exception) { }
+                        }, "relay ping ${uri.host}").apply { isDaemon = true; start() }
+                        while (!closed) {
+                            when (val m = ws.receive()) {
+                                is WebSocket.Message.Closed -> { lastProblem = "closed ${m.code}"; break }
+                                is WebSocket.Message.Text -> handle(m.text, ws, connectedGeneration)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (!closed) lastProblem = e.message ?: e.javaClass.simpleName
+                    } finally {
+                        pinger?.interrupt()
+                        synchronized(admission) { generation = 0L; socket = null }
+                        ws.close()
+                    }
+                    // Only a connection that held counts as recovery; flapping keeps backoff growing (RetryPolicy).
+                    // Hold duration uses the monotonic clock, so wall-clock jumps never fake or hide recovery.
+                    val wait = retry.disconnected(elapsed())
+                    if (closed) break
+                    state = State.WAITING
+                    onRetry(uri, retry.failuresInARow, wait)
+                    try { pause(wait) } catch (_: InterruptedException) { break }
                 }
-                // Only a connection that held counts as recovery; a flapping relay keeps its backoff growing (RetryPolicy).
-                // How long it held is measured on the monotonic clock, so a clock change never fakes or hides a recovery.
-                val wait = retry.disconnected(elapsed())
-                if (closed) break
-                state = State.WAITING
-                onRetry(uri, retry.failuresInARow, wait)
-                pause(wait)
+            } finally {
+                state = State.CLOSED
             }
-            state = State.CLOSED
         }
 
         private fun handle(text: String, ws: WebSocket, generation: Long) {

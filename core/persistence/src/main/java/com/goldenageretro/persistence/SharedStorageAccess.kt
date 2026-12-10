@@ -74,7 +74,9 @@ internal fun sharedStorageFile(root: File, relative: String): File {
     val pieces = relative.split('/')
     if (relative.length > 4096 || relative.startsWith('/') || relative.contains('\\') || relative.contains('\u0000') ||
         pieces.any { it == "." || it == ".." } || (relative.isNotEmpty() && pieces.any { it.isEmpty() }) ||
-        (pieces.firstOrNull() == "Android" && pieces.getOrNull(1) in setOf("data", "obb"))) {
+        (pieces.firstOrNull().equals("Android", ignoreCase = true) &&
+            (pieces.getOrNull(1).equals("data", ignoreCase = true) ||
+                pieces.getOrNull(1).equals("obb", ignoreCase = true)))) {
         throw FileNotFoundException("Invalid shared folder")
     }
     val base = root.canonicalFile

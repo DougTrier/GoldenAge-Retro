@@ -106,7 +106,10 @@ class LibraryAliasEpoch862Test {
                 assertArrayEquals(bytes, source.readBytes())
                 for ((version, fingerprint) in before) assertEquals("schema" + version, fingerprint,
                     DatabaseGenerations.fingerprint(active, version))
-                assertEquals(listOf(listOf("73")), providerUpgradeRows(active, "PRAGMA user_version"))
+                assertEquals(
+            listOf(listOf(DatabaseGenerations.VERSION.toString())),
+            providerUpgradeRows(active, "PRAGMA user_version"),
+        )
                 withLibraryScanFixture { fresh ->
                     fresh.store.snapshot()
                     val freshFile = DatabaseGenerations.activeFile(context, fresh.name)

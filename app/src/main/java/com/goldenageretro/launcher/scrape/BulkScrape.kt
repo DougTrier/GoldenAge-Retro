@@ -64,6 +64,8 @@ private class BulkMenu(val platformId: String?, val name: String) {
  * how many games lack art, the requests that will use, then the chooser and the same batch run. The games are the ones
  * the Library shows: not hidden and not from a removed or unticked folder (baseline 245). Nothing runs until Get.
  */
+private data class BulkScrapeOffer(val label: String, val games: List<LibraryGamePreview>)
+
 @Composable
 internal fun ColumnScope.BulkScrapeSection(theme: Theme, screenScraperReady: Boolean) {
     val context = LocalContext.current
@@ -72,7 +74,7 @@ internal fun ColumnScope.BulkScrapeSection(theme: Theme, screenScraperReady: Boo
     var attempt by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<BulkRead>(BulkRead.Reading) }
     var menu by remember { mutableStateOf<BulkMenu?>(null) }
-    var offer by remember { mutableStateOf<Pair<String, List<LibraryGamePreview>>?>(null) }
+    var offer by remember { mutableStateOf<BulkScrapeOffer?>(null) }
     var showProgress by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val run by BatchScrape.progress.collectAsState()
@@ -128,7 +130,7 @@ internal fun ColumnScope.BulkScrapeSection(theme: Theme, screenScraperReady: Boo
     menu?.let { opened ->
         // No Hide platform here: hiding belongs to the Library, where the games it hides are in view.
         PlatformMenu(theme, opened.name, opened.games,
-            onScrape = { opened.games?.let { offer = opened.name to it }; menu = null },
+            onScrape = { opened.games?.let { offer = BulkScrapeOffer(opened.name, it) }; menu = null },
             onHide = null, onDismiss = { menu = null }, screenScraperReady = screenScraperReady)
     }
     offer?.takeIf { screenScraperReady }?.let { (label, games) ->

@@ -105,7 +105,7 @@ class StartupMigration756Test {
         assertEquals(active, KnownGoodGeneration.recorded(context.noBackupFilesDir))
         val current = File(File(root, "g-$active"), "database.db")
         assertNotEquals(legacy.canonicalFile, current.canonicalFile)
-        verifyFields(current, 69)
+        verifyFields(current, KnownGoodGeneration.CURRENT_SCHEMA_VERSION)
         BundledSQLiteDriver().open(current.path, SQLITE_OPEN_READONLY).use { db ->
             db.prepare("SELECT generation,epoch FROM store_meta WHERE id=1").use { row ->
                 assertTrue(row.step()); assertEquals(data.getString("logical"), row.getText(0))

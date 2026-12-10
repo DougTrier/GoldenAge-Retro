@@ -45,10 +45,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.rememberAnimatedColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -117,13 +122,12 @@ internal fun EmulatorsHubPage(
     val uiState by vm.state.collectAsState()
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
-    var pendingCoreRequest by remember { mutableStateOf<RetroArchCoreAccessRequest?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val entryFocus = remember { FocusRequester() }
 
     val corePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val req = pendingCoreRequest
-        pendingCoreRequest = null
+        val req = vm.pendingCoreRequest
+        vm.pendingCoreRequest = null
         val data = res.data
         if (req == null || res.resultCode != Activity.RESULT_OK || data == null) {
             return@rememberLauncherForActivityResult
@@ -146,11 +150,11 @@ internal fun EmulatorsHubPage(
                 feedback = resources.getString(R.string.emulators_hub_cores_not_granted)
                 return@launch
             }
-            pendingCoreRequest = req
+            vm.pendingCoreRequest = req
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .putExtra(DocumentsContract.EXTRA_INITIAL_URI, req.initialUri)
             if (runCatching { corePicker.launch(intent) }.isFailure) {
-                pendingCoreRequest = null
+                vm.pendingCoreRequest = null
                 feedback = resources.getString(R.string.emulators_hub_cores_not_granted)
             }
         }
@@ -428,16 +432,17 @@ private fun EmulatorCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val isRetroArch = item.coreStatus !is RetroArchCoreStatus.NotRetroArch
-    val borderColor by rememberAnimatedColor(
+    val borderState = rememberAnimatedColor(
         when {
             focused -> theme.ink(ColorRole.FOCUS)
             isRetroArch -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.50f)
             else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
         },
     )
-    val surfaceColor by rememberAnimatedColor(
+    val surfaceState = rememberAnimatedColor(
         theme.ink(ColorRole.INSET).copy(alpha = if (focused) 0.96f else 0.88f),
     )
+    val borderWidth = if (focused) 2.dp else 1.dp
     val systemsPreview = remember(item.systems) { item.systems.take(4).joinToString(", ") }
     val moreCount = (item.systems.size - 4).coerceAtLeast(0)
     val systemsLine = if (moreCount > 0) {
@@ -457,8 +462,15 @@ private fun EmulatorCard(
                 }
             }
             .clickable(onClick = onOpen)
-            .background(surfaceColor, shape)
-            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val stroke = Stroke(width = borderWidth.toPx())
+                onDrawWithContent {
+                    drawOutline(outline, color = surfaceState.value)
+                    drawContent()
+                    drawOutline(outline, color = borderState.value, style = stroke)
+                }
+            }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -528,7 +540,7 @@ private fun SystemDefaultCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val ready = system.availablePlayers.isNotEmpty()
-    val borderColor by rememberAnimatedColor(
+    val borderState = rememberAnimatedColor(
         when {
             focused -> theme.ink(ColorRole.FOCUS)
             system.activePlayerLabel != null -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
@@ -536,9 +548,10 @@ private fun SystemDefaultCard(
             else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
         },
     )
-    val surfaceColor by rememberAnimatedColor(
+    val surfaceState = rememberAnimatedColor(
         theme.ink(ColorRole.INSET).copy(alpha = if (focused) 0.96f else 0.88f),
     )
+    val borderWidth = if (focused) 2.dp else 1.dp
     val activeLabel = system.activePlayerLabel
     val defaultText = when {
         saving -> stringResource(R.string.tile_counting)
@@ -557,8 +570,15 @@ private fun SystemDefaultCard(
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onPick)
-            .background(surfaceColor, shape)
-            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val stroke = Stroke(width = borderWidth.toPx())
+                onDrawWithContent {
+                    drawOutline(outline, color = surfaceState.value)
+                    drawContent()
+                    drawOutline(outline, color = borderState.value, style = stroke)
+                }
+            }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -600,6 +620,8 @@ private fun SystemDefaultPickerDialog(
     val initialFocus = remember { FocusRequester() }
     LaunchedEffect(system.platformId) { runCatching { initialFocus.requestFocus() } }
     Dialog(onDismissRequest = onDismiss) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
         Panel(theme) {
             Copy(stringResource(R.string.emulators_hub_pick_title, system.displayName), theme,
                 MetricRole.HEAD, ColorRole.ACCENT, weight = 700)

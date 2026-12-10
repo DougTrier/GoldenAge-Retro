@@ -11,7 +11,6 @@ package com.goldenageretro.launcher.transfer
 
 import android.content.ContentValues
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
 
 internal class TransferIntentRefused1200(val refusal: FolderRefusal1200) : RuntimeException()
 

@@ -9,7 +9,6 @@
 
 package com.goldenageretro.launcher
 
-import com.goldenageretro.launcher.storage.keptCopiesOffered
 import android.view.KeyEvent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -25,19 +24,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,7 +45,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.wrapContentSize
@@ -60,8 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -70,56 +66,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Constraints
 import android.view.View
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.apps.liveStarted
-import com.goldenageretro.launcher.art.ArtFetches
 import com.goldenageretro.launcher.art.GameArt
-import com.goldenageretro.launcher.art.GameCardArt
 import com.goldenageretro.launcher.art.ManualPage
 import com.goldenageretro.launcher.art.MediaKind
-import com.goldenageretro.launcher.art.fetch
-import com.goldenageretro.launcher.launch.EmulatorInstallHelp
-import com.goldenageretro.launcher.scrape.OneGameScrape
-import com.goldenageretro.launcher.scrape.ScrapeChoice
-import com.goldenageretro.launcher.scrape.ScrapeLookup
-import com.goldenageretro.launcher.scrape.ScrapedGame
-import com.goldenageretro.launcher.scrape.ScrapeOutcome
-import com.goldenageretro.launcher.scrape.ScraperResult
-import com.goldenageretro.launcher.scrape.pausedLine
-import androidx.compose.ui.res.pluralStringResource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.goldenageretro.persistence.LibraryBackgroundBusyException
-import com.goldenageretro.persistence.LibraryBackgroundWork
-import com.goldenageretro.persistence.LibraryGamePreview
-import com.goldenageretro.persistence.SearchLibrary
-import androidx.compose.ui.graphics.Color
 import com.goldenageretro.theme.ColorRole
-import com.goldenageretro.theme.ThemeElement
-import com.goldenageretro.theme.ThemeLabel
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 
@@ -143,7 +105,7 @@ internal fun BigPicture(theme: Theme, art: GameArt, uri: android.net.Uri, modifi
     val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, uri, width, stamp) {
         if (width > 0) { value = art.picture(uri, width); failed = value == null }
     }
-    Box(modifier.fillMaxSize().onSizeChanged { width = it.width }, contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().clipToBounds().onSizeChanged { width = it.width }, contentAlignment = Alignment.Center) {
         picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = angle }) }
             ?: if (width > 0) Copy(stringResource(if (failed) R.string.view401_picture_unreadable else R.string
@@ -170,6 +132,7 @@ internal fun FullScreenMedia(
     val occurrence = remember(viewOccurrence) { Any() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var host by remember { mutableStateOf<View?>(null) }
+    var containerFocused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     fun admitted(pressed: Any) = pressed === occurrence && host?.hasWindowFocus() == true && liveStarted(lifecycle)
     val canStep = tabs.size > 1
@@ -183,26 +146,31 @@ internal fun FullScreenMedia(
     val prevLabel = stringResource(R.string.view401_prev_asset)
     val nextLabel = stringResource(R.string.view401_next_asset)
     CompanionDialog(onDismissRequest = { if (admitted(occurrence)) onBackToGame() }) {
+        LibraryDialogInput()
         val view = LocalView.current
         val window = LocalWindowInfo.current
         DisposableEffect(view) { host = view; onDispose { if (host === view) host = null } }
         LaunchedEffect(occurrence, view, window.isWindowFocused) {
-            if (window.isWindowFocused) runCatching { focus.requestFocus() }
+            if (window.isWindowFocused && !screenReaderNavigating(view.context)) runCatching { focus.requestFocus() }
         }
         Column(
             Modifier.fillMaxSize()
                 .testTag("media401-fullscreen")
                 .background(theme.ink(ColorRole.BACKGROUND))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .onPreviewKeyEvent {
                     if (!canStep || !admitted(occurrence)) return@onPreviewKeyEvent false
                     val delta = when (it.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT -> -1
-                        KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                        KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                        KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                        KeyEvent.KEYCODE_DPAD_LEFT -> if (containerFocused) -1 else return@onPreviewKeyEvent false
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> if (containerFocused) 1 else return@onPreviewKeyEvent false
                         else -> return@onPreviewKeyEvent false
                     }
                     if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) onStep(delta)
                     true
                 }
+                .onFocusChanged { containerFocused = it.isFocused }
                 .focusRequester(focus)
                 .focusable()
                 .padding(12.dp),
@@ -280,7 +248,9 @@ internal fun FullScreenStepArrow(
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Copy(symbol, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(symbol, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
+        }
     }
 }
 
@@ -293,15 +263,27 @@ internal fun FullScreenStepArrow(
  * owned by the view's [occurrence] and acts only when [admitted] (260 C4).
  */
 @Composable
-internal fun VideoPreview(theme: Theme, uri: android.net.Uri, occurrence: Any, admitted: (Any) -> Boolean,
-    onExpand: (() -> Unit)? = null) {
+internal fun VideoPreview(
+    theme: Theme,
+    uri: android.net.Uri,
+    occurrence: Any,
+    admitted: (Any) -> Boolean,
+    requireWindowFocus: Boolean = true,
+    playbackAllowed: Boolean = true,
+    soundOverride: Boolean? = null,
+    onSoundChange: ((Boolean) -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var sound by remember { mutableStateOf(VideoSound.on(context)) }
+    var localSound by remember { mutableStateOf(VideoSound.on(context)) }
+    val sound = soundOverride ?: localSound
     var aspect by remember(uri) { mutableStateOf<Float?>(null) }
     val player = remember(uri) { android.media.MediaPlayer() }
+    val surfaceHolder = remember(player) { arrayOfNulls<android.view.Surface>(1) }
     // The preview's sound asks for focus while it plays and gives it back at once (IMP-16.06).
-    val focus = remember(player) { LauncherAudioFocus(context) { runCatching { if (player.isPlaying) player
-        .pause() } } }
+    val focus = remember(player) {
+        LauncherAudioFocus(context) { runCatching { if (player.isPlaying) player.pause() } }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val window = LocalWindowInfo.current
     var prepared by remember(player) { mutableStateOf(false) }
@@ -311,44 +293,77 @@ internal fun VideoPreview(theme: Theme, uri: android.net.Uri, occurrence: Any, a
     val liveAdmission by rememberUpdatedState(admitted)
     val expand = rememberOwnedPress(occurrence) { if (admitted(it)) onExpand?.invoke() }
     val expandLabel = stringResource(R.string.view401_full_screen)
+    val liveRequireWindowFocus by rememberUpdatedState(requireWindowFocus)
+    val livePlaybackAllowed by rememberUpdatedState(playbackAllowed)
+    val hostView = LocalView.current
+    fun canPlayNow(): Boolean =
+        started && livePlaybackAllowed && (!liveRequireWindowFocus || window.isWindowFocused) &&
+            liveAdmission(occurrence)
+    fun applyAudioFocusAndStart(target: android.media.MediaPlayer) {
+        val audible = liveSound && focus.take()
+        target.setVolume(if (audible) 1f else 0f, if (audible) 1f else 0f)
+        target.start()
+    }
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, _ ->
             started = liveStarted(lifecycle)
             // Prepared is not Paused: Android rejects pause() before the first start (physical Thor401).
-            if (!started && prepared) runCatching { if (player.isPlaying) player.pause() }
+            if (!started && prepared) runCatching { if (player.isPlaying) player.pause(); focus.release() }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(player, prepared, started, window.isWindowFocused) {
+    LaunchedEffect(player, prepared, started, window.isWindowFocused, requireWindowFocus, playbackAllowed) {
         if (prepared) runCatching {
-            if (started && window.isWindowFocused && liveAdmission(occurrence)) { if (liveSound) focus.take(); player
-                .start() }
+            if (canPlayNow()) applyAudioFocusAndStart(player)
             else { if (player.isPlaying) player.pause(); focus.release() }
         }
     }
-    DisposableEffect(player) { onDispose { focus.release(); player.release() } }
+    DisposableEffect(player) {
+        onDispose {
+            focus.release()
+            runCatching { player.setSurface(null) }
+            surfaceHolder[0]?.release()
+            surfaceHolder[0] = null
+            player.release()
+        }
+    }
     LaunchedEffect(sound) {
-        runCatching { player.setVolume(if (sound) 1f else 0f, if (sound) 1f else 0f) }
-        if (!sound) focus.release() else if (runCatching { player.isPlaying }.getOrDefault(false)) focus.take()
+        val playing = runCatching { player.isPlaying }.getOrDefault(false)
+        val audible = if (!sound) {
+            focus.release()
+            false
+        } else if (playing) {
+            focus.take()
+        } else true
+        runCatching { player.setVolume(if (audible) 1f else 0f, if (audible) 1f else 0f) }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         androidx.compose.ui.viewinterop.AndroidView(factory = { viewContext ->
             android.view.TextureView(viewContext).apply {
                 surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, width: Int,
-                        height: Int) {
+                    override fun onSurfaceTextureAvailable(
+                        texture: android.graphics.SurfaceTexture, width: Int, height: Int,
+                    ) {
                         try {
-                            player.setSurface(android.view.Surface(texture))
+                            prepared = false
+                            failed = false
+                            surfaceHolder[0]?.release()
+                            val surface = android.view.Surface(texture)
+                            surfaceHolder[0] = surface
+                            player.reset()
+                            player.setSurface(surface)
                             player.setDataSource(viewContext, uri)
                             player.isLooping = true
                             player.setOnPreparedListener { ready ->
-                                if (ready.videoHeight > 0) aspect = ready.videoWidth.toFloat() / ready.videoHeight
-                                ready.setVolume(if (liveSound) 1f else 0f, if (liveSound) 1f else 0f)
-                                prepared = true
-                                if (started && window.isWindowFocused && liveAdmission(occurrence)) {
-                                    if (liveSound) focus.take()
-                                    ready.start()
+                                runCatching {
+                                    if (ready.videoHeight > 0) aspect = ready.videoWidth.toFloat() / ready.videoHeight
+                                    prepared = true
+                                    if (canPlayNow()) {
+                                        applyAudioFocusAndStart(ready)
+                                    } else {
+                                        ready.setVolume(if (liveSound) 1f else 0f, if (liveSound) 1f else 0f)
+                                    }
                                 }
                             }
                             // An unreadable file is explained without closing the game or falling back to another
@@ -357,10 +372,19 @@ internal fun VideoPreview(theme: Theme, uri: android.net.Uri, occurrence: Any, a
                             player.prepareAsync()
                         } catch (_: Exception) { failed = true }
                     }
-                    override fun onSurfaceTextureSizeChanged(texture: android.graphics.SurfaceTexture, width: Int,
-                        height: Int) = Unit
-                    override fun onSurfaceTextureDestroyed(texture: android.graphics
-                        .SurfaceTexture): Boolean { runCatching { player.stop() }; return true }
+                    override fun onSurfaceTextureSizeChanged(
+                        texture: android.graphics.SurfaceTexture, width: Int, height: Int,
+                    ) = Unit
+                    override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture): Boolean {
+                        prepared = false
+                        focus.release()
+                        runCatching { if (player.isPlaying) player.stop() }
+                        runCatching { player.reset() }
+                        runCatching { player.setSurface(null) }
+                        surfaceHolder[0]?.release()
+                        surfaceHolder[0] = null
+                        return true
+                    }
                     override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) = Unit
                 }
             }
@@ -370,10 +394,20 @@ internal fun VideoPreview(theme: Theme, uri: android.net.Uri, occurrence: Any, a
                 .semantics { contentDescription = expandLabel } else Modifier))
         if (failed) Copy(stringResource(R.string.view401_video_unreadable), theme, MetricRole.CAPTION, ColorRole.ACCENT)
         Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-            OwnedAction(stringResource(if (sound) R.string.video_sound_on else R.string.video_sound_off), theme,
-                occurrence,
-                compact = true) {
-                if (admitted(it)) { sound = !sound; VideoSound.set(context, sound) }
+            OwnedAction(
+                stringResource(if (sound) R.string.video_sound_on else R.string.video_sound_off),
+                theme, occurrence, compact = true,
+                inFront = { (!liveRequireWindowFocus || hostView.hasWindowFocus()) && liveAdmission(occurrence) },
+            ) {
+                if (admitted(it)) {
+                    val next = !sound
+                    if (onSoundChange != null) {
+                        onSoundChange(next)
+                    } else {
+                        localSound = next
+                        VideoSound.set(context, next)
+                    }
+                }
             }
         }
     }
@@ -486,10 +520,12 @@ internal fun ManualReader(
     val occurrence = remember { Any() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var host by remember { mutableStateOf<View?>(null) }
+    var readerFocused by remember { mutableStateOf(false) }
     fun admitted(pressed: Any): Boolean = pressed === occurrence && host?.hasWindowFocus() == true &&
         liveStarted(lifecycle)
     CompanionDialog(onDismissRequest = { if (admitted(occurrence)) onBackToGame() },
         dismissOnClickOutside = true) {
+        LibraryDialogInput()
         val view = LocalView.current
         val window = LocalWindowInfo.current
         DisposableEffect(view) {
@@ -497,9 +533,10 @@ internal fun ManualReader(
             onDispose { if (host === view) host = null }
         }
         LaunchedEffect(occurrence, view, window.isWindowFocused) {
-            if (window.isWindowFocused) runCatching { reader.requestFocus() }
+            if (window.isWindowFocused && !screenReaderNavigating(view.context)) runCatching { reader.requestFocus() }
         }
         Column(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .onPreviewKeyEvent {
                 val down = it.type == KeyEventType.KeyDown
                 when (it.nativeKeyEvent.keyCode) {
@@ -518,13 +555,16 @@ internal fun ManualReader(
                     }
                 }
                 val by = when (it.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT -> -1
-                    KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                    KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (readerFocused) -1 else return@onPreviewKeyEvent false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (readerFocused) 1 else return@onPreviewKeyEvent false
                     else -> return@onPreviewKeyEvent false
                 }
                 if (it.type == KeyEventType.KeyDown) turn(by)
                 true
             }
+            .onFocusChanged { readerFocused = it.isFocused }
             .focusRequester(reader).focusable()
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -532,8 +572,10 @@ internal fun ManualReader(
                 ViewTab(theme, stringResource(R.string.view_back_to_game), false,
                     occurrence) { if (admitted(it)) onBackToGame() }
                 if (hasOtherAssets && onPrevAsset != null) {
-                    Box(Modifier.testTag("media401-manual-prev").semantics { contentDescription = prevAssetLabel }) {
-                        ViewTab(theme, "◀", false, occurrence) { if (admitted(it)) onPrevAsset() }
+                    Box(Modifier.testTag("media401-manual-prev")) {
+                        ViewTab(theme, "◀", false, occurrence, description = prevAssetLabel) {
+                            if (admitted(it)) onPrevAsset()
+                        }
                     }
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -543,8 +585,10 @@ internal fun ManualReader(
                     Copy(pageTitle, theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 600, maxLines = 1)
                 }
                 if (hasOtherAssets && onNextAsset != null) {
-                    Box(Modifier.testTag("media401-manual-next").semantics { contentDescription = nextAssetLabel }) {
-                        ViewTab(theme, "▶", false, occurrence) { if (admitted(it)) onNextAsset() }
+                    Box(Modifier.testTag("media401-manual-next")) {
+                        ViewTab(theme, "▶", false, occurrence, description = nextAssetLabel) {
+                            if (admitted(it)) onNextAsset()
+                        }
                     }
                 }
                 ViewTab(theme, stringResource(R.string.view_back_to_list), false,

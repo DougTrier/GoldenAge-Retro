@@ -77,6 +77,15 @@ tasks.withType<Test>().configureEach {
     // left the tests up to date and a forced red never ran (October 14).
     inputs.files("src/main/assets/emulator-packages.txt").withPropertyName("emulatorList")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files("src/main/AndroidManifest.xml").withPropertyName("appManifestSource")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree("../bbs/android/src/main/res/values") { include("*.xml") }).withPropertyName("bbsStrings")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree("../bbs/src/main/kotlin") { include("**/*.kt") }).withPropertyName("bbsKotlinSource")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree("../bbs/android/src/main/kotlin") { include("**/*.kt") })
+        .withPropertyName("bbsAndroidKotlinSource")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 android {
@@ -193,6 +202,10 @@ dependencies {
 }
 
 kotlin { compilerOptions { allWarningsAsErrors.set(true) } }
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.txt"))
+}
 
 // Shared peer/BBS tests keep their module-internal access in this instrumentation compilation (baseline 708).
 // The actual Android compile classpath uses these producers' JARs, not their class directories.

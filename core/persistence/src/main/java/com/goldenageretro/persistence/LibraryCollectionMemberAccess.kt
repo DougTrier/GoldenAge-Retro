@@ -64,6 +64,8 @@ internal object LibraryCollectionMemberAccess {
             refused(CollectionMemberUnavailable.UNREADABLE)
         } catch (_: LibraryCollectionScopeQueries.Changed) {
             refused(CollectionMemberUnavailable.UNREADABLE)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: IllegalStateException) {
             refused(CollectionMemberUnavailable.CLOSED)
         } catch (_: Exception) {

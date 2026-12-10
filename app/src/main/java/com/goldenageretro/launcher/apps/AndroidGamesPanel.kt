@@ -15,11 +15,12 @@ import com.goldenageretro.launcher.storage.BoundedRead
 import com.goldenageretro.launcher.storage.ListEdit
 import com.goldenageretro.launcher.storage.StoredList
 import com.goldenageretro.launcher.storage.StoredListFile
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.themedSurface
 import com.goldenageretro.launcher.backup.BackupFileWrites
 import android.content.Context
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -233,6 +234,8 @@ internal fun AndroidGamesPanel(theme: Theme, onClose: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
         Column(Modifier.widthIn(max = 640.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))

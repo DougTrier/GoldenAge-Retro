@@ -59,13 +59,80 @@ internal data class FullScreenMediaSelection(
     val expandedKind: MediaKind?,
 )
 
+/** Repository seam isolating [GameDetailsViewModel] from Android [Context] and static singletons. */
+internal interface GameDetailsRepository {
+    suspend fun fetchFreeArt(gameId: String, platformId: String?, title: String?): FreeArtOutcome
+    suspend fun fetchKeyedArt(
+        gameId: String,
+        platformId: String?,
+        title: String?,
+        source: KeyedArt,
+    ): FreeArtOutcome
+    suspend fun lookupAchievements(gameId: String, platformId: String?, title: String): RaGameOutcome
+    suspend fun hasScreenScraperAccount(): Boolean
+    fun notifyArtChanged(gameId: String)
+}
+
+internal class AndroidGameDetailsRepository(context: Context) : GameDetailsRepository {
+    private val appContext = context.applicationContext
+
+    override suspend fun fetchFreeArt(gameId: String, platformId: String?, title: String?): FreeArtOutcome =
+        FreeBoxArt.fetch(appContext, gameId, platformId, title, AppProviderPauses.client(appContext))
+
+    override suspend fun fetchKeyedArt(
+        gameId: String,
+        platformId: String?,
+        title: String?,
+        source: KeyedArt,
+    ): FreeArtOutcome {
+        val login = source.login(appContext)
+        val observed = (login.observe() as? CredentialResult.Success)?.value
+        if (observed?.signedIn != true) return FreeArtOutcome.Unavailable
+        return (login.use(observed) { saved ->
+            withContext(Dispatchers.IO) {
+                source.fetch(
+                    appContext, gameId, title, platformId,
+                    AppProviderPauses.client(appContext), saved.user, saved.key,
+                )
+            }
+        } as? CredentialResult.Success)?.value ?: FreeArtOutcome.Unavailable
+    }
+
+    override suspend fun lookupAchievements(gameId: String, platformId: String?, title: String): RaGameOutcome =
+        RaGameLookup.progress(appContext, gameId, platformId, title)
+
+    override suspend fun hasScreenScraperAccount(): Boolean =
+        ScraperLogin(appContext).artworkAccount() != null
+
+    override fun notifyArtChanged(gameId: String) {
+        GameArt.shared(appContext).changed(gameId)
+    }
+}
+
+private object NoOpGameDetailsRepository : GameDetailsRepository {
+    override suspend fun fetchFreeArt(gameId: String, platformId: String?, title: String?): FreeArtOutcome =
+        FreeArtOutcome.Unavailable
+    override suspend fun fetchKeyedArt(
+        gameId: String,
+        platformId: String?,
+        title: String?,
+        source: KeyedArt,
+    ): FreeArtOutcome = FreeArtOutcome.Unavailable
+    override suspend fun lookupAchievements(gameId: String, platformId: String?, title: String): RaGameOutcome =
+        RaGameOutcome.Unavailable
+    override suspend fun hasScreenScraperAccount(): Boolean = false
+    override fun notifyArtChanged(gameId: String) = Unit
+}
+
 /**
  * State holder and async coordinator for [GameDetailsContent].
  *
  * Isolates immutable UI modal/revision state, pure full-screen tab stepping, and background art / achievements /
  * ScreenScraper orchestration from the Compose view tree so screen logic can be unit-tested on the JVM without Compose.
  */
-internal class GameDetailsViewModel : ViewModel() {
+internal class GameDetailsViewModel(
+    private val repository: GameDetailsRepository = NoOpGameDetailsRepository,
+) : ViewModel() {
     private val mutable = MutableStateFlow(GameDetailsUiState())
     val state: StateFlow<GameDetailsUiState> = mutable.asStateFlow()
 
@@ -127,7 +194,6 @@ internal class GameDetailsViewModel : ViewModel() {
     }
 
     fun startFreeArt(
-        appContext: Context,
         gameId: String,
         game: LibraryGamePreview,
         artAsks: GameArtFetchState,
@@ -137,21 +203,20 @@ internal class GameDetailsViewModel : ViewModel() {
         val title = game.title
         ArtFetches.start("free:$gameId") {
             val outcome = try {
-                FreeBoxArt.fetch(appContext, gameId, platform, title, AppProviderPauses.client(appContext))
+                repository.fetchFreeArt(gameId, platform, title)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 FreeArtOutcome.Unavailable
             }
             if (outcome is FreeArtOutcome.Saved && outcome.kept > 0) {
-                GameArt.shared(appContext).changed(gameId)
+                repository.notifyArtChanged(gameId)
             }
             outcome
         }
     }
 
     fun startKeyedArt(
-        appContext: Context,
         gameId: String,
         game: LibraryGamePreview,
         source: KeyedArt,
@@ -162,24 +227,14 @@ internal class GameDetailsViewModel : ViewModel() {
         val title = game.title
         ArtFetches.start("keyed:$gameId") {
             val outcome = try {
-                val login = source.login(appContext)
-                val observed = (login.observe() as? CredentialResult.Success)?.value
-                if (observed?.signedIn != true) FreeArtOutcome.Unavailable
-                else (login.use(observed) { saved ->
-                    withContext(Dispatchers.IO) {
-                        source.fetch(
-                            appContext, gameId, title, platform,
-                            AppProviderPauses.client(appContext), saved.user, saved.key,
-                        )
-                    }
-                } as? CredentialResult.Success)?.value ?: FreeArtOutcome.Unavailable
+                repository.fetchKeyedArt(gameId, platform, title, source)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 FreeArtOutcome.Unavailable
             }
             if (outcome is FreeArtOutcome.Saved && outcome.kept > 0) {
-                GameArt.shared(appContext).changed(gameId)
+                repository.notifyArtChanged(gameId)
             }
             outcome
         }
@@ -187,14 +242,13 @@ internal class GameDetailsViewModel : ViewModel() {
 
     fun startAchievementsLookup(
         scope: CoroutineScope,
-        appContext: Context,
         gameId: String,
         game: LibraryGamePreview,
         achievements: GameAchievementsState,
         isCurrentGame: () -> Boolean,
     ) {
         runAchievementsLookup(scope, achievements, isCurrentGame) {
-            RaGameLookup.progress(appContext, gameId, game.platformId, game.title.orEmpty())
+            repository.lookupAchievements(gameId, game.platformId, game.title.orEmpty())
         }
     }
 
@@ -273,7 +327,6 @@ internal class GameDetailsViewModel : ViewModel() {
     }
 
     fun startScrapeFetch(
-        appContext: Context,
         gameId: String,
         found: ScrapeLookup.Found,
         choice: ScrapeChoice.Choice,
@@ -286,7 +339,7 @@ internal class GameDetailsViewModel : ViewModel() {
         ArtFetches.start("scrape:$gameId") {
             val outcome = try {
                 LibraryBackgroundWork.run {
-                    if (ScraperLogin(appContext).artworkAccount() != null) {
+                    if (repository.hasScreenScraperAccount()) {
                         worker.fetch(gameId, found, choice.kinds, choice.details)
                     } else {
                         ScrapeOutcome.Failed(ScraperResult.CredentialsUnavailable)
@@ -296,18 +349,22 @@ internal class GameDetailsViewModel : ViewModel() {
                 ScrapeOutcome.BackgroundBusy
             }
             if (outcome !is ScrapeOutcome.BackgroundBusy) {
-                GameArt.shared(appContext).changed(gameId)
+                repository.notifyArtChanged(gameId)
             }
             outcome
         }
     }
 
     companion object {
-        val factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                requireNotNull(modelClass.cast(GameDetailsViewModel())) {
-                    "Unsupported ViewModel class: ${modelClass.name}"
-                }
-        }
+        fun factory(context: Context): ViewModelProvider.Factory =
+            factory(AndroidGameDetailsRepository(context))
+
+        fun factory(repository: GameDetailsRepository = NoOpGameDetailsRepository): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    requireNotNull(modelClass.cast(GameDetailsViewModel(repository))) {
+                        "Unsupported ViewModel class: ${modelClass.name}"
+                    }
+            }
     }
 }

@@ -240,7 +240,13 @@ internal class SingleFieldEditor<V>(
      * the answer is shown.
      */
     private suspend fun finished(ticket: EditTicket) {
-        val outcome = try { ticket.await() } catch (_: Exception) { EditOutcome(EditResult.OutcomeUnknown, null, null) }
+        val outcome = try {
+            ticket.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            EditOutcome(EditResult.OutcomeUnknown, null, null)
+        }
         val (followUp, token) = synchronized(lock) {
             if (ticket === latest) settled = ticket
             val exact = shown?.takeIf { it.operationId == ticket.operationId }
@@ -265,6 +271,8 @@ internal class SingleFieldEditor<V>(
                     is FollowUp.Retain -> retain(ticket.operationId, token, followUp.value, followUp.base)
                     FollowUp.None -> Unit
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 // A draft reply that could not be read is never reported as retained or discarded.
             }
@@ -364,7 +372,13 @@ internal class SingleFieldEditor<V>(
      */
     private suspend fun draftFinished(ticket: CommandTicket<FinishDraftCommand, DraftResult>, recovered: EditorDraft,
         operationId: UUID, preview: FieldValue) {
-        val outcome = try { ticket.await() } catch (_: Exception) { null }
+        val outcome = try {
+            ticket.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         val result = outcome?.result ?: DraftResult.OutcomeUnknown
         synchronized(lock) {
             if (ticket === latest) settled = ticket

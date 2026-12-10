@@ -499,6 +499,8 @@ public class LibraryCollectionEditor internal constructor(
             throw cancelled
         } catch (_: DatabaseRecoveryRequired) {
             null to CollectionEditorUnavailable.RECOVERY_REQUIRED
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: IllegalStateException) {
             null to CollectionEditorUnavailable.CLOSED
         } catch (_: Exception) {

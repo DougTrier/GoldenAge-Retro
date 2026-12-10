@@ -11,6 +11,7 @@ package com.goldenageretro.persistence
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -170,7 +171,13 @@ internal class NavigationQueue(private val scheduler: WriterScheduler,
                 }
             }
             command = NavigationCommand(plan.generation, plan.epoch, plan.operationId, handle.slot, revision, plan.action, plan.payload)
-            result = try { commit(requireNotNull(command)) } catch (_: Exception) { NavigationResult.OutcomeUnknown }
+            result = try {
+                commit(requireNotNull(command))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                NavigationResult.OutcomeUnknown
+            }
             (result as? NavigationResult.Durable)?.let { handle.registration.restoration.committed(it.revision) }
             outcome = NavigationOutcome(requireNotNull(result), command, fresh(handle))
         }
@@ -183,7 +190,11 @@ internal class NavigationQueue(private val scheduler: WriterScheduler,
     }
 
     private suspend fun fresh(handle: NavigationHandle): NavigationRead? {
-        val value = try { read(handle.slot) } catch (_: Exception) {
+        val value = try {
+            read(handle.slot)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             handle.observation.value = handle.observation.value.copy(refreshFailed = true)
             return null
         }

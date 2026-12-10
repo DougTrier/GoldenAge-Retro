@@ -86,7 +86,7 @@ class FolderChoiceMigrationTest {
             val snapshot = store.snapshot()
             val active = DatabaseGenerations.activeFile(context,name)
             assertNotEquals(source,active)
-            assertEquals(71L,version(active))
+            assertEquals(DatabaseGenerations.VERSION.toLong(), version(active))
             assertEquals(57L,version(source))
             assertEquals(originalHash,digest(source))
             assertEquals(UUID.fromString(sourceGeneration),snapshot.generation)
@@ -124,7 +124,7 @@ class FolderChoiceMigrationTest {
             assertEquals(FieldState(false,1),store.snapshot().fields[SettingKey.ManualFollow])
             assertEquals(active,DatabaseGenerations.activeFile(context,name))
             assertEquals(retained,requireNotNull(DatabaseGenerations.directory(context,name).list()).toSet())
-            assertEquals(71L,version(active))
+            assertEquals(DatabaseGenerations.VERSION.toLong(), version(active))
             assertEquals(originalHash,digest(source))
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -586,6 +587,7 @@ private fun LibraryBrowserModalsRegion(
     )
 }
 
+@Composable
 private fun rememberLibraryCardsActions(
     s: LibraryBrowserSession,
     vm: LibraryBrowserViewModel,
@@ -596,37 +598,45 @@ private fun rememberLibraryCardsActions(
     liveAuthority: () -> PlayWithAuthority,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     currentGames: List<LibraryGamePreview>,
-): LibraryCardsActions = LibraryCardsActions(
-    onCardFocus = { gameKey, isFocused, hasFocus ->
-        s.anchor.cardFocus(gameKey, isFocused)
-        if (isFocused) vm.setFocusedGameKey(gameKey)
-        if (!hasFocus && vm.current.anchorSettled && vm.current.anchorFocusKey == gameKey &&
-            vm.current.proofSearchFocus?.gameKey != gameKey
-        ) vm.setAnchorFocusKey(null)
-    },
-    onCardOptions = { game, selectionSnapshot ->
-        val owner = sel.selection
-        if (vm.current.selecting && owner != null && selectionSnapshot != null &&
-            owner.snapshot == selectionSnapshot && liveSelection(owner, renderedAuthority) &&
-            currentGames.any { it === game }
-        ) {
-            owner.stop(); s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-            s.viewing = game.gameId.toString()
-        } else if (!vm.current.selecting && s.playWithSlot.sheet == null &&
-            renderedAuthority.matches(liveAuthority()) && currentGames.any { it === game }
-        ) {
-            s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
-            vm.setOptions(OptionsOpening(game, renderedAuthority))
-        }
-    },
-    onCardOpen = { game, selectionSnapshot ->
-        if (s.playWithSlot.sheet != null) Unit
-        else if (vm.current.selecting) shelfActions.toggleSelection(game, renderedAuthority, selectionSnapshot)
-        else {
-            s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
-            s.viewing = game.gameId.toString()
-        }
-    },
-    onPlay = { game -> playWithController.play(game, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
-    onFavorite = shelfActions::favorite,
-)
+): LibraryCardsActions {
+    val latestAuthority by rememberUpdatedState(liveAuthority)
+    val latestSelection by rememberUpdatedState(liveSelection)
+    return remember(
+        s, vm, sel, playWithController, shelfActions, renderedAuthority, currentGames,
+    ) {
+        LibraryCardsActions(
+            onCardFocus = { gameKey, isFocused, hasFocus ->
+                s.anchor.cardFocus(gameKey, isFocused)
+                if (isFocused) vm.setFocusedGameKey(gameKey)
+                if (!hasFocus && vm.current.anchorSettled && vm.current.anchorFocusKey == gameKey &&
+                    vm.current.proofSearchFocus?.gameKey != gameKey
+                ) vm.setAnchorFocusKey(null)
+            },
+            onCardOptions = { game, selectionSnapshot ->
+                val owner = sel.selection
+                if (vm.current.selecting && owner != null && selectionSnapshot != null &&
+                    owner.snapshot == selectionSnapshot && latestSelection(owner, renderedAuthority) &&
+                    currentGames.any { it === game }
+                ) {
+                    owner.stop(); s.platformOwner.abandonOpening(); s.jumpOwner.pause()
+                    s.viewing = game.gameId.toString()
+                } else if (!vm.current.selecting && s.playWithSlot.sheet == null &&
+                    renderedAuthority.matches(latestAuthority()) && currentGames.any { it === game }
+                ) {
+                    s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
+                    vm.setOptions(OptionsOpening(game, renderedAuthority))
+                }
+            },
+            onCardOpen = { game, selectionSnapshot ->
+                if (s.playWithSlot.sheet != null) Unit
+                else if (vm.current.selecting) shelfActions.toggleSelection(game, renderedAuthority, selectionSnapshot)
+                else {
+                    s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
+                    s.viewing = game.gameId.toString()
+                }
+            },
+            onPlay = { game -> playWithController.play(game, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
+            onFavorite = shelfActions::favorite,
+        )
+    }
+}

@@ -13,7 +13,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.view.KeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,9 +46,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -450,23 +451,31 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
     val shape = elementShape(theme, panelStyle.round)
     val iconShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     // The tile local navigation found keeps the theme's accent outline until focus takes its place (baseline 248).
-    val edge by rememberAnimatedColor(
+    val edgeState = rememberAnimatedColor(
         when {
             focused -> theme.ink(ColorRole.FOCUS)
             highlighted -> theme.ink(ColorRole.ACCENT)
             else -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
         },
     )
-    val surface by rememberAnimatedColor(
+    val surfaceState = rememberAnimatedColor(
         if (focused) theme.glass().copy(alpha = (theme.glass().alpha + 0.08f).coerceAtMost(1f)) else theme.glass(),
     )
-    val iconScale by rememberFocusScale(focused, MotionTokens.COVER_GRID_FOCUS_SCALE)
+    val iconScaleState = rememberFocusScale(focused, MotionTokens.COVER_GRID_FOCUS_SCALE)
+    val outlineWidth = theme.metric(MetricRole.OUTLINE).dp
     val largeText = LocalDensity.current.fontScale >= 1.5f
     val tilePadding = if (largeText) theme.tight() else theme.metric(MetricRole.GAP).dp
     Column(
         modifier
-            .background(surface, shape)
-            .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
+            .drawWithCache {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val stroke = Stroke(width = outlineWidth.toPx())
+                onDrawWithContent {
+                    drawOutline(outline, color = surfaceState.value)
+                    drawContent()
+                    drawOutline(outline, color = edgeState.value, style = stroke)
+                }
+            }
             // The first tile is the Settings page's starting point for a controller (concept R001).
             .then(if (first) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
             .onFocusChanged { focused = it.isFocused }
@@ -480,14 +489,24 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
         if (!largeText) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val iconEdge by rememberAnimatedColor(
+                val iconEdgeState = rememberAnimatedColor(
                     theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f),
                 )
                 Box(
-                    Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }
+                    Modifier.graphicsLayer {
+                            val sc = iconScaleState.value
+                            scaleX = sc; scaleY = sc
+                        }
                         .defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
                         .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
-                        .border(1.dp, iconEdge, iconShape)
+                        .drawWithCache {
+                            val outline = iconShape.createOutline(size, layoutDirection, this)
+                            val stroke = Stroke(width = 1.dp.toPx())
+                            onDrawWithContent {
+                                drawContent()
+                                drawOutline(outline, color = iconEdgeState.value, style = stroke)
+                            }
+                        }
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -31,11 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -122,10 +126,11 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     val style = theme.element(element ?: if (primary) ThemeElement.PRIMARY_BUTTON else ThemeElement.BUTTON)
     val shape = elementShape(theme, style.round)
     val focus = theme.ink(ColorRole.FOCUS)
-    val edge by rememberAnimatedColor(if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT)))
-    val fill = style.fill?.let { rememberAnimatedColor(if (focused) focus else Color(it)).value }
+    val edgeState = rememberAnimatedColor(if (focused) focus else Color(style.border ?: theme.color(ColorRole.ACCENT)))
+    val fillState = style.fill?.let { rememberAnimatedColor(if (focused) focus else Color(it)) }
     val drawn = style.height?.dp
     val touch = maxOf(theme.metric(MetricRole.ACTION).dp, drawn ?: 0.dp)
+    val outlineWidth = theme.metric(MetricRole.OUTLINE).dp
     Box(
         modifier.defaultMinSize(minWidth = touch, minHeight = touch)
             .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
@@ -141,20 +146,35 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
                     minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                     minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                 )
-                .then(if (fill != null) Modifier.background(fill, shape) else Modifier)
-                .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
+                .drawWithCache {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val stroke = Stroke(width = outlineWidth.toPx())
+                    onDrawWithContent {
+                        fillState?.let { drawOutline(outline, color = it.value) }
+                        drawContent()
+                        drawOutline(outline, color = edgeState.value, style = stroke)
+                    }
+                }
                 .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
             contentAlignment = Alignment.Center,
         ) {
             // A filled button's text is its element's text colour (the background colour on a focused fill, as before).
+            val hasFill = fillState != null
             val text = when {
-                fill != null && focused -> theme.color(ColorRole.BACKGROUND)
-                fill != null -> style.content ?: theme.color(ColorRole.BACKGROUND)
+                hasFill && focused -> theme.color(ColorRole.BACKGROUND)
+                hasFill -> style.content ?: theme.color(ColorRole.BACKGROUND)
                 focused -> theme.color(ColorRole.FOCUS)
                 else -> style.content ?: theme.color(ColorRole.TEXT)
             }
-            Copy(label, theme, size = if (compact) MetricRole.CAPTION else MetricRole.BODY, ink = text,
-                weight = if (fill != null) 600 else null, scale = if (compact) COMPACT_TEXT else 1f)
+            if (description != null) {
+                Box(Modifier.clearAndSetSemantics {}) {
+                    Copy(label, theme, size = if (compact) MetricRole.CAPTION else MetricRole.BODY, ink = text,
+                        weight = if (hasFill) 600 else null, scale = if (compact) COMPACT_TEXT else 1f)
+                }
+            } else {
+                Copy(label, theme, size = if (compact) MetricRole.CAPTION else MetricRole.BODY, ink = text,
+                    weight = if (hasFill) 600 else null, scale = if (compact) COMPACT_TEXT else 1f)
+            }
         }
     }
 }

@@ -34,6 +34,7 @@ internal object BackupRecoveryFile {
     suspend fun write(file: File, capture: suspend (OutputStream) -> Unit): Boolean {
         val target = KeptAtomicFile(file)
         val stream = try { target.startWrite() } catch (_: IOException) { return false }
+        var finished = false
         return try {
             val digest = MessageDigest.getInstance("SHA-256")
             val output = DigestOutputStream(stream, digest)
@@ -45,13 +46,14 @@ internal object BackupRecoveryFile {
             val expectedSize = stream.channel.position()
             val expectedHash = digest.digest()
             target.finishWrite(stream)
+            finished = true
             verifyPublished(target, expectedSize, expectedHash)
             true
         } catch (cancelled: CancellationException) {
-            target.failWrite(stream)
+            if (!finished) target.failWrite(stream)
             throw cancelled
         } catch (_: Exception) {
-            target.failWrite(stream)
+            if (!finished) target.failWrite(stream)
             false
         }
     }

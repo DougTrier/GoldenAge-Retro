@@ -41,7 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -97,12 +100,12 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         view != LibraryView.CAROUSEL && focused && !still -> MotionTokens.COVER_GRID_FOCUS_SCALE
         else -> 1f
     }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetScale,
         if (still) snap() else tween(if (view == LibraryView.CAROUSEL) CAROUSEL_MS else MotionTokens.FOCUS_MS),
         label = "cover-cell-scale",
     )
-    val edge by rememberAnimatedColor(
+    val edgeState = rememberAnimatedColor(
         when {
             focused || active -> theme.ink(ColorRole.FOCUS)
             ticked == true -> theme.ink(ColorRole.ACCENT)
@@ -112,17 +115,27 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     val sways = focused && com.goldenageretro.launcher.appearance.MotionSound.moving(
         com.goldenageretro.launcher.appearance.MotionSound.rememberOn(
             com.goldenageretro.launcher.appearance.MotionSound.Choice.COVER_SPIN), still)
-    val sway = if (sways) rememberInfiniteTransition(label = "cover-sway").animateFloat(-12f, 12f,
+    val swayState = if (sways) rememberInfiniteTransition(label = "cover-sway").animateFloat(-12f, 12f,
         infiniteRepeatable(tween(com.goldenageretro.launcher.appearance.MotionSound.SWAY_MS), RepeatMode.Reverse),
-        label = "cover-sway-angle").value else 0f
+        label = "cover-sway-angle") else null
     val selectionPress = rememberOwnedPress(selectionOccurrence ?: game) { onOpen() }
     val open = stringResource(R.string.browser_open_game, selectionName)
     val borderWidth = if (focused || active) {
         (theme.metric(MetricRole.OUTLINE) + 1).dp
     } else theme.metric(MetricRole.OUTLINE).dp
-    Column(modifier.graphicsLayer { scaleX = scale; scaleY = scale; rotationY = sway; cameraDistance = 12f * density }
+    Column(modifier.graphicsLayer {
+            val sc = scaleState.value
+            scaleX = sc; scaleY = sc; rotationY = swayState?.value ?: 0f; cameraDistance = 12f * density
+        }
         .background(theme.glass(), shape)
-        .border(borderWidth, edge, shape)
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val stroke = Stroke(width = borderWidth.toPx())
+            onDrawWithContent {
+                drawContent()
+                drawOutline(outline, color = edgeState.value, style = stroke)
+            }
+        }
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .then(if (selectionOccurrence != null) Modifier.ownedPress(selectionPress, Role.Button)

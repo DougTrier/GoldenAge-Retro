@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -83,11 +84,17 @@ internal val LocalCompanionEntry = compositionLocalOf<CompanionEntry?> { null }
 /** Main-thread only; weak entries cannot turn a stale Intent or process restart into restored launch authority. */
 internal object CompanionEntries {
     private val entries = mutableMapOf<String, WeakReference<CompanionEntry>>()
-    fun add(entry: CompanionEntry) { entries[entry.token] = WeakReference(entry) }
+    var focusRevision by mutableIntStateOf(0)
+        private set
+    fun noteFocusChanged() { focusRevision++ }
+    fun add(entry: CompanionEntry) { entries[entry.token] = WeakReference(entry); noteFocusChanged() }
     fun find(token: String?) = entries[token]?.get()?.takeIf { it.sourceAlive() }
-    fun remove(entry: CompanionEntry) { entries.remove(entry.token); entry.active = false }
-    fun foreground(source: View) = source.hasWindowFocus() || entries.values.any {
-        it.get()?.let { entry -> entry.source === source && entry.inFront() } == true
+    fun remove(entry: CompanionEntry) { entries.remove(entry.token); entry.active = false; noteFocusChanged() }
+    fun foreground(source: View): Boolean {
+        val observed = focusRevision >= 0
+        return observed && (source.hasWindowFocus() || entries.values.any {
+            it.get()?.let { entry -> entry.source === source && entry.inFront() } == true
+        })
     }
     fun sameHost(entry: CompanionEntry): CompanionActivity? = entries.values.firstNotNullOfOrNull { reference ->
         reference.get()?.takeIf { it !== entry && it.source === entry.source && it.displayId == entry.displayId &&
@@ -176,11 +183,20 @@ class CompanionActivity : ComponentActivity() {
             // seamlessly back to MainActivity while avoiding leaking D-pad/A behind an open local modal dialog.
             if (hasTouchableRestingRendering() && main != null && !main.hasControllerQuestion()) {
                 if (main.localDialogCount > 0) {
-                    main.dispatchControllerInput(event) { translated ->
-                        if (translated.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-                            main.dispatchGlobalVoiceY(translated)
-                        } else {
-                            false
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        renderings.keys.firstOrNull()?.let { entry ->
+                            try { returnToSource(entry) }
+                            catch (_: android.content.ActivityNotFoundException) { }
+                            catch (_: SecurityException) { }
+                        }
+                    }
+                    if (!main.dispatchActiveLocalDialogKeyEvent(event)) {
+                        main.dispatchControllerInput(event) { translated ->
+                            if (translated.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                                main.dispatchGlobalVoiceY(translated)
+                            } else {
+                                false
+                            }
                         }
                     }
                 } else {
@@ -228,6 +244,7 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        CompanionEntries.noteFocusChanged()
         val bound = firstRestingFocus
         if (hasFocus && bound != null) {
             firstRestingFocus = null // One fresh owned-window transition; no wake, return or background replay.

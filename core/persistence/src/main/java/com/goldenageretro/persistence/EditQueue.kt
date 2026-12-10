@@ -10,6 +10,7 @@
 package com.goldenageretro.persistence
 
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,7 +101,13 @@ internal class EditQueue(
         val ticket = EditTicket(id, frozen.operationId, frozen.origin, frozen.generation,
             frozen.epoch, frozen.changes.map { it.key }.toSet())
         val refused = scheduler.submit(Work({
-            try { execute(frozen) } catch (_: Exception) { EditOutcome(EditResult.OutcomeUnknown, null, null) }
+            try {
+                execute(frozen)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                EditOutcome(EditResult.OutcomeUnknown, null, null)
+            }
         }, ticket::finish, { EditOutcome(EditResult.OutcomeUnknown, null, null) }))
         return when (refused) {
             SchedulerRefusal.Closed -> EditAdmission.Rejected(EditResult.Closed)
@@ -145,9 +152,19 @@ internal class EditQueue(
         val ticket = CommandTicket<C, R>(id, operationId, origin, generation, epoch, fields, revision)
         val refused = scheduler.submit(Work({
             try {
-                val result = try { commit(command) } catch (_: Exception) { unknown }
+                val result = try {
+                    commit(command)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    unknown
+                }
                 CommandOutcome(result, command, fresh())
-            } catch (_: Exception) { CommandOutcome(unknown, command, null) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                CommandOutcome(unknown, command, null)
+            }
         }, ticket::finish, { CommandOutcome(unknown, command, null) }))
         return when (refused) {
             SchedulerRefusal.Busy -> CommandAdmission.Rejected(busy)
@@ -211,12 +228,22 @@ internal class EditQueue(
             fields += FieldEdit(change.key, revision, change.value, change.importOperationId)
         }
         val command = EditCommand(plan.generation, plan.epoch, plan.operationId, plan.owner, fields, plan.action, plan.targetOperationId)
-        val result = try { commit(command) } catch (_: Exception) { EditResult.OutcomeUnknown }
+        val result = try {
+            commit(command)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            EditResult.OutcomeUnknown
+        }
         return EditOutcome(result, command, fresh())
     }
 
     private suspend fun fresh(): StoreSnapshot? {
-        val value = try { read() } catch (_: Exception) {
+        val value = try {
+            read()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             snapshots.value = snapshots.value.copy(refreshFailed = true)
             return null
         }

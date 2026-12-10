@@ -10,7 +10,6 @@
 package com.goldenageretro.launcher.art
 
 import android.graphics.pdf.PdfRenderer
-import android.graphics.Bitmap
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -410,6 +409,8 @@ internal class GameArt(private val context: Context) {
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null // A damaged or protected manual only means its tab says it cannot be shown.
         }

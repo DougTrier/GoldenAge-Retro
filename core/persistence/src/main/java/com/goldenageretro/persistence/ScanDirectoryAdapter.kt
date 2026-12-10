@@ -79,7 +79,7 @@ internal class ScanDirectoryAdapter(
                 is PreparedAttempt.Ready -> readAndResolve(attempt, prepared)
             }
         } finally {
-            unregister(attempt)
+            withContext(NonCancellable) { unregister(attempt) }
         }
     }
 
@@ -149,7 +149,7 @@ internal class ScanDirectoryAdapter(
             }
             resolveRead(attempt, prepared.lease, pending, outcome)
         } catch (cancelled: CancellationException) {
-            stopAndFence(attempt)
+            withContext(NonCancellable) { stopAndFence(attempt) }
             throw cancelled
         } catch (_: OperationCanceledException) {
             interrupted(attempt, pending, prepared.lease)
@@ -157,7 +157,7 @@ internal class ScanDirectoryAdapter(
             val result = retry(attempt, pending, prepared.lease)
             if (result == ScanDirectoryAdapterResult.Retrying) attempt.entryFailure(failure.entryLabel)
             result
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             retry(attempt, pending, prepared.lease)
         }
     }
@@ -212,7 +212,10 @@ internal class ScanDirectoryAdapter(
             pending?.let {
                 if (!stage(attempt, lease, it)) return interrupted(attempt, null, lease)
             }
-        } catch (_: Throwable) {
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { stopAndFence(attempt, ScanDirectoryAdapterResult.Fenced) }
+            throw cancelled
+        } catch (_: Exception) {
             return stopAndFence(attempt, ScanDirectoryAdapterResult.Fenced)
         }
         when (end(attempt)) {
@@ -316,8 +319,10 @@ internal class ScanDirectoryAdapter(
                 reader.read(treeUri, documentId, attempt.signal, profileWalk = true) { accept(it) }
             }
         } finally {
-            closeDeadline(attempt, deadlineAt)
-            watchdog.cancelAndJoin()
+            withContext(NonCancellable) {
+                closeDeadline(attempt, deadlineAt)
+                watchdog.cancelAndJoin()
+            }
         }
     }
 

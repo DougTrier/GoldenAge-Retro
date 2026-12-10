@@ -79,7 +79,17 @@ class SelectedWssProviderTest {
         fun pool(config: RelayPool.Settings = settings): RelayPool {
             check(ownedPool == null)
             val endpoint = checkNotNull(RelayFileCapability.Endpoint.fromLocalPolicy(fixture.uri, false))
-            return RelayPool(listOf(fixture.uri), { _, _ -> }, config, selectedEndpoint = endpoint).also { ownedPool = it }
+            return RelayPool(
+                listOf(fixture.uri),
+                { _, _ -> },
+                config,
+                selectedEndpoint = endpoint,
+                selectedConnector = {
+                    WebSocket.connectSelected(
+                        it, config.connectTimeoutMs, config.idleTimeoutMs, allowLocalLoopbackTls = true,
+                    )
+                },
+            ).also { ownedPool = it }
         }
 
         fun live(pool: RelayPool) {
@@ -197,7 +207,7 @@ class SelectedWssProviderTest {
     }
 
     private fun certificateRefusal(name: String, leaf: String, expected: (List<Throwable>) -> Boolean) = exercise(name, leaf) { case ->
-        val result = WebSocket.connectSelected(case.fixture.uri, 1_500, 15_000)
+        val result = WebSocket.connectSelected(case.fixture.uri, 1_500, 15_000, allowLocalLoopbackTls = true)
         val failure = failureOnly(case, result)
         val chain = causes(failure.original)
         assertTrue("TLS handshake stage", chain.any { it is SSLHandshakeException })
@@ -229,7 +239,7 @@ class SelectedWssProviderTest {
 
     @Test fun selectedWssSilentHandshakeTimeoutIsNotCertificateRejection() = exercise(
         "selectedWssSilentHandshakeTimeoutIsNotCertificateRejection", mode = SelectedTlsFixture.Mode.SILENT_HANDSHAKE) { case ->
-        val result = WebSocket.connectSelected(case.fixture.uri, 400, 15_000)
+        val result = WebSocket.connectSelected(case.fixture.uri, 400, 15_000, allowLocalLoopbackTls = true)
         val failure = failureOnly(case, result)
         assertEquals("actual ClientHello observed", 0L, case.fixture.clientHello.count)
         val chain = causes(failure.original)
@@ -250,7 +260,7 @@ class SelectedWssProviderTest {
         case.cleanupActions += { writerRef.get()?.close(); dispose.countDown() }
         val owner = case.fixture.startRole("client-owner") {
             try {
-                val result = WebSocket.connectSelected(case.fixture.uri, 1_500, 15_000)
+                val result = WebSocket.connectSelected(case.fixture.uri, 1_500, 15_000, allowLocalLoopbackTls = true)
                 check(result is WebSocket.SelectedConnectResult.Ready) { "actual selected connect failed" }
                 val writer = RelayWriter(result.socket)
                 writerRef.set(writer)

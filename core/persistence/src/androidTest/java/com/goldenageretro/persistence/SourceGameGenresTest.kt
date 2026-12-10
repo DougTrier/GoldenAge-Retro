@@ -457,7 +457,10 @@ class SourceGameGenresTest {
             try { store.snapshot() } finally { store.close() }
             val active = DatabaseGenerations.activeFile(context, fixture.name)
             assertEquals(listOf(listOf("65")), providerUpgradeRows(fixture.source, "PRAGMA user_version"))
-            assertEquals(listOf(listOf("73")), providerUpgradeRows(active, "PRAGMA user_version"))
+            assertEquals(
+            listOf(listOf(DatabaseGenerations.VERSION.toString())),
+            providerUpgradeRows(active, "PRAGMA user_version"),
+        )
             assertArrayEquals(bytes, fixture.source.readBytes())
             assertEquals(fingerprint, DatabaseGenerations.fingerprint(active, 65))
             assertEquals(before, providerUpgradeRows(active, "SELECT * FROM user_game_genre_member"))

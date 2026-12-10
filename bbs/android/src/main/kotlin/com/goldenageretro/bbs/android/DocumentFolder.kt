@@ -37,7 +37,7 @@ class DocumentFolder(private val resolver: ContentResolver, private val tree: Ur
         override val modifiedAt: Long get() = stamp
         override fun output(): OutputStream = requireNotNull(resolver.openOutputStream(uri, "w"))
         override fun input(): InputStream = requireNotNull(resolver.openInputStream(uri))
-        override fun delete() { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+        override fun delete() { try { DocumentsContract.deleteDocument(resolver, uri) } catch (_: Exception) { } }
 
         /**
          * Through the provider's own file, opened read-write so nothing is truncated (INV-596, INV-617). A provider
@@ -89,9 +89,9 @@ class DocumentFolder(private val resolver: ContentResolver, private val tree: Ur
         val from = (partial as Part).uri
         val moved = try { DocumentsContract.renameDocument(resolver, from, name) } catch (_: Exception) { null } ?: return null
         // The provider may have adjusted the name (it never overwrites); the saved name is read back as it is.
-        val saved = runCatching {
+        val saved = try {
             resolver.query(moved, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull() ?: name
+        } catch (_: Exception) { null } ?: name
         return Received(saved, moved.toString()) { requireNotNull(resolver.openInputStream(moved)) }
     }
 

@@ -9,7 +9,6 @@
 
 package com.goldenageretro.launcher
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,6 +48,7 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onClose) {
         LibraryDialogInput()
+        RegisterLocalCompanionInput()
         val input = LocalInputModeManager.current
         val window = LocalWindowInfo.current
         // Opened by a controller: after a touch (touch mode) the first action could not take focus, so the first A did

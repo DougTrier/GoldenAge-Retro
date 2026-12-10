@@ -142,6 +142,8 @@ internal class TransferAccounts(context: Context,
             com.goldenageretro.persistence.NetworkShares.rootId(added.share.id) + added.folder)
         val outcome = try {
             com.goldenageretro.persistence.LibraryFolderSelection.open(app).accept(android.content.Intent().setData(tree))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) { null }
         val kept = outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.Ready ||
             outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.AlreadyAdded ||

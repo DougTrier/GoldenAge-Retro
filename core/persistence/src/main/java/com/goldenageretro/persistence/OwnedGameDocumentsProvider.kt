@@ -122,8 +122,10 @@ class OwnedGameDocumentsProvider : ContentProvider() {
 
     /** Keep the existing private-folder exclusion; lookup failure aborts this listing, never hides an entry. */
     private fun addEntry(cursor: MatrixCursor, next: String, resolve: OwnedGameStorage.Resolver): Boolean {
+        val relative = next.substringAfter(':')
         if (next.startsWith(SharedStorageAccess.PREFIX) &&
-            next.substringAfter(':') in setOf("Android/data", "Android/obb")) return true
+            (relative.equals("Android/data", ignoreCase = true) ||
+                relative.equals("Android/obb", ignoreCase = true))) return true
         val child = try { resolve.file(next) }
         catch (_: java.io.IOException) { null }
         catch (_: SecurityException) { null }

@@ -147,7 +147,10 @@ class LibraryArrival821Test {
             val active = DatabaseGenerations.activeFile(context, legacyName)
             assertNotEquals(source, active); assertArrayEquals(bytes, source.readBytes())
             assertEquals(fingerprint, DatabaseGenerations.fingerprint(active, 69))
-            assertEquals(listOf(listOf("73")), providerUpgradeRows(active, "PRAGMA user_version"))
+            assertEquals(
+            listOf(listOf(DatabaseGenerations.VERSION.toString())),
+            providerUpgradeRows(active, "PRAGMA user_version"),
+        )
             withLibraryScanFixture { fresh ->
                 fresh.store.snapshot()
                 val freshFile = DatabaseGenerations.activeFile(context, fresh.name)

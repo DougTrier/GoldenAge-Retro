@@ -155,8 +155,8 @@ class NetworkChangeTest {
         idleTimeoutMs = 30_000, pingEveryMs = 10_000)
 
     private fun waitUntil(ms: Long, what: String, condition: () -> Boolean) {
-        val end = System.currentTimeMillis() + ms
-        while (!condition()) { check(System.currentTimeMillis() < end) { "$what did not happen" }; Thread.sleep(20) }
+        val end = System.nanoTime() + ms * 1_000_000L
+        while (!condition()) { check(System.nanoTime() < end) { "$what did not happen" }; Thread.sleep(20) }
     }
 
     private fun connected(pool: RelayPool) = pool.status().all { it.state == RelayPool.State.CONNECTED }

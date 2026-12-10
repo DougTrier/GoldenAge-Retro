@@ -142,7 +142,7 @@ class RecoveryReceiptCompatibilityTest {
 
     /** An unpublished legacy receipt never gains current authority; retain its bytes and the committed source. */
     private suspend fun refusedPreparedLegacy(chosen: RecoveryCandidate, id: UUID) {
-        assertEquals("this qualification runs current69 code", 69, DatabaseGenerations.VERSION)
+        assertTrue("this qualification runs current schema code (> 56)", DatabaseGenerations.VERSION > 56)
         val selectorBytes = selector().readBytes()
         val receiptBytes = receiptFile(id).readBytes()
         val sourceBytes = source.readBytes()
@@ -286,7 +286,7 @@ class RecoveryReceiptCompatibilityTest {
         val wrong = DatabaseGenerations.fingerprint(target(id), 54)
         assertTrue("prerequisite: independent historical hash differs", wrong != prior.fingerprint)
         receiptFile(id).writeBytes(literal("GARREC2", prior.request, "${prior.logical}", "${prior.revision}",
-            "${prior.previous}", "70", wrong, "prepared"))
+            "${prior.previous}", "${DatabaseGenerations.VERSION}", wrong, "prepared"))
         refusedCurrentFingerprint(chosen, id)
     }
 

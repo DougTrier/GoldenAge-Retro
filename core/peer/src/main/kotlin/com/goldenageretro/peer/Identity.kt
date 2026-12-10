@@ -51,6 +51,11 @@ class PeerIdentity internal constructor(val publicKey: ByteArray) {
 object Signatures {
     const val MAX_SIGNATURE = 72
     const val MAX_PUBLIC_KEY = 128
+    private val P = BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+    private val A = BigInteger("ffffffff00000001000000000000000000000000fffffffffffffffffffffffc", 16)
+    private val B = BigInteger("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16)
+    private val GX = BigInteger("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", 16)
+    private val GY = BigInteger("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", 16)
     private val N = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
 
     fun publicKey(spki: ByteArray): PublicKey {
@@ -58,7 +63,12 @@ object Signatures {
         val key = try { KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spki)) }
             catch (_: java.security.GeneralSecurityException) { throw NoiseException("not an EC public key") }
         val ec = key as? ECPublicKey ?: throw NoiseException("not an EC public key")
-        if (ec.params.curve.field.fieldSize != 256 || ec.params.order != N) throw NoiseException("not P-256")
+        val params = ec.params ?: throw NoiseException("not P-256")
+        val field = params.curve.field as? java.security.spec.ECFieldFp ?: throw NoiseException("not P-256")
+        if (field.p != P || params.curve.a != A || params.curve.b != B ||
+            params.generator.affineX != GX || params.generator.affineY != GY ||
+            params.order != N || params.cofactor != 1
+        ) throw NoiseException("not P-256")
         if (!P256Dh.onCurve(ec.w.affineX, ec.w.affineY)) throw NoiseException("point is not on the curve")
         return key
     }

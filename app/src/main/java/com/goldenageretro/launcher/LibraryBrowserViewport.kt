@@ -207,7 +207,7 @@ internal fun LibrarySecondaryModalsHost(
     onCloseCapture: (CaptureHistoryOpening) -> Unit,
     narrow: Boolean,
     picking: Boolean,
-    pickerEpoch: Any,
+    pickerEpoch: PickerEpochToken,
     platformPanelData: LibraryPlatformPanelData,
     platformPanelActions: LibraryPlatformPanelActions,
     onDismissPicker: () -> Unit,

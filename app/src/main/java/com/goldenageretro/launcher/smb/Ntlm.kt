@@ -72,7 +72,8 @@ internal object Ntlm {
 
     /** NTOWFv2 (MS-NLMP 3.3.2): HMAC-MD5 keyed with MD4 of the password, over the upper-case user and the domain. */
     fun ntowfv2(password: String, user: String, domain: String): ByteArray {
-        val nt = Md4.digest(utf16(password))
+        val passwordBytes = utf16(password)
+        val nt = try { Md4.digest(passwordBytes) } finally { passwordBytes.fill(0) }
         try { return SmbCrypto.hmacMd5(nt, utf16(user.uppercase(java.util.Locale.ROOT) + domain)) } finally { nt.fill(0) }
     }
 

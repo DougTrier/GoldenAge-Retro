@@ -10,8 +10,6 @@
 package com.goldenageretro.launcher
 
 import android.content.res.Resources
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
@@ -22,11 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.goldenageretro.persistence.LibraryScanController
 import com.goldenageretro.persistence.NeedsReviewService
 import com.goldenageretro.persistence.NeedsReviewService.Group
@@ -42,6 +37,8 @@ import kotlinx.coroutines.launch
  * Approved wording from string resources; colours and sizes from theme roles only. A choice is recorded, then the
  * library is rebuilt through the ordinary scan and publication, then this list reloads.
  */
+private data class ReviewUndoNotice(val choice: NeedsReviewService.Choice, val message: String)
+
 @Composable
 internal fun NeedsReviewPanel(theme: Theme, review: NeedsReviewService, scans: LibraryScanController?, ignoredOnly: Boolean,
     // Read-only wiring seam; production always uses this default, commands and their refreshes remain real.
@@ -55,7 +52,7 @@ internal fun NeedsReviewPanel(theme: Theme, review: NeedsReviewService, scans: L
     var openGroup by remember { mutableStateOf<String?>(null) }
     var openFile by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
-    var undo by remember { mutableStateOf<Pair<NeedsReviewService.Choice, String>?>(null) }
+    var undo by remember { mutableStateOf<ReviewUndoNotice?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     // Files a kept choice has settled (INV-797): each shows its confirmation for a moment, then leaves the list, before
     // the background scan that applies the choice has finished. Undo brings them back.
@@ -83,7 +80,7 @@ internal fun NeedsReviewPanel(theme: Theme, review: NeedsReviewService, scans: L
             busy = true; notice = null
             when (val result = block()) {
                 is Result.Recorded -> {
-                    undo = result.choice to message
+                    undo = ReviewUndoNotice(result.choice, message)
                     openGroup = null; openFile = null
                     // Said where the person is looking, then gone from the list; the scan applies it meanwhile.
                     settled = settled.settle(files, message)

@@ -1,0 +1,13 @@
+// Verified immutable cross-module types treated as stable by the Compose compiler.
+com.goldenageretro.theme.Theme
+com.goldenageretro.theme.ColorRole
+com.goldenageretro.theme.MetricRole
+com.goldenageretro.theme.LibraryView
+com.goldenageretro.persistence.LibraryGamePreview
+com.goldenageretro.persistence.ShelfPlatform
+com.goldenageretro.persistence.CoverStyle
+com.goldenageretro.persistence.LibraryBrowseScope
+com.goldenageretro.persistence.LibraryPlatformFilter
+com.goldenageretro.persistence.LibrarySearchInput
+java.util.UUID
+java.time.*

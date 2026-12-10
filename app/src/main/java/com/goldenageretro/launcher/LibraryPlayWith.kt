@@ -9,93 +9,49 @@
 
 package com.goldenageretro.launcher
 
-import android.content.Context
-import android.view.KeyEvent
-import android.view.View
-import android.view.Window
-import android.view.ViewTreeObserver
-import android.view.accessibility.AccessibilityManager
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.apps.focusIfPossible
-import com.goldenageretro.launcher.launch.RouteOption
-import com.goldenageretro.launcher.launch.RouteChoices
-import com.goldenageretro.launcher.launch.RouteChoiceReason
-import com.goldenageretro.launcher.launch.RouteConfirmation
 import com.goldenageretro.launcher.launch.RetroArchCoreAccessRequest
+import com.goldenageretro.launcher.launch.RouteChoiceReason
+import com.goldenageretro.launcher.launch.RouteChoices
+import com.goldenageretro.launcher.launch.RouteConfirmation
+import com.goldenageretro.launcher.launch.RouteOption
 import com.goldenageretro.launcher.launch.StandaloneRecovery
 import com.goldenageretro.persistence.LaunchChoiceCommand
 import com.goldenageretro.persistence.LaunchChoiceScope
-import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where a Library Play with sheet was opened from, so focus returns there exactly (baseline 260). */
 internal enum class PlayWithOrigin { DETAILS, OPTIONS }
@@ -224,240 +180,6 @@ internal class LibraryPlayWithSheet(val game: LibraryGamePreview, val platformId
     }
 
     fun retire() { retired = true; operation = null; token = Any() }
-}
-
-/**
- * The rendering a Back press on a Library dialog window went down on, for its dismissal only (260 C4). The window's own
- * input callback ([LibraryDialogInput]) records the [rendering] at an unrepeated Back, B or Escape key-down before it is
- * dispatched and forgets it after the release was dispatched; Android's dialog turns that release into the dismissal
- * synchronously inside the same dispatch (framework key handling, not a Compose click). A back gesture that arrives
- * without key events is a current explicit action and carries the token it was rendered with. The sheet's controls
- * never use this: each owns its own press ([OwnedPress]). Main thread only.
- */
-internal class DialogPress(private val rendering: () -> Any) {
-    private var down: Any? = null
-    /** The dialog window's view, while its input callback is installed. */
-    var host: View? = null
-    fun began() { down = rendering() }
-    fun ended() { down = null }
-    /**
-     * The token a dismissal acting now carries: the rendering its Back key went down on, else [rendered]. Null while
-     * this dialog's window is not actually in front, so nothing acts from a window that does not own input.
-     */
-    fun token(rendered: Any): Any? = if (host?.hasWindowFocus() == true) down ?: rendered else null
-}
-
-/**
- * One control's press for exactly one rendered [occurrence] (260 C4): the sheet's rendered token, an options opening, a
- * game view's occurrence or a manual reader's. Remembered per control *keyed on the occurrence*, so a replaced
- * occurrence is a new holder: the old one's key arm is dropped and its pointer gesture (keyed on the holder) is
- * cancelled, and an old release can never activate the new control. Holds only the armed confirm key: device, source,
- * down time and key code of an unrepeated key-down; a repeat, focus loss or any non-matching or cancelled release
- * retires it. [action] is the control's newest callback for this same occurrence (kept current like
- * `rememberUpdatedState`), so a gesture that outlives a recomposition acts with current values, never with another
- * occurrence. Main thread only; memory only.
- */
-internal class OwnedPress(occurrence: Any) {
-    /**
-     * The occurrence this control acts for, from its latest composition. A re-read can hand an equal but new object, which
-     * keeps this press (remembered by equality) while the row's handler now holds the new one; acting for the old object
-     * made every identity check in that handler refuse the press (INV-426, found 2026-10-10).
-     */
-    var occurrence: Any = occurrence
-        internal set
-    private var arm: KeyArm? = null
-    var action: (Any) -> Unit = {}
-    private var alive = true
-    var host: View? = null
-    var generation: Any = Any()
-        private set
-
-    fun retire() { arm = null; generation = Any() }
-    fun close() { alive = false; host = null; retire() }
-
-    /** Retirement cannot be reversed by focus returning; callers also check the rendered occurrence. */
-    fun act(owner: Any = generation) {
-        if (alive && owner === generation && host?.hasWindowFocus() == true) action(occurrence)
-    }
-
-    /**
-     * Handles a confirm key on this control (after MainActivity's shared press policy has translated it), acting for
-     * [occurrence] on a matching uncancelled release of an armed press. True when the key is a confirm key, so no other
-     * handler acts on it.
-     */
-    fun key(event: KeyEvent): Boolean = acceptedKey(event, CONFIRM_KEYS)
-
-    /** Help's explicit Back delivery uses the same owned release policy without translating its physical key. */
-    fun backKey(event: KeyEvent): Boolean = acceptedKey(event, BACK_KEYS)
-
-    private fun acceptedKey(event: KeyEvent, accepted: Set<Int>): Boolean {
-        if (event.keyCode !in accepted) return false
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> arm = if (alive && host?.hasWindowFocus() == true && event.repeatCount == 0 &&
-                event.flags and KeyEvent.FLAG_CANCELED == 0) KeyArm(event.deviceId, event.source, event.downTime,
-                event.keyCode, generation) else null
-            KeyEvent.ACTION_UP -> {
-                val armed = arm
-                arm = null
-                if (armed != null && armed.device == event.deviceId && armed.source == event.source &&
-                    armed.downTime == event.downTime && armed.code == event.keyCode &&
-                    event.flags and KeyEvent.FLAG_CANCELED == 0) act(armed.generation)
-            }
-        }
-        return true
-    }
-}
-
-private class KeyArm(val device: Int, val source: Int, val downTime: Long, val code: Int, val generation: Any)
-
-/** The keys that confirm a focused control, as Compose's own click keys plus the controller's A. */
-private val CONFIRM_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-    KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A)
-
-/**
- * The press holder of one control for [occurrence], with [onPress] as its current action; a new occurrence is a new
- * holder (260 C4). The action is refreshed at every composition, as `rememberUpdatedState` refreshes its value.
- */
-@Composable
-internal fun rememberOwnedPress(occurrence: Any, onPress: (Any) -> Unit): OwnedPress {
-    val host = LocalView.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val activity = LocalActivity.current as? MainActivity
-    val press = remember(occurrence, host, lifecycle, activity) { OwnedPress(occurrence) }
-    SideEffect { press.action = onPress; press.occurrence = occurrence }
-    DisposableEffect(press, activity) {
-        press.host = host
-        val canceled: () -> Unit = { press.retire() }
-        activity?.canceledPresses?.add(canceled)
-        val focus = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) press.retire() }
-        val state = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) press.retire()
-        }
-        host.viewTreeObserver.addOnWindowFocusChangeListener(focus)
-        lifecycle.addObserver(state)
-        onDispose {
-            press.close()
-            activity?.canceledPresses?.remove(canceled)
-            host.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
-            lifecycle.removeObserver(state)
-        }
-    }
-    return press
-}
-
-/**
- * Makes this a focusable control whose every activation carries [press]'s exact occurrence (260 C4): a touch or mouse
- * gesture acts at its own release inside the gesture (cancelled by scrolling, consumption or a pointer cancel, and by a
- * replaced occurrence, whose new holder restarts the keyed gesture); a confirm key acts through [OwnedPress.key]; an
- * accessibility click is a separate current semantic action with the occurrence rendered now. The action still checks
- * that the occurrence is the live one and its window owns input; this only binds the occurrence to the gesture.
- */
-internal fun Modifier.ownedPress(press: OwnedPress, role: Role): Modifier = this
-    .semantics(mergeDescendants = true) {
-        this.role = role
-        onClick { press.act(); true }
-    }
-    .onFocusChanged { if (!it.isFocused) press.retire() }
-    .onKeyEvent { press.key(it.nativeKeyEvent) }
-    .pointerInput(press) {
-        awaitEachGesture {
-            awaitFirstDown()
-            val owner = press.generation
-            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-            up.consume()
-            press.act(owner)
-        }
-    }
-    .focusable()
-
-/**
- * A themed button whose press is owned by [occurrence] (260 C4): the frozen [Action]'s look, from the same theme roles
- * (touch target at least the action height, compact or full face, accent outline or fill, focus colour), with its press
- * from [ownedPress] instead of a Compose click. [onPress] receives the occurrence the press belongs to.
- */
-/** How long a press on a chooser waits for its window to come to the front (INV-844). */
-internal const val FRONT_SETTLE_MS = 500L
-
-/**
- * Runs [act] for a press on [host]'s window once that window is in front (INV-844): at once when it has window focus,
- * else as soon as focus arrives within [FRONT_SETTLE_MS], and only if [current] still holds then. A chooser is drawn and
- * touchable a moment before Android gives its window focus; on the Thor a touch on Close in that moment did nothing, and
- * the next one worked (2026-11-05; reproduced 2026-11-06 by a real touch right after the chooser appeared). A press on a
- * window that does not come to the front within the settle still does nothing.
- */
-internal fun CoroutineScope.whenInFront(host: View, current: () -> Boolean, act: () -> Unit) {
-    if (host.hasWindowFocus()) {
-        act()
-        return
-    }
-    launch {
-        val focused = withTimeoutOrNull(FRONT_SETTLE_MS) { awaitWindowFocus(host) } != null
-        if (focused && host.hasWindowFocus() && current()) act()
-    }
-}
-
-/** Resumes once [view]'s window has focus; the listener is removed on resume and on cancellation. */
-private suspend fun awaitWindowFocus(view: View) = suspendCancellableCoroutine { done ->
-    val listener = object : ViewTreeObserver.OnWindowFocusChangeListener {
-        override fun onWindowFocusChanged(hasFocus: Boolean) {
-            if (!hasFocus || !done.isActive) return
-            view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-            done.resume(Unit)
-        }
-    }
-    view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-    done.invokeOnCancellation { view.post { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) } }
-    if (view.hasWindowFocus()) listener.onWindowFocusChanged(true)
-}
-
-@Composable
-internal fun OwnedAction(label: String, theme: Theme, occurrence: Any, modifier: Modifier = Modifier, primary: Boolean = false,
-    compact: Boolean = false, description: String? = null, fill: Boolean = false, onPress: (Any) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val press = rememberOwnedPress(occurrence, onPress)
-    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-    val edge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT)
-    val touch = theme.metric(MetricRole.ACTION).dp
-    Box(modifier.defaultMinSize(minWidth = touch, minHeight = touch)
-        .onFocusChanged { focused = it.isFocused }
-        .ownedPress(press, Role.Button)
-        .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-        contentAlignment = Alignment.Center) {
-        // [fill]: the face takes the whole cell, so a grid of actions has one width and height (INV-813); a compact face
-        // keeps its compact look inside the full touch height, the difference left as the space between rows.
-        val inset = if (fill && compact) ((touch - theme.metric(MetricRole.COMPACT).dp) / 2).coerceAtLeast(0.dp) else 0.dp
-        Box(Modifier.then(if (fill) Modifier.fillMaxSize().padding(vertical = inset) else Modifier)
-            .defaultMinSize(minWidth = if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
-            minHeight = if (compact) theme.metric(MetricRole.COMPACT).dp else touch)
-            .then(if (primary) Modifier.background(edge, shape) else Modifier)
-            .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
-            .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
-            contentAlignment = Alignment.Center) {
-            Copy(label, theme, size = if (compact) MetricRole.CAPTION else MetricRole.BODY,
-                color = if (primary) ColorRole.BACKGROUND else if (focused) ColorRole.FOCUS else ColorRole.TEXT,
-                weight = if (primary) 600 else null, scale = if (compact) OWNED_COMPACT_TEXT else 1f)
-        }
-    }
-}
-
-/**
- * A themed full-width row whose press is owned by [occurrence] (260 C4), at least the action height, its content
- * wrapping; with [onPress] null it is shown only (not focusable, no action). [primary] tints it with the accent.
- */
-@Composable
-internal fun OwnedRow(theme: Theme, occurrence: Any, onPress: ((Any) -> Unit)?, modifier: Modifier = Modifier,
-    primary: Boolean = false, content: @Composable RowScope.() -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val press = rememberOwnedPress(occurrence, onPress ?: {})
-    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-    Row(modifier.fillMaxWidth().heightIn(min = theme.metric(MetricRole.ACTION).dp)
-        .background(theme.ink(if (primary) ColorRole.ACCENT else ColorRole.TEXT).copy(alpha = ROW_TINT), shape)
-        .border(theme.metric(MetricRole.OUTLINE).dp, if (focused) theme.ink(ColorRole.FOCUS) else Color.Transparent, shape)
-        .onFocusChanged { focused = it.isFocused }
-        .then(if (onPress != null) Modifier.ownedPress(press, Role.Button) else Modifier)
-        .padding(horizontal = theme.metric(MetricRole.GAP).dp, vertical = theme.tight()),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.tight()),
-        content = content)
 }
 
 /**
@@ -758,127 +480,3 @@ private fun androidx.compose.foundation.layout.RowScope.OptionLine(theme: Theme,
         }
     }
 }
-
-/**
- * Owns a Library dialog window's input callback only (the Genre dialog pattern), so its controller presses follow
- * MainActivity's shared press policy (A confirms on release; a cancelled or withheld release never presses); a
- * replacement window's callback is never cleared. With [press] (260 C4) it also records, before dispatch, the rendering
- * an unrepeated Back, B or Escape key-down went down on, and forgets it after any of their releases was dispatched; that
- * binds only the dialog's own Back dismissal. Touch and confirm keys are owned by each control ([ownedPress]). Used by
- * the Play with sheet and the game options dialog.
- */
-@Composable
-internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> Unit)? = null) {
-    val activity = LocalActivity.current as? MainActivity
-    val view = LocalView.current
-    val window = (view.parent as? DialogWindowProvider)?.window
-    val lost by androidx.compose.runtime.rememberUpdatedState(onInputLost)
-    DisposableEffect(activity, window, press) {
-        val focus = ViewTreeObserver.OnWindowFocusChangeListener { has ->
-            if (!has) { press?.ended(); lost?.invoke() }
-        }
-        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
-        val previous = window?.callback
-        val installed = if (window != null && previous != null && (activity != null || press != null)) {
-            object : Window.Callback by previous {
-                override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                    val back = event.keyCode in BACK_KEYS
-                    if (back && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) press?.began()
-                    try {
-                        return if (activity != null) activity.dispatchControllerInput(event) {
-                            val handled = if (window.callback === this) previous.dispatchKeyEvent(it) else true
-                            if (!handled && press == null && it.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-                                activity.dispatchGlobalVoiceY(it)
-                            } else handled
-                        } else previous.dispatchKeyEvent(event)
-                    } finally {
-                        if (back && event.action == KeyEvent.ACTION_UP) press?.ended()
-                    }
-                }
-            }
-        } else null
-        if (window != null && installed != null) window.callback = installed
-        if (press != null && activity != null) activity.modalPressDialogCount++
-        press?.host = view
-        onDispose {
-            if (press != null && activity != null) {
-                activity.modalPressDialogCount = (activity.modalPressDialogCount - 1).coerceAtLeast(0)
-            }
-            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
-            if (window != null && installed != null && window.callback === installed) window.callback = previous
-            if (press?.host === view) press.host = null
-            press?.ended()
-        }
-    }
-}
-
-/**
- * Explicit input on one surface (260 C3): every key-down, every pointer event (touch, mouse or hover) and focus entering
- * the surface advances [value]. A focus return records the value when it is requested and acts only while it is
- * unchanged, so a person who has moved meanwhile, by D-pad, touch or otherwise, keeps the focus they chose. Main thread
- * only; never saved. A plain field: it is read at checks, never observed by composition.
- */
-internal class InputTurn {
-    var value = 0L
-        private set
-    private var focused = false
-    fun bump() { value++ }
-    fun focus(has: Boolean) { if (has && !focused) value++; focused = has }
-}
-
-/** Counts explicit input on this surface into [turn] (260 C3): observed in the Initial pass and never consumed. */
-internal fun Modifier.countsInput(turn: InputTurn): Modifier = this
-    .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) turn.bump(); false }
-    .pointerInput(turn) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); turn.bump() } } }
-    .onFocusChanged { turn.focus(it.hasFocus) }
-
-/** True while a screen reader explores by touch: it owns where the person is, so no focus is moved for them. */
-internal fun screenReaderNavigating(context: Context): Boolean =
-    (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)
-        ?.let { it.isEnabled && it.isTouchExplorationEnabled } == true
-
-private enum class ReturnStep { WAIT, READY, LOST }
-
-/**
- * One bounded focus return to [target] (260 C3), shared by the game view's Play with action and the card a sheet was
- * opened from. [owns] is every owner of the request read live (the request itself, the started page, no modal or inner
- * dialog, the exact authority, owner and origin); it and the unchanged [turn] since [since] must hold throughout, and
- * any failure ends the request at once. It waits only for the surface's own [window] focus; once owned, a stop or a lost
- * window ends it rather than being waited through. Then [bringIntoView] (for a card scrolled away), a wait for the
- * actual laid-out origin ([placed]), one frame, and a recheck of every owner, the window, [host]'s actual window focus
- * and no screen-reader exploration; only then is focus moved. Nothing opens or reopens; the time limit moves nothing.
- */
-internal suspend fun returnFocus(target: FocusRequester, turn: InputTurn, since: Long, window: WindowInfo, host: View,
-    owns: () -> Boolean, placed: () -> Boolean, bringIntoView: suspend () -> Unit = {}) {
-    fun live(): Boolean = owns() && turn.value == since
-    withTimeoutOrNull(FOCUS_RETURN_MS) {
-        val owned = snapshotFlow {
-            if (!live()) ReturnStep.LOST else if (window.isWindowFocused) ReturnStep.READY else ReturnStep.WAIT
-        }.first { it != ReturnStep.WAIT }
-        if (owned == ReturnStep.LOST || !host.hasWindowFocus()) return@withTimeoutOrNull
-        bringIntoView()
-        val laid = snapshotFlow {
-            if (!live() || !window.isWindowFocused) ReturnStep.LOST else if (placed()) ReturnStep.READY else ReturnStep.WAIT
-        }.first { it != ReturnStep.WAIT }
-        if (laid == ReturnStep.LOST) return@withTimeoutOrNull
-        withFrameNanos { }
-        if (live() && window.isWindowFocused && host.hasWindowFocus() && placed() && !screenReaderNavigating(host.context)) {
-            focusIfPossible(target)
-        }
-    }
-}
-
-/** How long a focus return may wait for its surface to own input and its origin to be laid out; then it moves nothing. */
-private const val FOCUS_RETURN_MS = 2_000L
-
-/** The viewport height, at the default text size, below which the sheet's title scrolls instead of staying pinned. */
-internal val PINNED_TITLE_ROOM = 240.dp
-
-/** The raw keys that dismiss a Library dialog (Back, the controller's B, Escape) before the shared policy translates them. */
-private val BACK_KEYS = setOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE)
-
-/** An owned compact button's label scale: the frozen Action's compact text (16 sp at the default theme's 15 sp caption). */
-private const val OWNED_COMPACT_TEXT = 16f / 15f
-
-/** An owned row's resting tint over the surface, as the game view's own tabs and checkboxes use. */
-private const val ROW_TINT = 0.06f

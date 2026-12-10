@@ -9,8 +9,7 @@
 
 package com.goldenageretro.launcher
 
-import com.goldenageretro.launcher.capture.Capture
-import com.goldenageretro.launcher.update.UpdateNotices
+import com.goldenageretro.bbs.android.AndroidBbs
 
 
 import kotlinx.coroutines.withContext
@@ -34,7 +33,9 @@ import android.os.Handler
 import android.os.Looper
 import android.hardware.input.InputManager
 import android.view.KeyEvent
+import android.view.View
 import android.provider.Settings
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -45,12 +46,9 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.goldenageretro.persistence.LibraryScanController
 import com.goldenageretro.persistence.ScanPacing
-import com.goldenageretro.theme.Theme
 
 class MainActivity : ComponentActivity() {
     internal var topResumedForUpdateNotices by mutableStateOf(false)
@@ -328,6 +326,15 @@ class MainActivity : ComponentActivity() {
     /** Count of currently attached local dialogs registered with [RegisterLocalCompanionInput]. */
     internal var localDialogCount: Int = 0
 
+    /** Live local modal dialog root views so companion-display key forwarding reaches the active dialog. */
+    internal val activeLocalDialogViews = mutableListOf<View>()
+
+    internal fun dispatchActiveLocalDialogKeyEvent(event: KeyEvent): Boolean {
+        val target = activeLocalDialogViews.lastOrNull { it.isAttachedToWindow } ?: return false
+        val window = (target.parent as? DialogWindowProvider)?.window
+        return window?.callback?.dispatchKeyEvent(event) ?: target.rootView.dispatchKeyEvent(event)
+    }
+
     /** Count of currently open Baseline-260 press-owned dialogs (e.g. Play with…) blocking global Y voice capture. */
     internal var modalPressDialogCount: Int = 0
 
@@ -450,7 +457,7 @@ class MainActivity : ComponentActivity() {
         HomeEntries.focused(this)
         // Keep my BBS on (baseline 653; INV-45 as amended): from the screen in front, once a run, read off the main thread.
         val app = applicationContext
-        Thread({ com.goldenageretro.bbs.android.AndroidBbs.turnOnIfKept(app) }, "goldenage-keep-on").start()
+        lifecycleScope.launch(Dispatchers.IO) { AndroidBbs.turnOnIfKept(app) }
     }
 
     private fun retireRetry() {
@@ -462,6 +469,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        CompanionEntries.noteFocusChanged()
         if (hasFocus) {
             homeEntryTransfer?.consider()
             HomeEntries.focused(this)

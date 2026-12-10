@@ -62,7 +62,6 @@ import com.goldenageretro.launcher.hardware.AndroidCapabilityObserver
 import com.goldenageretro.persistence.DisplayArrangements
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.ImageRole
-import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -97,16 +96,25 @@ internal fun RegisterLocalCompanionInput() {
     DisposableEffect(input, occupation, hostActivity) {
         val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
             occupation.focusRevision++
+            CompanionEntries.noteFocusChanged()
         }
         occupation.localInputs.add(input)
-        hostActivity?.let { it.localDialogCount++ }
+        hostActivity?.let {
+            it.localDialogCount++
+            it.activeLocalDialogViews.add(input)
+        }
         input.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         occupation.focusRevision++
+        CompanionEntries.noteFocusChanged()
         onDispose {
             occupation.localInputs.remove(input)
-            hostActivity?.let { it.localDialogCount = (it.localDialogCount - 1).coerceAtLeast(0) }
+            hostActivity?.let {
+                it.localDialogCount = (it.localDialogCount - 1).coerceAtLeast(0)
+                it.activeLocalDialogViews.remove(input)
+            }
             if (input.viewTreeObserver.isAlive) input.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
             occupation.focusRevision++
+            CompanionEntries.noteFocusChanged()
         }
     }
 }
@@ -121,22 +129,26 @@ internal fun CompanionDialog(onDismissRequest: () -> Unit, dismissOnClickOutside
         dismissOnClickOutside = dismissOnClickOutside)) {
         // Surfaces inside are drawn as the dialog element (baseline 1052).
         CompositionLocalProvider(LocalSurfaceElement provides com.goldenageretro.theme.ThemeElement.DIALOG) {
+        if (entry == null) RegisterLocalCompanionInput()
         val input = LocalView.current
         DisposableEffect(entry, input, occupation) {
             entry?.inputViews?.add(input)
             val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+                CompanionEntries.noteFocusChanged()
                 if (entry == null) occupation?.let { it.focusRevision++ }
             }
+            input.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+            CompanionEntries.noteFocusChanged()
             if (entry == null && occupation != null) {
                 occupation.localInputs.add(input)
-                input.viewTreeObserver.addOnWindowFocusChangeListener(focus)
                 occupation.focusRevision++
             }
             onDispose {
                 entry?.inputViews?.remove(input)
+                if (input.viewTreeObserver.isAlive) input.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
+                CompanionEntries.noteFocusChanged()
                 if (entry == null && occupation != null) {
                     occupation.localInputs.remove(input)
-                    if (input.viewTreeObserver.isAlive) input.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
                     occupation.focusRevision++
                 }
             }

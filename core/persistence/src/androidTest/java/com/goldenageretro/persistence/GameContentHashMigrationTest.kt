@@ -42,7 +42,10 @@ class GameContentHashMigrationTest {
             try { store.snapshot() } finally { store.close() }
             val active = DatabaseGenerations.activeFile(context, fixture.name)
             assertEquals(listOf(listOf("68")), providerUpgradeRows(fixture.source, "PRAGMA user_version"))
-            assertEquals(listOf(listOf("73")), providerUpgradeRows(active, "PRAGMA user_version"))
+            assertEquals(
+            listOf(listOf(DatabaseGenerations.VERSION.toString())),
+            providerUpgradeRows(active, "PRAGMA user_version"),
+        )
             assertArrayEquals("the original generation keeps its bytes", bytes, fixture.source.readBytes())
             assertEquals("every schema 68 value is retained", fingerprint, DatabaseGenerations.fingerprint(active, 68))
             assertEquals(orders, providerUpgradeRows(active, "SELECT * FROM game_screen_order"))

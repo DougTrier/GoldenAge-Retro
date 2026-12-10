@@ -124,6 +124,58 @@ class CheckSbomCrossHostTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_sbom._normalize_cross_host(bad_bytes)
 
+        huge_bytes = _sample_record(sqlite_bytes=str(1 << 63))
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(huge_bytes)
+
+    def test_cross_host_rejects_committed_compiler_pin_tamper_and_duplicate_json_keys(self):
+        doc = _sample_record(compiler_sha="a" * 64)
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(doc, expected_compiler_sha="b" * 64)
+        # Matching expected compiler pin succeeds.
+        check_sbom._normalize_cross_host(doc, expected_compiler_sha="a" * 64)
+        # Duplicate keys in JSON must fail strict object_pairs_hook.
+        with self.assertRaises(ValueError):
+            json.loads('{"a": 1, "a": 2}', object_pairs_hook=check_sbom._strict_object_pairs)
+
+    def test_cross_host_rejects_non_uniform_source_archive_sha_across_abis(self):
+        doc = _sample_record(archive_sha="b" * 64)
+        second_abi = copy.deepcopy(doc["components"][1])
+        second_abi["bom-ref"] = "native:x86_64/libsqliteJni.so"
+        for prop in second_abi["properties"]:
+            if prop["name"] == "goldenage:resolved-source-archive-sha256":
+                prop["value"] = "e" * 64
+        doc["components"].append(second_abi)
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(doc)
+
+    def test_verification_extension_rejects_doctype_and_modified_existing_digest(self):
+        base_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<verification-metadata xmlns="https://schema.gradle.org/dependency-verification">\n'
+            '  <configuration><verify-metadata>true</verify-metadata></configuration>\n'
+            '  <components>\n'
+            '    <component group="example" name="dep" version="1.0.0">\n'
+            '      <artifact name="dep-1.0.0.jar"><sha256 value="' + "1" * 64 + '"/></artifact>\n'
+            '    </component>\n'
+            '  </components>\n'
+            '</verification-metadata>\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            before = Path(td) / "before.xml"
+            after_doctype = Path(td) / "doctype.xml"
+            after_tamper = Path(td) / "tamper.xml"
+            before.write_text(base_xml, encoding="utf-8")
+            after_doctype.write_text("<!DOCTYPE foo>\n" + base_xml, encoding="utf-8")
+            after_tamper.write_text(base_xml.replace("1" * 64, "2" * 64), encoding="utf-8")
+
+            status, _, _ = check_sbom.verification_extension(before, after_doctype)
+            self.assertEqual("BLOCKED", status)
+
+            status, problems, _ = check_sbom.verification_extension(before, after_tamper)
+            self.assertEqual("FAIL", status)
+            self.assertTrue(problems)
+
     def test_build_identity_enforces_strict_compiler_by_default_and_validates_cross_host(self):
         root = Path(__file__).resolve().parents[1]
         config, pins = native_source_provenance.source_identity(root)

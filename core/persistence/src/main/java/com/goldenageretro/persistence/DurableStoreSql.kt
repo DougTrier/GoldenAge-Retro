@@ -62,7 +62,7 @@ internal object DurableStoreSql {
 
     /**
      * Runs a single atomic bulk scan transaction with `PRAGMA synchronous = NORMAL`, restoring
-     * `PRAGMA synchronous = FULL` and performing a passive WAL checkpoint before returning.
+     * `PRAGMA synchronous = FULL`, verifying pragma state, and enforcing a full WAL durability barrier.
      */
     suspend fun <T> runBulkScan(
         writer: Transactor,
@@ -72,6 +72,12 @@ internal object DurableStoreSql {
         writer.execSQL("PRAGMA foreign_keys = ON")
         writer.execSQL("PRAGMA busy_timeout = 250")
         writer.execSQL("PRAGMA wal_autocheckpoint = 1000")
+        val walMode = writer.usePrepared("PRAGMA journal_mode") {
+            it.step() && it.getText(0).equals("wal", ignoreCase = true)
+        }
+        val fkOn = writer.usePrepared("PRAGMA foreign_keys") { it.step() && it.getLong(0) == 1L }
+        check(walMode) { "Bulk scan requires WAL journal mode" }
+        check(fkOn) { "Bulk scan requires foreign_keys = ON" }
         writer.execSQL("PRAGMA synchronous = NORMAL")
         try {
             val result = writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
@@ -79,7 +85,23 @@ internal object DurableStoreSql {
                 block(this, readMeta(this))
             }
             writer.execSQL("PRAGMA synchronous = FULL")
-            writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { it.step() }
+            val fullSync = writer.usePrepared("PRAGMA synchronous") { it.step() && it.getLong(0) == 2L }
+            check(fullSync) { "Failed to restore PRAGMA synchronous = FULL after bulk scan" }
+            val passiveUnfinished = writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { st ->
+                !st.step() || st.getLong(0) != 0L || st.getLong(1) < 0L || st.getLong(1) > st.getLong(2)
+            }
+            if (passiveUnfinished) {
+                val fullUnfinished = writer.usePrepared("PRAGMA wal_checkpoint(FULL)") { st ->
+                    !st.step() || st.getLong(0) != 0L || st.getLong(1) < 0L || st.getLong(1) > st.getLong(2)
+                }
+                if (fullUnfinished) {
+                    // An active reader held a WAL read-mark past busy_timeout. Committing a no-op write under
+                    // PRAGMA synchronous = FULL forces SQLite to fsync the WAL descriptor before returning.
+                    writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
+                        execSQL("UPDATE store_meta SET revision = revision WHERE id = 1")
+                    }
+                }
+            }
             return result
         } catch (t: Throwable) {
             withContext(NonCancellable) {

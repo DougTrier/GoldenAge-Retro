@@ -45,7 +45,7 @@ class ScrapeRunMigration969Test {
             assertNotEquals("upgrade uses a copied generation", source, migrated)
             assertArrayEquals("the source remains byte-for-byte intact", bytes, source.readBytes())
             assertEquals(71, DatabaseGenerations.version(source))
-            assertEquals(73, DatabaseGenerations.version(migrated))
+            assertEquals(DatabaseGenerations.VERSION, DatabaseGenerations.version(migrated))
             assertEquals(fingerprint, DatabaseGenerations.fingerprint(migrated, 71))
             assertEquals(listOf(listOf("0")), providerUpgradeRows(migrated, "SELECT COUNT(*) FROM library_scrape_job"))
             for (query in listOf("PRAGMA table_info(library_scrape_job)",

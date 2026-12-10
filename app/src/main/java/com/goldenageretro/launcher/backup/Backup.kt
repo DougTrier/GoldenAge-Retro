@@ -23,18 +23,19 @@ import com.goldenageretro.launcher.appearance.Look
 import com.goldenageretro.launcher.appearance.IconDependency984
 import com.goldenageretro.launcher.appearance.ScreenScope
 import com.goldenageretro.launcher.appearance.pictureHashes
+import com.goldenageretro.launcher.art.GameArt
+import com.goldenageretro.launcher.art.GameEdits
 import com.goldenageretro.launcher.custom.CustomCheck
 import com.goldenageretro.launcher.custom.CustomProviders
-import com.goldenageretro.launcher.scrape.MediaExtras
-import com.goldenageretro.launcher.scrape.ScrapeChoice
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import com.goldenageretro.launcher.storage.OwnedDownloads
 import com.goldenageretro.launcher.storage.StoredList
 import com.goldenageretro.launcher.storage.WholeJson
+import com.goldenageretro.persistence.CollectionListCursor
 import com.goldenageretro.persistence.CollectionListRead
+import com.goldenageretro.persistence.CollectionMemberCursor
 import com.goldenageretro.persistence.CollectionMembersRead
 import com.goldenageretro.persistence.GameLaunches
-import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.persistence.LaunchSource
 import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBackupCapture
@@ -43,6 +44,9 @@ import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.PortableSettingsBackup
 import com.goldenageretro.persistence.SearchLibrary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -67,7 +71,8 @@ internal enum class BackupSection(val file: String) {
 
 /** A game as a backup names it: never by this device's identifiers, so another device can find its own copy. */
 internal data class GameRef(val platform: String, val title: String, val file: String?) {
-    fun toJson(): JSONObject = JSONObject().put("platform", platform).put("title", title).put("file", file ?: JSONObject.NULL)
+    fun toJson(): JSONObject =
+        JSONObject().put("platform", platform).put("title", title).put("file", file ?: JSONObject.NULL)
 
     companion object {
         fun of(json: JSONObject): GameRef? {
@@ -91,7 +96,8 @@ internal data class SectionResult(val section: BackupSection, val applied: Int, 
     val full: Int = 0)
 
 /**
- * Backup and restore (IMP-11.01 to IMP-11.04). A backup is a ZIP with a versioned manifest and one file per section, each
+ * Backup and restore (IMP-11.01 to IMP-11.04). A backup is a ZIP with a versioned manifest and one file per section,
+ * each
  * with its SHA-256, read through the app's own stores rather than copying live database files. Failed or invalidated
  * reads abort capture; assembling sections alone does not establish a cross-store snapshot.
  * Games' hand edits are in it with their covers (baseline 1074); downloaded art is not.
@@ -186,8 +192,14 @@ internal object Backups {
             for (game in LibraryShelf.every(app, scope, null)) ref(launches, game)?.let { list.put(it.toJson()) }
             return list
         }
-        refs(LibraryBrowseScope.LOCAL_FAVORITES).let { sections[BackupSection.FAVORITES] = it.toString().toByteArray(); counts[BackupSection.FAVORITES] = it.length() }
-        refs(LibraryBrowseScope.LOCAL_HIDDEN).let { sections[BackupSection.HIDDEN] = it.toString().toByteArray(); counts[BackupSection.HIDDEN] = it.length() }
+        refs(LibraryBrowseScope.LOCAL_FAVORITES).let {
+            sections[BackupSection.FAVORITES] = it.toString().toByteArray()
+            counts[BackupSection.FAVORITES] = it.length()
+        }
+        refs(LibraryBrowseScope.LOCAL_HIDDEN).let {
+            sections[BackupSection.HIDDEN] = it.toString().toByteArray()
+            counts[BackupSection.HIDDEN] = it.length()
+        }
 
         val collections = collections(app, launches, collectionReads)
         sections[BackupSection.COLLECTIONS] = collections.toString().toByteArray(Charsets.UTF_8)
@@ -212,13 +224,15 @@ internal object Backups {
         counts[BackupSection.CUSTOM_SOURCE] = customCount
 
         // Folder names only, as a request to choose them again: grants and paths belong to this device.
-        val folders = JSONArray().apply { LibraryFolderSelection.open(app).folders().forEach { folder -> folder.name?.let { put(it) } } }
+        val folders = JSONArray().apply {
+            LibraryFolderSelection.open(app).folders().forEach { folder -> folder.name?.let { put(it) } }
+        }
         sections[BackupSection.FOLDERS] = folders.toString().toByteArray(Charsets.UTF_8)
         counts[BackupSection.FOLDERS] = folders.length()
 
-        // The person's hand edits to games, with their covers (IMP-32.04, baseline 1074, INV-688). The library is read for
-        // their names only when there are edits to name.
-        val edits = com.goldenageretro.launcher.art.GameEdits(app)
+        // The person's hand edits to games, with their covers (IMP-32.04, baseline 1074, INV-688).
+        // The library is read for their names only when there are edits to name.
+        val edits = GameEdits(app)
         val edited = if (edits.editedGamesForBackup().isEmpty()) JSONArray() else {
             val byId = LibraryShelf.every(app, LibraryBrowseScope.SOURCE_ALL, null).associateBy { it.gameId.toString() }
             GameEditsBackup.capture(edits, { id -> byId[id]?.let { ref(launches, it) } }, pictures, budget)
@@ -258,7 +272,10 @@ internal object Backups {
             .put("excluded", JSONArray(EXCLUDED))
         val list = JSONObject()
         sections.forEach { (section, bytes) ->
-            list.put(section.name, JSONObject().put("file", section.file).put("sha256", sha256(bytes)).put("count", counts[section] ?: 0))
+            list.put(
+                section.name,
+                JSONObject().put("file", section.file).put("sha256", sha256(bytes)).put("count", counts[section] ?: 0),
+            )
         }
         manifest.put("sections", list)
         manifest.put("pictures", JSONObject().apply { pictures.keys.forEach { put(it, it) } })
@@ -268,7 +285,9 @@ internal object Backups {
             sections.map { (section, bytes) -> section.file to bytes.size.toLong() } +
             pictures.map { (hash, bytes) -> PICTURES + hash to bytes.size.toLong() })
         ZipOutputStream(BorrowedBackupOutput(out)).use { zip ->
-            fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
+            fun entry(name: String, bytes: ByteArray) {
+                zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+            }
             entry(MANIFEST, manifestBytes)
             sections.forEach { (section, bytes) -> entry(section.file, bytes) }
             pictures.forEach { (hash, bytes) -> entry(PICTURES + hash, bytes) }
@@ -330,7 +349,8 @@ internal object Backups {
      * written; [why] is told when that is for a reason the person can act on (17-01).
      */
     suspend fun export(context: Context, why: (Failure) -> Unit = {}): Map<BackupSection, Int>? {
-        val name = "Goldenage backup ${java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.ROOT).format(java.util.Date())}.zip"
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.ROOT).format(java.util.Date())
+        val name = "Goldenage backup $stamp.zip"
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Goldenage/Backups")
@@ -367,8 +387,10 @@ internal object Backups {
     const val BACKUP_FOLDER = "Goldenage/Backups"
 
     /** A new name for each pre-restore copy, to the second; Android renames a collision (INV-158). */
-    internal fun recoveryName(now: java.util.Date): String =
-        "Goldenage backup before restore ${java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(now)}.zip"
+    internal fun recoveryName(now: java.util.Date): String {
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(now)
+        return "Goldenage backup before restore $stamp.zip"
+    }
 
     /** Copies the verified recovery archive, byte for byte, as a new pending backup published only when whole. */
     private fun publishRecoveryCopy(context: Context): Boolean {
@@ -408,20 +430,25 @@ internal object Backups {
         val result = JSONArray()
         val reads = suppliedReads ?: BackupCollectionReads.open(context)
         val byId = LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null).associateBy { it.gameId }
-        var listCursor: com.goldenageretro.persistence.CollectionListCursor? = null
+        var listCursor: CollectionListCursor? = null
         do {
             val page = reads.list(listCursor) as? CollectionListRead.Ready
                 ?: throw IOException("Collection list changed or unavailable")
             for (collection in page.items) {
                 val members = JSONArray()
-                var memberCursor: com.goldenageretro.persistence.CollectionMemberCursor? = null
+                var memberCursor: CollectionMemberCursor? = null
                 do {
                     val read = reads.members(collection, memberCursor) as? CollectionMembersRead.Ready
                         ?: throw IOException("Collection members changed or unavailable")
-                    read.items.forEach { member -> byId[member.gameId]?.let { ref(launches, it) }?.let { members.put(it.toJson()) } }
+                    read.items.forEach { member ->
+                        byId[member.gameId]?.let { ref(launches, it) }?.let { members.put(it.toJson()) }
+                    }
                     memberCursor = read.next
                 } while (memberCursor != null)
-                result.put(JSONObject().put("name", collection.name).put("position", collection.position).put("members", members))
+                result.put(
+                    JSONObject().put("name", collection.name).put("position", collection.position)
+                        .put("members", members),
+                )
             }
             listCursor = page.next
         } while (listCursor != null)
@@ -434,9 +461,13 @@ internal object Backups {
     fun stage(context: Context, uri: Uri): Pair<StagedBackup?, BackupRefusal?> = try {
         context.contentResolver.openInputStream(uri)?.use { stage(it) } ?: (null to BackupRefusal.NotABackup)
     } catch (_: java.io.FileNotFoundException) {
-        // Nothing could be opened there (its app or file is gone): not a backup to read, never "damaged" (baseline 663).
+        // Nothing could be opened there (app or file is gone): not a backup to read, never "damaged" (baseline 663).
         null to BackupRefusal.NotABackup
-    } catch (_: IOException) { null to BackupRefusal.Damaged } catch (_: SecurityException) { null to BackupRefusal.NotABackup }
+    } catch (_: IOException) {
+        null to BackupRefusal.Damaged
+    } catch (_: SecurityException) {
+        null to BackupRefusal.NotABackup
+    }
 
     /** Android 14+'s own zip path check ("Invalid zip entry path: ..."), as distinct from a damaged archive. */
     internal fun unsafeName(error: java.util.zip.ZipException): Boolean =
@@ -460,8 +491,9 @@ internal object Backups {
                     val entry = zip.nextEntry ?: break
                     if (entries.size >= MAX_ENTRIES) return null to BackupRefusal.TooLarge
                     val name = entry.name
-                    // Traversal, absolute paths, folders and duplicates are refused by construction (THEMING.md limits).
-                    if (entry.isDirectory || name.startsWith("/") || name.contains('\\') || name.split('/').any { it == ".." || it.isEmpty() } ||
+                    // Traversal, absolute paths, dot segments, NUL bytes, folders and duplicates are refused.
+                    if (entry.isDirectory || name.startsWith("/") || name.contains('\\') || name.contains('\u0000') ||
+                        name.split('/').any { it == ".." || it == "." || it.isEmpty() } ||
                         name in entries) return null to BackupRefusal.Unsafe
                     // Entry names remain in the staging map even when their bodies are empty.
                     val nameCost = name.length.toLong() * 2L
@@ -480,8 +512,10 @@ internal object Backups {
                     entries[name] = out.toByteArray()
                 }
             }
-        } catch (_: CountingStream.TooLong) { return null to BackupRefusal.TooLarge } catch (zip: java.util.zip.ZipException) {
-            // From Android 14, getNextEntry itself refuses a name holding ".." or starting with "/" before this code sees it;
+        } catch (_: CountingStream.TooLong) {
+            return null to BackupRefusal.TooLarge
+        } catch (zip: java.util.zip.ZipException) {
+            // Android 14+ rejects ".." or leading "/" inside getNextEntry itself; classify as Unsafe (INV-562).
             // that is the same unsafe name, so it is named Unsafe, not Damaged (baseline 663, INV-562).
             return null to if (unsafeName(zip)) BackupRefusal.Unsafe else BackupRefusal.Damaged
         }
@@ -490,7 +524,8 @@ internal object Backups {
 
     /** Typed metadata and complete known section shapes are checked before any restore can be offered (baseline745). */
     private fun stageManifest(entries: Map<String, ByteArray>): Pair<StagedBackup?, BackupRefusal?> {
-        val manifest = try { ScreenScraperJson.parseObject(String(entries["manifest.json"] ?: return null to BackupRefusal.NotABackup, Charsets.UTF_8)) }
+        val manifestBytes = entries["manifest.json"] ?: return null to BackupRefusal.NotABackup
+        val manifest = try { ScreenScraperJson.parseObject(String(manifestBytes, Charsets.UTF_8)) }
             catch (_: JSONException) { return null to BackupRefusal.NotABackup }
         if (manifest.opt("format") != FORMAT) return null to BackupRefusal.NotABackup
         val schema = integer(manifest, "schemaVersion") ?: return null to BackupRefusal.Damaged
@@ -651,33 +686,43 @@ internal object Backups {
         // The state before the restore is also kept as an ordinary, never-overwritten backup that Restore can open
         // (audit A-11, INV-597); without it, nothing is restored, as the screen says.
         if (!publishRecoveryCopy(app)) return null
-        return BackupFileWrites.changingAsync {
+        return withContext(NonCancellable) { BackupFileWrites.changingAsync {
             val results = ArrayList<SectionResult>()
             val local by lazy { LocalGames(app) }
             for (section in chosen) {
                 val bytes = staged.sections[section] ?: continue
                 results += try {
                     when (section) {
-                        BackupSection.APPEARANCE -> restoreAppearance(app, bytes, staged.pictures)
-                        BackupSection.SETTINGS -> restoreSettings(app, bytes)
-                        BackupSection.FAVORITES -> restoreFlags(app, bytes, local, favorite = true)
-                        BackupSection.HIDDEN -> restoreFlags(app, bytes, local, favorite = false)
-                        BackupSection.COLLECTIONS -> restoreCollections(app, bytes, local)
-                        BackupSection.ANDROID_GAMES -> restoreAndroid(app, bytes)
-                        BackupSection.CUSTOM_SOURCE -> restoreCustom(app, bytes)
+                        BackupSection.APPEARANCE ->
+                            BackupRestoreHandlers.restoreAppearance(app, bytes, staged.pictures)
+                        BackupSection.SETTINGS ->
+                            BackupRestoreHandlers.restoreSettings(app, bytes, SETTINGS_FILES)
+                        BackupSection.FAVORITES ->
+                            BackupRestoreHandlers.restoreFlags(app, bytes, local, favorite = true)
+                        BackupSection.HIDDEN ->
+                            BackupRestoreHandlers.restoreFlags(app, bytes, local, favorite = false)
+                        BackupSection.COLLECTIONS ->
+                            BackupRestoreHandlers.restoreCollections(app, bytes, local)
+                        BackupSection.ANDROID_GAMES ->
+                            BackupRestoreHandlers.restoreAndroid(app, bytes)
+                        BackupSection.CUSTOM_SOURCE ->
+                            BackupRestoreHandlers.restoreCustom(app, bytes)
                         BackupSection.FOLDERS -> SectionResult(section, 0, WholeJson.array(String(bytes)).length(), 0)
-                        BackupSection.GAME_EDITS -> GameEditsBackup.restore(com.goldenageretro.launcher.art.GameEdits(app),
-                            WholeJson.array(String(bytes, Charsets.UTF_8)), staged.pictures,
-                            { ref -> local.find(ref)?.gameId?.toString() }) {
-                            com.goldenageretro.launcher.art.GameArt.shared(app).changed(it)
+                        BackupSection.GAME_EDITS -> GameEditsBackup.restore(
+                            GameEdits(app),
+                            WholeJson.array(String(bytes, Charsets.UTF_8)),
+                            staged.pictures,
+                            { ref -> local.find(ref)?.gameId?.toString() },
+                        ) {
+                            GameArt.shared(app).changed(it)
                         }
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) {
+                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
                     SectionResult(section, 0, 0, 1)
                 }
             }
             results
-        }
+        } }
     }
 
     private suspend fun writeRecovery(context: Context, tooLarge: () -> Unit = {}): Boolean {
@@ -687,227 +732,13 @@ internal object Backups {
         }
     }
 
-    private fun restoreAppearance(context: Context, bytes: ByteArray, pictures: Map<String, ByteArray>): SectionResult {
-        val look = Look.of(WholeJson.obj(String(bytes, Charsets.UTF_8)))
-        var missing = 0
-        val kept = look.backdrops.filterValues { hash ->
-            val stored = pictures[hash]?.let { AppearancePictures.store(context, it).first }
-            (stored == hash).also { if (!it) missing++ }
-        }
-        // A cover overlay whose picture is not in the backup is left out and counted, never drawn missing (INV-695).
-        val overlays = look.overrides.filterKeys(com.goldenageretro.theme.ThemeResolver::isOverlayKey).filter { (_, hash) ->
-            val stored = pictures[hash]?.let { AppearancePictures.store(context, it).first }
-            (stored == hash).also { if (!it) missing++ }
-        }
-        val overrides = look.overrides.filterKeys { !com.goldenageretro.theme.ThemeResolver.isOverlayKey(it) } + overlays
-        val restored = look.copy(backdrops = kept, overrides = overrides)
-        val ok = Appearance.commit(restored)
-        return SectionResult(BackupSection.APPEARANCE, if (ok) appearanceCount984(restored) else 0, missing, if (ok) 0 else 1)
-    }
-
-    private suspend fun restoreSettings(context: Context, bytes: ByteArray): SectionResult {
-        val json = WholeJson.obj(String(bytes, Charsets.UTF_8))
-        val legacy = if (json.has("manual-follow") || json.has("manual-follow.pending")) {
-            com.goldenageretro.launcher.ManualFollowStorage.restoring(context) {
-                restoreSettingsEntries(context, json, SETTINGS_FILES)
-            }
-        } else restoreSettingsEntries(context, json, SETTINGS_FILES)
-        var applied = legacy.applied
-        var failed = legacy.failed
-        for (name in PortableSettingsBackup.names.filter { json.has(it) }) {
-            val restored = try { PortableSettingsBackup.restore(context, name, json.getString(name)) }
-                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { false }
-            if (restored) applied++ else failed++
-        }
-        return legacy.copy(applied = applied, failed = failed)
-    }
-
-    private suspend fun restoreFlags(context: Context, bytes: ByteArray, local: LocalGames, favorite: Boolean): SectionResult {
-        val shelf = LibraryShelf.open(context)
-        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
-        var applied = 0; var notFound = 0; var failed = 0
-        for (index in 0 until list.length()) {
-            val ref = GameRef.of(list.getJSONObject(index)) ?: continue
-            val game = local.find(ref)
-            if (game == null) { notFound++; continue }
-            if ((if (favorite) game.favorite else game.hidden) == true) { applied++; continue }
-            try {
-                val write = if (favorite) shelf.favorite(game, true) else shelf.hide(game, true)
-                if (write == com.goldenageretro.persistence.ShelfWrite.Saved) applied++ else failed++
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { failed++ }
-        }
-        return SectionResult(if (favorite) BackupSection.FAVORITES else BackupSection.HIDDEN, applied, notFound, failed)
-    }
-
-    private suspend fun restoreCollections(context: Context, bytes: ByteArray, local: LocalGames): SectionResult {
-        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
-        var applied = 0; var notFound = 0; var failed = 0; var full = 0
-        // Restoring again adds to the collection of the same name, never a duplicate (audit A-12, INV-598). Without a
-        // readable list nothing is created, so a retry cannot duplicate either.
-        val existing = existingCollections(context) ?: return SectionResult(BackupSection.COLLECTIONS, 0, 0, list.length())
-        for (index in 0 until list.length()) {
-            val item = list.getJSONObject(index)
-            val name = item.getString("name")
-            val (id, create) = collectionTarget(existing, name) { java.util.UUID.randomUUID() }
-            if (create) {
-                when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), id)) {
-                    BackupCollectionWrites.Created.YES -> existing[name] = id
-                    // At the device's limit the rest are named as such, not as failures (INV-614).
-                    BackupCollectionWrites.Created.FULL -> { full++; continue }
-                    BackupCollectionWrites.Created.NO -> { failed++; continue }
-                }
-            }
-            val members = item.optJSONArray("members") ?: JSONArray()
-            for (m in 0 until members.length()) {
-                val game = GameRef.of(members.getJSONObject(m))?.let { local.find(it) }
-                if (game == null) { notFound++; continue }
-                if (BackupCollectionWrites.member(context, id, game)) applied++ else failed++
-            }
-        }
-        return SectionResult(BackupSection.COLLECTIONS, applied, notFound, failed, full)
-    }
-
     /** The collection [name] restores into: an existing one of that name, or a new one to create. */
-    internal fun collectionTarget(existing: Map<String, java.util.UUID>, name: String,
-        fresh: () -> java.util.UUID): Pair<java.util.UUID, Boolean> =
-        existing[name]?.let { it to false } ?: (fresh() to true)
+    internal fun collectionTarget(
+        existing: Map<String, java.util.UUID>,
+        name: String,
+        fresh: () -> java.util.UUID,
+    ): Pair<java.util.UUID, Boolean> = existing[name]?.let { it to false } ?: (fresh() to true)
 
-    /** This device's collections by name, from one complete paged read (one retry), or null when it cannot be read. */
-    private suspend fun existingCollections(context: Context): MutableMap<String, java.util.UUID>? {
-        repeat(2) {
-            val reads = BackupCollectionReads.open(context)
-            val found = HashMap<String, java.util.UUID>()
-            var cursor: com.goldenageretro.persistence.CollectionListCursor? = null
-            var whole = true
-            do {
-                val page = reads.list(cursor) as? CollectionListRead.Ready
-                if (page == null) { whole = false; break }
-                page.items.forEach { found.putIfAbsent(it.name, it.collectionId) }
-                cursor = page.next
-            } while (cursor != null)
-            if (whole) return found
-        }
-        return null
-    }
-
-    private fun restoreAndroid(context: Context, bytes: ByteArray): SectionResult {
-        val list = WholeJson.array(String(bytes, Charsets.UTF_8))
-        val serial = (context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager)
-            ?.getSerialNumberForUser(android.os.Process.myUserHandle()) ?: return SectionResult(BackupSection.ANDROID_GAMES, 0, 0, 1)
-        var applied = 0; var notFound = 0; var failed = 0
-        val choices = AndroidGameChoices(context)
-        for (index in 0 until list.length()) {
-            val pkg = list.optString(index)
-            val installed = try { context.packageManager.getApplicationInfo(pkg, 0); true } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false }
-            if (!installed) { notFound++; continue }
-            if (choices.set(pkg, serial, add = true)) applied++ else failed++
-        }
-        return SectionResult(BackupSection.ANDROID_GAMES, applied, notFound, failed)
-    }
-
-    private fun restoreCustom(context: Context, bytes: ByteArray): SectionResult {
-        // No source, however the empty object is spaced, as staging counts it (16's sweep): never written as one.
-        if (WholeJson.obj(String(bytes, Charsets.UTF_8)).length() == 0) {
-            return SectionResult(BackupSection.CUSTOM_SOURCE, 0, 0, 0)
-        }
-        // An existing source of the person's is kept; a backup never replaces newer work. The check and the write are
-        // one step with the editor's Save and Remove (Codex release re-audit 15, findings 15-01 and 15-04).
-        return when (CustomProviders.restore(context, bytes)) {
-            CustomProviders.Restoring.APPLIED -> SectionResult(BackupSection.CUSTOM_SOURCE, 1, 0, 0)
-            CustomProviders.Restoring.KEPT_EXISTING -> SectionResult(BackupSection.CUSTOM_SOURCE, 0, 1, 0)
-            CustomProviders.Restoring.FAILED -> SectionResult(BackupSection.CUSTOM_SOURCE, 0, 0, 1)
-        }
-    }
-
-    fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-}
-
-/** This device's games, indexed by platform and plain title once per restore (IMP-11.03 identity linkage). */
-private class LocalGames(private val context: Context) {
-    private var index: Map<Pair<String, String>, List<LibraryGamePreview>>? = null
-    private val launches = GameLaunches.open(context)
-
-    suspend fun find(ref: GameRef): LibraryGamePreview? {
-        val all = index ?: LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null)
-            .mapNotNull { g ->
-                val p = g.platformId ?: return@mapNotNull null
-                val t = g.title ?: return@mapNotNull null
-                (SearchLibrary.canonicalSystem(p) to plain(t)) to g
-            }
-            .groupBy({ it.first }, { it.second }).also { index = it }
-        val candidates = all[SearchLibrary.canonicalSystem(ref.platform) to plain(ref.title)].orEmpty()
-        if (candidates.size <= 1 || ref.file == null) return candidates.singleOrNull()
-        // Several copies: the file name decides; still ambiguous means not found rather than a guess.
-        return candidates.filter { game ->
-            (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/') == ref.file
-        }.singleOrNull()
-    }
-
-    private fun plain(title: String) = title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-}
-
-/** Ends a read past [limit] bytes, so a huge or endless file cannot fill memory. */
-private class CountingStream(private val input: InputStream, private val limit: Long) : InputStream() {
-    class TooLong : IOException("too long")
-    private var count = 0L
-    override fun read(): Int = input.read().also { if (it >= 0 && ++count > limit) throw TooLong() }
-    override fun read(b: ByteArray, off: Int, len: Int): Int = input.read(b, off, len).also { if (it > 0) { count += it; if (count > limit) throw TooLong() } }
-    override fun close() = input.close()
-}
-
-private const val SMALL_SETTING_BYTES = 64 * 1024
-
-/** Settings file capture preserves unrelated legacy bytes and bounds the two Manual values. */
-private fun captureSettingsFiles(context: Context, names: List<String>): JSONObject {
-    val settings = JSONObject()
-    names.forEach { name ->
-        if (name == com.goldenageretro.launcher.PanelChoice.SAVED) {
-            com.goldenageretro.launcher.PanelChoice(context).backupValue()?.let { settings.put(name, it) }
-        } else if (name == "manual-follow" || name == "manual-follow.pending") {
-            com.goldenageretro.launcher.ManualFollowStorage(context).backupValue(name)?.let { settings.put(name, it) }
-        } else if (name == "media-extras") {
-            // As its own reader finds it, an older AtomicFile's backup of it included (15's sweep).
-            val file = File(context.filesDir, name)
-            val bytes = try { KeptAtomicFile(file).readFully() } catch (missing: java.io.FileNotFoundException) {
-                if (file.exists() || File(file.path + ".bak").exists()) throw missing else null
-            }
-            bytes?.takeIf { it.size < SMALL_SETTING_BYTES }?.let { settings.put(name, String(it, Charsets.UTF_8)) }
-        } else File(context.filesDir, name).takeIf { it.isFile && it.length() < SMALL_SETTING_BYTES }
-            ?.let { settings.put(name, it.readText()) }
-    }
-    return settings
-}
-
-private fun restoreSettingsEntries(context: Context, json: JSONObject, names: List<String>): SectionResult {
-    var applied = 0; var failed = 0
-    for (name in json.keys()) {
-        if (name !in names) continue
-        if (name == com.goldenageretro.launcher.PanelChoice.SAVED) {
-            val kept = try {
-                com.goldenageretro.launcher.PanelChoice(context)
-                    .save(com.goldenageretro.launcher.PanelChoice.decode(json.getString(name)))
-            } catch (_: IOException) { false } catch (_: SecurityException) { false }
-            if (kept) applied++ else failed++
-            continue
-        }
-        if (name == "manual-follow" || name == "manual-follow.pending") {
-            val storage = com.goldenageretro.launcher.ManualFollowStorage(context)
-            val kept = storage.restoreValue(name, json.getString(name))
-            if (kept) applied++ else failed++
-            continue
-        }
-        // Each through its own store, after its own check (the pre-audit sweep before Codex's fifteenth re-audit): a
-        // value the store would not read is counted failed, never written raw and counted applied, and the store's
-        // remembered value changes with it.
-        val value = json.getString(name)
-        val kept = when (name) {
-            "media-extras" -> value.trim().let { it == "0" || it == "1" } &&
-                MediaExtras.set(context, value.trim() == "1")
-            "scrape-choice" -> ScrapeChoice.parse(value)?.let { ScrapeChoice(context).save(it) } == true
-            else -> false
-        }
-        if (kept) applied++ else failed++
-    }
-    return SectionResult(BackupSection.SETTINGS, applied, 0, failed)
+    fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

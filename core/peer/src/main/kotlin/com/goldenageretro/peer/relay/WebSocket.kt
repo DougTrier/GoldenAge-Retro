@@ -352,21 +352,47 @@ class WebSocket private constructor(
             else -> null
         }
 
-        /** True when [address] is globally routable (not loopback, private/ULA, link-local, CGNAT, unspecified or multicast). */
-        internal fun isPublicRelayAddress(address: InetAddress): Boolean {
+        /** True when [address] is globally routable (rejects loopback, private, link-local, CGNAT, reserved). */
+        fun isPublicRelayAddress(address: InetAddress): Boolean {
             if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
                 address.isSiteLocalAddress || address.isMulticastAddress) return false
             if (address is Inet4Address) {
                 val b = address.address
                 val first = b[0].toInt() and 0xff
                 val second = b[1].toInt() and 0xff
-                if (first == 0 || first == 127) return false
+                val third = b[2].toInt() and 0xff
+                val fourth = b[3].toInt() and 0xff
+                if (first == 0 || first == 127 || first >= 240) return false
                 if (first == 100 && second in 64..127) return false // RFC 6598 CGNAT
-                if (first == 192 && second == 0 && (b[2].toInt() and 0xff) == 0) return false
+                if (first == 168 && second == 63 && third == 129 && fourth == 16) return false // Azure WireServer
+                if (first == 192 && second == 0 && (third == 0 || third == 2)) return false // RFC 6890 / TEST-NET-1
+                if (first == 192 && second == 88 && third == 99) return false // RFC 7526 6to4 anycast
                 if (first == 198 && (second == 18 || second == 19)) return false // RFC 2544 benchmark
+                if (first == 198 && second == 51 && third == 100) return false // TEST-NET-2
+                if (first == 203 && second == 0 && third == 113) return false // TEST-NET-3
             } else if (address is Inet6Address) {
-                val first = address.address[0].toInt() and 0xff
-                if ((first and 0xfe) == 0xfc) return false // fc00::/7 Unique Local
+                val b = address.address
+                val first = b[0].toInt() and 0xff
+                val second = b[1].toInt() and 0xff
+                val third = b[2].toInt() and 0xff
+                val fourth = b[3].toInt() and 0xff
+                // IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) IPv6: validate embedded IPv4 address.
+                val mappedV4 = (0..9).all { b[it] == 0.toByte() } &&
+                    (b[10].toInt() and 0xff) == 0xff && (b[11].toInt() and 0xff) == 0xff
+                val compatV4 = (0..11).all { b[it] == 0.toByte() }
+                if (mappedV4 || compatV4) {
+                    val v4 = InetAddress.getByAddress(b.copyOfRange(12, 16))
+                    return isPublicRelayAddress(v4)
+                }
+                // NAT64 well-known prefix (64:ff9b::/96) and 6to4 (2002::/16): refuse or validate embedded IPv4.
+                if (first == 0x00 && second == 0x64 && third == 0xff && fourth == 0x9b &&
+                    (4..11).all { b[it] == 0.toByte() }) return false
+                if (first == 0x20 && second == 0x02) return false // 2002::/16 6to4
+                // Restrict IPv6 strictly to IANA global unicast 2000::/3 (blocks fc00::/7, 100::/64, etc.).
+                if ((first and 0xe0) != 0x20) return false
+                if (first == 0x20 && second == 0x01 && third == 0x0d && fourth == 0xb8) return false // 2001:db8::/32
+                if (first == 0x20 && second == 0x01 && (third and 0xfe) == 0x00) return false // 2001::/23 IETF special
+                if (first == 0x3f && second == 0xff && (third and 0xf0) == 0x00) return false // 3fff::/20 doc
             }
             return true
         }
@@ -401,7 +427,11 @@ class WebSocket private constructor(
             tls.sslParameters = tls.sslParameters.apply {
                 endpointIdentificationAlgorithm = "HTTPS"
                 if (!isLiteralIpHost(host)) {
-                    runCatching { serverNames = listOf(SNIHostName(host)) }
+                    serverNames = try {
+                        listOf(SNIHostName(host))
+                    } catch (bad: IllegalArgumentException) {
+                        throw SSLHandshakeException("invalid SNI host").apply { initCause(bad) }
+                    }
                 }
             }
             tls.startHandshake()
@@ -451,7 +481,12 @@ class WebSocket private constructor(
          * their connection thread, never infer cancellation/retirement from interruption or a raw-close attempt.
          * Uses pinned address resolution and strict TLS verification (GA-IND-003).
          */
-        internal fun connectSelected(uri: URI, timeoutMs: Int = 10_000, idleTimeoutMs: Int = 60_000): SelectedConnectResult {
+        internal fun connectSelected(
+            uri: URI,
+            timeoutMs: Int = 10_000,
+            idleTimeoutMs: Int = 60_000,
+            allowLocalLoopbackTls: Boolean = false,
+        ): SelectedConnectResult {
             var raw: Socket? = null
             var wrapper: SSLSocket? = null
             try {
@@ -461,7 +496,7 @@ class WebSocket private constructor(
                     "ws" -> false
                     else -> throw IOException("not a WebSocket address")
                 }
-                val pinned = resolveValidatedAddress(host, secure, allowLocalLoopbackTls = true)
+                val pinned = resolveValidatedAddress(host, secure, allowLocalLoopbackTls = allowLocalLoopbackTls)
                 val port = if (uri.port == -1) (if (secure) 443 else 80) else uri.port
                 val transport = Socket()
                 raw = transport
@@ -506,6 +541,14 @@ class WebSocket private constructor(
         fun over(input: InputStream, output: OutputStream, host: String, path: String, closeable: Closeable,
                  key: String = Base64.getEncoder().encodeToString(ByteArray(16).also(SecureRandom()::nextBytes)),
                  abortCloseable: Closeable): WebSocket {
+            fun safeToken(value: String, name: String) {
+                if (value.isEmpty() || value.any { it.code <= 0x20 || it.code >= 0x7f }) {
+                    throw WebSocketException(1002, "invalid $name")
+                }
+            }
+            safeToken(host, "host")
+            safeToken(path, "path")
+            safeToken(key, "key")
             val request = "GET $path HTTP/1.1\r\nHost: $host\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                 "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n\r\n"
             output.write(request.toByteArray(Charsets.US_ASCII))

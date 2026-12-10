@@ -135,15 +135,16 @@ internal class SmbClient private constructor(private val socket: Socket, private
             // A guest or anonymous session has no key of its own: nothing could be sealed (INV-822).
             if (flags and (SESSION_GUEST or SESSION_NULL) != 0) throw SmbFailure(SmbProblem.SignInRefused, "guest session")
             val signing = SmbCrypto.kdf(sessionKey, "SMBSigningKey\u0000", hash)
-            if (r.u32(16) and FLAG_SIGNED == 0L) throw SmbFailure(SmbProblem.Tampered, "unsigned sign-in reply")
-            val signature = r.copy(48, 16)
-            val unsigned = reply.copyOf().also { java.util.Arrays.fill(it, 48, 64, 0) }
-            if (!java.security.MessageDigest.isEqual(signature, SmbCrypto.aesCmac(signing, unsigned))) {
-                throw SmbFailure(SmbProblem.Tampered, "sign-in signature")
-            }
+            try {
+                if (r.u32(16) and FLAG_SIGNED == 0L) throw SmbFailure(SmbProblem.Tampered, "unsigned sign-in reply")
+                val signature = r.copy(48, 16)
+                val unsigned = reply.copyOf().also { java.util.Arrays.fill(it, 48, 64, 0) }
+                if (!java.security.MessageDigest.isEqual(signature, SmbCrypto.aesCmac(signing, unsigned))) {
+                    throw SmbFailure(SmbProblem.Tampered, "sign-in signature")
+                }
+            } finally { signing.fill(0) }
             encryptKey = SmbCrypto.kdf(sessionKey, "SMBC2SCipherKey\u0000", hash)
             decryptKey = SmbCrypto.kdf(sessionKey, "SMBS2CCipherKey\u0000", hash)
-            signing.fill(0)
         } finally { sessionKey.fill(0) }
     }
 
@@ -218,7 +219,11 @@ internal class SmbClient private constructor(private val socket: Socket, private
             val entries = ArrayList<SmbEntry>()
             val pattern = utf16("*")
             var flags = RESTART_SCANS
+            var pages = 0
+            var rawEntries = 0
+            val maxPages = maxOf(limit, 1024)
             while (true) {
+                if (++pages > maxPages) throw SmbFailure(SmbProblem.Malformed, "folder listing exceeded page limit")
                 val body = SmbWriter().u16(33).u8(FILE_DIRECTORY_INFORMATION).u8(flags).u32(0).bytes(handle.id)
                     .u16(HEADER + 32).u16(pattern.size).u32(LIST_BUFFER.toLong()).bytes(pattern)
                 val reply = call(header(CMD_QUERY_DIRECTORY, 1, sessionId).bytes(body.done()).done(), CMD_QUERY_DIRECTORY)
@@ -229,6 +234,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
                 val data = reply.sub(reply.u16(HEADER + 2), reply.bounded(reply.u32(HEADER + 4), LIST_BUFFER, "listing"))
                 var at = 0
                 while (true) {
+                    if (++rawEntries > limit + 16) throw SmbFailure(SmbProblem.Malformed, "folder over $limit entries")
                     val next = data.u32(at)
                     val nameLength = data.bounded(data.u32(at + 60), 2048, "name length")
                     val name = data.utf16(at + 64, nameLength)
@@ -288,14 +294,24 @@ internal class SmbClient private constructor(private val socket: Socket, private
         val pipe = open("srvsvc", null, pipe = true)
         try {
             SmbShareList.checkBindAck(transceive(pipe, SmbShareList.bind()))
-            var bytes = transceive(pipe, SmbShareList.request(host))
+            val out = java.io.ByteArrayOutputStream()
+            val firstChunk = transceive(pipe, SmbShareList.request(host))
+            out.write(firstChunk)
             val pdus = ArrayList<ByteArray>()
             var at = 0
+            var reads = 0
+            var bytes = out.toByteArray()
             while (true) {
+                if (pdus.size >= MAX_SHARE_PDUS) throw SmbMalformed("too many share list fragments")
                 var length = SmbShareList.pduLength(bytes, at)
                 while (length == null || bytes.size - at < length) {
-                    if (bytes.size > MAX_SHARE_LIST) throw SmbMalformed("share list too long")
-                    bytes += readPipe(pipe)
+                    if (++reads > MAX_SHARE_READS) throw SmbMalformed("too many share list reads")
+                    if (out.size() > MAX_SHARE_LIST) throw SmbMalformed("share list too long")
+                    val chunk = readPipe(pipe)
+                    if (chunk.isEmpty()) throw SmbMalformed("empty share pipe read")
+                    out.write(chunk)
+                    if (out.size() > MAX_SHARE_LIST) throw SmbMalformed("share list too long")
+                    bytes = out.toByteArray()
                     length = SmbShareList.pduLength(bytes, at)
                 }
                 if (length < 24) throw SmbMalformed("fragment length")
@@ -556,6 +572,8 @@ internal class SmbClient private constructor(private val socket: Socket, private
         fun isLocal(address: java.net.InetAddress): Boolean = address.isLoopbackAddress || address.isSiteLocalAddress ||
             address.isLinkLocalAddress || (address is java.net.Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc)
 
+        private const val MAX_SHARE_PDUS = 256
+        private const val MAX_SHARE_READS = 256
         private fun windowsToMillis(filetime: Long): Long = if (filetime <= 0) 0 else filetime / 10_000L - 11_644_473_600_000L
 
         /**

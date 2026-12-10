@@ -10,7 +10,9 @@
 package com.goldenageretro.persistence
 
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -69,7 +71,20 @@ internal class WriterScheduler {
                 continue
             }
             var failure: Exception? = null
-            try { item.execute() } catch (error: Exception) { failure = error }
+            try {
+                item.execute()
+            } catch (cancelled: CancellationException) {
+                if (!coroutineContext.isActive) {
+                    synchronized(lock) {
+                        if (selection.registration == null) acceptedForeground-- else runningNavigation = null
+                    }
+                    item.failed(cancelled)
+                    throw cancelled
+                }
+                failure = cancelled
+            } catch (error: Exception) {
+                failure = error
+            }
             synchronized(lock) {
                 if (selection.registration == null) acceptedForeground-- else runningNavigation = null
             }

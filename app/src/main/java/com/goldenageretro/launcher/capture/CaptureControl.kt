@@ -55,7 +55,6 @@ import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.storage.WholeJson
-import com.goldenageretro.launcher.tight
 import com.goldenageretro.launcher.launch.GameScreens
 import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.theme.ColorRole
@@ -172,13 +171,13 @@ internal fun CaptureControlLayer(theme: Theme) {
     }
     if (!shown) return
     var moving by remember { mutableStateOf(false) }
-    var spot by remember(place.x, place.y) { mutableStateOf(place.x to place.y) }
+    var spot by remember(place.x, place.y) { mutableStateOf(OverlaySpot(place.x, place.y)) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    fun keep() { CaptureControl.save(context, place.copy(x = spot.first, y = spot.second)) }
+    fun keep() { CaptureControl.save(context, place.copy(x = spot.x, y = spot.y)) }
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         val room = IntSize((constraints.maxWidth - size.width).coerceAtLeast(1), (constraints.maxHeight - size.height).coerceAtLeast(1))
         val corner = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-        Row(Modifier.offset { IntOffset((room.width * spot.first).roundToInt(), (room.height * spot.second).roundToInt()) }
+        Row(Modifier.offset { IntOffset((room.width * spot.x).roundToInt(), (room.height * spot.y).roundToInt()) }
             .onSizeChanged { size = it }
             .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.94f), corner)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(if (busy) ColorRole.ACCENT else ColorRole.MUTED), corner)
@@ -196,7 +195,10 @@ internal fun CaptureControlLayer(theme: Theme) {
                 .pointerInput(room) {
                     detectDragGestures(onDragEnd = { keep() }) { change, drag ->
                         change.consume()
-                        spot = CaptureControl.clamp(spot.first, drag.x / room.width) to CaptureControl.clamp(spot.second, drag.y / room.height)
+                        spot = OverlaySpot(
+                            CaptureControl.clamp(spot.x, drag.x / room.width),
+                            CaptureControl.clamp(spot.y, drag.y / room.height),
+                        )
                     }
                 }
                 .onKeyEvent { event ->
@@ -209,10 +211,14 @@ internal fun CaptureControlLayer(theme: Theme) {
                         return@onKeyEvent false
                     }
                     when (code) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> spot = CaptureControl.clamp(spot.first, -CaptureControl.STEP) to spot.second
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> spot = CaptureControl.clamp(spot.first, CaptureControl.STEP) to spot.second
-                        KeyEvent.KEYCODE_DPAD_UP -> spot = spot.first to CaptureControl.clamp(spot.second, -CaptureControl.STEP)
-                        KeyEvent.KEYCODE_DPAD_DOWN -> spot = spot.first to CaptureControl.clamp(spot.second, CaptureControl.STEP)
+                        KeyEvent.KEYCODE_DPAD_LEFT ->
+                            spot = spot.copy(x = CaptureControl.clamp(spot.x, -CaptureControl.STEP))
+                        KeyEvent.KEYCODE_DPAD_RIGHT ->
+                            spot = spot.copy(x = CaptureControl.clamp(spot.x, CaptureControl.STEP))
+                        KeyEvent.KEYCODE_DPAD_UP ->
+                            spot = spot.copy(y = CaptureControl.clamp(spot.y, -CaptureControl.STEP))
+                        KeyEvent.KEYCODE_DPAD_DOWN ->
+                            spot = spot.copy(y = CaptureControl.clamp(spot.y, CaptureControl.STEP))
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A,
                         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { moving = false; keep() }
                         else -> return@onKeyEvent true
@@ -226,6 +232,8 @@ internal fun CaptureControlLayer(theme: Theme) {
         }
     }
 }
+
+private data class OverlaySpot(val x: Float, val y: Float)
 
 /** Settings, Recordings: when the lower-screen control shows, and returning it to its place. */
 @Composable

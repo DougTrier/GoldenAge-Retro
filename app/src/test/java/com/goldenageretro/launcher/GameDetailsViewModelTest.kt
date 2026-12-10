@@ -9,12 +9,17 @@
 
 package com.goldenageretro.launcher
 
+import com.goldenageretro.launcher.art.FreeArtOutcome
+import com.goldenageretro.launcher.art.KeyedArt
 import com.goldenageretro.launcher.art.MediaKind
 import com.goldenageretro.launcher.keys.RaGameOutcome
 import com.goldenageretro.launcher.scrape.ScrapeLookup
 import com.goldenageretro.launcher.scrape.ScrapeOutcome
 import com.goldenageretro.launcher.scrape.ScrapedGame
 import com.goldenageretro.persistence.LibraryBackgroundBusyException
+import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryTitleSource
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
@@ -29,7 +34,7 @@ import org.junit.Test
 /** Pure JVM unit tests for [GameDetailsViewModel] state transitions, media stepping, and async coordination. */
 class GameDetailsViewModelTest {
     @Test fun bindGameResetsTransientModalsOnlyWhenGameChanges() {
-        val vm = GameDetailsViewModel.factory.create(GameDetailsViewModel::class.java)
+        val vm = GameDetailsViewModel.factory().create(GameDetailsViewModel::class.java)
         vm.bindGame("game-1")
         vm.setReportOpen(true)
         vm.setPicturesOpen(true)
@@ -197,5 +202,57 @@ class GameDetailsViewModelTest {
         assertNull(input.scrape)
         assertNull(cancelScrapes.working)
         assertNotNull(vm.state.value)
+    }
+
+    @Test fun repositoryBackedActionsDelegateWithoutAndroidContext() = runBlocking {
+        var freeCalls = 0
+        var keyedCalls = 0
+        var raCalls = 0
+        var artNotified = mutableListOf<String>()
+        val fakeRepo = object : GameDetailsRepository {
+            override suspend fun fetchFreeArt(gameId: String, platformId: String?, title: String?): FreeArtOutcome {
+                freeCalls++
+                return FreeArtOutcome.Saved(kept = 1)
+            }
+            override suspend fun fetchKeyedArt(
+                gameId: String, platformId: String?, title: String?, source: KeyedArt,
+            ): FreeArtOutcome {
+                keyedCalls++
+                return FreeArtOutcome.Unavailable
+            }
+            override suspend fun lookupAchievements(
+                gameId: String, platformId: String?, title: String,
+            ): RaGameOutcome {
+                raCalls++
+                return RaGameOutcome.NotFound
+            }
+            override suspend fun hasScreenScraperAccount(): Boolean = false
+            override fun notifyArtChanged(gameId: String) { artNotified += gameId }
+        }
+        val vm = GameDetailsViewModel.factory(fakeRepo).create(GameDetailsViewModel::class.java)
+        val preview = LibraryGamePreview(
+            gameId = UUID.randomUUID(),
+            platformId = "snes",
+            title = "Chrono Trigger",
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val achievements = GameAchievementsState()
+        vm.startAchievementsLookup(
+            scope = this, gameId = preview.gameId.toString(), game = preview,
+            achievements = achievements, isCurrentGame = { true },
+        )
+        kotlinx.coroutines.yield()
+        assertEquals(1, raCalls)
+        assertEquals(RaGameOutcome.NotFound, achievements.outcome)
+        assertEquals(0, freeCalls)
+        assertEquals(0, keyedCalls)
+        assertTrue(artNotified.isEmpty())
     }
 }

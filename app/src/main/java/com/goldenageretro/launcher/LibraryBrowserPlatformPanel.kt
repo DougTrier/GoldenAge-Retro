@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
@@ -37,8 +38,8 @@ import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 import java.text.NumberFormat
 
-/** Immutable snapshot of sidebar & pull-down platform counts and visibility flags. */
-internal class LibraryPlatformPanelData(
+/** Snapshot of sidebar & pull-down platform counts and visibility flags. */
+internal data class LibraryPlatformPanelData(
     val view: PlatformLibraryView?,
     val choiceView: PlatformLibraryView,
     val ordinary: Boolean,
@@ -59,15 +60,16 @@ internal class LibraryPlatformPanelData(
     val sidebarPinnedHeights: HeaderUnits,
     val sidebarRowHeights: HeaderUnits,
     val sidebarCountHeights: HeaderUnits,
-    val pickerEpoch: Any,
+    val pickerEpoch: PickerEpochToken,
     val livePicking: () -> Boolean,
-    val livePickerEpoch: () -> Any,
+    val livePickerEpoch: () -> PickerEpochToken,
     val liveStartedFlag: () -> Boolean,
     val lifecycle: Lifecycle,
 )
 
 /** Callbacks triggered from platform sidebar / pull-down rows. */
-internal class LibraryPlatformPanelActions(
+@Stable
+internal data class LibraryPlatformPanelActions(
     val onPick: (PlatformLibraryView?) -> Unit,
     val canPickLocalPlatform: () -> Boolean,
     val onOpenFavoriteJobs: () -> Unit,

@@ -35,8 +35,13 @@ internal object DuplicateCleanup {
 
     /** Where [gameId]'s file is on this device, or null when it is not a file on this device's own storage. */
     suspend fun side(context: Context, gameId: UUID): Side? {
-        val source = try { GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready } catch (_: Exception) { null }
-            ?: return null
+        val source = try {
+            GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return null
         // Only a path on this device's own volumes: a network share's or any provider's document has none (INV-828).
         val path = EmulatorRoutes.devicePath(source.treeUri.toUri(), source.documentId) ?: return null
         val file = File(path)
@@ -50,8 +55,13 @@ internal object DuplicateCleanup {
 
     /** Whether [gameId]'s file was on this device and is gone now (the person deleted or moved it). */
     suspend fun gone(context: Context, gameId: UUID): Boolean {
-        val source = try { GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready } catch (_: Exception) { null }
-            ?: return false
+        val source = try {
+            GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return false
         val path = EmulatorRoutes.devicePath(source.treeUri.toUri(), source.documentId) ?: return false
         return !File(path).exists()
     }
@@ -87,8 +97,13 @@ internal object DuplicateCleanup {
 internal object PreferDevice {
     /** Whether [gameId]'s file is on a network share. */
     suspend fun onShare(context: Context, gameId: UUID): Boolean {
-        val source = try { GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready } catch (_: Exception) { null }
-            ?: return false
+        val source = try {
+            GameLaunches.open(context).source(gameId.toString()) as? LaunchSource.Ready
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return false
         val tree = source.treeUri.toUri()
         if (tree.authority != context.packageName + ".ownedfolders") return false
         return com.goldenageretro.persistence.NetworkShares.isShare(android.provider.DocumentsContract.getTreeDocumentId(tree))

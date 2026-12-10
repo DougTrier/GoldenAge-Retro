@@ -9,8 +9,9 @@
 
 package com.goldenageretro.launcher.shortcuts
 
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.themedSurface
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,8 @@ internal fun GameShortcutsPanel(theme: Theme, onClose: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
         Column(Modifier.widthIn(max = 640.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))

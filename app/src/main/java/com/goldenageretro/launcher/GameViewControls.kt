@@ -10,50 +10,27 @@
 package com.goldenageretro.launcher
 
 import com.goldenageretro.launcher.storage.keptCopiesOffered
-import android.view.KeyEvent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,61 +38,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Constraints
 import android.view.View
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.goldenageretro.launcher.apps.liveStarted
-import com.goldenageretro.launcher.art.ArtFetches
-import com.goldenageretro.launcher.art.GameArt
-import com.goldenageretro.launcher.art.GameCardArt
-import com.goldenageretro.launcher.art.ManualPage
 import com.goldenageretro.launcher.art.MediaKind
-import com.goldenageretro.launcher.art.fetch
-import com.goldenageretro.launcher.launch.EmulatorInstallHelp
-import com.goldenageretro.launcher.scrape.OneGameScrape
-import com.goldenageretro.launcher.scrape.ScrapeChoice
-import com.goldenageretro.launcher.scrape.ScrapeLookup
-import com.goldenageretro.launcher.scrape.ScrapedGame
-import com.goldenageretro.launcher.scrape.ScrapeOutcome
-import com.goldenageretro.launcher.scrape.ScraperResult
-import com.goldenageretro.launcher.scrape.pausedLine
-import androidx.compose.ui.res.pluralStringResource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.goldenageretro.persistence.LibraryBackgroundBusyException
-import com.goldenageretro.persistence.LibraryBackgroundWork
 import com.goldenageretro.persistence.LibraryGamePreview
-import com.goldenageretro.persistence.SearchLibrary
 import androidx.compose.ui.graphics.Color
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.ThemeElement
@@ -191,23 +136,60 @@ internal object GameFormat {
  * press that began on a replaced view never acts on the new one; [onClick] receives that occurrence to check.
  */
 @Composable
-internal fun ViewTab(theme: Theme, label: String, on: Boolean, occurrence: Any, solid: Boolean = false,
-    onClick: (Any) -> Unit) {
+internal fun ViewTab(
+    theme: Theme,
+    label: String,
+    on: Boolean,
+    occurrence: Any,
+    solid: Boolean = false,
+    description: String? = null,
+    inFront: (() -> Boolean)? = null,
+    onClick: (Any) -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
-    val press = rememberOwnedPress(occurrence, onClick)
+    val press = rememberOwnedPress(occurrence, inFront = inFront, onPress = onClick)
     val shape = RoundedCornerShape(8.dp)
+    val touch = theme.metric(MetricRole.ACTION).dp
     // [solid]: drawn over a picture, it takes the theme's surface so its name reads over any art (INV-814).
-    Box(Modifier.background(if (solid) theme.ink(ColorRole.SURFACE).copy(alpha = SOLID_CHIP)
-        else theme.ink(ColorRole.TEXT).copy(alpha = 0.06f), shape)
-        .then(if (solid) Modifier.testTag(SOLID_CHIP_TAG) else Modifier)
-        .border(if (on || focused) theme.metric(MetricRole.OUTLINE).dp else 1.dp,
-            if (on || focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), shape)
-        .onFocusChanged { focused = it.isFocused }
-        .ownedPress(press, Role.Tab)
-        .padding(horizontal = 12.dp, vertical = 5.dp)) {
-        Copy(label, theme, MetricRole.CAPTION,
-            if (on || focused) ColorRole.FOCUS else if (solid) ColorRole.TEXT else ColorRole.MUTED,
-            weight = if (on) 600 else null, maxLines = 1)
+    Box(
+        Modifier.defaultMinSize(minWidth = touch, minHeight = touch)
+            .onFocusChanged { focused = it.isFocused }
+            .ownedPress(press, Role.Tab)
+            .semantics {
+                selected = on
+                if (description != null) contentDescription = description
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.background(
+                if (solid) theme.ink(ColorRole.SURFACE).copy(alpha = SOLID_CHIP)
+                else theme.ink(ColorRole.TEXT).copy(alpha = 0.06f), shape,
+            )
+                .then(if (solid) Modifier.testTag(SOLID_CHIP_TAG) else Modifier)
+                .border(
+                    if (on || focused) theme.metric(MetricRole.OUTLINE).dp else 1.dp,
+                    if (on || focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED).copy(alpha = 0.25f),
+                    shape,
+                )
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        ) {
+            if (description != null) {
+                Box(Modifier.clearAndSetSemantics {}) {
+                    Copy(
+                        label, theme, MetricRole.CAPTION,
+                        if (on || focused) ColorRole.FOCUS else if (solid) ColorRole.TEXT else ColorRole.MUTED,
+                        weight = if (on) 600 else null, maxLines = 1,
+                    )
+                }
+            } else {
+                Copy(
+                    label, theme, MetricRole.CAPTION,
+                    if (on || focused) ColorRole.FOCUS else if (solid) ColorRole.TEXT else ColorRole.MUTED,
+                    weight = if (on) 600 else null, maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -265,7 +247,9 @@ internal fun ViewButton(theme: Theme, mark: String, label: String, occurrence: A
         .ownedPress(press, Role.Button)
         .semantics { contentDescription = description },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Copy(mark, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(mark, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+        }
         Copy(label, theme, MetricRole.CAPTION, if (focused) ColorRole.FOCUS else ColorRole.TEXT, maxLines = 1,
             scale = 0.85f)
     }
@@ -424,8 +408,10 @@ internal fun GameSettingsWindow(theme: Theme, heading: String, game: LibraryGame
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         OwnedRow(theme, opening, onPress = { if (mine(it)) onChoose(action) },
                                             modifier = Modifier.fillMaxHeight()) {
-                                            Copy(action.icon, theme, MetricRole.BODY, ColorRole.ACCENT,
-                                                weight = 700, maxLines = 1)
+                                            Box(Modifier.clearAndSetSemantics {}) {
+                                                Copy(action.icon, theme, MetricRole.BODY, ColorRole.ACCENT,
+                                                    weight = 700, maxLines = 1)
+                                            }
                                             Copy(action.label, theme)
                                         }
                                     }

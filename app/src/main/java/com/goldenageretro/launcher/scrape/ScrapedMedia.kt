@@ -18,6 +18,7 @@ import androidx.core.net.toUri
 import com.goldenageretro.launcher.art.GameMedia
 import com.goldenageretro.launcher.art.MediaKind
 import com.goldenageretro.persistence.GameLaunches
+import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.persistence.LaunchSource
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlinx.coroutines.ensureActive
@@ -713,12 +714,14 @@ internal class OneGameScrape(private val context: Context,
                 files[kind] = bytes
             }
         }
+        if (launches.source(gameId) is LaunchSource.NotInLibrary) {
+            return ScrapeOutcome.Saved(0, false, genres.import(offer, gameId, details), 0)
+        }
         val kept = ScrapedMedia(context).saveAcknowledged(
             gameId = gameId,
             game = offer.game,
             files = files,
             details = details,
-            stillExists = { kotlinx.coroutines.runBlocking { launches.source(gameId) !is LaunchSource.NotInLibrary } },
         )
         return ScrapeOutcome.Saved(kept.files, kept.details, genres.import(offer, gameId, details), kept.failures)
     }
@@ -767,7 +770,10 @@ internal class ScrapeChoice(context: Context) {
     data class Choice(val kinds: Set<MediaKind>, val details: Boolean)
 
     fun read(): Choice = effective(try {
-        file.takeIf { it.isFile }?.readText()?.let { text ->
+        val bytes = try {
+            KeptAtomicFile(file).readFully()
+        } catch (_: java.io.FileNotFoundException) { null }
+        bytes?.toString(Charsets.UTF_8)?.let { text ->
             val parts = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             Choice(parts.mapNotNull { name -> MediaKind.entries.firstOrNull { it.name == name } }.toSet(), DETAILS in parts)
         }
@@ -780,12 +786,24 @@ internal class ScrapeChoice(context: Context) {
         synchronized(LOCK) {
             val text = (choice.kinds.map { it.name } + listOfNotNull(DETAILS.takeIf { choice.details }))
                 .joinToString(",")
-            val next = File(file.parentFile, "${file.name}.next")
-            val renamed = try { next.writeText(text); next.renameTo(file) } catch (_: java.io.IOException) { false }
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            val saved = try {
+                val target = KeptAtomicFile(file)
+                val out = target.startWrite()
+                try {
+                    out.write(bytes)
+                    out.flush()
+                    target.finishWrite(out)
+                    true
+                } catch (e: java.io.IOException) {
+                    target.failWrite(out)
+                    false
+                }
+            } catch (_: java.io.IOException) { false }
             // The rename went through: a read-back that cannot run now says nothing against these bytes, never "not
             // kept" over a choice on storage (the inventory sweep after Codex's seventeenth re-audit); other bytes read
             // back are not kept.
-            renamed && try { file.readText() == text } catch (_: java.io.IOException) { true }
+            saved && try { file.readText() == text } catch (_: java.io.IOException) { true }
         }
     }
 

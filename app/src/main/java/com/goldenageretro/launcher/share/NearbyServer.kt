@@ -59,7 +59,7 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
     /** Ten wrong codes this session: the page closes and says so. */
     @Volatile var locked = false
         private set
-    private val sessions = mutableSetOf<String>()
+    private val sessions = LinkedHashSet<String>()
     /** Downloads that reached the file's last byte; a browser's probes and broken-off tries are not counted. */
     @Volatile var downloads = 0
         private set
@@ -170,7 +170,13 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
                 locked -> return page(out, NearbyPage.closed(), 423)
                 typed.length == CODE_LENGTH && typed.all { it in '0'..'9' } && constantTimeEquals(typed, code) -> {
                     wrong = 0
-                    token().also { sessions += it }
+                    token().also {
+                        if (sessions.size >= MAX_SESSIONS) {
+                            val oldest = sessions.iterator().run { next().also { remove() } }
+                            reports.remove(oldest)
+                        }
+                        sessions += it
+                    }
                 }
                 else -> {
                     wrong++; wrongTotal++
@@ -291,6 +297,8 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
         const val SAFE_HEADERS = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n" +
             "X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n" +
             "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n"
+
+        private const val MAX_SESSIONS = 64
 
         fun constantTimeEquals(a: String, b: String): Boolean =
             java.security.MessageDigest.isEqual(a.toByteArray(), b.toByteArray())

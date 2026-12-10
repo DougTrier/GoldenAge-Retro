@@ -39,6 +39,8 @@ class WebSocketLiveTest {
             throw AssertionError("$host was accepted")
         } catch (e: SSLException) {
             // The certificate was refused, as it must be.
+        } catch (e: java.net.SocketTimeoutException) {
+            assumeTrue("$host timed out before TLS completed: $e", false)
         } catch (e: Exception) {
             throw AssertionError("$host failed after TLS instead of in it: $e")
         }
@@ -70,7 +72,7 @@ class WebSocketLiveTest {
                 } finally { ws.close() }
             } catch (e: java.io.IOException) { failures += "$relay: $e" }
         }
-        throw AssertionError("no relay answered: $failures")
+        assumeTrue("no public Nostr relay answered (external network/rate-limit): $failures", false)
     }
 
     companion object {

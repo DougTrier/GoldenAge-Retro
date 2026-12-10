@@ -13,7 +13,6 @@ import android.content.Context
 import android.os.StatFs
 import androidx.room.PooledConnection
 import androidx.room.Transactor
-import androidx.room.execSQL
 import androidx.room.useWriterConnection
 import androidx.room.useReaderConnection
 import androidx.sqlite.SQLiteStatement
@@ -142,20 +141,26 @@ internal class DurableStore private constructor(private val context: Context, pr
     internal suspend fun <T> libraryPublicationRead(block: suspend PooledConnection.(StoreMeta, () -> Unit) -> T): T =
         librarySnapshotRead({ throw java.io.IOException("Publication verification WAL budget reached") }, block)
 
+    private class SnapshotTarget(val database: StoreDatabase, val wal: java.io.File)
+
     private suspend fun <T> librarySnapshotRead(onCapacity: () -> Nothing,
         block: suspend PooledConnection.(StoreMeta, () -> Unit) -> T): T = withContext(Dispatchers.IO) {
         libraryReaderLease.withLock {
-            val wal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
-            val database = admission.withLock {
+            val target = admission.withLock {
                 val writerAcquiredAt = System.nanoTime()
                 try {
                     check(!closed && !recovering)
-                    // Reclaim a large but unpinned WAL before deciding that another snapshot would exceed the cap.
-                    database().also { if (wal.length() > CAPTURE_WAL_LIMIT) reclaimWal(it) }
+                    // Resolve active WAL inside writer admission after database() so generation switches never race.
+                    val db = database()
+                    val wal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
+                    if (wal.length() > CAPTURE_WAL_LIMIT) reclaimWal(db)
+                    SnapshotTarget(db, wal)
                 } finally {
                     ScanTrace.writerHeld(writerAcquiredAt)
                 }
             }
+            val database = target.database
+            val wal = target.wal
             val caller = coroutineContext
             fun live() {
                 caller.ensureActive()
@@ -968,8 +973,9 @@ internal class DurableStore private constructor(private val context: Context, pr
     /**
      * Single atomic bulk scan transaction (Project Warp Speed).
      * Runs inside the same serialized writer admission with `PRAGMA synchronous = NORMAL` during the
-     * single `IMMEDIATE` transaction, then immediately restores `PRAGMA synchronous = FULL` and runs
-     * `PRAGMA wal_checkpoint(PASSIVE)` as a full crash-safety barrier before releasing the writer.
+     * single `IMMEDIATE` transaction, then restores and asserts `PRAGMA synchronous = FULL`, escalates
+     * `wal_checkpoint(PASSIVE)` -> `FULL` when uncheckpointed frames remain, and forces a synced WAL
+     * commit barrier if an active reader outlives `busy_timeout`.
      */
     internal suspend fun <T> bulkScanTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
         withContext(NonCancellable + Dispatchers.IO) {

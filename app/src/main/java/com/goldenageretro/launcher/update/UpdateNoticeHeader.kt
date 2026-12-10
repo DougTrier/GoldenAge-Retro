@@ -52,6 +52,8 @@ import com.goldenageretro.launcher.MainActivity
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.rememberHeaderUnit
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.themedSurface
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -142,6 +144,8 @@ internal fun UpdateNoticeHeader(theme: Theme, foreground: Boolean, resumed: Bool
     }
     val release = open
     if (resumed && release != null) Dialog(onDismissRequest = { if (!saving) open = null }) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
         val first = remember { FocusRequester() }
         val dialogShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
         LaunchedEffect(Unit) { first.requestFocus() }

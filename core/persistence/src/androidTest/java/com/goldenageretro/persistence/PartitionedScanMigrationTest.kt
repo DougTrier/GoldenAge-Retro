@@ -52,7 +52,7 @@ class PartitionedScanMigrationTest {
                 assertNotEquals(legacySource, active)
                 assertArrayEquals(originalBytes, legacySource.readBytes())
                 assertEquals(73, DatabaseGenerations.version(legacySource))
-                assertEquals(74, DatabaseGenerations.version(active))
+                assertEquals(DatabaseGenerations.VERSION, DatabaseGenerations.version(active))
                 assertEquals(v73Fingerprint, DatabaseGenerations.fingerprint(active, 73))
 
                 val tables = listOf(

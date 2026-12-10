@@ -12,14 +12,11 @@
 
 package com.goldenageretro.bbs.android.ui
 
-import com.goldenageretro.peer.meet.Rendezvous
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,22 +27,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,13 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -74,17 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.goldenageretro.bbs.BbsDesk
 import com.goldenageretro.bbs.BbsDialer
-import com.goldenageretro.bbs.BbsState
-import com.goldenageretro.bbs.RelayFileDisposition
-import com.goldenageretro.bbs.RelayFileRoute
-import com.goldenageretro.bbs.PhoneBook
-import com.goldenageretro.bbs.TrustStore
-import com.goldenageretro.bbs.android.AbuseHotline
 import com.goldenageretro.bbs.android.AndroidBbs
-import com.goldenageretro.bbs.android.BbsService
-import com.goldenageretro.bbs.android.LocalNetworkAccess
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import com.goldenageretro.bbs.android.R
 import com.goldenageretro.theme.ColorRole
@@ -98,11 +78,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.input.pointer.pointerInput
 import com.goldenageretro.bbs.ConnectPacing
 import com.goldenageretro.bbs.android.CallSounds
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import com.goldenageretro.bbs.BbsGuest
 import com.goldenageretro.bbs.VoiceMail
@@ -436,7 +413,7 @@ internal fun WaitingVoice(theme: Theme, call: BbsDialer.View) {
         recording.started(r)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                if (r.isCancelled) VoiceRecorder.Result.Cancelled else AndroidBbs.pcm()?.let(r::record)
+                if (r.isCancelled) VoiceRecorder.Result.Cancelled else AndroidBbs.pcm(context)?.let(r::record)
             }
             recording.ended(result, R.string.bbs_message_refused)?.let { made ->
                 val sent = AndroidBbs.call?.leaveMessage(made.audio) == true
@@ -539,7 +516,7 @@ internal fun ColumnScope.Voice(theme: Theme, view: AndroidBbs.View, onChanged: (
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 if (r.isCancelled) return@withContext VoiceRecorder.Result.Cancelled
-                val source = AndroidBbs.pcm() ?: return@withContext null
+                val source = AndroidBbs.pcm(context) ?: return@withContext null
                 r.record(source)
             }
             recording.ended(result, R.string.bbs_greeting_refused)?.let { made ->

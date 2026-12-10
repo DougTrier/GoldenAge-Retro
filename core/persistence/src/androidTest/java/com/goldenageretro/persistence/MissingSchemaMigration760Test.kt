@@ -82,7 +82,8 @@ class MissingSchemaMigration760Test {
             assertEquals(2L, snapshot.writerPolicy.synchronous); assertEquals(1L, snapshot.writerPolicy.foreignKeys)
             assertEquals("wal", snapshot.writerPolicy.journal)
             val active = DatabaseGenerations.activeFile(context, name)
-            assertNotEquals(source.canonicalFile, active.canonicalFile); assertEquals(71L, schemaVersion(active))
+            assertNotEquals(source.canonicalFile, active.canonicalFile)
+            assertEquals(DatabaseGenerations.VERSION.toLong(), schemaVersion(active))
             assertEquals(fingerprint, DatabaseGenerations.fingerprint(active, version))
             assertArrayEquals(bytes, source.readBytes()); assertEquals(version.toLong(), schemaVersion(source))
             val first = EditCommand(generation, 1, UUID.randomUUID(), SettingKey.ManualFollow.owner,
@@ -100,8 +101,13 @@ class MissingSchemaMigration760Test {
             assertEquals(active, DatabaseGenerations.activeFile(context, name))
             assertArrayEquals(bytes, source.readBytes())
             assertEquals(fingerprint, DatabaseGenerations.fingerprint(source, version))
-            instrumentation.sendStatus(0, Bundle().apply { putString("stream",
-                "MIGRATION_GAP760 schema=$version current=69 sourcePreserved=true laterRevision=4 replayPreserved=true\n") })
+            instrumentation.sendStatus(0, Bundle().apply {
+                putString(
+                    "stream",
+                    "MIGRATION_GAP760 schema=$version current=${DatabaseGenerations.VERSION} " +
+                        "sourcePreserved=true laterRevision=4 replayPreserved=true\n",
+                )
+            })
         } finally { store.close(); deleteTestDatabase(context, name) }
     }
 

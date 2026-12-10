@@ -180,7 +180,7 @@ internal fun GameDetailsContent(
     val scope = rememberCoroutineScope()
     val vm = rememberScreenViewModel(
         modelClass = GameDetailsViewModel::class.java,
-        factory = { GameDetailsViewModel.factory },
+        factory = { GameDetailsViewModel.factory(app) },
         key = if (preview) "game-details:preview" else "game-details",
         attachKey = id,
         onAttach = { it.bindGame(id) },
@@ -241,14 +241,14 @@ internal fun GameDetailsContent(
     }
 
     GameDetailsFullScreenOverlays(
-        theme = theme, game = game, art = art, title = title, media = media, tabs = tabs,
+        theme = theme, game = game, art = art, title = title, media = media, mediaLoaded = card != null, tabs = tabs,
         pictureRevision = uiState.pictureRevision, viewOccurrence = viewOccurrence,
         screenScraperReady = screenScraperReady, offer = scrapes.offer,
-        reading = mediaState.reading.value, expanded = mediaState.expanded.value, admitted = ::admitted,
+        reading = mediaState.reading.value, expanded = mediaState.expanded.value,
         onFetchScrape = { found, choice ->
             if (screenScraperReady && scrapes.offer === found && !chooserOpen && mediaState.reading.value == null &&
                 mediaState.expanded.value == null && !held.genres.value && liveStarted(lifecycle)
-            ) vm.startScrapeFetch(app, id, found, choice, scraper, input, scrapes)
+            ) vm.startScrapeFetch(id, found, choice, scraper, input, scrapes)
         },
         onCancelScrape = scrapes::cancel,
         onSelectKind = { applyFullScreen(vm.selectFullScreenKind(tabs, it)) },
@@ -477,7 +477,7 @@ private fun GameDetailsBody(
                     onSelectTab = { mediaState.tab.intValue = it },
                     onPlayWithPositioned = { playWithAt = it },
                     onInvokePlayWith = { liveEntry()?.invoke() },
-                    onGetFreeArt = { if (!freeArtAsking && inputFree()) vm.startFreeArt(app, id, game, artAsks) },
+                    onGetFreeArt = { if (!freeArtAsking && inputFree()) vm.startFreeArt(id, game, artAsks) },
                     onScrape = {
                         if (screenScraperReady && scrapes.working == null && inputFree()) {
                             vm.startScrapeLookup(
@@ -486,11 +486,11 @@ private fun GameDetailsBody(
                         }
                     },
                     onGetKeyedArt = { src ->
-                        if (!keyedAsking && inputFree()) vm.startKeyedArt(app, id, game, src, artAsks)
+                        if (!keyedAsking && inputFree()) vm.startKeyedArt(id, game, src, artAsks)
                     },
                     onGetAchievements = {
                         if (achievements.canAsk && inputFree()) {
-                            vm.startAchievementsLookup(scope, app, id, game, achievements) { liveId() == id }
+                            vm.startAchievementsLookup(scope, id, game, achievements) { liveId() == id }
                         }
                     },
                     onFavorite = onFavorite, onSetReportOpen = vm::setReportOpen,

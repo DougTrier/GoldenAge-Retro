@@ -83,8 +83,16 @@ object PeerHandshake {
             val finalHash = noise.handshakeHash
             val (send, receive) = noise.split()
             val session = Session(send, receive)
-            val proof = Writer().bytes(identity.publicKey).bytes(identity.sign(signed(INITIATOR, chosen, finalHash))).array()
-            return HandshakeOutcome.Verified(session, peer, chosen, session.seal(proof))
+            var succeeded = false
+            try {
+                val proof = Writer().bytes(identity.publicKey)
+                    .bytes(identity.sign(signed(INITIATOR, chosen, finalHash))).array()
+                val sealed = session.seal(proof)
+                succeeded = true
+                return HandshakeOutcome.Verified(session, peer, chosen, sealed)
+            } finally {
+                if (!succeeded) session.close()
+            }
         }
     }
 
@@ -123,15 +131,29 @@ object PeerHandshake {
         /** Checks the initiator's proof: the only way the responder gets a [Session]. */
         fun finish(message3: ByteArray): HandshakeOutcome {
             val pending = session ?: return HandshakeOutcome.Failed(HandshakeFailure.OUT_OF_TURN)
-            val hash = finalHash ?: return HandshakeOutcome.Failed(HandshakeFailure.OUT_OF_TURN)
+            val hash = finalHash ?: run {
+                pending.close()
+                session = null
+                return HandshakeOutcome.Failed(HandshakeFailure.OUT_OF_TURN)
+            }
             session = null
-            val proof = pending.open(message3) ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
-            val read = Reader(proof)
-            val key = read.bytes(Signatures.MAX_PUBLIC_KEY) ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
-            val signature = read.bytes(Signatures.MAX_SIGNATURE) ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
-            if (!read.done) return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
-            if (!Signatures.verify(key, signed(INITIATOR, chosen, hash), signature)) return HandshakeOutcome.Failed(HandshakeFailure.BAD_SIGNATURE)
-            return HandshakeOutcome.Verified(pending, PeerIdentity(key), chosen, null)
+            var verified = false
+            try {
+                val proof = pending.open(message3) ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
+                val read = Reader(proof)
+                val key = read.bytes(Signatures.MAX_PUBLIC_KEY)
+                    ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
+                val signature = read.bytes(Signatures.MAX_SIGNATURE)
+                    ?: return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
+                if (!read.done) return HandshakeOutcome.Failed(HandshakeFailure.MALFORMED)
+                if (!Signatures.verify(key, signed(INITIATOR, chosen, hash), signature)) {
+                    return HandshakeOutcome.Failed(HandshakeFailure.BAD_SIGNATURE)
+                }
+                verified = true
+                return HandshakeOutcome.Verified(pending, PeerIdentity(key), chosen, null)
+            } finally {
+                if (!verified) pending.close()
+            }
         }
     }
 
@@ -166,27 +188,28 @@ object PeerHandshake {
  * refuses repeats and anything older (INV-216). Only [PeerHandshake] creates one (INV-229).
  */
 class Session internal constructor(private val sendKey: CipherState, private val receiveKey: CipherState) {
+    private val sessionLock = Any()
     private var sent = 0L
     private var highest = -1L
     private val window = java.util.BitSet(WINDOW)
-    var rejected = 0L
+    @Volatile var rejected = 0L
         private set
-    var closed = false
+    @Volatile var closed = false
         private set
 
     /** A packet carrying [plaintext]. Throws [NonceLimitException] at the limit: renegotiate (INV-216). */
-    fun seal(plaintext: ByteArray): ByteArray {
+    fun seal(plaintext: ByteArray): ByteArray = synchronized(sessionLock) {
         if (closed) throw NoiseException("session closed")
         if (plaintext.size > MAX_PLAINTEXT) throw NoiseException("packet too large")
         val n = sent
         val header = ByteBuffer.allocate(8).putLong(n).array()
         val body = sendKey.encryptAt(n, header, plaintext)
         sent++
-        return header + body
+        header + body
     }
 
     /** The plaintext, or null for a packet that is malformed, forged, repeated or too old — dropped unread (INV-216). */
-    fun open(packet: ByteArray): ByteArray? {
+    fun open(packet: ByteArray): ByteArray? = synchronized(sessionLock) {
         if (closed) return null
         if (packet.size < MIN_PACKET || packet.size > MAX_PACKET) return reject()
         val n = ByteBuffer.wrap(packet, 0, 8).long
@@ -201,7 +224,7 @@ class Session internal constructor(private val sendKey: CipherState, private val
             highest = n
         }
         window.set((n % WINDOW).toInt())
-        return plain
+        plain
     }
 
     /**
@@ -214,7 +237,7 @@ class Session internal constructor(private val sendKey: CipherState, private val
     }
 
     /** Ends the session and overwrites its keys. */
-    fun close() {
+    fun close() = synchronized(sessionLock) {
         closed = true
         sendKey.destroy()
         receiveKey.destroy()

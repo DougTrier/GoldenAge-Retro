@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
  * this one file: recorded, then the ordinary background scan moves the game; Undo puts the earlier choice back. A
  * game whose file cannot be found in the published library offers no change rather than guessing one.
  */
+private data class SystemChoiceDone(val choice: NeedsReviewService.Choice, val message: String)
+
 @Composable
 internal fun GameSystemChoice(theme: Theme, game: LibraryGamePreview, review: NeedsReviewService? = null,
     // Read-only test seam: the file behind the game; production reads the published library.
@@ -42,7 +44,7 @@ internal fun GameSystemChoice(theme: Theme, game: LibraryGamePreview, review: Ne
     val service = remember { review ?: NeedsReviewService.open(context) }
     val scope = rememberCoroutineScope()
     var file by remember(game.gameId) { mutableStateOf<NeedsReviewService.File?>(null) }
-    var done by remember(game.gameId) { mutableStateOf<Pair<NeedsReviewService.Choice, String>?>(null) }
+    var done by remember(game.gameId) { mutableStateOf<SystemChoiceDone?>(null) }
     var failed by remember(game.gameId) { mutableStateOf(false) }
     var busy by remember(game.gameId) { mutableStateOf(false) }
     LaunchedEffect(game.gameId) { file = (fileOf ?: service::fileOf)(game.gameId.toString()) }
@@ -53,7 +55,10 @@ internal fun GameSystemChoice(theme: Theme, game: LibraryGamePreview, review: Ne
     val (all, under) = emulatorChoices(service.allSystems(), names, stringResource(R.string.names1123_none))
     val likely = (listOfNotNull(all.firstOrNull { it.platformId == game.platformId }) + service.likelySystems(chosen.name))
         .distinctBy { it.platformId }
-    fun record(block: suspend () -> NeedsReviewService.Result, message: (NeedsReviewService.Choice) -> Pair<NeedsReviewService.Choice, String>?) {
+    fun record(
+        block: suspend () -> NeedsReviewService.Result,
+        message: (NeedsReviewService.Choice) -> SystemChoiceDone?,
+    ) {
         if (busy) return
         busy = true; failed = false
         scope.launch {
@@ -68,7 +73,9 @@ internal fun GameSystemChoice(theme: Theme, game: LibraryGamePreview, review: Ne
     ReviewSystemPicker879(theme, ReviewMenu879(game.gameId to chosen, stringResource(R.string.system1121_change),
         chosen.name ?: current, stringResource(R.string.system1121_detail), likely, all, stringResource(R.string.system1121_use), under),
         compact = true) { system ->
-        record({ service.chooseFile(chosen, system.platformId) }) { it to res.getString(R.string.system1121_done, system.displayName) }
+        record({ service.chooseFile(chosen, system.platformId) }) {
+            SystemChoiceDone(it, res.getString(R.string.system1121_done, system.displayName))
+        }
     }
     done?.let { (choice, message) ->
         Copy(message, theme, MetricRole.CAPTION, ColorRole.ACCENT)

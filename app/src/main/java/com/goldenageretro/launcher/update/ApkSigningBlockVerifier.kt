@@ -45,6 +45,9 @@ internal object ApkSigningBlockVerifier {
     private const val SCHEME_V3_ID = 0xf05368c0.toInt()
     private const val SCHEME_V31_ID = 0x1b93ad61
     private const val STRIPPING_PROTECTION_ATTR_ID = 0xbeeff00d.toInt()
+    private const val ROTATION_MIN_SDK_VERSION_ATTR_ID = 0x559f8b02
+    private const val V31_MIN_SDK = 33
+    private const val SCHEME_V31_STRIPPING_VALUE = 31
     private const val MAX_SIG_BLOCK_BYTES = 8L * 1024L * 1024L
     private const val CHUNK_SIZE = 1024 * 1024
     private const val DEFAULT_JVM_SDK = 33
@@ -97,11 +100,15 @@ internal object ApkSigningBlockVerifier {
             // V3.1 targets SDK >= 33 rotation; if present and a signer matches targetSdk, use it (and fail closed if
             // that matching signer fails verification). If no V3.1 signer covers targetSdk, fall through to V3.
             if (v31 != null) {
-                val matched = verifyV3Scheme(raf, sections, v31, targetSdk, allowUnmatchedFallback = v3 != null)
+                val matched = verifyV3Scheme(
+                    raf, sections, v31, targetSdk, allowUnmatchedFallback = v3 != null, isV31 = true,
+                )
                 if (matched != null) return matched
             }
             if (v3 != null) {
-                return verifyV3Scheme(raf, sections, v3, targetSdk, allowUnmatchedFallback = false).orEmpty()
+                return verifyV3Scheme(
+                    raf, sections, v3, targetSdk, allowUnmatchedFallback = false, isV31 = false,
+                ).orEmpty()
             }
             if (v2 != null) {
                 return verifyV2Scheme(raf, sections, v2)
@@ -194,6 +201,7 @@ internal object ApkSigningBlockVerifier {
                 expectedMinSdk = null,
                 expectedMaxSdk = null,
                 rejectV3Stripping = true,
+                rejectV31StrippingForSdk = null,
                 digestCache = computedDigests,
             ) ?: return emptyList()
             certs += cert
@@ -211,6 +219,7 @@ internal object ApkSigningBlockVerifier {
         block: ByteArray,
         targetSdk: Int,
         allowUnmatchedFallback: Boolean,
+        isV31: Boolean,
     ): List<ByteArray>? {
         val outer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
         val signersBuf = slicePrefixed(outer) ?: return emptyList()
@@ -240,6 +249,7 @@ internal object ApkSigningBlockVerifier {
             expectedMinSdk = selected.minSdk,
             expectedMaxSdk = selected.maxSdk,
             rejectV3Stripping = false,
+            rejectV31StrippingForSdk = if (!isV31 && targetSdk >= V31_MIN_SDK) targetSdk else null,
             digestCache = HashMap(),
         ) ?: return emptyList()
         return listOf(cert)
@@ -253,6 +263,7 @@ internal object ApkSigningBlockVerifier {
         expectedMinSdk: Int?,
         expectedMaxSdk: Int?,
         rejectV3Stripping: Boolean,
+        rejectV31StrippingForSdk: Int?,
         digestCache: MutableMap<String, ByteArray>,
     ): ByteArray? {
         val signedDataBytes = readPrefixedBytes(signer) ?: return null
@@ -313,7 +324,7 @@ internal object ApkSigningBlockVerifier {
         // Spec requirement: signature algorithm set MUST match signedData digest algorithm set exactly.
         if (signatures.keys != digests.keys) return null
 
-        // Parse additionalAttributes strictly and check V2->V3 stripping protection when verifying V2-only.
+        // Parse additionalAttributes strictly and check V2->V3 and V3->V3.1 stripping protection.
         while (attrsBuf.hasRemaining()) {
             val attr = slicePrefixed(attrsBuf) ?: return null
             if (attr.remaining() < 4) return null
@@ -323,9 +334,22 @@ internal object ApkSigningBlockVerifier {
                 val requiredScheme = attr.getInt()
                 if (requiredScheme >= 3) return null
             }
+            if (rejectV31StrippingForSdk != null && attrId == STRIPPING_PROTECTION_ATTR_ID) {
+                if (attr.remaining() < 4) return null
+                val requiredScheme = attr.getInt()
+                if (requiredScheme >= SCHEME_V31_STRIPPING_VALUE) return null
+            }
+            if (rejectV31StrippingForSdk != null && attrId == ROTATION_MIN_SDK_VERSION_ATTR_ID) {
+                if (attr.remaining() < 4) return null
+                val rotationMinSdk = attr.getInt()
+                if (rotationMinSdk in 1..rejectV31StrippingForSdk) return null
+            }
         }
 
         val firstCertBytes = readPrefixedBytes(certsBuf) ?: return null
+        while (certsBuf.hasRemaining()) {
+            if (readPrefixedBytes(certsBuf) == null) return null
+        }
         val cert = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(firstCertBytes)) as? X509Certificate ?: return null
         if (!cert.publicKey.encoded.contentEquals(pubKeyBytes)) return null

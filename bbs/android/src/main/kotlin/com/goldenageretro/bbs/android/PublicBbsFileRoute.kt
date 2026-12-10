@@ -18,11 +18,11 @@ import android.security.keystore.KeyProperties
 import com.goldenageretro.peer.meet.PublicFileRoute
 import com.goldenageretro.peer.meet.SyncthingRelayWire as Wire
 import com.goldenageretro.peer.relay.Json
+import com.goldenageretro.peer.relay.WebSocket
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -371,11 +371,20 @@ internal class PublicBbsFileRoute(private val host: Boolean) : PublicFileRoute {
         val context = SSLContext.getInstance("TLS")
         context.init(arrayOf<KeyManager>(OwnKey()), arrayOf<TrustManager>(PinnedTrust(pin)), SecureRandom())
         val ssl = context.socketFactory.createSocket(raw, endpoint.host, endpoint.port, true) as SSLSocket
-        ssl.useClientMode = !server; ssl.enabledProtocols = arrayOf("TLSv1.2", "TLSv1.3"); ssl.soTimeout = 8000
+        val allowed = ssl.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+        if (allowed.isEmpty()) {
+            raw.close(); runCatching { ssl.close() }
+            throw javax.net.ssl.SSLHandshakeException("TLS 1.2 or 1.3 required")
+        }
+        ssl.useClientMode = !server; ssl.enabledProtocols = allowed; ssl.soTimeout = 8000
         if (server) ssl.needClientAuth = true
         if (control) ssl.sslParameters = ssl.sslParameters.apply { applicationProtocols = arrayOf("bep-relay") }
         try {
             ssl.startHandshake()
+            val negotiated = ssl.session?.protocol
+            if (negotiated != "TLSv1.2" && negotiated != "TLSv1.3") {
+                throw javax.net.ssl.SSLHandshakeException("negotiated TLS protocol refused: $negotiated")
+            }
             if (control) require(ssl.applicationProtocol == "bep-relay")
             require(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(ssl.session.peerCertificates[0].encoded), pin))
             ssl.soTimeout = 30_000
@@ -465,23 +474,7 @@ internal object PublicCatalogPolicy {
         return uri
     }
 
-    internal fun isPublicAddress(address: InetAddress): Boolean {
-        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
-            address.isSiteLocalAddress || address.isMulticastAddress) return false
-        if (address is Inet4Address) {
-            val b = address.address
-            val first = b[0].toInt() and 0xff
-            val second = b[1].toInt() and 0xff
-            if (first == 0 || first == 127) return false
-            if (first == 100 && second in 64..127) return false
-            if (first == 192 && second == 0 && (b[2].toInt() and 0xff) == 0) return false
-            if (first == 198 && (second == 18 || second == 19)) return false
-        } else if (address is Inet6Address) {
-            val first = address.address[0].toInt() and 0xff
-            if ((first and 0xfe) == 0xfc) return false
-        }
-        return true
-    }
+    internal fun isPublicAddress(address: InetAddress): Boolean = WebSocket.isPublicRelayAddress(address)
 
     internal fun isLiteralIpHost(host: String): Boolean {
         val bare = host.removePrefix("[").removeSuffix("]")
@@ -514,7 +507,11 @@ private class PublicCatalogSocketFactory(
         tls.sslParameters = tls.sslParameters.apply {
             endpointIdentificationAlgorithm = "HTTPS"
             if (!PublicCatalogPolicy.isLiteralIpHost(host)) {
-                runCatching { serverNames = listOf(javax.net.ssl.SNIHostName(host)) }
+                serverNames = try {
+                    listOf(javax.net.ssl.SNIHostName(host))
+                } catch (bad: IllegalArgumentException) {
+                    throw javax.net.ssl.SSLHandshakeException("invalid SNI host").apply { initCause(bad) }
+                }
             }
         }
         return tls

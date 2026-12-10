@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,7 @@ import java.text.NumberFormat
 import java.util.UUID
 
 /** Grouped rendering inputs for [LibraryCardsArea]. */
-internal class LibraryCardsData(
+internal data class LibraryCardsData(
     val art: GameArt,
     val coverStyle: CoverStyle,
     val talk: TalkState,
@@ -115,7 +116,8 @@ internal class LibraryCardsData(
 )
 
 /** Callbacks triggered by card focus, selection, options, details, play, and favorite interactions. */
-internal class LibraryCardsActions(
+@Stable
+internal data class LibraryCardsActions(
     val onCardFocus: (gameKey: String, isFocused: Boolean, hasFocus: Boolean) -> Unit,
     val onCardOptions: (LibraryGamePreview, LibrarySelectionSnapshot?) -> Unit,
     val onCardOpen: (LibraryGamePreview, LibrarySelectionSnapshot?) -> Unit,

@@ -256,7 +256,7 @@ internal class LibraryChangeWatch(saved: MutableState<FilterCheckpoint>) {
  */
 @Composable
 internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, liveActive: () -> Boolean,
-    scopeOwner: Any, liveScopeOwner: () -> Any, filtered: () -> Boolean,
+    scopeOwner: GameScopeToken, liveScopeOwner: () -> GameScopeToken, filtered: () -> Boolean,
     includeCollections: Boolean = false, includeGenres: Boolean = false, onProofChanged: (() -> Unit)? = null,
     onChanged: () -> Unit): LibraryChangeWatch {
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle

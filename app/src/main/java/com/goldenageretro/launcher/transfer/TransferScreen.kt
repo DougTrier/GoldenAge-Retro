@@ -51,7 +51,7 @@ internal fun TransferScreen(theme: Theme) {
     val context = LocalContext.current
     val app = context.applicationContext
     val state by Transfer.now.collectAsState()
-    var counts by remember { mutableStateOf(Triple(0, 0, 0)) }
+    var counts by remember { mutableStateOf(TransferItemCounts()) }
     var free by remember { mutableStateOf(0L) }
     var remembered by remember { mutableStateOf<List<String>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -64,8 +64,11 @@ internal fun TransferScreen(theme: Theme) {
         while (true) {
             val store = withContext(Dispatchers.IO) { Transfer.store(app) }
             val items = store.all()
-            counts = Triple(items.count { it.state == ItemState.Published },
-                items.count { it.state != ItemState.Published && it.state != ItemState.Failed }, items.count { it.state == ItemState.Failed })
+            counts = TransferItemCounts(
+                published = items.count { it.state == ItemState.Published },
+                active = items.count { it.state != ItemState.Published && it.state != ItemState.Failed },
+                failed = items.count { it.state == ItemState.Failed },
+            )
             free = withContext(Dispatchers.IO) { store.free() }
             remembered = withContext(Dispatchers.IO) { RememberedComputers(app).labels() }
             if (state !is Receiving.Open) break
@@ -92,15 +95,18 @@ internal fun TransferScreen(theme: Theme) {
                     } catch (_: android.content.ActivityNotFoundException) { R.string.transfer_bluetooth_missing }
                 }
                 Copy(stringResource(R.string.transfer_destination, Formatter.formatShortFileSize(app, free)), theme, MetricRole.CAPTION)
-                Copy(stringResource(R.string.transfer_counts, counts.first, counts.second, counts.third), theme, MetricRole.CAPTION)
-                if (counts.second + counts.third > 0) {
+                Copy(
+                    stringResource(R.string.transfer_counts, counts.published, counts.active, counts.failed),
+                    theme, MetricRole.CAPTION,
+                )
+                if (counts.active + counts.failed > 0) {
                     Copy(stringResource(R.string.transfer_resume_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
             }
             TransferArea876.Unfinished -> {
-                TransferDiscardControls(theme, Transfer.discardWork, counts.second + counts.third > 0,
+                TransferDiscardControls(theme, Transfer.discardWork, counts.active + counts.failed > 0,
                     remove = { Transfer.store(app).discardUnfinished() }, onFinished = { refresh++ })
-                if (counts.second + counts.third == 0 && discardState is TransferDiscardState.Idle) {
+                if (counts.active + counts.failed == 0 && discardState is TransferDiscardState.Idle) {
                     Copy(stringResource(R.string.transfer876_no_unfinished), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
             }
@@ -148,5 +154,7 @@ internal fun TransferDiscardControls(theme: Theme, work: TransferDiscardWork, av
         }
     }
 }
+
+private data class TransferItemCounts(val published: Int = 0, val active: Int = 0, val failed: Int = 0)
 
 private const val PROGRESS_MS = 1_000L

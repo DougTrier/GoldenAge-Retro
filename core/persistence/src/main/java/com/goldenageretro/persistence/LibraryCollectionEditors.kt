@@ -63,6 +63,8 @@ object LibraryCollectionEditors {
         throw cancelled
     } catch (_: DatabaseRecoveryRequired) {
         unavailable(CollectionEditorUnavailable.RECOVERY_REQUIRED)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: IllegalStateException) {
         unavailable(CollectionEditorUnavailable.CLOSED)
     } catch (_: Exception) {

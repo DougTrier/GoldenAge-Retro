@@ -49,6 +49,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
@@ -59,12 +60,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -105,8 +109,6 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 internal enum class Page { BBS, LIBRARY, APPS, SETTINGS, MANUAL }
@@ -149,8 +151,8 @@ private fun rememberVoiceReturn(
     val showing by rememberUpdatedState(showingVoice)
     val open by rememberUpdatedState(openVoice)
     val lifecycle = (context as? ComponentActivity)?.lifecycle
-    DisposableEffect(lifecycle) {
-        val scope = MainScope()
+    val scope = rememberCoroutineScope()
+    DisposableEffect(lifecycle, scope) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) scope.launch {
                 val returned = returnedOnce()
@@ -166,7 +168,7 @@ private fun rememberVoiceReturn(
             }
         }
         lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer); scope.cancel() }
+        onDispose { lifecycle?.removeObserver(observer) }
     }
     val shown = showingVoice()
     LaunchedEffect(shown) { if (!showing()) voiceReturn = null }
@@ -198,11 +200,6 @@ internal fun FoundationShell(
     }
     val appContext = LocalContext.current.applicationContext
     val shellActivity = LocalActivity.current as? MainActivity
-    DisposableEffect(shellActivity) {
-        val handler: () -> Unit = { if (!router.quickOpen && !router.randomOpen) router.quickOpen = true }
-        shellActivity?.unhandledMenu = handler
-        onDispose { if (shellActivity?.unhandledMenu === handler) shellActivity.unhandledMenu = null }
-    }
     val captureShortcut = remember(router.pageName, router.section) { CaptureShortcut(appContext).read() }
     val librarySession = rememberSaveableStateHolder()
     val page = router.page
@@ -261,6 +258,15 @@ internal fun FoundationShell(
     val steer = rememberCoroutineScope()
     val companion = rememberCompanionSurface()
     val thorDeckBus = remember { ThorDeckBus() }
+    DisposableEffect(shellActivity, thorDeckBus) {
+        val handler: () -> Unit = {
+            if (!router.quickOpen && !router.randomOpen && thorDeckBus.cinemaMedia == null) {
+                router.quickOpen = true
+            }
+        }
+        shellActivity?.unhandledMenu = handler
+        onDispose { if (shellActivity?.unhandledMenu === handler) shellActivity.unhandledMenu = null }
+    }
     val activeModal = when {
         thorDeckBus.broadcast != null -> ThorDeckModal.BROADCAST
         router.randomOpen -> ThorDeckModal.RANDOM
@@ -293,7 +299,11 @@ internal fun FoundationShell(
     // Games and emulators opened from the Apps page start on this, the Library's own screen (INV-620).
     val shellView = LocalView.current
     SideEffect { CompanionLaunches.publishLibrary(shellView.display?.displayId) }
-    CompositionLocalProvider(LocalThorDeckBus provides thorDeckBus) {
+    val reducedMotion = rememberReducedMotion(appContext)
+    CompositionLocalProvider(
+        LocalThorDeckBus provides thorDeckBus,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         if (router.section != "arrange") CompanionRestingScreen(theme, companion)
     }
     StillOpenNotice.showing?.let { shown ->
@@ -306,7 +316,6 @@ internal fun FoundationShell(
     val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
         router.selectTab(target.page, target.section)
     }
-    val reducedMotion = rememberReducedMotion(appContext)
     CompositionLocalProvider(
         LocalPrimary provides primary,
         LocalShellNavigation provides navigation,
@@ -389,9 +398,17 @@ private fun FoundationShellSurface(
             }
         }
         ShellModalsHost(theme, router, appContext)
+        val cinemaOpen = thorDeckBus.cinemaMedia != null
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(cinemaOpen) { if (cinemaOpen) focusManager.clearFocus(force = true) }
         val pageInset = if (page == Page.BBS) padding / 3 else padding
         ShellViewports(
             Modifier.fillMaxSize()
+                .focusProperties {
+                    canFocus = !cinemaOpen
+                    onEnter = { if (cinemaOpen) cancelFocusChange() }
+                }
+                .then(if (cinemaOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
                 .onPreviewKeyEvent {
                     val code = it.nativeKeyEvent.keyCode
                     if (code == captureShortcut) {
@@ -484,7 +501,7 @@ private fun FoundationShellSurface(
             },
         )
         Scanlines(theme)
-        BackHandler(enabled = thorDeckBus.cinemaMedia != null) { thorDeckBus.cinemaMedia?.onClose() }
+        BackHandler(enabled = cinemaOpen) { thorDeckBus.cinemaSlot.act { it.onClose() } }
         ThorUpperCinemaOverlay(theme, thorDeckBus)
     }
 }

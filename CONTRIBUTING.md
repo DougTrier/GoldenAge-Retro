@@ -5,9 +5,9 @@ for me to review and merge.
 
 ## Before you start
 
-- Read [ARCHITECTURE.md](ARCHITECTURE.md) for where things live, and [docs/DESIGN-RULES.md](docs/DESIGN-RULES.md)
-  for the guarantees every change must keep. A change that would break one of them is a design question: open an
-  issue first.
+- Read [ARCHITECTURE.md](ARCHITECTURE.md) for where things live, [docs/DESIGN-RULES.md](docs/DESIGN-RULES.md)
+  for the guarantees every change must keep, and [docs/INVARIANTS.md](docs/INVARIANTS.md) for the public index of
+  inline `INV-xxx` references. A change that would break a design rule is a design question: open an issue first.
 - For anything larger than a fix, open an issue describing the change before writing code, so we can agree on the
   approach.
 - Security problems are reported privately, never in an issue: see [SECURITY.md](SECURITY.md).
@@ -56,23 +56,28 @@ Submitting a change and accepting it are separate steps. Contributors provide fo
 relevant tests, affected documentation and honest results. The maintainer maps the change to its invariant IDs,
 reviews the risk and supplies any missing environment-dependent evidence. Ask for help when a failure is unclear.
 
-GitHub Actions runs the source checks, JVM tests, Android lint and debug build on pull requests and pushes to
-`main`. Pull requests also receive a style check on changed Kotlin lines. Contributors can run these checks
-locally before submitting a change.
+GitHub Actions runs two jobs on pull requests and pushes to `main`: `checks` (source checks, JVM tests, `:app:pomXmlSelfTest`, Android lint, debug & unsigned release builds, manifest/package surface checks, and SBOM verification) and `android-emulator-smoke` (headless API 34 x86_64 instrumentation smoke tests across `:core:sqlite`, `:bbs:android`, `:core:security`, `:core:persistence`, and `:app`). Pull requests also receive a style check on changed Kotlin lines. Contributors can run the host checks locally before submitting a change.
 
 Run the checks:
 
 ```
-./gradlew test lintDebug assembleDebug :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
-python -B -X utf8 -m unittest scripts/test_check_style.py
+./gradlew test :app:pomXmlSelfTest lintDebug lintVitalRelease assembleDebug assembleRelease :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
+python -B -X utf8 -m unittest scripts/test_check_style.py scripts/test_check_sbom.py scripts/test_build_docs.py
 python -B -X utf8 scripts/verify_source.py --include-untracked
 python -B -X utf8 scripts/check_style.py --production-guards
-python -B -X utf8 scripts/check_sbom.py
+python -B -X utf8 scripts/check_sbom.py             # use --cross-host-native on Linux/macOS
+python -B -X utf8 scripts/check_manifest_surface.py
+python -B -X utf8 scripts/check_package_surface.py  # use --cross-host-native on Linux/macOS
 python -B -X utf8 scripts/check_secrets.py
 python -B -X utf8 scripts/check_build_docs.py
 python -B -X utf8 scripts/check_personal_info.py --tree --drive-paths
 python -B -X utf8 scripts/check_style.py
 ```
+
+**Release promotion gate:** Never cut, sign, or publish a release tag while GitHub Actions `Checks` on `main` is
+red or pending. Merge release-prep commits first, confirm `Checks` passes on `main` (and regenerate
+`docs/CODE-METRICS.md` and `docs/INVARIANTS.md` whenever version metadata or invariants change), and only then
+sign and publish the release artifact and checksum.
 
 CI checks are submission feedback, not complete product acceptance. Maintainers use the existing impact selectors,
 quick pre-gates and required repository-level qualification on the frozen candidate. Physical-device testing,

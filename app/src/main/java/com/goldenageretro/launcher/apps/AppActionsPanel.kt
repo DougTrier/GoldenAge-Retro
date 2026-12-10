@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.apps
 
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.themedSurface
 import android.view.KeyEvent
 import android.view.Window
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -305,6 +305,7 @@ internal fun AppsDialogFrame(theme: Theme, title: String, subtitle: String?, onC
     val gap = theme.metric(MetricRole.GAP).dp
     Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AppsDialogInput()
+        RegisterLocalCompanionInput()
         Column(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)).padding(gap / 2)
             .themedSurface(theme)
             .padding(gap), verticalArrangement = Arrangement.spacedBy(gap / 2)) {

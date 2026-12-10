@@ -31,6 +31,9 @@ import kotlinx.coroutines.sync.withLock
  * Run before any store is opened in the process: [rollBack] is called from the first activity of a failed-start run.
  */
 object KnownGoodGeneration {
+    /** Current Room schema generation version for recovery verification across modules. */
+    const val CURRENT_SCHEMA_VERSION: Int = DatabaseGenerations.VERSION
+
     /** What a rollback did. */
     sealed interface RollBack {
         /** The known-good generation [from] is now live again, as the new generation [to]; [replaced] is kept. */
@@ -282,5 +285,14 @@ internal object GoodStarts {
             output.fd.sync()
         }
         check(temporary.renameTo(File(directory, FILE))) { "Good-start count not published" }
+        try {
+            java.nio.channels.FileChannel.open(directory.toPath(), java.nio.file.StandardOpenOption.READ).use {
+                it.force(true)
+            }
+        } catch (_: java.io.IOException) {
+            // Best-effort directory sync on filesystems/hosts that disallow directory channels.
+        } catch (_: UnsupportedOperationException) {
+            // Best-effort directory sync on virtual filesystems.
+        }
     }
 }

@@ -11,6 +11,7 @@ package com.goldenageretro.persistence
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
@@ -142,8 +143,10 @@ internal class UserGenreQueue(
 
         private suspend fun write(request: UserGenreRequest): UserGenreQueueOutcome = try {
             UserGenreQueueOutcome(UserGenreQueueResult.Written(commit(request)), request)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            // A failed write, a lost reply and a cancellation are all unknown: never success, never guessed.
+            // A failed write or lost reply is unknown: never success, never guessed.
             UserGenreQueueOutcome(UserGenreQueueResult.Unknown, request)
         }
 
