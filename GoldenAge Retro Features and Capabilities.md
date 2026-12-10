@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.7.0 · build 36**. The [release notes](docs/releases/v1.33.7.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.7.0 · build 36.** See the [build notes](docs/releases/build36.md) for the ViewModel state-holder architecture across major screens, repo-wide decomposition of all production functions below 200 lines, elimination of all production `!!` assertions and `UNCHECKED_CAST` suppressions, hardened CI production static-analysis and SBOM drift checks, and expanded JVM + real-hardware verification. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.8.0 · build 37.** See the [build notes](docs/releases/build37.md) for the AYN Thor dual-screen full-screen cinema fixes (non-clipped artwork, Video staying on the top screen, responsive bottom-screen cinema controls), the new API 34 Android Emulator instrumentation job in CI, automated `docs/CODE-METRICS.md` and `docs/INVARIANTS.md` freshness verification, semantic transfer-module renaming, and security/persistence/Compose hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
