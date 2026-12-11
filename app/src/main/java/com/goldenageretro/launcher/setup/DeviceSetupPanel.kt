@@ -18,6 +18,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +29,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +44,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -54,6 +62,9 @@ import com.goldenageretro.launcher.GamepadHintBar
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.ManualGlassCard
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.elementShape
+import com.goldenageretro.launcher.ink
+import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.launcher.controls.EmulatorMappingProfiles
 import com.goldenageretro.launcher.controls.EmulatorMappingSpec
@@ -220,7 +231,12 @@ internal fun DeviceSetupPanel(
                     targetIndex = controlTargetIndex,
                     conflict = pendingConflict,
                     onToggleLayout = {
-                        selectedLayoutName = toggleLayoutName(selectedLayout)
+                        val next = if (selectedLayout == ControllerFaceLayout.NINTENDO) {
+                            ControllerFaceLayout.XBOX
+                        } else {
+                            ControllerFaceLayout.NINTENDO
+                        }
+                        selectedLayoutName = next.name
                         layoutConfirmed = true
                     },
                     onConnectCurrent = { spec -> safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(spec)) },
@@ -326,11 +342,18 @@ private fun ControlsStepContent(
     onCancelConflict: () -> Unit,
     onNext: () -> Unit,
 ) {
-    val layoutText = if (layout == ControllerFaceLayout.XBOX) "Xbox (bottom = A)" else "Nintendo (bottom = B)"
-    Copy("Detected controller: $controllerLabel  •  Layout: $layoutText", theme, MetricRole.BODY)
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Copy("Controller: $controllerLabel", theme, MetricRole.BODY)
+        PlatformLayoutToggleButton(theme = theme, layout = layout, onToggle = onToggleLayout)
+    }
     if (needsProbe && !layoutConfirmed) {
         Copy(
-            "Press your controller's bottom face button once to confirm A/B, or switch layout below.",
+            "Press your controller's bottom face button once to confirm A/B, or tap the layout badge above.",
             theme, MetricRole.CAPTION, ColorRole.MUTED,
         )
     }
@@ -349,14 +372,20 @@ private fun ControlsStepContent(
     }
     val current = targets.getOrNull(targetIndex)
     if (current != null) {
-        Copy("Connect ${current.label} — ${current.systemsSummary}", theme, MetricRole.HEAD, ColorRole.TEXT, weight = 700)
+        Copy(
+            "Emulator ${targetIndex + 1} of ${targets.size}: ${current.label} — ${current.systemsSummary}",
+            theme, MetricRole.HEAD, ColorRole.TEXT, weight = 700,
+        )
         Copy(
             "On the next screen, tap Use this folder, then Allow. Close ${current.label} first if it is running.",
             theme, MetricRole.CAPTION, ColorRole.MUTED,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action("Continue", theme, primary = true, compact = true) { onConnectCurrent(current) }
-            Action("Switch A/B Layout", theme, compact = true, action = onToggleLayout)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Action("Connect ${current.label}", theme, primary = true, compact = true) { onConnectCurrent(current) }
             Action("Skip ${current.label}", theme, compact = true, action = onSkipCurrent)
             Action("Skip Controls", theme, compact = true, action = onNext)
         }
@@ -367,6 +396,36 @@ private fun ControlsStepContent(
             theme, MetricRole.BODY, ColorRole.MUTED,
         )
         Action("Continue to Games Folder", theme, primary = true, compact = true, action = onNext)
+    }
+}
+
+@Composable
+private fun PlatformLayoutToggleButton(
+    theme: Theme,
+    layout: ControllerFaceLayout,
+    onToggle: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    val isXbox = layout == ControllerFaceLayout.XBOX
+    val fill = if (isXbox) Color(0xFF107C10) else Color(0xFFC8102E)
+    val accent = if (isXbox) Color(0xFF4ADE80) else Color(0xFFFF6B81)
+    val borderColor = if (focused) theme.ink(ColorRole.FOCUS) else accent
+    val borderWidth = if (focused) 2.5.dp else 1.5.dp
+    val label = if (isXbox) "Xbox Layout (A↓ B→) ⇄" else "Nintendo Layout (B↓ A→) ⇄"
+    Row(
+        Modifier
+            .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onToggle)
+            .background(fill.copy(alpha = if (focused) 0.95f else 0.80f), shape)
+            .border(borderWidth, borderColor, shape)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(10.dp).background(accent, CircleShape))
+        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1)
     }
 }
 
@@ -501,9 +560,6 @@ private fun handleSafGrantResult(
         SafHandleOutcome("Could not inspect ${spec.label}: ${e.message ?: "storage error"}", advance = false)
     }
 }
-
-private fun toggleLayoutName(current: ControllerFaceLayout): String =
-    if (current == ControllerFaceLayout.NINTENDO) ControllerFaceLayout.XBOX.name else ControllerFaceLayout.NINTENDO.name
 
 private fun skipCurrentTarget(store: DeviceSetupStore, spec: EmulatorMappingSpec?) {
     if (spec != null) {
