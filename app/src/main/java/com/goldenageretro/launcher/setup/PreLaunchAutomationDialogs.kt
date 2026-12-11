@@ -188,16 +188,14 @@ private fun applyNonDestructiveOnFirstLaunch(
 ) {
     try {
         val inspect = EmulatorSafVault.inspectReadOnly(context, treeUri, offer.spec)
-        val sec = EmulatorMappingProfiles.generateProfile(
-            offer.spec, pad, ControllerFaceLayout.NINTENDO, isSecondary = true,
-        )
-        val receipt = if (inspect.origin == MappingOrigin.USER_CUSTOMIZED) {
+        val layout = store.preferredFaceLayout()
+        val sec = EmulatorMappingProfiles.generateProfile(offer.spec, pad, layout, isSecondary = true)
+        val secondaryOnly = inspect.origin == MappingOrigin.USER_CUSTOMIZED
+        val receipt = if (secondaryOnly) {
             // Never silently overwrite custom user controls on first launch (INV-915).
             EmulatorSafVault.applySecondaryProfile(context, treeUri, offer.spec, sec)
         } else {
-            val act = EmulatorMappingProfiles.generateProfile(
-                offer.spec, pad, ControllerFaceLayout.NINTENDO, isSecondary = false,
-            )
+            val act = EmulatorMappingProfiles.generateProfile(offer.spec, pad, layout, isSecondary = false)
             EmulatorSafVault.applyAndMakeDefaultWithBackup(context, treeUri, offer.spec, sec, act)
         }
         val installTime = try {
@@ -211,6 +209,8 @@ private fun applyNonDestructiveOnFirstLaunch(
                 mappingStatus = EmulatorMappingStatus.MAPPED,
                 mappedFirstInstallTime = installTime,
                 mappedControllerKey = pad?.name ?: "generic",
+                mappedLayout = layout.name,
+                mappedSecondaryOnly = secondaryOnly,
                 lastBackupRelPath = receipt.backupRelPath ?: rec.lastBackupRelPath,
             )
         )

@@ -71,6 +71,7 @@ import com.goldenageretro.launcher.controls.MappingOrigin
 import com.goldenageretro.launcher.controls.SafInspectResult
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.update.DeviceSetupDecisions
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
@@ -120,7 +121,7 @@ internal fun DeviceSetupPanel(
 
     var stepName by rememberSaveable { mutableStateOf(WizardStep.EMULATORS.name) }
     val step = WizardStep.entries.firstOrNull { it.name == stepName } ?: WizardStep.EMULATORS
-    var selectedLayoutName by rememberSaveable { mutableStateOf(ControllerFaceLayout.NINTENDO.name) }
+    var selectedLayoutName by rememberSaveable { mutableStateOf(store.preferredFaceLayout().name) }
     val selectedLayout = ControllerFaceLayout.entries.firstOrNull { it.name == selectedLayoutName }
         ?: ControllerFaceLayout.NINTENDO
     var layoutConfirmed by rememberSaveable { mutableStateOf(false) }
@@ -128,6 +129,7 @@ internal fun DeviceSetupPanel(
     var checkedToInstall by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showAllCatalog by rememberSaveable { mutableStateOf(false) }
     var controlTargetIndex by rememberSaveable { mutableIntStateOf(0) }
+    var mappingRevision by rememberSaveable { mutableIntStateOf(0) }
     var pendingConflict by remember { mutableStateOf<PendingConflictState?>(null) }
     var storageSnapshot by remember { mutableStateOf<StorageDiscoverySnapshot?>(null) }
 
@@ -145,6 +147,10 @@ internal fun DeviceSetupPanel(
         }
     }
 
+    val outdatedTargets = remember(tier1Targets, selectedLayout, mappingRevision) {
+        findOutdatedMappedTargets(context, store, tier1Targets, selectedLayout)
+    }
+
     LaunchedEffect(Unit) {
         storageSnapshot = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context) }
     }
@@ -156,6 +162,7 @@ internal fun DeviceSetupPanel(
         )
         statusMessage = outcome.message
         pendingConflict = outcome.conflict
+        mappingRevision++
         if (outcome.advance) controlTargetIndex++
     }
     val scaffoldLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -174,6 +181,7 @@ internal fun DeviceSetupPanel(
                 val detected = ControllerClassifier.layoutFromBottomButtonKeyCode(keyEvent.nativeKeyEvent.keyCode)
                 if (detected != null) {
                     selectedLayoutName = detected.name
+                    store.setPreferredFaceLayout(detected)
                     layoutConfirmed = true
                     return@onPreviewKeyEvent true
                 }
@@ -210,6 +218,7 @@ internal fun DeviceSetupPanel(
                     selectedLayout = selectedLayout,
                     layoutConfirmed = layoutConfirmed,
                     tier1Targets = tier1Targets,
+                    outdatedMappedCount = outdatedTargets.size,
                     targetIndex = controlTargetIndex,
                     pendingConflict = pendingConflict,
                     storageSnapshot = storageSnapshot,
@@ -228,8 +237,22 @@ internal fun DeviceSetupPanel(
                         }
                     },
                     onToggleLayout = {
-                        selectedLayoutName = toggleLayoutName(selectedLayout)
+                        val nextName = toggleLayoutName(selectedLayout)
+                        val next = ControllerFaceLayout.entries.firstOrNull { it.name == nextName }
+                            ?: ControllerFaceLayout.NINTENDO
+                        selectedLayoutName = next.name
+                        store.setPreferredFaceLayout(next)
                         layoutConfirmed = true
+                    },
+                    onReapplyOutdated = {
+                        scope.launch {
+                            statusMessage = withContext(Dispatchers.IO) {
+                                reapplySavedEmulatorsToLayout(
+                                    context, store, outdatedTargets, controllerMatch?.controller, selectedLayout,
+                                )
+                            }
+                            mappingRevision++
+                        }
                     },
                     onConnectCurrent = { spec -> safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(spec)) },
                     onSkipCurrent = {
@@ -241,6 +264,7 @@ internal fun DeviceSetupPanel(
                             context, store, state, controllerMatch?.controller, selectedLayout, makeDefault,
                         )
                         pendingConflict = null
+                        mappingRevision++
                         controlTargetIndex++
                     },
                     onCancelConflict = {
@@ -334,6 +358,7 @@ private fun DeviceSetupStepHost(
     selectedLayout: ControllerFaceLayout,
     layoutConfirmed: Boolean,
     tier1Targets: List<EmulatorMappingSpec>,
+    outdatedMappedCount: Int,
     targetIndex: Int,
     pendingConflict: PendingConflictState?,
     storageSnapshot: StorageDiscoverySnapshot?,
@@ -341,6 +366,7 @@ private fun DeviceSetupStepHost(
     onToggleShowAll: () -> Unit,
     onInstallSelected: () -> Unit,
     onToggleLayout: () -> Unit,
+    onReapplyOutdated: () -> Unit,
     onConnectCurrent: (EmulatorMappingSpec) -> Unit,
     onSkipCurrent: () -> Unit,
     onResolveConflict: (PendingConflictState, Boolean) -> Unit,
@@ -363,8 +389,8 @@ private fun DeviceSetupStepHost(
         )
         WizardStep.CONTROLS -> ControlsStepView(
             theme, controllerLabel, needsProbe, selectedLayout, layoutConfirmed,
-            tier1Targets, targetIndex, pendingConflict,
-            onToggleLayout, onConnectCurrent, onSkipCurrent, onResolveConflict, onCancelConflict,
+            tier1Targets, outdatedMappedCount, targetIndex, pendingConflict,
+            onToggleLayout, onReapplyOutdated, onConnectCurrent, onSkipCurrent, onResolveConflict, onCancelConflict,
             onBack = { onGoToStep(WizardStep.EMULATORS) },
             onNext = { onGoToStep(WizardStep.ROMS) },
             modifier = modifier,
@@ -492,9 +518,11 @@ private fun ControlsStepView(
     layout: ControllerFaceLayout,
     layoutConfirmed: Boolean,
     targets: List<EmulatorMappingSpec>,
+    outdatedMappedCount: Int,
     targetIndex: Int,
     conflict: PendingConflictState?,
     onToggleLayout: () -> Unit,
+    onReapplyOutdated: () -> Unit,
     onConnectCurrent: (EmulatorMappingSpec) -> Unit,
     onSkipCurrent: () -> Unit,
     onResolveConflict: (PendingConflictState, Boolean) -> Unit,
@@ -519,11 +547,33 @@ private fun ControlsStepView(
                         Copy("ACTIVE CONTROLLER", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 700, scale = 0.74f)
                         Copy(controllerLabel, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
                     }
-                    PlatformLayoutToggleButton(theme = theme, layout = layout, onToggle = onToggleLayout)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Copy("Press to switch →", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, scale = 0.80f)
+                        PlatformLayoutToggleButton(theme = theme, layout = layout, onToggle = onToggleLayout)
+                    }
                 }
-                if (needsProbe && !layoutConfirmed) {
+                if (outdatedMappedCount > 0) {
+                    val targetName = if (layout == ControllerFaceLayout.XBOX) "Xbox (A on bottom)" else "Nintendo (B on bottom)"
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Copy(
+                            "$outdatedMappedCount already-mapped emulator(s) used the other layout.",
+                            theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.82f,
+                        )
+                        Action(
+                            "Update to $targetName",
+                            theme, primary = true, compact = true, action = onReapplyOutdated,
+                        )
+                    }
+                } else if (needsProbe && !layoutConfirmed) {
                     Copy(
-                        "Press your bottom face button once to confirm A/B, or tap the colored layout badge.",
+                        "Press your bottom face button once to confirm A/B, or press the colored layout button.",
                         theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
                     )
                 }
@@ -600,7 +650,7 @@ private fun PlatformLayoutToggleButton(
     val accent = if (isXbox) Color(0xFF4ADE80) else Color(0xFFFF6B81)
     val borderColor = if (focused) theme.ink(ColorRole.FOCUS) else accent
     val borderWidth = if (focused) 2.dp else 1.5.dp
-    val label = if (isXbox) "Xbox (A↓ B→) ⇄" else "Nintendo (B↓ A→) ⇄"
+    val label = if (isXbox) "Xbox · A is on bottom" else "Nintendo · B is on bottom"
     Row(
         Modifier
             .clip(shape)
@@ -613,7 +663,7 @@ private fun PlatformLayoutToggleButton(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(Modifier.size(8.dp).background(accent, CircleShape))
-        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1, scale = 0.86f)
+        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1, scale = 0.84f)
     }
 }
 
@@ -831,7 +881,7 @@ private fun resolveConflictChoice(
 } else {
     val prof = EmulatorMappingProfiles.generateProfile(state.spec, pad, layout, isSecondary = true)
     val receipt = EmulatorSafVault.applySecondaryProfile(context, state.treeUri, state.spec, prof)
-    saveMappedReceipt(context, store, state.spec, pad?.name, receipt.backupRelPath)
+    saveMappedReceipt(context, store, state.spec, pad?.name, layout, secondaryOnly = true, receipt.backupRelPath)
     "Added Goldenage backup profile to ${state.spec.label} (your controls untouched)."
 }
 
@@ -846,7 +896,7 @@ private fun applyAndRecordDefault(
     val sec = EmulatorMappingProfiles.generateProfile(spec, pad, layout, isSecondary = true)
     val act = EmulatorMappingProfiles.generateProfile(spec, pad, layout, isSecondary = false)
     val receipt = EmulatorSafVault.applyAndMakeDefaultWithBackup(context, treeUri, spec, sec, act)
-    saveMappedReceipt(context, store, spec, pad?.name, receipt.backupRelPath)
+    saveMappedReceipt(context, store, spec, pad?.name, layout, secondaryOnly = false, receipt.backupRelPath)
 }
 
 private fun saveMappedReceipt(
@@ -854,6 +904,8 @@ private fun saveMappedReceipt(
     store: DeviceSetupStore,
     spec: EmulatorMappingSpec,
     controllerName: String?,
+    layout: ControllerFaceLayout,
+    secondaryOnly: Boolean,
     backupRelPath: String?,
 ) {
     val installTime = try {
@@ -867,9 +919,54 @@ private fun saveMappedReceipt(
             mappingStatus = EmulatorMappingStatus.MAPPED,
             mappedFirstInstallTime = installTime,
             mappedControllerKey = controllerName ?: "generic",
+            mappedLayout = layout.name,
+            mappedSecondaryOnly = secondaryOnly,
             lastBackupRelPath = backupRelPath ?: existing.lastBackupRelPath,
         )
     )
+}
+
+private fun findOutdatedMappedTargets(
+    context: Context,
+    store: DeviceSetupStore,
+    targets: List<EmulatorMappingSpec>,
+    desiredLayout: ControllerFaceLayout,
+): List<EmulatorMappingSpec> {
+    val persisted = context.contentResolver.persistedUriPermissions
+    return targets.filter { spec ->
+        val rec = store.recordFor(spec.packageName)
+        val uri = store.savedSafTreeUri(spec.packageName)?.let(Uri::parse)
+        val hasGrant = uri != null && persisted.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+        DeviceSetupDecisions.needsLayoutUpdate(rec, desiredLayout, hasGrant)
+    }
+}
+
+private fun reapplySavedEmulatorsToLayout(
+    context: Context,
+    store: DeviceSetupStore,
+    targets: List<EmulatorMappingSpec>,
+    pad: DetectedController?,
+    layout: ControllerFaceLayout,
+): String {
+    var updated = 0
+    for (spec in targets) {
+        val uri = store.savedSafTreeUri(spec.packageName)?.let(Uri::parse) ?: continue
+        val rec = store.recordFor(spec.packageName)
+        try {
+            if (rec.mappedSecondaryOnly) {
+                val prof = EmulatorMappingProfiles.generateProfile(spec, pad, layout, isSecondary = true)
+                val receipt = EmulatorSafVault.applySecondaryProfile(context, uri, spec, prof)
+                saveMappedReceipt(context, store, spec, pad?.name, layout, secondaryOnly = true, receipt.backupRelPath)
+            } else {
+                applyAndRecordDefault(context, store, spec, uri, pad, layout)
+            }
+            updated++
+        } catch (_: Exception) {
+        }
+    }
+    val label = if (layout == ControllerFaceLayout.XBOX) "Xbox (A on bottom)" else "Nintendo (B on bottom)"
+    return if (updated > 0) "Updated $updated mapped emulator(s) to $label without re-picking folders."
+    else "No saved emulator folders could be updated."
 }
 
 private fun installOrOpenEmulator(

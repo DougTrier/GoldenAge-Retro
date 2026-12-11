@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.update
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.goldenageretro.hardware.ControllerFaceLayout
 import org.json.JSONObject
 
 /** Persistent first-launch onboarding status (INV-912: never keyed to appVersionCode). */
@@ -28,6 +29,8 @@ data class EmulatorAutomationRecord(
     val mappingStatus: EmulatorMappingStatus = EmulatorMappingStatus.NEVER_PROMPTED,
     val mappedFirstInstallTime: Long = 0L,
     val mappedControllerKey: String = "",
+    val mappedLayout: String = "",
+    val mappedSecondaryOnly: Boolean = false,
     val lastBackupRelPath: String? = null,
     val updatePolicy: PreLaunchUpdatePolicy = PreLaunchUpdatePolicy.ASK,
     val dismissedUpdateVersion: String? = null,
@@ -91,6 +94,17 @@ internal object DeviceSetupDecisions {
         if (EmulatorUpdateCatalog.compareVersionStrings(latest, installedVersionName) <= 0) return false
         return true
     }
+
+    /** True when an already-mapped emulator used a different A/B face layout and can be updated via saved SAF access. */
+    fun needsLayoutUpdate(
+        record: EmulatorAutomationRecord,
+        desiredLayout: ControllerFaceLayout,
+        hasPersistedSafGrant: Boolean,
+    ): Boolean {
+        if (!hasPersistedSafGrant || record.mappingStatus != EmulatorMappingStatus.MAPPED) return false
+        if (record.mappedLayout.isBlank()) return false
+        return !record.mappedLayout.equals(desiredLayout.name, ignoreCase = true)
+    }
 }
 
 /**
@@ -107,6 +121,15 @@ internal class DeviceSetupStore(context: Context) {
 
     fun setOnboardingStatus(status: OnboardingStatus) {
         prefs.edit().putString(KEY_ONBOARDING_STATUS, status.name).apply()
+    }
+
+    fun preferredFaceLayout(): ControllerFaceLayout {
+        val raw = prefs.getString(KEY_FACE_LAYOUT, null)
+        return ControllerFaceLayout.entries.firstOrNull { it.name == raw } ?: ControllerFaceLayout.NINTENDO
+    }
+
+    fun setPreferredFaceLayout(layout: ControllerFaceLayout) {
+        prefs.edit().putString(KEY_FACE_LAYOUT, layout.name).apply()
     }
 
     /** Silently migrates existing users upgrading from prior versions so onboarding never ambushes them (INV-912). */
@@ -130,6 +153,8 @@ internal class DeviceSetupStore(context: Context) {
                 } ?: EmulatorMappingStatus.NEVER_PROMPTED,
                 mappedFirstInstallTime = obj.optLong("mappedFirstInstallTime", 0L),
                 mappedControllerKey = obj.optString("mappedControllerKey", ""),
+                mappedLayout = obj.optString("mappedLayout", ""),
+                mappedSecondaryOnly = obj.optBoolean("mappedSecondaryOnly", false),
                 lastBackupRelPath = obj.optString("lastBackupRelPath").ifEmpty { null },
                 updatePolicy = PreLaunchUpdatePolicy.entries.firstOrNull {
                     it.name == obj.optString("updatePolicy")
@@ -146,6 +171,8 @@ internal class DeviceSetupStore(context: Context) {
             put("mappingStatus", record.mappingStatus.name)
             put("mappedFirstInstallTime", record.mappedFirstInstallTime)
             put("mappedControllerKey", record.mappedControllerKey)
+            put("mappedLayout", record.mappedLayout)
+            put("mappedSecondaryOnly", record.mappedSecondaryOnly)
             put("lastBackupRelPath", record.lastBackupRelPath ?: "")
             put("updatePolicy", record.updatePolicy.name)
             put("dismissedUpdateVersion", record.dismissedUpdateVersion ?: "")
@@ -191,6 +218,7 @@ internal class DeviceSetupStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "goldenage_device_setup_v1"
         private const val KEY_ONBOARDING_STATUS = "onboarding_status"
+        private const val KEY_FACE_LAYOUT = "preferred_face_layout"
         private const val KEY_EMU_PREFIX = "emu_rec_"
         private const val KEY_TREE_PREFIX = "saf_tree_"
         private const val KEY_REL_PREFIX = "rel_cache_"

@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.update
 
+import com.goldenageretro.hardware.ControllerFaceLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -145,6 +146,30 @@ class EmulatorUpdateAndSetupPolicyTest {
         assertEquals(
             "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk",
             selected,
+        )
+    }
+
+    @Test fun detectsOutdatedMappedLayoutOnlyWhenSafGrantExists() {
+        val mappedNintendo = EmulatorAutomationRecord(
+            packageName = "org.dolphinemu.dolphinemu",
+            mappingStatus = EmulatorMappingStatus.MAPPED,
+            mappedLayout = ControllerFaceLayout.NINTENDO.name,
+            mappedSecondaryOnly = true,
+        )
+        assertTrue(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.XBOX, hasPersistedSafGrant = true,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.NINTENDO, hasPersistedSafGrant = true,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.XBOX, hasPersistedSafGrant = false,
+            )
         )
     }
 }

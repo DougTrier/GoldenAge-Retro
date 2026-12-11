@@ -317,8 +317,9 @@ private fun reapplyControlsWithBackup(
     treeUri: Uri,
 ): String = try {
     val pad = AndroidControllerProbe.detectAndMatchPrimary(context)?.controller
-    val sec = EmulatorMappingProfiles.generateProfile(spec, pad, ControllerFaceLayout.NINTENDO, isSecondary = true)
-    val act = EmulatorMappingProfiles.generateProfile(spec, pad, ControllerFaceLayout.NINTENDO, isSecondary = false)
+    val layout = store.preferredFaceLayout()
+    val sec = EmulatorMappingProfiles.generateProfile(spec, pad, layout, isSecondary = true)
+    val act = EmulatorMappingProfiles.generateProfile(spec, pad, layout, isSecondary = false)
     val receipt = EmulatorSafVault.applyAndMakeDefaultWithBackup(context, treeUri, spec, sec, act)
     val installTime = try {
         context.packageManager.getPackageInfo(spec.packageName, 0).firstInstallTime
@@ -331,6 +332,8 @@ private fun reapplyControlsWithBackup(
             mappingStatus = EmulatorMappingStatus.MAPPED,
             mappedFirstInstallTime = installTime,
             mappedControllerKey = pad?.name ?: "generic",
+            mappedLayout = layout.name,
+            mappedSecondaryOnly = false,
             lastBackupRelPath = receipt.backupRelPath ?: existing.lastBackupRelPath,
         )
     )
