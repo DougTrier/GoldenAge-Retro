@@ -119,7 +119,7 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                 val caption = status.ifEmpty {
                     when (tab) {
                         NativePortsTab.MY_PORTS ->
-                            "Native Android recompilations, decompilations, and source ports installed on this device."
+                            "Installed native Android ports. Some ports require your own game files inside the port app before first play."
                         NativePortsTab.DISCOVER_SITES ->
                             if (hasBottomScreen) {
                                 "Opens on your bottom screen so GoldenAge stays ready on top. Install an APK, then return here or tap + Add App."
@@ -215,7 +215,7 @@ private fun NativePortsHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Copy(stringResource(R.string.native_ports_title), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-            ManualGlassBadge(theme, "$portCount READY", accent = portCount > 0)
+            ManualGlassBadge(theme, "$portCount INSTALLED", accent = portCount > 0)
             Spacer(Modifier.weight(1f))
             Action(stringResource(R.string.view_close), theme, compact = true, action = onClose)
         }
