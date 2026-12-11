@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.update
 
 import com.goldenageretro.hardware.ControllerFaceLayout
+import com.goldenageretro.launcher.apps.ObtainiumBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -171,5 +172,13 @@ class EmulatorUpdateAndSetupPolicyTest {
                 mappedNintendo, ControllerFaceLayout.XBOX, hasPersistedSafGrant = false,
             )
         )
+    }
+
+    @Test fun allObtainiumCatalogSourcesPassStrictBridgeValidation() {
+        val sources = EmulatorUpdateCatalog.ENTRIES.mapNotNull { it.obtainiumSourceUrl }
+        assertTrue("Expected verified Obtainium GitHub sources", sources.size >= 7)
+        for (url in sources) {
+            assertTrue("Invalid Obtainium source URL: $url", ObtainiumBridge.validSource(url))
+        }
     }
 }

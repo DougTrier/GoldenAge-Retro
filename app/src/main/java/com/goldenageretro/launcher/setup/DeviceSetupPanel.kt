@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,15 +135,22 @@ internal fun DeviceSetupPanel(
     var showAllCatalog by rememberSaveable { mutableStateOf(false) }
     var controlTargetIndex by rememberSaveable { mutableIntStateOf(0) }
     var mappingRevision by rememberSaveable { mutableIntStateOf(0) }
+    var packageRefreshTick by rememberSaveable { mutableIntStateOf(0) }
+    var showGetMoreModal by rememberSaveable { mutableStateOf(false) }
     var pendingConflict by remember { mutableStateOf<PendingConflictState?>(null) }
     var storageSnapshot by remember { mutableStateOf<StorageDiscoverySnapshot?>(null) }
     var installedEmulatorLabels by remember { mutableStateOf<List<String>?>(null) }
 
+    RefreshOnResume { packageRefreshTick++ }
     val controllerMatch = remember { AndroidControllerProbe.detectAndMatchPrimary(context) }
-    val missingCatalog = remember {
-        EmulatorUpdateCatalog.ENTRIES.filterNot { isPackageInstalled(context, it.packageName) }
+    val installedCatalogPackages = remember(packageRefreshTick) {
+        EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
+            .map { it.packageName }.toSet()
     }
-    val tier1Targets = remember {
+    val missingCatalog = remember(installedCatalogPackages) {
+        EmulatorUpdateCatalog.ENTRIES.filterNot { it.packageName in installedCatalogPackages }
+    }
+    val tier1Targets = remember(packageRefreshTick) {
         EmulatorMappingProfiles.TIER_1_SPECS.filter {
             isPackageInstalled(context, it.packageName) &&
                 EmulatorMappingProfiles.hasExportedDocumentsProvider(context, it)
@@ -150,7 +161,7 @@ internal fun DeviceSetupPanel(
         findOutdatedMappedTargets(context, store, tier1Targets, selectedLayout)
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(packageRefreshTick) {
         installedEmulatorLabels = withContext(Dispatchers.IO) { listInstalledEmulatorLabels(context) }
         storageSnapshot = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context) }
     }
@@ -175,6 +186,13 @@ internal fun DeviceSetupPanel(
         }
     }
 
+    if (showGetMoreModal) {
+        GetMoreEmulatorsDialog(theme, installedCatalogPackages) {
+            showGetMoreModal = false
+            packageRefreshTick++
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().onPreviewKeyEvent { keyEvent ->
             if (step == WizardStep.CONTROLS && keyEvent.type == KeyEventType.KeyDown) {
@@ -195,54 +213,36 @@ internal fun DeviceSetupPanel(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                WizardHeaderRail(
-                    theme = theme,
-                    activeStep = step,
-                    statusMessage = statusMessage,
-                    onJumpStep = { target ->
-                        if (target.ordinal <= step.ordinal) {
-                            statusMessage = ""
-                            stepName = target.name
-                        }
-                    },
-                )
+                WizardHeaderRail(theme, step, statusMessage) { target ->
+                    if (target.ordinal <= step.ordinal) {
+                        statusMessage = ""
+                        stepName = target.name
+                    }
+                }
                 DeviceSetupStepHost(
-                    theme = theme,
-                    step = step,
-                    installedLabels = installedEmulatorLabels,
-                    missingCatalog = missingCatalog,
-                    checkedIds = checkedToInstall,
-                    showAllCatalog = showAllCatalog,
+                    theme = theme, step = step, installedLabels = installedEmulatorLabels,
+                    missingCatalog = missingCatalog, checkedIds = checkedToInstall, showAllCatalog = showAllCatalog,
                     controllerLabel = controllerMatch?.controller?.name ?: "Standard Controller",
                     needsProbe = controllerMatch?.needsBottomButtonProbe ?: true,
-                    selectedLayout = selectedLayout,
-                    layoutConfirmed = layoutConfirmed,
-                    tier1Targets = tier1Targets,
-                    outdatedMappedCount = outdatedTargets.size,
-                    targetIndex = controlTargetIndex,
-                    pendingConflict = pendingConflict,
+                    selectedLayout = selectedLayout, layoutConfirmed = layoutConfirmed,
+                    tier1Targets = tier1Targets, outdatedMappedCount = outdatedTargets.size,
+                    targetIndex = controlTargetIndex, pendingConflict = pendingConflict,
                     storageSnapshot = storageSnapshot,
                     onToggleCatalogId = { id ->
                         checkedToInstall = if (id in checkedToInstall) checkedToInstall - id else checkedToInstall + id
                     },
                     onToggleShowAll = { showAllCatalog = !showAllCatalog },
                     onInstallSelected = {
-                        val first = missingCatalog.firstOrNull { it.id in checkedToInstall }
-                        if (first != null) {
-                            checkedToInstall = checkedToInstall - first.id
-                            scope.launch {
-                                statusMessage = "Preparing ${first.label}..."
-                                statusMessage = withContext(Dispatchers.IO) { installOrOpenEmulator(context, store, first) }
-                            }
+                        val first = missingCatalog.firstOrNull { it.id in checkedToInstall } ?: return@DeviceSetupStepHost
+                        checkedToInstall = checkedToInstall - first.id
+                        scope.launch {
+                            statusMessage = "Preparing ${first.label}..."
+                            statusMessage = withContext(Dispatchers.IO) { installOrOpenEmulator(context, store, first) }
                         }
                     },
                     onToggleLayout = {
-                        val nextName = toggleLayoutName(selectedLayout)
-                        val next = ControllerFaceLayout.entries.firstOrNull { it.name == nextName }
-                            ?: ControllerFaceLayout.NINTENDO
-                        selectedLayoutName = next.name
-                        store.setPreferredFaceLayout(next)
-                        layoutConfirmed = true
+                        val next = toggleFaceLayout(selectedLayout)
+                        selectedLayoutName = next.name; store.setPreferredFaceLayout(next); layoutConfirmed = true
                     },
                     onReapplyOutdated = {
                         scope.launch {
@@ -256,31 +256,23 @@ internal fun DeviceSetupPanel(
                     },
                     onConnectCurrent = { spec -> safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(spec)) },
                     onSkipCurrent = {
-                        skipCurrentTarget(store, tier1Targets.getOrNull(controlTargetIndex))
-                        controlTargetIndex++
+                        skipCurrentTarget(store, tier1Targets.getOrNull(controlTargetIndex)); controlTargetIndex++
                     },
                     onResolveConflict = { state, makeDefault ->
                         statusMessage = resolveConflictChoice(
                             context, store, state, controllerMatch?.controller, selectedLayout, makeDefault,
                         )
-                        pendingConflict = null
-                        mappingRevision++
-                        controlTargetIndex++
+                        pendingConflict = null; mappingRevision++; controlTargetIndex++
                     },
                     onCancelConflict = {
-                        pendingConflict = null
-                        statusMessage = "Kept your existing controls untouched."
-                        controlTargetIndex++
+                        pendingConflict = null; statusMessage = "Kept your existing controls untouched."; controlTargetIndex++
                     },
                     onScaffoldMissing = { scaffoldLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) },
-                    onOpenFolders = onOpenFolders,
-                    onOpenBios = onOpenBios,
-                    onOpenEmulators = onOpenEmulators,
+                    onOpenFolders = onOpenFolders, onOpenBios = onOpenBios, onOpenEmulators = onOpenEmulators,
+                    onOpenGetMore = { showGetMoreModal = true },
                     onGoToStep = { next -> statusMessage = ""; stepName = next.name },
                     onFinish = { completed ->
-                        store.setOnboardingStatus(
-                            if (completed) OnboardingStatus.COMPLETED else OnboardingStatus.DISMISSED,
-                        )
+                        store.setOnboardingStatus(if (completed) OnboardingStatus.COMPLETED else OnboardingStatus.DISMISSED)
                         onFinishToLibrary()
                     },
                     modifier = Modifier.weight(1f),
@@ -288,6 +280,21 @@ internal fun DeviceSetupPanel(
             }
         }
         GamepadHintBar(theme, stringResource(R.string.hint_manual_bar))
+    }
+}
+
+@Composable
+private fun RefreshOnResume(onResume: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var skippedInitial = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (skippedInitial) onResume() else skippedInitial = true
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 }
 
@@ -375,6 +382,7 @@ private fun DeviceSetupStepHost(
     onOpenFolders: () -> Unit,
     onOpenBios: () -> Unit,
     onOpenEmulators: () -> Unit,
+    onOpenGetMore: () -> Unit,
     onGoToStep: (WizardStep) -> Unit,
     onFinish: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -384,6 +392,7 @@ private fun DeviceSetupStepHost(
             theme, installedLabels, missingCatalog, checkedIds, showAllCatalog,
             onToggleCatalogId, onToggleShowAll, onInstallSelected,
             onContinue = { onGoToStep(WizardStep.CONTROLS) },
+            onGetMore = onOpenGetMore,
             onOpenHub = onOpenEmulators,
             modifier = modifier,
         )
@@ -450,6 +459,7 @@ private fun EmulatorsStepView(
     onToggleShowAll: () -> Unit,
     onInstallSelected: () -> Unit,
     onContinue: () -> Unit,
+    onGetMore: () -> Unit,
     onOpenHub: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -506,7 +516,7 @@ private fun EmulatorsStepView(
         }
         FlowRow(
             Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (checkedIds.isNotEmpty()) {
@@ -514,8 +524,9 @@ private fun EmulatorsStepView(
             } else {
                 Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
             }
+            Action("Get more emulators", theme, compact = true, action = onGetMore)
             Action(
-                if (count > 0) "Manage all $count in Emulators Hub" else "Open Emulators Hub",
+                if (count > 0) "Emulators Hub ($count)" else "Emulators Hub",
                 theme, compact = true, action = onOpenHub,
             )
             Action("Skip", theme, compact = true, action = onContinue)
@@ -911,8 +922,8 @@ private fun handleSafGrantResult(
     }
 }
 
-private fun toggleLayoutName(current: ControllerFaceLayout): String =
-    if (current == ControllerFaceLayout.NINTENDO) ControllerFaceLayout.XBOX.name else ControllerFaceLayout.NINTENDO.name
+private fun toggleFaceLayout(current: ControllerFaceLayout): ControllerFaceLayout =
+    if (current == ControllerFaceLayout.NINTENDO) ControllerFaceLayout.XBOX else ControllerFaceLayout.NINTENDO
 
 private fun skipCurrentTarget(store: DeviceSetupStore, spec: EmulatorMappingSpec?) {
     if (spec != null) {
