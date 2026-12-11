@@ -83,7 +83,7 @@ internal object EmulatorUpdateCatalog {
             systemsSummary = "GameCube & Wii",
             starterPack = true,
             channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
-            releaseApiUrl = "https://api.github.com/repos/dolphin-emu/dolphin/releases/latest",
+            releaseApiUrl = null,
             officialPageUrl = "https://dolphin-emu.org/download/",
             directCertSha256Allowlist = setOf(
                 "8e7556d64ce8f7f15e36c4b3380aab0e326431146f9b26d2adee35326951fcab",
@@ -99,7 +99,7 @@ internal object EmulatorUpdateCatalog {
             systemsSummary = "PlayStation Portable",
             starterPack = true,
             channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
-            releaseApiUrl = "https://api.github.com/repos/hrydgard/ppsspp/releases/latest",
+            releaseApiUrl = null,
             officialPageUrl = "https://www.ppsspp.org/download/",
             supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
             directCertSha256Allowlist = setOf(
@@ -151,9 +151,9 @@ internal object EmulatorUpdateCatalog {
             packageName = "com.github.stenzek.duckstation",
             systemsSummary = "PlayStation 1",
             starterPack = false,
-            channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
-            releaseApiUrl = "https://api.github.com/repos/stenzek/duckstation/releases/latest",
-            officialPageUrl = "https://github.com/stenzek/duckstation/releases",
+            channel = EmulatorInstallChannel.GOOGLE_PLAY_ONLY,
+            releaseApiUrl = null,
+            officialPageUrl = "https://play.google.com/store/apps/details?id=com.github.stenzek.duckstation",
             directCertSha256Allowlist = setOf(
                 "a6357957d296b3b03edeb62da317cb347ecde63b6577977ffcbfe0d9a6975450",
             ),
@@ -168,17 +168,6 @@ internal object EmulatorUpdateCatalog {
             releaseApiUrl = "https://api.github.com/repos/SSimco/Cemu/releases/latest",
             officialPageUrl = "https://github.com/SSimco/Cemu/releases",
             supportedAbis = setOf("arm64-v8a"),
-            directCertSha256Allowlist = emptySet(),
-        ),
-        EmulatorReleaseEntry(
-            id = "drastic",
-            label = "DraStic",
-            packageName = "com.dsemu.drastic",
-            systemsSummary = "Nintendo DS",
-            starterPack = false,
-            channel = EmulatorInstallChannel.GOOGLE_PLAY_ONLY,
-            releaseApiUrl = null,
-            officialPageUrl = "https://play.google.com/store/apps/details?id=com.dsemu.drastic",
             directCertSha256Allowlist = emptySet(),
         ),
     )
@@ -280,20 +269,12 @@ internal object EmulatorUpdateCatalog {
         if (obj.optBoolean("draft", false)) return null
         val tag = obj.optString("tag_name").trim().ifEmpty { return null }
         val assets = obj.optJSONArray("assets") ?: return null
-        var bestUrl: String? = null
+        val assetPairs = mutableListOf<Pair<String, String>>()
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
-            val name = asset.optString("name")
-            val dl = asset.optString("browser_download_url")
-            if (name.endsWith(entry.assetSuffix, ignoreCase = true) && dl.startsWith("https://")) {
-                if (!name.contains("debug", ignoreCase = true)) {
-                    bestUrl = dl
-                    break
-                }
-                if (bestUrl == null) bestUrl = dl
-            }
+            assetPairs += asset.optString("name") to asset.optString("browser_download_url")
         }
-        val finalUrl = bestUrl ?: return null
+        val finalUrl = selectBestApkUrl(assetPairs, entry.assetSuffix) ?: return null
         val codeGuess = extractNumericVersionKey(tag)
         return CachedEmulatorRelease(
             packageName = entry.packageName,
@@ -303,6 +284,19 @@ internal object EmulatorUpdateCatalog {
             etag = etag,
             checkedAtMs = nowMs,
         )
+    }
+
+    /** Selects the best official HTTPS APK asset, preferring direct/vanilla builds over Play or debug APKs. */
+    internal fun selectBestApkUrl(assets: List<Pair<String, String>>, assetSuffix: String = ".apk"): String? {
+        var fallback: String? = null
+        for ((name, dl) in assets) {
+            if (!name.endsWith(assetSuffix, ignoreCase = true) || !dl.startsWith("https://")) continue
+            val isDebug = name.contains("debug", ignoreCase = true)
+            val isGooglePlay = name.contains("googleplay", ignoreCase = true)
+            if (!isDebug && !isGooglePlay) return dl
+            if (fallback == null && !isDebug) fallback = dl
+        }
+        return fallback
     }
 
     internal fun extractNumericVersionKey(versionTag: String): Long {

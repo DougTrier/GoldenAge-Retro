@@ -64,11 +64,6 @@ import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 
 /**
  * Calm per-emulator management dialog in the Emulators Hub (INV-913, INV-915, INV-916, INV-918):
@@ -213,7 +208,7 @@ internal fun EmulatorManageDialog(
                         status = "Downloading & verifying signature..."
                         scope.launch {
                             val msg = withContext(Dispatchers.IO) {
-                                downloadAndInstallVerified(context, activeEntry, rel.downloadUrl)
+                                EmulatorPackageInstaller.downloadAndInstallVerified(context, activeEntry, rel.downloadUrl)
                             }
                             status = msg
                             busy = false
@@ -342,45 +337,6 @@ private fun reapplyControlsWithBackup(
     "Applied ${spec.label} controls (previous config backed up)."
 } catch (e: Exception) {
     "Could not apply controls: ${e.message ?: "storage error"}"
-}
-
-private fun downloadAndInstallVerified(
-    context: Context,
-    entry: EmulatorReleaseEntry,
-    downloadUrl: String,
-): String {
-    if (!downloadUrl.startsWith("https://")) return "Refused non-HTTPS download URL."
-    val tempFile = File(context.cacheDir, "emu_update_${entry.id}.apk")
-    val conn = (URL(downloadUrl).openConnection() as? HttpURLConnection) ?: return "Unable to open download connection."
-    return try {
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 20_000
-        conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "GoldenageRetro-UpdateDownload")
-        if (conn.responseCode != HttpURLConnection.HTTP_OK) return "Download failed (HTTP ${conn.responseCode})."
-        val digest = MessageDigest.getInstance("SHA-256")
-        conn.inputStream.use { input ->
-            FileOutputStream(tempFile).use { out ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    digest.update(buf, 0, n)
-                    out.write(buf, 0, n)
-                }
-            }
-        }
-        val sha = digest.digest().joinToString("") { "%02x".format(it) }
-        when (val result = EmulatorPackageInstaller.startVerifiedInstall(context, entry, tempFile, sha)) {
-            is EmulatorPackageInstaller.Result.Committed -> "Verified! Confirm Android's install prompt."
-            is EmulatorPackageInstaller.Result.Blocked -> result.reason
-        }
-    } catch (e: Exception) {
-        "Update failed: ${e.message ?: "network error"}"
-    } finally {
-        conn.disconnect()
-        tempFile.delete()
-    }
 }
 
 private fun readInstalledVersion(context: Context, packageName: String): String = try {

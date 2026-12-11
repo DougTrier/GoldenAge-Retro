@@ -61,8 +61,8 @@ import com.goldenageretro.launcher.controls.EmulatorSafVault
 import com.goldenageretro.launcher.controls.MappingOrigin
 import com.goldenageretro.launcher.controls.SafInspectResult
 import com.goldenageretro.launcher.update.DeviceSetupStore
-import com.goldenageretro.launcher.update.EmulatorAutomationRecord
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
+import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.launcher.update.EmulatorReleaseEntry
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.update.OnboardingStatus
@@ -198,9 +198,14 @@ internal fun DeviceSetupPanel(
                     },
                     onToggleShowAll = { showAllCatalog = !showAllCatalog },
                     onInstallSelected = {
-                        openOfficialPagesForSelected(context, missingCatalog, checkedToInstall)
-                        statusMessage = "Opened official install pages for ${checkedToInstall.size} emulator(s)."
-                        stepName = WizardStep.CONTROLS.name
+                        val first = missingCatalog.firstOrNull { it.id in checkedToInstall }
+                        if (first != null) {
+                            checkedToInstall = checkedToInstall - first.id
+                            scope.launch {
+                                statusMessage = "Preparing ${first.label}..."
+                                statusMessage = withContext(Dispatchers.IO) { installOrOpenEmulator(context, store, first) }
+                            }
+                        }
                     },
                     onContinue = { stepName = WizardStep.CONTROLS.name },
                     onOpenHub = onOpenEmulators,
@@ -561,28 +566,36 @@ private fun saveMappedReceipt(
     )
 }
 
-private fun openOfficialPagesForSelected(
+private fun installOrOpenEmulator(
     context: Context,
-    catalog: List<EmulatorReleaseEntry>,
-    selectedIds: List<String>,
-) {
-    if (!context.packageManager.canRequestPackageInstalls()) {
-        val permIntent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:${context.packageName}"),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(permIntent)
-            return
-        } catch (_: Exception) {
+    store: DeviceSetupStore,
+    entry: EmulatorReleaseEntry,
+): String {
+    if (entry.releaseApiUrl != null) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(permIntent)
+            } catch (_: Exception) {
+            }
+            return "Allow 'Install unknown apps' for Goldenage Retro, then select ${entry.label} again."
+        }
+        val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
+        if (latest != null) {
+            store.saveCachedRelease(latest)
+            return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
         }
     }
-    val first = catalog.firstOrNull { it.id in selectedIds } ?: return
-    val view = Intent(Intent.ACTION_VIEW, Uri.parse(first.officialPageUrl))
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(entry.officialPageUrl))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
+    return try {
         context.startActivity(view)
+        "Opened official download page for ${entry.label}."
     } catch (_: Exception) {
+        "Unable to open official download page for ${entry.label}."
     }
 }
 

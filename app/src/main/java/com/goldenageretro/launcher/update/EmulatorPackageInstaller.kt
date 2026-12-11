@@ -18,7 +18,10 @@ import android.os.Build
 import android.os.StatFs
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
 /**
@@ -158,6 +161,47 @@ internal object EmulatorPackageInstaller {
                 } catch (_: Exception) {
                 }
             }
+        }
+    }
+
+    /** Downloads an official HTTPS APK, hashes it, verifies its signature, and launches Android's installer prompt. */
+    fun downloadAndInstallVerified(
+        context: Context,
+        entry: EmulatorReleaseEntry,
+        downloadUrl: String,
+    ): String {
+        if (!downloadUrl.startsWith("https://")) return "Refused non-HTTPS download URL."
+        val tempFile = File(context.cacheDir, "emu_install_${entry.id}.apk")
+        val conn = (URL(downloadUrl).openConnection() as? HttpURLConnection)
+            ?: return "Unable to open download connection."
+        return try {
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 25_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "GoldenageRetro-VerifiedInstall")
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return "Download failed (HTTP ${conn.responseCode})."
+            val digest = MessageDigest.getInstance("SHA-256")
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { out ->
+                    val buf = ByteArray(CHUNK_BYTES)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            when (val res = startVerifiedInstall(context, entry, tempFile, sha)) {
+                is Result.Committed -> "${entry.label} verified! Confirm Android's install prompt."
+                is Result.Blocked -> res.reason
+            }
+        } catch (e: Exception) {
+            "Install failed for ${entry.label}: ${e.message ?: "network error"}"
+        } finally {
+            conn.disconnect()
+            tempFile.delete()
         }
     }
 

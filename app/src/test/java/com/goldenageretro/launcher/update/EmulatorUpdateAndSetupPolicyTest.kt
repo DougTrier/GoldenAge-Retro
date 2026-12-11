@@ -127,4 +127,24 @@ class EmulatorUpdateAndSetupPolicyTest {
             DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 100_000L, hasPersistedSafGrant = false),
         )
     }
+
+    @Test fun githubReleaseParserPrefersVanillaApkOverGooglePlayAndExcludesDelistedEntries() {
+        assertEquals(null, EmulatorUpdateCatalog.entryForPackage("com.dsemu.drastic"))
+        val duck = requireNotNull(EmulatorUpdateCatalog.entryForPackage("com.github.stenzek.duckstation"))
+        val duckDecision = EmulatorUpdateCatalog.evaluateAdmission(duck, setOf("arm64-v8a"), null, null)
+        assertTrue(duckDecision is EmulatorUpdateDecision.ManagedByGooglePlay)
+
+        val selected = EmulatorUpdateCatalog.selectBestApkUrl(
+            listOf(
+                "azahar-android-googleplay-2127.1.apk" to
+                    "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-googleplay-2127.1.apk",
+                "azahar-android-vanilla-2127.1.apk" to
+                    "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk",
+            )
+        )
+        assertEquals(
+            "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk",
+            selected,
+        )
+    }
 }
