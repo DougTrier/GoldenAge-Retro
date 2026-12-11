@@ -15,7 +15,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -79,8 +78,6 @@ import com.goldenageretro.launcher.launch.listInstalledEmulatorLabels
 import com.goldenageretro.launcher.update.DeviceSetupDecisions
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
-import com.goldenageretro.launcher.update.EmulatorPackageInstaller
-import com.goldenageretro.launcher.update.EmulatorReleaseEntry
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.update.OnboardingStatus
 import com.goldenageretro.theme.ColorRole
@@ -131,8 +128,6 @@ internal fun DeviceSetupPanel(
         ?: ControllerFaceLayout.NINTENDO
     var layoutConfirmed by rememberSaveable { mutableStateOf(false) }
     var statusMessage by rememberSaveable { mutableStateOf("") }
-    var checkedToInstall by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var showAllCatalog by rememberSaveable { mutableStateOf(false) }
     var controlTargetIndex by rememberSaveable { mutableIntStateOf(0) }
     var mappingRevision by rememberSaveable { mutableIntStateOf(0) }
     var packageRefreshTick by rememberSaveable { mutableIntStateOf(0) }
@@ -146,9 +141,6 @@ internal fun DeviceSetupPanel(
     val installedCatalogPackages = remember(packageRefreshTick) {
         EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
             .map { it.packageName }.toSet()
-    }
-    val missingCatalog = remember(installedCatalogPackages) {
-        EmulatorUpdateCatalog.ENTRIES.filterNot { it.packageName in installedCatalogPackages }
     }
     val tier1Targets = remember(packageRefreshTick) {
         EmulatorMappingProfiles.TIER_1_SPECS.filter {
@@ -221,25 +213,12 @@ internal fun DeviceSetupPanel(
                 }
                 DeviceSetupStepHost(
                     theme = theme, step = step, installedLabels = installedEmulatorLabels,
-                    missingCatalog = missingCatalog, checkedIds = checkedToInstall, showAllCatalog = showAllCatalog,
                     controllerLabel = controllerMatch?.controller?.name ?: "Standard Controller",
                     needsProbe = controllerMatch?.needsBottomButtonProbe ?: true,
                     selectedLayout = selectedLayout, layoutConfirmed = layoutConfirmed,
                     tier1Targets = tier1Targets, outdatedMappedCount = outdatedTargets.size,
                     targetIndex = controlTargetIndex, pendingConflict = pendingConflict,
                     storageSnapshot = storageSnapshot,
-                    onToggleCatalogId = { id ->
-                        checkedToInstall = if (id in checkedToInstall) checkedToInstall - id else checkedToInstall + id
-                    },
-                    onToggleShowAll = { showAllCatalog = !showAllCatalog },
-                    onInstallSelected = {
-                        val first = missingCatalog.firstOrNull { it.id in checkedToInstall } ?: return@DeviceSetupStepHost
-                        checkedToInstall = checkedToInstall - first.id
-                        scope.launch {
-                            statusMessage = "Preparing ${first.label}..."
-                            statusMessage = withContext(Dispatchers.IO) { installOrOpenEmulator(context, store, first) }
-                        }
-                    },
                     onToggleLayout = {
                         val next = toggleFaceLayout(selectedLayout)
                         selectedLayoutName = next.name; store.setPreferredFaceLayout(next); layoutConfirmed = true
@@ -357,9 +336,6 @@ private fun DeviceSetupStepHost(
     theme: Theme,
     step: WizardStep,
     installedLabels: List<String>?,
-    missingCatalog: List<EmulatorReleaseEntry>,
-    checkedIds: List<String>,
-    showAllCatalog: Boolean,
     controllerLabel: String,
     needsProbe: Boolean,
     selectedLayout: ControllerFaceLayout,
@@ -369,9 +345,6 @@ private fun DeviceSetupStepHost(
     targetIndex: Int,
     pendingConflict: PendingConflictState?,
     storageSnapshot: StorageDiscoverySnapshot?,
-    onToggleCatalogId: (String) -> Unit,
-    onToggleShowAll: () -> Unit,
-    onInstallSelected: () -> Unit,
     onToggleLayout: () -> Unit,
     onReapplyOutdated: () -> Unit,
     onConnectCurrent: (EmulatorMappingSpec) -> Unit,
@@ -389,8 +362,8 @@ private fun DeviceSetupStepHost(
 ) {
     when (step) {
         WizardStep.EMULATORS -> EmulatorsStepView(
-            theme, installedLabels, missingCatalog, checkedIds, showAllCatalog,
-            onToggleCatalogId, onToggleShowAll, onInstallSelected,
+            theme = theme,
+            installedLabels = installedLabels,
             onContinue = { onGoToStep(WizardStep.CONTROLS) },
             onGetMore = onOpenGetMore,
             onOpenHub = onOpenEmulators,
@@ -452,12 +425,6 @@ private fun WizardInsetCard(
 private fun EmulatorsStepView(
     theme: Theme,
     installedLabels: List<String>?,
-    missing: List<EmulatorReleaseEntry>,
-    checkedIds: List<String>,
-    showAll: Boolean,
-    onToggleId: (String) -> Unit,
-    onToggleShowAll: () -> Unit,
-    onInstallSelected: () -> Unit,
     onContinue: () -> Unit,
     onGetMore: () -> Unit,
     onOpenHub: () -> Unit,
@@ -469,7 +436,7 @@ private fun EmulatorsStepView(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            WizardInsetCard(theme) {
+            WizardInsetCard(theme, accentBorder = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = if (installedLabels == null) "SCANNING..." else "$count INSTALLED"
                     ManualGlassBadge(theme, badge, accent = count > 0)
@@ -487,31 +454,11 @@ private fun EmulatorsStepView(
                     val extra = (count - 8).coerceAtLeast(0)
                     val line = if (extra > 0) "$preview  •  +$extra more" else preview
                     Copy(line, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f)
-                    Copy(
-                        "Use Emulators Hub to manage all $count emulators, pick per-system defaults, check updates, or add sources.",
-                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f,
-                    )
                 }
-            }
-            val visible = if (showAll) missing else missing.filter { it.starterPack }.ifEmpty { missing.take(4) }
-            if (visible.isNotEmpty()) {
-                WizardInsetCard(theme) {
-                    Copy("Install popular starter emulators (optional)", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (entry in visible) {
-                            val checked = entry.id in checkedIds
-                            val mark = if (checked) "✓" else "+"
-                            Action("$mark ${entry.label} (${entry.systemsSummary})", theme, compact = true, primary = checked) {
-                                onToggleId(entry.id)
-                            }
-                        }
-                        if (missing.size > visible.size) {
-                            Action(if (showAll) "Show fewer" else "Show all (${missing.size})", theme, compact = true) {
-                                onToggleShowAll()
-                            }
-                        }
-                    }
-                }
+                Copy(
+                    "Tap Get more emulators to install directly or via Obtainium, or open Emulators Hub to manage defaults & updates.",
+                    theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
+                )
             }
         }
         FlowRow(
@@ -519,11 +466,7 @@ private fun EmulatorsStepView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (checkedIds.isNotEmpty()) {
-                Action("Install selected (${checkedIds.size})", theme, primary = true, compact = true, action = onInstallSelected)
-            } else {
-                Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
-            }
+            Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
             Action("Get more emulators", theme, compact = true, action = onGetMore)
             Action(
                 if (count > 0) "Emulators Hub ($count)" else "Emulators Hub",
@@ -1031,39 +974,6 @@ private fun reapplySavedEmulatorsToLayout(
     val label = if (layout == ControllerFaceLayout.XBOX) "Xbox (A on bottom)" else "Nintendo (B on bottom)"
     return if (updated > 0) "Updated $updated mapped emulator(s) to $label without re-picking folders."
     else "No saved emulator folders could be updated."
-}
-
-private fun installOrOpenEmulator(
-    context: Context,
-    store: DeviceSetupStore,
-    entry: EmulatorReleaseEntry,
-): String {
-    if (entry.releaseApiUrl != null) {
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                context.startActivity(permIntent)
-            } catch (_: Exception) {
-            }
-            return "Allow 'Install unknown apps' for Goldenage Retro, then select ${entry.label} again."
-        }
-        val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
-        if (latest != null) {
-            store.saveCachedRelease(latest)
-            return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
-        }
-    }
-    val view = Intent(Intent.ACTION_VIEW, Uri.parse(entry.officialPageUrl))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return try {
-        context.startActivity(view)
-        "Opened official download page for ${entry.label}."
-    } catch (_: Exception) {
-        "Unable to open official download page for ${entry.label}."
-    }
 }
 
 private fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
