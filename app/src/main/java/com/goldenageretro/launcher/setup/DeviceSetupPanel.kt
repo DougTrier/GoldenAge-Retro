@@ -71,6 +71,7 @@ import com.goldenageretro.launcher.controls.MappingOrigin
 import com.goldenageretro.launcher.controls.SafInspectResult
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.launch.listInstalledEmulatorLabels
 import com.goldenageretro.launcher.update.DeviceSetupDecisions
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
@@ -132,11 +133,9 @@ internal fun DeviceSetupPanel(
     var mappingRevision by rememberSaveable { mutableIntStateOf(0) }
     var pendingConflict by remember { mutableStateOf<PendingConflictState?>(null) }
     var storageSnapshot by remember { mutableStateOf<StorageDiscoverySnapshot?>(null) }
+    var installedEmulatorLabels by remember { mutableStateOf<List<String>?>(null) }
 
     val controllerMatch = remember { AndroidControllerProbe.detectAndMatchPrimary(context) }
-    val installedCatalog = remember {
-        EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
-    }
     val missingCatalog = remember {
         EmulatorUpdateCatalog.ENTRIES.filterNot { isPackageInstalled(context, it.packageName) }
     }
@@ -152,6 +151,7 @@ internal fun DeviceSetupPanel(
     }
 
     LaunchedEffect(Unit) {
+        installedEmulatorLabels = withContext(Dispatchers.IO) { listInstalledEmulatorLabels(context) }
         storageSnapshot = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context) }
     }
 
@@ -209,7 +209,7 @@ internal fun DeviceSetupPanel(
                 DeviceSetupStepHost(
                     theme = theme,
                     step = step,
-                    installedCatalog = installedCatalog,
+                    installedLabels = installedEmulatorLabels,
                     missingCatalog = missingCatalog,
                     checkedIds = checkedToInstall,
                     showAllCatalog = showAllCatalog,
@@ -349,7 +349,7 @@ private fun WizardHeaderRail(
 private fun DeviceSetupStepHost(
     theme: Theme,
     step: WizardStep,
-    installedCatalog: List<EmulatorReleaseEntry>,
+    installedLabels: List<String>?,
     missingCatalog: List<EmulatorReleaseEntry>,
     checkedIds: List<String>,
     showAllCatalog: Boolean,
@@ -381,7 +381,7 @@ private fun DeviceSetupStepHost(
 ) {
     when (step) {
         WizardStep.EMULATORS -> EmulatorsStepView(
-            theme, installedCatalog, missingCatalog, checkedIds, showAllCatalog,
+            theme, installedLabels, missingCatalog, checkedIds, showAllCatalog,
             onToggleCatalogId, onToggleShowAll, onInstallSelected,
             onContinue = { onGoToStep(WizardStep.CONTROLS) },
             onOpenHub = onOpenEmulators,
@@ -442,7 +442,7 @@ private fun WizardInsetCard(
 @Composable
 private fun EmulatorsStepView(
     theme: Theme,
-    installed: List<EmulatorReleaseEntry>,
+    installedLabels: List<String>?,
     missing: List<EmulatorReleaseEntry>,
     checkedIds: List<String>,
     showAll: Boolean,
@@ -453,6 +453,7 @@ private fun EmulatorsStepView(
     onOpenHub: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val count = installedLabels?.size ?: 0
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -460,23 +461,32 @@ private fun EmulatorsStepView(
         ) {
             WizardInsetCard(theme) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManualGlassBadge(theme, "${installed.size} INSTALLED", accent = installed.isNotEmpty())
+                    val badge = if (installedLabels == null) "SCANNING..." else "$count INSTALLED"
+                    ManualGlassBadge(theme, badge, accent = count > 0)
                     Copy(
-                        if (installed.isEmpty()) "No supported emulators detected yet" else "Ready on this device",
+                        when {
+                            installedLabels == null -> "Checking installed emulators..."
+                            count == 0 -> "No supported emulators detected yet"
+                            else -> "Detected across this device"
+                        },
                         theme, MetricRole.BODY, ColorRole.TEXT, weight = 700,
                     )
                 }
-                if (installed.isNotEmpty()) {
+                if (installedLabels != null && count > 0) {
+                    val preview = installedLabels.take(8).joinToString("  •  ")
+                    val extra = (count - 8).coerceAtLeast(0)
+                    val line = if (extra > 0) "$preview  •  +$extra more" else preview
+                    Copy(line, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f)
                     Copy(
-                        installed.joinToString("  •  ") { it.label },
-                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.88f,
+                        "Use Emulators Hub to manage all $count emulators, pick per-system defaults, check updates, or add sources.",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f,
                     )
                 }
             }
             val visible = if (showAll) missing else missing.filter { it.starterPack }.ifEmpty { missing.take(4) }
             if (visible.isNotEmpty()) {
                 WizardInsetCard(theme) {
-                    Copy("Add more emulators (optional)", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
+                    Copy("Install popular starter emulators (optional)", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (entry in visible) {
                             val checked = entry.id in checkedIds
@@ -504,7 +514,10 @@ private fun EmulatorsStepView(
             } else {
                 Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
             }
-            Action("Emulators Hub", theme, compact = true, action = onOpenHub)
+            Action(
+                if (count > 0) "Manage all $count in Emulators Hub" else "Open Emulators Hub",
+                theme, compact = true, action = onOpenHub,
+            )
             Action("Skip", theme, compact = true, action = onContinue)
         }
     }
