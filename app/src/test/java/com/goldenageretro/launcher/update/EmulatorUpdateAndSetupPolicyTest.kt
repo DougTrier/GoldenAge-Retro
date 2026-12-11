@@ -176,9 +176,32 @@ class EmulatorUpdateAndSetupPolicyTest {
 
     @Test fun allObtainiumCatalogSourcesPassStrictBridgeValidation() {
         val sources = EmulatorUpdateCatalog.ENTRIES.mapNotNull { it.obtainiumSourceUrl }
-        assertTrue("Expected verified Obtainium GitHub sources", sources.size >= 7)
+        assertTrue("Expected verified Obtainium GitHub sources", sources.size >= 9)
         for (url in sources) {
             assertTrue("Invalid Obtainium source URL: $url", ObtainiumBridge.validSource(url))
         }
+        val lemuroid = requireNotNull(EmulatorUpdateCatalog.entryForPackage("com.swordfish.lemuroid"))
+        val nether = requireNotNull(EmulatorUpdateCatalog.entryForPackage("xyz.aethersx2.android"))
+        assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, lemuroid.channel)
+        assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, nether.channel)
+        assertEquals(
+            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
+            EmulatorUpdateCatalog.evaluateAdmission(lemuroid, setOf("arm64-v8a"), null, null),
+        )
+        assertEquals(
+            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
+            EmulatorUpdateCatalog.evaluateAdmission(nether, setOf("arm64-v8a"), null, null),
+        )
+    }
+
+    @Test fun setupResumeCheckpointPreservesExactModalAndStep() {
+        val checkpoint = SetupResumeCheckpoint(
+            stepName = "EMULATORS",
+            getMoreOpen = true,
+            controlTargetIndex = 2,
+        )
+        assertEquals("EMULATORS", checkpoint.stepName)
+        assertTrue(checkpoint.getMoreOpen)
+        assertEquals(2, checkpoint.controlTargetIndex)
     }
 }

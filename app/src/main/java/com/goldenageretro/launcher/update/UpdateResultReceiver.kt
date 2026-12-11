@@ -30,6 +30,8 @@ class UpdateResultReceiver : BroadcastReceiver() {
         UpdateController.installerAnswered(session, status, confirmation)
         // An update a friend sent (baseline 1071): each acts only on its own session.
         FriendUpdate.installerAnswered(session, status, confirmation)
+        // Verified official emulator installs/updates (INV-916): foreground UI opens confirmation only.
+        EmulatorPackageInstaller.installerAnswered(session, status, confirmation)
     }
 
     // The typed form only from Android 14: on 13 it has a platform bug that AndroidX avoids too (INV-865). Below 14 the

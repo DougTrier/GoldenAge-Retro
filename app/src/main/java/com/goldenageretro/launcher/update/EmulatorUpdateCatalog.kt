@@ -214,6 +214,32 @@ internal object EmulatorUpdateCatalog {
             supportedAbis = setOf("arm64-v8a"),
             directCertSha256Allowlist = emptySet(),
         ),
+        EmulatorReleaseEntry(
+            id = "lemuroid",
+            label = "Lemuroid",
+            packageName = "com.swordfish.lemuroid",
+            systemsSummary = "Multi-system retro launcher",
+            starterPack = false,
+            channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
+            releaseApiUrl = "https://api.github.com/repos/Swordfish90/Lemuroid/releases/latest",
+            officialPageUrl = "https://github.com/Swordfish90/Lemuroid/releases",
+            obtainiumSourceUrl = "https://github.com/Swordfish90/Lemuroid",
+            supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
+            directCertSha256Allowlist = emptySet(),
+        ),
+        EmulatorReleaseEntry(
+            id = "nethersx2",
+            label = "NetherSX2",
+            packageName = "xyz.aethersx2.android",
+            systemsSummary = "PlayStation 2",
+            starterPack = false,
+            channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
+            releaseApiUrl = "https://api.github.com/repos/Trixarian/NetherSX2-patch/releases/latest",
+            officialPageUrl = "https://github.com/Trixarian/NetherSX2-patch/releases",
+            obtainiumSourceUrl = "https://github.com/Trixarian/NetherSX2-patch",
+            supportedAbis = setOf("arm64-v8a"),
+            directCertSha256Allowlist = emptySet(),
+        ),
     )
 
     fun entryForPackage(packageName: String): EmulatorReleaseEntry? =

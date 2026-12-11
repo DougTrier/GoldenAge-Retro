@@ -90,6 +90,7 @@ import com.goldenageretro.launcher.catalog.DiscoverPanel
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.launch.StillOpenNotice
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
+import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.UpdateController
 import com.goldenageretro.launcher.update.UpdateFeed
 import com.goldenageretro.launcher.update.UpdateNoticeHeader
@@ -203,6 +204,19 @@ internal fun FoundationShell(
     val captureShortcut = remember(router.pageName, router.section) { CaptureShortcut(appContext).read() }
     val librarySession = rememberSaveableStateHolder()
     val page = router.page
+    val setupStore = remember(appContext) { DeviceSetupStore(appContext) }
+    var previousSection by remember { mutableStateOf(router.section) }
+    LaunchedEffect(Unit) {
+        if (setupStore.pendingResumeCheckpoint() != null) {
+            router.openSettingsSection("device-setup")
+        }
+    }
+    LaunchedEffect(page, router.section) {
+        if (previousSection == "device-setup" && (page != Page.SETTINGS || router.section != "device-setup")) {
+            setupStore.clearResumeCheckpoint()
+        }
+        previousSection = if (page == Page.SETTINGS) router.section else ""
+    }
     LaunchedEffect(openBbs) { if (openBbs > 0) router.openBbsTab() }
     LaunchedEffect(homeReturn) { if (homeReturn > 0) router.openLibraryRoot() }
     var previousPage by remember { mutableStateOf(page) }

@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ import com.goldenageretro.launcher.update.CachedEmulatorRelease
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorAutomationRecord
 import com.goldenageretro.launcher.update.EmulatorInstallChannel
+import com.goldenageretro.launcher.update.EmulatorInstallEvent
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.launcher.update.EmulatorReleaseEntry
@@ -79,8 +83,10 @@ internal fun EmulatorManageDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { DeviceSetupStore(context) }
+    val installEvent by EmulatorPackageInstaller.events.collectAsState()
     val spec = remember(item.packageName) { EmulatorMappingProfiles.specForPackage(item.packageName) }
     val catalogEntry = remember(item.packageName) { EmulatorUpdateCatalog.entryForPackage(item.packageName) }
     val installedVersion = remember(item.packageName) { readInstalledVersion(context, item.packageName) }
@@ -91,6 +97,30 @@ internal fun EmulatorManageDialog(
     var cached by remember(item.packageName) { mutableStateOf(store.cachedRelease(item.packageName)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+
+    LaunchedEffect(installEvent) {
+        when (val ev = installEvent) {
+            is EmulatorInstallEvent.Confirming -> {
+                val prompt = ev.prompt ?: return@LaunchedEffect
+                EmulatorPackageInstaller.promptShown(prompt)
+                try {
+                    if (activity != null) activity.startActivity(prompt)
+                    else context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    status = "Unable to open Android's install prompt."
+                }
+            }
+            is EmulatorInstallEvent.Installed -> {
+                status = "Updated ${ev.label}!"
+                EmulatorPackageInstaller.clearEvent()
+            }
+            is EmulatorInstallEvent.Failed -> {
+                status = ev.reason
+                EmulatorPackageInstaller.clearEvent()
+            }
+            null -> Unit
+        }
+    }
 
     val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val activeSpec = spec ?: return@rememberLauncherForActivityResult

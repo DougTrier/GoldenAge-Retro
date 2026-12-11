@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +57,7 @@ import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorInstallChannel
+import com.goldenageretro.launcher.update.EmulatorInstallEvent
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.launcher.update.EmulatorReleaseEntry
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
@@ -68,31 +72,63 @@ import kotlinx.coroutines.withContext
 /**
  * Calm Midnight-Glass modal opened directly over Step 1 of [DeviceSetupPanel] (INV-916, INV-918).
  *
- * Offers two zero-friction install paths while keeping the user on the exact same dialog so they
- * return right where they left off to select additional emulators:
- *  1. Direct verified HTTPS APK download + signature verification + `USER_ACTION_REQUIRED` install prompt.
- *  2. Audited `ObtainiumBridge` handoff (`obtainium://add?url=...`) to pre-fill Obtainium's Add screen,
- *     plus direct Obtainium launch / official Obtainium website when Obtainium is not yet installed.
+ * Shows ONLY emulators not yet installed by default (with an optional toggle to view installed ones),
+ * launches Android's live install confirmation prompt directly from foreground UI when committed, and
+ * keeps the user on this exact modal even across Obtainium handoffs or app restarts.
  */
 @Composable
 internal fun GetMoreEmulatorsDialog(
     theme: Theme,
     installedPackages: Set<String>,
+    onInstalledChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     val store = remember(context) { DeviceSetupStore(context) }
     val bridge = remember(context) { ObtainiumBridge(context) }
     val obtainiumInstalled = remember(installedPackages) { isObtainiumPresent(context) }
+    val installEvent by EmulatorPackageInstaller.events.collectAsState()
     var busyId by remember { mutableStateOf<String?>(null) }
+    var showInstalled by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
-    val sortedEntries = remember(installedPackages) {
-        EmulatorUpdateCatalog.ENTRIES.sortedWith(
-            compareBy<EmulatorReleaseEntry> { it.packageName in installedPackages }
-                .thenBy { it.label.lowercase() },
-        )
+    val notInstalled = remember(installedPackages) {
+        EmulatorUpdateCatalog.ENTRIES.filterNot { it.packageName in installedPackages }
+            .sortedBy { it.label.lowercase() }
+    }
+    val alreadyInstalled = remember(installedPackages) {
+        EmulatorUpdateCatalog.ENTRIES.filter { it.packageName in installedPackages }
+            .sortedBy { it.label.lowercase() }
+    }
+    val visibleEntries = if (showInstalled) notInstalled + alreadyInstalled else notInstalled
+
+    LaunchedEffect(installEvent) {
+        when (val ev = installEvent) {
+            is EmulatorInstallEvent.Confirming -> {
+                val prompt = ev.prompt ?: return@LaunchedEffect
+                EmulatorPackageInstaller.promptShown(prompt)
+                try {
+                    if (activity != null) activity.startActivity(prompt)
+                    else context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    status = "Unable to open Android's install prompt for ${ev.label}."
+                }
+            }
+            is EmulatorInstallEvent.Installed -> {
+                status = "Installed ${ev.label}!"
+                busyId = null
+                EmulatorPackageInstaller.clearEvent()
+                onInstalledChanged()
+            }
+            is EmulatorInstallEvent.Failed -> {
+                status = ev.reason
+                busyId = null
+                EmulatorPackageInstaller.clearEvent()
+            }
+            null -> Unit
+        }
     }
 
     Dialog(
@@ -101,74 +137,106 @@ internal fun GetMoreEmulatorsDialog(
     ) {
         LibraryDialogInput()
         RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 720.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Box(Modifier.widthIn(max = 760.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
             Panel(theme) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Copy("Get more emulators", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-                    Spacer(Modifier.weight(1f))
-                    if (obtainiumInstalled) {
-                        Action("Open Obtainium", theme, compact = true) {
-                            status = openObtainiumApp(context)
-                        }
-                    } else {
-                        Action("Get Obtainium", theme, compact = true) {
+                GetMoreHeader(
+                    theme = theme,
+                    availableCount = notInstalled.size,
+                    installedCount = alreadyInstalled.size,
+                    showInstalled = showInstalled,
+                    obtainiumInstalled = obtainiumInstalled,
+                    onToggleInstalled = { showInstalled = !showInstalled },
+                    onOpenObtainium = {
+                        status = if (obtainiumInstalled) openObtainiumApp(context) else {
                             bridge.openWebsite()
-                            status = "Opened official Obtainium website. Return here when done."
+                            "Opened official Obtainium website. Return here when done."
                         }
-                    }
-                    Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
-                }
+                    },
+                    onDismiss = onDismiss,
+                )
                 Copy(
                     if (status.isNotEmpty()) status
-                    else "Tap Install to download & confirm directly, or + Obtainium to track updates. Press Back after installing to stay right here.",
+                    else "Tap Install for a direct verified download, or + Obtainium to add & track updates. You stay right here when done.",
                     theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED, scale = 0.84f,
                 )
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    sortedEntries.forEach { entry ->
-                        val installed = entry.packageName in installedPackages
-                        GetMoreEmulatorRow(
-                            theme = theme,
-                            entry = entry,
-                            installed = installed,
-                            busy = busyId != null,
-                            busyHere = busyId == entry.id,
-                            obtainiumInstalled = obtainiumInstalled,
-                            onDirectInstall = {
-                                busyId = entry.id
-                                status = "Fetching latest ${entry.label}..."
-                                scope.launch {
-                                    status = withContext(Dispatchers.IO) {
-                                        runDirectInstallOrPage(context, store, entry)
-                                    }
-                                    busyId = null
-                                }
-                            },
-                            onSendObtainium = {
-                                val src = entry.obtainiumSourceUrl ?: return@GetMoreEmulatorRow
-                                busyId = entry.id
-                                status = "Opening ${entry.label} in Obtainium..."
-                                scope.launch {
-                                    val prepared = withContext(Dispatchers.IO) { bridge.prepare(src) }
-                                    val result = when (prepared) {
-                                        is ObtainiumPreparation.Prepared -> bridge.dispatch(prepared)
-                                        is ObtainiumPreparation.Refusal -> prepared.result
-                                    }
-                                    status = obtainiumFeedback(entry.label, result)
-                                    busyId = null
-                                }
-                            },
+                    if (visibleEntries.isEmpty()) {
+                        Copy(
+                            "All curated emulators are already installed! Open Obtainium above to discover more.",
+                            theme, MetricRole.BODY, ColorRole.MUTED,
                         )
+                    } else {
+                        visibleEntries.forEach { entry ->
+                            GetMoreEmulatorRow(
+                                theme = theme,
+                                entry = entry,
+                                installed = entry.packageName in installedPackages,
+                                busy = busyId != null,
+                                busyHere = busyId == entry.id,
+                                obtainiumInstalled = obtainiumInstalled,
+                                onDirectInstall = {
+                                    busyId = entry.id
+                                    status = "Fetching latest ${entry.label}..."
+                                    scope.launch {
+                                        status = withContext(Dispatchers.IO) {
+                                            runDirectInstallOrPage(context, store, entry)
+                                        }
+                                        busyId = null
+                                    }
+                                },
+                                onSendObtainium = {
+                                    val src = entry.obtainiumSourceUrl ?: return@GetMoreEmulatorRow
+                                    busyId = entry.id
+                                    status = "Opening ${entry.label} in Obtainium..."
+                                    scope.launch {
+                                        val prepared = withContext(Dispatchers.IO) { bridge.prepare(src) }
+                                        val result = when (prepared) {
+                                            is ObtainiumPreparation.Prepared -> bridge.dispatch(prepared)
+                                            is ObtainiumPreparation.Refusal -> prepared.result
+                                        }
+                                        status = obtainiumFeedback(entry.label, result)
+                                        busyId = null
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GetMoreHeader(
+    theme: Theme,
+    availableCount: Int,
+    installedCount: Int,
+    showInstalled: Boolean,
+    obtainiumInstalled: Boolean,
+    onToggleInstalled: () -> Unit,
+    onOpenObtainium: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Copy("Get more emulators", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+        ManualGlassBadge(theme, "$availableCount NOT INSTALLED", accent = availableCount > 0)
+        Spacer(Modifier.weight(1f))
+        if (installedCount > 0) {
+            Action(
+                if (showInstalled) "Hide installed" else "Installed ($installedCount)",
+                theme, compact = true, action = onToggleInstalled,
+            )
+        }
+        Action(if (obtainiumInstalled) "Open Obtainium" else "Get Obtainium", theme, compact = true, action = onOpenObtainium)
+        Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
     }
 }
 

@@ -80,6 +80,7 @@ import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.update.OnboardingStatus
+import com.goldenageretro.launcher.update.SetupResumeCheckpoint
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -120,21 +121,26 @@ internal fun DeviceSetupPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { DeviceSetupStore(context) }
+    val initialCheckpoint = remember { store.pendingResumeCheckpoint() }
 
-    var stepName by rememberSaveable { mutableStateOf(WizardStep.EMULATORS.name) }
+    var stepName by rememberSaveable { mutableStateOf(initialCheckpoint?.stepName ?: WizardStep.EMULATORS.name) }
     val step = WizardStep.entries.firstOrNull { it.name == stepName } ?: WizardStep.EMULATORS
     var selectedLayoutName by rememberSaveable { mutableStateOf(store.preferredFaceLayout().name) }
     val selectedLayout = ControllerFaceLayout.entries.firstOrNull { it.name == selectedLayoutName }
         ?: ControllerFaceLayout.NINTENDO
     var layoutConfirmed by rememberSaveable { mutableStateOf(false) }
     var statusMessage by rememberSaveable { mutableStateOf("") }
-    var controlTargetIndex by rememberSaveable { mutableIntStateOf(0) }
+    var controlTargetIndex by rememberSaveable { mutableIntStateOf(initialCheckpoint?.controlTargetIndex ?: 0) }
     var mappingRevision by rememberSaveable { mutableIntStateOf(0) }
     var packageRefreshTick by rememberSaveable { mutableIntStateOf(0) }
-    var showGetMoreModal by rememberSaveable { mutableStateOf(false) }
+    var showGetMoreModal by rememberSaveable { mutableStateOf(initialCheckpoint?.getMoreOpen == true) }
     var pendingConflict by remember { mutableStateOf<PendingConflictState?>(null) }
     var storageSnapshot by remember { mutableStateOf<StorageDiscoverySnapshot?>(null) }
     var installedEmulatorLabels by remember { mutableStateOf<List<String>?>(null) }
+
+    LaunchedEffect(stepName, showGetMoreModal, controlTargetIndex) {
+        store.saveResumeCheckpoint(SetupResumeCheckpoint(stepName, showGetMoreModal, controlTargetIndex))
+    }
 
     RefreshOnResume { packageRefreshTick++ }
     val controllerMatch = remember { AndroidControllerProbe.detectAndMatchPrimary(context) }
@@ -179,10 +185,15 @@ internal fun DeviceSetupPanel(
     }
 
     if (showGetMoreModal) {
-        GetMoreEmulatorsDialog(theme, installedCatalogPackages) {
-            showGetMoreModal = false
-            packageRefreshTick++
-        }
+        GetMoreEmulatorsDialog(
+            theme = theme,
+            installedPackages = installedCatalogPackages,
+            onInstalledChanged = { packageRefreshTick++ },
+            onDismiss = {
+                showGetMoreModal = false
+                packageRefreshTick++
+            },
+        )
     }
 
     Column(
@@ -251,6 +262,7 @@ internal fun DeviceSetupPanel(
                     onOpenGetMore = { showGetMoreModal = true },
                     onGoToStep = { next -> statusMessage = ""; stepName = next.name },
                     onFinish = { completed ->
+                        store.clearResumeCheckpoint()
                         store.setOnboardingStatus(if (completed) OnboardingStatus.COMPLETED else OnboardingStatus.DISMISSED)
                         onFinishToLibrary()
                     },

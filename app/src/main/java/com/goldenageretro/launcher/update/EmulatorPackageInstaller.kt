@@ -16,6 +16,9 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -23,6 +26,13 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+
+/** Foreground-observed Android PackageInstaller callback state for official emulator sessions (INV-916). */
+internal sealed interface EmulatorInstallEvent {
+    data class Confirming(val sessionId: Int, val label: String, val prompt: Intent?) : EmulatorInstallEvent
+    data class Installed(val sessionId: Int, val label: String) : EmulatorInstallEvent
+    data class Failed(val sessionId: Int, val label: String, val reason: String) : EmulatorInstallEvent
+}
 
 /**
  * Hardened Android PackageInstaller bridge for official, cert-pinned emulator APKs (INV-916).
@@ -35,6 +45,36 @@ import java.security.MessageDigest
 internal object EmulatorPackageInstaller {
     private const val CHUNK_BYTES = 64 * 1024
     private const val MIN_HEADROOM_BYTES = 250L * 1024L * 1024L
+
+    private val mutableEvents = MutableStateFlow<EmulatorInstallEvent?>(null)
+    val events: StateFlow<EmulatorInstallEvent?> = mutableEvents.asStateFlow()
+
+    /** Called by [UpdateResultReceiver]; never launches UI from the receiver, only publishes for foreground dialogs. */
+    internal fun installerAnswered(session: Int, status: Int, confirmation: Intent?) {
+        val current = mutableEvents.value as? EmulatorInstallEvent.Confirming ?: return
+        if (current.sessionId != session) return
+        val next = when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION ->
+                if (confirmation != null) current.copy(prompt = confirmation)
+                else EmulatorInstallEvent.Failed(session, current.label, "Android did not provide an install prompt.")
+            PackageInstaller.STATUS_SUCCESS ->
+                EmulatorInstallEvent.Installed(session, current.label)
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                EmulatorInstallEvent.Failed(session, current.label, "${current.label} install cancelled.")
+            else ->
+                EmulatorInstallEvent.Failed(session, current.label, "${current.label} install did not complete.")
+        }
+        mutableEvents.compareAndSet(current, next)
+    }
+
+    fun promptShown(prompt: Intent) {
+        val current = mutableEvents.value as? EmulatorInstallEvent.Confirming ?: return
+        if (current.prompt === prompt) mutableEvents.compareAndSet(current, current.copy(prompt = null))
+    }
+
+    fun clearEvent() {
+        mutableEvents.value = null
+    }
 
     sealed interface Result {
         data class Committed(val sessionId: Int) : Result
@@ -145,9 +185,13 @@ internal object EmulatorPackageInstaller {
                 if (!streamedSha.equals(expectedFileSha256, ignoreCase = true)) {
                     return Result.Blocked("APK SHA-256 changed while streaming; session aborted")
                 }
-                val callbackIntent = Intent(UpdateInstaller.ACTION).setClass(context, UpdateResultReceiver::class.java)
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                val callbackIntent = Intent(UpdateInstaller.ACTION)
+                    .setClass(context, UpdateResultReceiver::class.java)
+                    .setPackage(context.packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
                 val sender = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags).intentSender
+                mutableEvents.value = EmulatorInstallEvent.Confirming(sessionId, entry.label, prompt = null)
                 session.commit(sender)
                 committed = true
             }

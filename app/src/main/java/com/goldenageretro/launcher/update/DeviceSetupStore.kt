@@ -23,6 +23,13 @@ enum class PreLaunchUpdatePolicy { ASK, DONT_ASK_AGAIN }
 /** Per-emulator controller mapping status (INV-913, INV-919). */
 enum class EmulatorMappingStatus { NEVER_PROMPTED, MAPPED, DONT_ASK_AGAIN }
 
+/** Durable checkpoint so returning from external installers or force-stop resumes the exact setup place. */
+data class SetupResumeCheckpoint(
+    val stepName: String,
+    val getMoreOpen: Boolean = false,
+    val controlTargetIndex: Int = 0,
+)
+
 /** Durable per-emulator automation record surviving both app and emulator upgrades. */
 data class EmulatorAutomationRecord(
     val packageName: String,
@@ -132,6 +139,35 @@ internal class DeviceSetupStore(context: Context) {
         prefs.edit().putString(KEY_FACE_LAYOUT, layout.name).apply()
     }
 
+    /** Persists the active setup location synchronously so even an immediate force-stop returns here. */
+    fun saveResumeCheckpoint(checkpoint: SetupResumeCheckpoint) {
+        val obj = JSONObject().apply {
+            put("stepName", checkpoint.stepName)
+            put("getMoreOpen", checkpoint.getMoreOpen)
+            put("controlTargetIndex", checkpoint.controlTargetIndex)
+        }
+        prefs.edit().putString(KEY_RESUME_CHECKPOINT, obj.toString()).commit()
+    }
+
+    fun pendingResumeCheckpoint(): SetupResumeCheckpoint? {
+        val raw = prefs.getString(KEY_RESUME_CHECKPOINT, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val step = obj.optString("stepName").ifBlank { return null }
+            SetupResumeCheckpoint(
+                stepName = step,
+                getMoreOpen = obj.optBoolean("getMoreOpen", false),
+                controlTargetIndex = obj.optInt("controlTargetIndex", 0).coerceAtLeast(0),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearResumeCheckpoint() {
+        prefs.edit().remove(KEY_RESUME_CHECKPOINT).commit()
+    }
+
     /** Silently migrates existing users upgrading from prior versions so onboarding never ambushes them (INV-912). */
     fun ensureExistingUserMigrated(hasExistingFoldersOrGames: Boolean): Boolean {
         val current = onboardingStatus()
@@ -219,6 +255,7 @@ internal class DeviceSetupStore(context: Context) {
         private const val PREFS_NAME = "goldenage_device_setup_v1"
         private const val KEY_ONBOARDING_STATUS = "onboarding_status"
         private const val KEY_FACE_LAYOUT = "preferred_face_layout"
+        private const val KEY_RESUME_CHECKPOINT = "setup_resume_checkpoint"
         private const val KEY_EMU_PREFIX = "emu_rec_"
         private const val KEY_TREE_PREFIX = "saf_tree_"
         private const val KEY_REL_PREFIX = "rel_cache_"
