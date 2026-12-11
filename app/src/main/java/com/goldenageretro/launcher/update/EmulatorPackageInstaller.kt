@@ -34,6 +34,31 @@ internal sealed interface EmulatorInstallEvent {
     data class Failed(val sessionId: Int, val label: String, val reason: String) : EmulatorInstallEvent
 }
 
+/** Live foreground download & signature-verification progress for an emulator APK transfer (INV-916). */
+internal data class EmulatorDownloadProgress(
+    val entryId: String,
+    val label: String,
+    val phase: String,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+) {
+    val fraction: Float?
+        get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+
+    fun summaryText(): String {
+        val dlMb = bytesDownloaded / (1024.0 * 1024.0)
+        return when {
+            totalBytes > 0L && bytesDownloaded > 0L -> {
+                val totalMb = totalBytes / (1024.0 * 1024.0)
+                val pct = ((bytesDownloaded * 100L) / totalBytes).coerceIn(0L, 100L)
+                "$phase $label · %.1f / %.1f MB (%d%%)".format(dlMb, totalMb, pct)
+            }
+            bytesDownloaded > 0L -> "$phase $label · %.1f MB".format(dlMb)
+            else -> "$phase $label..."
+        }
+    }
+}
+
 /**
  * Hardened Android PackageInstaller bridge for official, cert-pinned emulator APKs (INV-916).
  *
@@ -48,6 +73,9 @@ internal object EmulatorPackageInstaller {
 
     private val mutableEvents = MutableStateFlow<EmulatorInstallEvent?>(null)
     val events: StateFlow<EmulatorInstallEvent?> = mutableEvents.asStateFlow()
+
+    private val mutableProgress = MutableStateFlow<EmulatorDownloadProgress?>(null)
+    val progress: StateFlow<EmulatorDownloadProgress?> = mutableProgress.asStateFlow()
 
     /** Called by [UpdateResultReceiver]; never launches UI from the receiver, only publishes for foreground dialogs. */
     internal fun installerAnswered(session: Int, status: Int, confirmation: Intent?) {
@@ -219,12 +247,17 @@ internal object EmulatorPackageInstaller {
         val conn = (URL(downloadUrl).openConnection() as? HttpURLConnection)
             ?: return "Unable to open download connection."
         return try {
+            mutableProgress.value = EmulatorDownloadProgress(entry.id, entry.label, "Connecting to")
             conn.connectTimeout = 10_000
             conn.readTimeout = 25_000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", "GoldenageRetro-VerifiedInstall")
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return "Download failed (HTTP ${conn.responseCode})."
+            val totalBytes = conn.contentLengthLong
+            mutableProgress.value = EmulatorDownloadProgress(entry.id, entry.label, "Downloading", 0L, totalBytes)
             val digest = MessageDigest.getInstance("SHA-256")
+            var downloaded = 0L
+            var lastReported = 0L
             conn.inputStream.use { input ->
                 FileOutputStream(tempFile).use { out ->
                     val buf = ByteArray(CHUNK_BYTES)
@@ -233,9 +266,19 @@ internal object EmulatorPackageInstaller {
                         if (n < 0) break
                         digest.update(buf, 0, n)
                         out.write(buf, 0, n)
+                        downloaded += n
+                        if (downloaded - lastReported >= 131_072L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                            lastReported = downloaded
+                            mutableProgress.value = EmulatorDownloadProgress(
+                                entry.id, entry.label, "Downloading", downloaded, totalBytes,
+                            )
+                        }
                     }
                 }
             }
+            mutableProgress.value = EmulatorDownloadProgress(
+                entry.id, entry.label, "Verifying", downloaded, if (totalBytes > 0L) totalBytes else downloaded,
+            )
             val sha = digest.digest().joinToString("") { "%02x".format(it) }
             when (val res = startVerifiedInstall(context, entry, tempFile, sha)) {
                 is Result.Committed -> "${entry.label} verified! Confirm Android's install prompt."
@@ -244,6 +287,7 @@ internal object EmulatorPackageInstaller {
         } catch (e: Exception) {
             "Install failed for ${entry.label}: ${e.message ?: "network error"}"
         } finally {
+            mutableProgress.value = null
             conn.disconnect()
             tempFile.delete()
         }

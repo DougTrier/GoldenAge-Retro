@@ -204,4 +204,35 @@ class EmulatorUpdateAndSetupPolicyTest {
         assertTrue(checkpoint.getMoreOpen)
         assertEquals(2, checkpoint.controlTargetIndex)
     }
+
+    @Test fun expandedCatalogAndObtainiumPackExportMatchSchema() {
+        assertTrue("Expected full verified catalog >= 60 emulators", EmulatorUpdateCatalog.ENTRIES.size >= 60)
+        val (jsonText, count) = ObtainiumPackExporter.buildPackJson()
+        assertTrue("Expected >= 25 GitHub Obtainium sources", count >= 25)
+        assertTrue(jsonText.contains("\"apps\": ["))
+        assertTrue(jsonText.contains("\"additionalSettings\": \"{"))
+        assertTrue(jsonText.contains("\\\"includePrereleases\\\":true"))
+        assertTrue(jsonText.contains("\\\"apkFilterRegEx\\\":\\\"coexists\\\""))
+        assertTrue(jsonText.contains("\"overrideSource\": \"GitHub\""))
+
+        val azaharPlus = requireNotNull(EmulatorUpdateCatalog.entryForPackage("io.github.azaharplus.android"))
+        val picked = EmulatorUpdateCatalog.selectBestApkUrl(
+            listOf(
+                "azaharplus-2127.1-A-android_replaces_azahar.apk" to "https://github.com/AzaharPlus/AzaharPlus/releases/download/1/replaces.apk",
+                "azaharplus-2127.1-A-android_coexists_with_azahar.apk" to "https://github.com/AzaharPlus/AzaharPlus/releases/download/1/coexists.apk",
+            ),
+            preferredToken = azaharPlus.obtainiumApkFilter,
+        )
+        assertEquals("https://github.com/AzaharPlus/AzaharPlus/releases/download/1/coexists.apk", picked)
+
+        val progress = EmulatorDownloadProgress(
+            entryId = "joey64",
+            label = "Joey64",
+            phase = "Downloading",
+            bytesDownloaded = 5L * 1024L * 1024L,
+            totalBytes = 10L * 1024L * 1024L,
+        )
+        assertEquals(0.5f, progress.fraction ?: -1f, 0.001f)
+        assertTrue(progress.summaryText().contains("50%"))
+    }
 }

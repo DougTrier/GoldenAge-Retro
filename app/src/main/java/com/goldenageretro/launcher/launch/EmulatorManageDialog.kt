@@ -87,6 +87,7 @@ internal fun EmulatorManageDialog(
     val scope = rememberCoroutineScope()
     val store = remember(context) { DeviceSetupStore(context) }
     val installEvent by EmulatorPackageInstaller.events.collectAsState()
+    val downloadProgress by EmulatorPackageInstaller.progress.collectAsState()
     val spec = remember(item.packageName) { EmulatorMappingProfiles.specForPackage(item.packageName) }
     val catalogEntry = remember(item.packageName) { EmulatorUpdateCatalog.entryForPackage(item.packageName) }
     val installedVersion = remember(item.packageName) { readInstalledVersion(context, item.packageName) }
@@ -157,8 +158,9 @@ internal fun EmulatorManageDialog(
                     stringResource(R.string.emulators_hub_manage_title, item.label),
                     theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700,
                 )
-                if (status.isNotEmpty()) {
-                    Copy(status, theme, MetricRole.CAPTION, ColorRole.FOCUS)
+                val displayStatus = downloadProgress?.summaryText() ?: status
+                if (displayStatus.isNotEmpty()) {
+                    Copy(displayStatus, theme, MetricRole.CAPTION, ColorRole.FOCUS)
                 }
                 ControlsSection(
                 theme = theme,
