@@ -26,6 +26,8 @@ internal data class NativePortDiscoverySite(
     val id: String,
     val name: String,
     val url: String,
+    val badge: String,
+    val standalonePlayReady: Boolean,
     val summary: String,
 )
 
@@ -45,28 +47,36 @@ internal data class InstalledNativePort(
 internal object NativePortsCatalog {
     val DISCOVERY_SITES: List<NativePortDiscoverySite> = listOf(
         NativePortDiscoverySite(
+            id = "fangamesdb",
+            name = "FanGamesDB",
+            url = "https://fangamesdb.com/android.html",
+            badge = "NO EXTRA FILES",
+            standalonePlayReady = true,
+            summary = "Standalone Android fan games & remakes — install the APK and play right away.",
+        ),
+        NativePortDiscoverySite(
             id = "recompa",
             name = "Recompa",
             url = "https://recompa.app/",
-            summary = "Community directory of Android static recompilations, decompilations, and source ports.",
+            badge = "USES YOUR ROM",
+            standalonePlayReady = false,
+            summary = "Android recompilations, decompilations & source ports — pick your own ROM/game file once on first launch.",
         ),
         NativePortDiscoverySite(
             id = "recompsoftware",
             name = "RecompSoftware",
             url = "https://recompsoftware.com/",
-            summary = "Static recompilation project tracker and release announcements.",
+            badge = "USES YOUR ROM",
+            standalonePlayReady = false,
+            summary = "Static recompilation releases & news — most builds ask for your own game file once on first run.",
         ),
         NativePortDiscoverySite(
             id = "androidrecomp",
             name = "AndroidRecomp",
             url = "https://androidrecomp.com/android-ports",
-            summary = "Curated guide to native Android game ports and recompilation builds.",
-        ),
-        NativePortDiscoverySite(
-            id = "fangamesdb",
-            name = "FanGamesDB",
-            url = "https://fangamesdb.com/android.html",
-            summary = "Android fan games, classic remakes, and community native builds.",
+            badge = "USES YOUR ROM",
+            standalonePlayReady = false,
+            summary = "Curated guide to Android native game ports — most ports use your own legally owned ROM or PC game files.",
         ),
     )
 

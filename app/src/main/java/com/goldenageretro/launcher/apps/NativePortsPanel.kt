@@ -357,7 +357,13 @@ private fun NativePortSiteRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Copy(site.name, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.94f, maxLines = 1)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Copy(site.name, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.94f, maxLines = 1)
+                ManualGlassBadge(theme, site.badge, accent = site.standalonePlayReady)
+            }
             Copy(site.summary, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f, maxLines = 2)
         }
         Action(
