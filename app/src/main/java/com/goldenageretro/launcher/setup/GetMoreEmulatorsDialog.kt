@@ -137,7 +137,7 @@ internal fun GetMoreEmulatorsDialog(
     ) {
         LibraryDialogInput()
         RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 760.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Box(Modifier.widthIn(max = 820.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
             Panel(theme) {
                 GetMoreHeader(
                     theme = theme,
@@ -221,22 +221,33 @@ private fun GetMoreHeader(
     onOpenObtainium: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Copy("Get more emulators", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-        ManualGlassBadge(theme, "$availableCount NOT INSTALLED", accent = availableCount > 0)
-        Spacer(Modifier.weight(1f))
-        if (installedCount > 0) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Copy("Get more emulators", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+            ManualGlassBadge(theme, "$availableCount NOT INSTALLED", accent = availableCount > 0)
+            Spacer(Modifier.weight(1f))
+            Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (installedCount > 0) {
+                Action(
+                    if (showInstalled) "Hide installed ($installedCount)" else "Show installed ($installedCount)",
+                    theme, compact = true, action = onToggleInstalled,
+                )
+            }
             Action(
-                if (showInstalled) "Hide installed" else "Installed ($installedCount)",
-                theme, compact = true, action = onToggleInstalled,
+                if (obtainiumInstalled) "Open Obtainium" else "Get Obtainium",
+                theme, compact = true, action = onOpenObtainium,
             )
         }
-        Action(if (obtainiumInstalled) "Open Obtainium" else "Get Obtainium", theme, compact = true, action = onOpenObtainium)
-        Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
     }
 }
 
