@@ -668,6 +668,43 @@ private fun PlatformLayoutToggleButton(
 }
 
 @Composable
+private fun StorageFolderRow(
+    theme: Theme,
+    candidate: DetectedFolderCandidate,
+    detailTag: String? = null,
+) {
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    val badgeText = if (candidate.isPrimaryDrive) "INTERNAL" else "EXTERNAL SD"
+    val role = if (candidate.isPrimaryDrive) ColorRole.FOCUS else ColorRole.ACCENT
+    val driveNote = detailTag ?: if (candidate.isPrimaryDrive) "Internal Storage" else "External Storage (${candidate.driveLabel})"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.42f), shape)
+            .border(1.dp, theme.ink(role).copy(alpha = 0.30f), shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier
+                .background(theme.ink(role).copy(alpha = 0.16f), shape)
+                .border(1.dp, theme.ink(role).copy(alpha = 0.55f), shape)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Copy(badgeText, theme, MetricRole.CAPTION, role, weight = 700, scale = 0.74f, maxLines = 1)
+        }
+        Copy(
+            "/${candidate.relativePath}",
+            theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.92f, maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        Copy(driveNote, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f, maxLines = 1)
+    }
+}
+
+@Composable
 private fun RomsStepView(
     theme: Theme,
     snapshot: StorageDiscoverySnapshot?,
@@ -677,40 +714,45 @@ private fun RomsStepView(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val roms = snapshot?.romCandidates.orEmpty()
+    val art = snapshot?.launcherArtCandidates.orEmpty()
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             WizardInsetCard(theme, accentBorder = true) {
-                val drivesText = snapshot?.drives?.joinToString("  +  ") { it.label } ?: "Checking storage..."
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManualGlassBadge(theme, "STORAGE", accent = true)
-                    Copy(drivesText, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
-                }
-                val roms = snapshot?.romCandidates.orEmpty()
-                if (roms.isNotEmpty()) {
+                val drivesText = snapshot?.drives?.joinToString("  +  ") {
+                    if (it.isPrimary) "Internal Storage" else "External (${it.label})"
+                } ?: "Checking storage..."
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ManualGlassBadge(theme, "DETECTED STORAGE", accent = true)
+                    Copy(drivesText, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.90f)
+                    Spacer(Modifier.weight(1f))
                     Copy(
-                        "Found games folders: ${roms.joinToString(", ") { it.displayPath }}",
-                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
+                        "Read-only · never renamed",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f,
                     )
+                }
+                if (roms.isNotEmpty()) {
+                    roms.forEach { candidate ->
+                        StorageFolderRow(theme = theme, candidate = candidate)
+                    }
                 } else {
                     Copy(
-                        "Choose one or more folders where your games are stored (Internal Storage or SD Card).",
+                        "No standard games folders detected yet. Choose one or more folders on Internal or External Storage.",
                         theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
                     )
                 }
-                val art = snapshot?.launcherArtCandidates.orEmpty()
                 if (art.isNotEmpty()) {
-                    Copy(
-                        "Shared game art detected (read-only): ${art.joinToString(", ") { it.displayPath }}",
-                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.84f,
-                    )
+                    art.forEach { candidate ->
+                        StorageFolderRow(theme = theme, candidate = candidate, detailTag = "Shared game art (read-only)")
+                    }
                 }
-                Copy(
-                    "Existing folders are never renamed or moved. Games and saves stay strictly read-only.",
-                    theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
-                )
             }
         }
         FlowRow(
@@ -735,6 +777,8 @@ private fun BiosStepView(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bios = snapshot?.biosCandidates.orEmpty()
+    val keys = snapshot?.keysCandidates.orEmpty()
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -743,26 +787,22 @@ private fun BiosStepView(
             WizardInsetCard(theme, accentBorder = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ManualGlassBadge(theme, "FIRMWARE & KEYS", accent = true)
-                    Copy("Console BIOS & system keys", theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
+                    Copy("Console BIOS & system keys", theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.90f)
                 }
-                val bios = snapshot?.biosCandidates.orEmpty()
                 if (bios.isNotEmpty()) {
-                    Copy(
-                        "Detected BIOS folder(s): ${bios.joinToString(", ") { it.displayPath }}",
-                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
-                    )
+                    bios.forEach { candidate ->
+                        StorageFolderRow(theme = theme, candidate = candidate, detailTag = "BIOS folder")
+                    }
                 } else {
                     Copy(
                         "Add a BIOS folder if your consoles require firmware files, or skip and configure it later.",
                         theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
                     )
                 }
-                val keys = snapshot?.keysCandidates.orEmpty()
                 if (keys.isNotEmpty()) {
-                    Copy(
-                        "Detected Keys / Firmware folder(s): ${keys.joinToString(", ") { it.displayPath }}",
-                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
-                    )
+                    keys.forEach { candidate ->
+                        StorageFolderRow(theme = theme, candidate = candidate, detailTag = "Keys / Firmware")
+                    }
                 }
             }
         }

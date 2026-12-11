@@ -2,11 +2,11 @@
 
 Updated: 2026-12-11 (Version 1.33.9.0 · build 38; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 237,864 lines.**
+**Application source: 237,904 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 229,155 | 96.34% |
+| Kotlin | 229,195 | 96.34% |
 | XML | 6,505 | 2.73% |
 | JavaScript | 1,586 | 0.67% |
 | CSS | 533 | 0.22% |
@@ -20,12 +20,12 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,538 files, 237,864 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Production source | 1,538 files, 237,904 lines | Tracked first-party `main`/`debug`/`release` |
 | Source | Public test source | 1,711 files, 330,978 lines | JVM 491, Android 1,220 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.39x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 3,749 classes, 1,646 objects, 497 interfaces | Anonymous objects excluded |
-| Kotlin | Composable functions | 958 | `@Composable` annotations in production Kotlin |
+| Kotlin | Composable functions | 959 | `@Composable` annotations in production Kotlin |
 | Modules | Gradle modules | 11 total | 8 first-party, 1 source-derived (`:core:sqlite`), 2 diagnostic |
 | Modules | Android-kind modules | 5 | Production Android modules (`com.android.*` plugins) |
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
