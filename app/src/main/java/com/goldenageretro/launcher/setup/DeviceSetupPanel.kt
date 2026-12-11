@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -62,15 +63,14 @@ import com.goldenageretro.launcher.GamepadHintBar
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.ManualGlassCard
 import com.goldenageretro.launcher.R
-import com.goldenageretro.launcher.elementShape
-import com.goldenageretro.launcher.ink
-import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.launcher.controls.EmulatorMappingProfiles
 import com.goldenageretro.launcher.controls.EmulatorMappingSpec
 import com.goldenageretro.launcher.controls.EmulatorSafVault
 import com.goldenageretro.launcher.controls.MappingOrigin
 import com.goldenageretro.launcher.controls.SafInspectResult
+import com.goldenageretro.launcher.elementShape
+import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorMappingStatus
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
@@ -80,11 +80,18 @@ import com.goldenageretro.launcher.update.OnboardingStatus
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class WizardStep { EMULATORS, CONTROLS, ROMS, BIOS, SCAN }
+private enum class WizardStep(val shortLabel: String) {
+    EMULATORS("Emulators"),
+    CONTROLS("Controls"),
+    ROMS("Games"),
+    BIOS("BIOS"),
+    SCAN("Finish"),
+}
 
 private data class PendingConflictState(
     val spec: EmulatorMappingSpec,
@@ -93,15 +100,11 @@ private data class PendingConflictState(
 )
 
 /**
- * Calm, single-step 5-stage device setup wizard matching Goldenage Retro's native Midnight-Glass
- * `Panel(theme)` and `ScreenSetupPanel` design language (INV-20, INV-912, INV-914, INV-915, INV-917).
+ * Guided 5-stage device setup wizard in Goldenage Retro's Midnight-Glass design language
+ * (INV-20, INV-912, INV-914, INV-915, INV-917).
  *
- * Stages:
- *  1. Detected Emulators & optional check-to-install catalog
- *  2. Built-in controller detection, 1-button A/B confirmation & Tier 1 direct-jump SAF mapping
- *  3. Smart 1- or 2-drive ROMs / Games folder detection + manual browse
- *  4. Smart BIOS folder detection + manual browse
- *  5. Full non-destructive library scan
+ * Uses a fixed 3-zone frame (header + 5-step rail, scrollable inset card, pinned footer action bar)
+ * so primary controls stay cleanly sized and never clip on any handheld display.
  */
 @Composable
 internal fun DeviceSetupPanel(
@@ -160,7 +163,7 @@ internal fun DeviceSetupPanel(
         if (uri != null) {
             scope.launch {
                 val out = withContext(Dispatchers.IO) { DeviceFolderScaffolder.createMissingInSafTree(context, uri) }
-                statusMessage = "Created ${out.created.size} missing platform folder(s); ${out.alreadyPresent.size} already present."
+                statusMessage = "Created ${out.created.size} missing folder(s); ${out.alreadyPresent.size} already present."
             }
         }
     }
@@ -172,39 +175,45 @@ internal fun DeviceSetupPanel(
                 if (detected != null) {
                     selectedLayoutName = detected.name
                     layoutConfirmed = true
-                    statusMessage = "Confirmed ${if (detected == ControllerFaceLayout.XBOX) "Xbox" else "Nintendo"} layout."
                     return@onPreviewKeyEvent true
                 }
             }
             false
         },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            ManualGlassCard(theme, Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ManualGlassCard(theme, Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ManualGlassBadge(theme, "STEP ${step.ordinal + 1} OF 5", accent = true)
-                Copy(stringResource(R.string.device_setup_title), theme, MetricRole.TITLE)
-            }
-            if (statusMessage.isNotEmpty()) {
-                Copy(statusMessage, theme, MetricRole.CAPTION, ColorRole.FOCUS)
-            }
-            when (step) {
-                WizardStep.EMULATORS -> EmulatorsStepContent(
+                WizardHeaderRail(
                     theme = theme,
-                    installed = installedCatalog,
-                    missing = missingCatalog,
+                    activeStep = step,
+                    statusMessage = statusMessage,
+                    onJumpStep = { target ->
+                        if (target.ordinal <= step.ordinal) {
+                            statusMessage = ""
+                            stepName = target.name
+                        }
+                    },
+                )
+                DeviceSetupStepHost(
+                    theme = theme,
+                    step = step,
+                    installedCatalog = installedCatalog,
+                    missingCatalog = missingCatalog,
                     checkedIds = checkedToInstall,
-                    showAll = showAllCatalog,
-                    onToggleId = { id ->
+                    showAllCatalog = showAllCatalog,
+                    controllerLabel = controllerMatch?.controller?.name ?: "Standard Controller",
+                    needsProbe = controllerMatch?.needsBottomButtonProbe ?: true,
+                    selectedLayout = selectedLayout,
+                    layoutConfirmed = layoutConfirmed,
+                    tier1Targets = tier1Targets,
+                    targetIndex = controlTargetIndex,
+                    pendingConflict = pendingConflict,
+                    storageSnapshot = storageSnapshot,
+                    onToggleCatalogId = { id ->
                         checkedToInstall = if (id in checkedToInstall) checkedToInstall - id else checkedToInstall + id
                     },
                     onToggleShowAll = { showAllCatalog = !showAllCatalog },
@@ -218,25 +227,8 @@ internal fun DeviceSetupPanel(
                             }
                         }
                     },
-                    onContinue = { stepName = WizardStep.CONTROLS.name },
-                    onOpenHub = onOpenEmulators,
-                )
-                WizardStep.CONTROLS -> ControlsStepContent(
-                    theme = theme,
-                    controllerLabel = controllerMatch?.controller?.name ?: "Standard Controller",
-                    needsProbe = controllerMatch?.needsBottomButtonProbe ?: true,
-                    layout = selectedLayout,
-                    layoutConfirmed = layoutConfirmed,
-                    targets = tier1Targets,
-                    targetIndex = controlTargetIndex,
-                    conflict = pendingConflict,
                     onToggleLayout = {
-                        val next = if (selectedLayout == ControllerFaceLayout.NINTENDO) {
-                            ControllerFaceLayout.XBOX
-                        } else {
-                            ControllerFaceLayout.NINTENDO
-                        }
-                        selectedLayoutName = next.name
+                        selectedLayoutName = toggleLayoutName(selectedLayout)
                         layoutConfirmed = true
                     },
                     onConnectCurrent = { spec -> safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(spec)) },
@@ -244,32 +236,31 @@ internal fun DeviceSetupPanel(
                         skipCurrentTarget(store, tier1Targets.getOrNull(controlTargetIndex))
                         controlTargetIndex++
                     },
-                    onResolveSecondaryOnly = { state ->
-                        statusMessage = resolveConflictChoice(context, store, state, controllerMatch?.controller, selectedLayout, false)
-                        pendingConflict = null; controlTargetIndex++
-                    },
-                    onResolveMakeDefault = { state ->
-                        statusMessage = resolveConflictChoice(context, store, state, controllerMatch?.controller, selectedLayout, true)
-                        pendingConflict = null; controlTargetIndex++
+                    onResolveConflict = { state, makeDefault ->
+                        statusMessage = resolveConflictChoice(
+                            context, store, state, controllerMatch?.controller, selectedLayout, makeDefault,
+                        )
+                        pendingConflict = null
+                        controlTargetIndex++
                     },
                     onCancelConflict = {
-                        pendingConflict = null; statusMessage = "Kept your existing controls untouched."; controlTargetIndex++
+                        pendingConflict = null
+                        statusMessage = "Kept your existing controls untouched."
+                        controlTargetIndex++
                     },
-                    onNext = { stepName = WizardStep.ROMS.name },
-                )
-                WizardStep.ROMS -> RomsStepContent(
-                    theme, storageSnapshot, onOpenFolders,
                     onScaffoldMissing = { scaffoldLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) },
-                    onNext = { stepName = WizardStep.BIOS.name },
+                    onOpenFolders = onOpenFolders,
+                    onOpenBios = onOpenBios,
+                    onOpenEmulators = onOpenEmulators,
+                    onGoToStep = { next -> statusMessage = ""; stepName = next.name },
+                    onFinish = { completed ->
+                        store.setOnboardingStatus(
+                            if (completed) OnboardingStatus.COMPLETED else OnboardingStatus.DISMISSED,
+                        )
+                        onFinishToLibrary()
+                    },
+                    modifier = Modifier.weight(1f),
                 )
-                WizardStep.BIOS -> BiosStepContent(theme, storageSnapshot, onOpenBios) { stepName = WizardStep.SCAN.name }
-                WizardStep.SCAN -> ScanStepContent(
-                    theme, Build.MODEL,
-                    onFinish = { store.setOnboardingStatus(OnboardingStatus.COMPLETED); onFinishToLibrary() },
-                    onSkip = { store.setOnboardingStatus(OnboardingStatus.DISMISSED); onFinishToLibrary() },
-                )
-            }
-            }
             }
         }
         GamepadHintBar(theme, stringResource(R.string.hint_manual_bar))
@@ -277,7 +268,153 @@ internal fun DeviceSetupPanel(
 }
 
 @Composable
-private fun EmulatorsStepContent(
+private fun WizardHeaderRail(
+    theme: Theme,
+    activeStep: WizardStep,
+    statusMessage: String,
+    onJumpStep: (WizardStep) -> Unit,
+) {
+    val pillShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Copy(stringResource(R.string.device_setup_title), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            WizardStep.entries.forEach { s ->
+                val isCurrent = s == activeStep
+                val isDone = s.ordinal < activeStep.ordinal
+                val bg = when {
+                    isCurrent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.22f)
+                    isDone -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.14f)
+                    else -> theme.ink(ColorRole.INSET).copy(alpha = 0.55f)
+                }
+                val edge = when {
+                    isCurrent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.85f)
+                    isDone -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f)
+                    else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
+                }
+                val role = when {
+                    isCurrent -> ColorRole.ACCENT
+                    isDone -> ColorRole.FOCUS
+                    else -> ColorRole.MUTED
+                }
+                val prefix = if (isDone) "✓" else "${s.ordinal + 1}"
+                Row(
+                    Modifier
+                        .clip(pillShape)
+                        .clickable(enabled = isDone) { onJumpStep(s) }
+                        .background(bg, pillShape)
+                        .border(1.dp, edge, pillShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Copy("$prefix ${s.shortLabel}", theme, MetricRole.CAPTION, role, weight = 700, scale = 0.78f, maxLines = 1)
+                }
+            }
+        }
+    }
+    if (statusMessage.isNotEmpty()) {
+        Copy(statusMessage, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.86f)
+    }
+}
+
+@Composable
+private fun DeviceSetupStepHost(
+    theme: Theme,
+    step: WizardStep,
+    installedCatalog: List<EmulatorReleaseEntry>,
+    missingCatalog: List<EmulatorReleaseEntry>,
+    checkedIds: List<String>,
+    showAllCatalog: Boolean,
+    controllerLabel: String,
+    needsProbe: Boolean,
+    selectedLayout: ControllerFaceLayout,
+    layoutConfirmed: Boolean,
+    tier1Targets: List<EmulatorMappingSpec>,
+    targetIndex: Int,
+    pendingConflict: PendingConflictState?,
+    storageSnapshot: StorageDiscoverySnapshot?,
+    onToggleCatalogId: (String) -> Unit,
+    onToggleShowAll: () -> Unit,
+    onInstallSelected: () -> Unit,
+    onToggleLayout: () -> Unit,
+    onConnectCurrent: (EmulatorMappingSpec) -> Unit,
+    onSkipCurrent: () -> Unit,
+    onResolveConflict: (PendingConflictState, Boolean) -> Unit,
+    onCancelConflict: () -> Unit,
+    onScaffoldMissing: () -> Unit,
+    onOpenFolders: () -> Unit,
+    onOpenBios: () -> Unit,
+    onOpenEmulators: () -> Unit,
+    onGoToStep: (WizardStep) -> Unit,
+    onFinish: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (step) {
+        WizardStep.EMULATORS -> EmulatorsStepView(
+            theme, installedCatalog, missingCatalog, checkedIds, showAllCatalog,
+            onToggleCatalogId, onToggleShowAll, onInstallSelected,
+            onContinue = { onGoToStep(WizardStep.CONTROLS) },
+            onOpenHub = onOpenEmulators,
+            modifier = modifier,
+        )
+        WizardStep.CONTROLS -> ControlsStepView(
+            theme, controllerLabel, needsProbe, selectedLayout, layoutConfirmed,
+            tier1Targets, targetIndex, pendingConflict,
+            onToggleLayout, onConnectCurrent, onSkipCurrent, onResolveConflict, onCancelConflict,
+            onBack = { onGoToStep(WizardStep.EMULATORS) },
+            onNext = { onGoToStep(WizardStep.ROMS) },
+            modifier = modifier,
+        )
+        WizardStep.ROMS -> RomsStepView(
+            theme, storageSnapshot, onOpenFolders, onScaffoldMissing,
+            onBack = { onGoToStep(WizardStep.CONTROLS) },
+            onNext = { onGoToStep(WizardStep.BIOS) },
+            modifier = modifier,
+        )
+        WizardStep.BIOS -> BiosStepView(
+            theme, storageSnapshot, onOpenBios,
+            onBack = { onGoToStep(WizardStep.ROMS) },
+            onNext = { onGoToStep(WizardStep.SCAN) },
+            modifier = modifier,
+        )
+        WizardStep.SCAN -> ScanStepView(
+            theme, Build.MODEL,
+            onBack = { onGoToStep(WizardStep.BIOS) },
+            onFinish = { onFinish(true) },
+            onSkip = { onFinish(false) },
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun WizardInsetCard(
+    theme: Theme,
+    modifier: Modifier = Modifier,
+    accentBorder: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+    val edge = theme.ink(if (accentBorder) ColorRole.ACCENT else ColorRole.MUTED)
+        .copy(alpha = if (accentBorder) 0.45f else 0.25f)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.82f), shape)
+            .border(1.dp, edge, shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun EmulatorsStepView(
     theme: Theme,
     installed: List<EmulatorReleaseEntry>,
     missing: List<EmulatorReleaseEntry>,
@@ -288,44 +425,67 @@ private fun EmulatorsStepContent(
     onInstallSelected: () -> Unit,
     onContinue: () -> Unit,
     onOpenHub: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val installedSummary = if (installed.isEmpty()) {
-        "No supported emulators detected yet. Pick any systems you want to play below."
-    } else {
-        "Already installed (${installed.size}): ${installed.joinToString(", ") { it.label }}"
-    }
-    Copy(installedSummary, theme, MetricRole.BODY, ColorRole.TEXT)
-    val visible = if (showAll) missing else missing.filter { it.starterPack }.ifEmpty { missing.take(4) }
-    if (visible.isNotEmpty()) {
-        Copy("Check any additional emulators you would like to install:", theme, MetricRole.CAPTION, ColorRole.MUTED)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (entry in visible) {
-                val checked = entry.id in checkedIds
-                val mark = if (checked) "✓" else "○"
-                Action("$mark ${entry.label} (${entry.systemsSummary})", theme, compact = true, primary = checked) {
-                    onToggleId(entry.id)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WizardInsetCard(theme) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ManualGlassBadge(theme, "${installed.size} INSTALLED", accent = installed.isNotEmpty())
+                    Copy(
+                        if (installed.isEmpty()) "No supported emulators detected yet" else "Ready on this device",
+                        theme, MetricRole.BODY, ColorRole.TEXT, weight = 700,
+                    )
+                }
+                if (installed.isNotEmpty()) {
+                    Copy(
+                        installed.joinToString("  •  ") { it.label },
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.88f,
+                    )
+                }
+            }
+            val visible = if (showAll) missing else missing.filter { it.starterPack }.ifEmpty { missing.take(4) }
+            if (visible.isNotEmpty()) {
+                WizardInsetCard(theme) {
+                    Copy("Add more emulators (optional)", theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (entry in visible) {
+                            val checked = entry.id in checkedIds
+                            val mark = if (checked) "✓" else "+"
+                            Action("$mark ${entry.label} (${entry.systemsSummary})", theme, compact = true, primary = checked) {
+                                onToggleId(entry.id)
+                            }
+                        }
+                        if (missing.size > visible.size) {
+                            Action(if (showAll) "Show fewer" else "Show all (${missing.size})", theme, compact = true) {
+                                onToggleShowAll()
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (missing.size > visible.size) {
-            Action(if (showAll) "Show fewer" else "Show all (${missing.size})", theme, compact = true) {
-                onToggleShowAll()
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (checkedIds.isNotEmpty()) {
+                Action("Install selected (${checkedIds.size})", theme, primary = true, compact = true, action = onInstallSelected)
+            } else {
+                Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
             }
+            Action("Emulators Hub", theme, compact = true, action = onOpenHub)
+            Action("Skip", theme, compact = true, action = onContinue)
         }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (checkedIds.isNotEmpty()) {
-            Action("Install selected (${checkedIds.size})", theme, primary = true, compact = true, action = onInstallSelected)
-        } else {
-            Action("Continue to Controls", theme, primary = true, compact = true, action = onContinue)
-        }
-        Action("Open Emulators Hub", theme, compact = true, action = onOpenHub)
-        Action("Skip", theme, compact = true, action = onContinue)
     }
 }
 
 @Composable
-private fun ControlsStepContent(
+private fun ControlsStepView(
     theme: Theme,
     controllerLabel: String,
     needsProbe: Boolean,
@@ -337,65 +497,93 @@ private fun ControlsStepContent(
     onToggleLayout: () -> Unit,
     onConnectCurrent: (EmulatorMappingSpec) -> Unit,
     onSkipCurrent: () -> Unit,
-    onResolveSecondaryOnly: (PendingConflictState) -> Unit,
-    onResolveMakeDefault: (PendingConflictState) -> Unit,
+    onResolveConflict: (PendingConflictState, Boolean) -> Unit,
     onCancelConflict: () -> Unit,
+    onBack: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Copy("Controller: $controllerLabel", theme, MetricRole.BODY)
-        PlatformLayoutToggleButton(theme = theme, layout = layout, onToggle = onToggleLayout)
-    }
-    if (needsProbe && !layoutConfirmed) {
-        Copy(
-            "Press your controller's bottom face button once to confirm A/B, or tap the layout badge above.",
-            theme, MetricRole.CAPTION, ColorRole.MUTED,
-        )
-    }
-    if (conflict != null) {
-        Copy("Keep your existing ${conflict.spec.label} controls?", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-        Copy(
-            "${conflict.inspect.classificationReason}. Choose how to proceed safely:",
-            theme, MetricRole.CAPTION, ColorRole.MUTED,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action("Add Goldenage as backup profile", theme, primary = true, compact = true) { onResolveSecondaryOnly(conflict) }
-            Action("Use Goldenage (back up mine first)", theme, compact = true) { onResolveMakeDefault(conflict) }
-            Action("Leave untouched", theme, compact = true, action = onCancelConflict)
-        }
-        return
-    }
     val current = targets.getOrNull(targetIndex)
-    if (current != null) {
-        Copy(
-            "Emulator ${targetIndex + 1} of ${targets.size}: ${current.label} — ${current.systemsSummary}",
-            theme, MetricRole.HEAD, ColorRole.TEXT, weight = 700,
-        )
-        Copy(
-            "On the next screen, tap Use this folder, then Allow. Close ${current.label} first if it is running.",
-            theme, MetricRole.CAPTION, ColorRole.MUTED,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Action("Connect ${current.label}", theme, primary = true, compact = true) { onConnectCurrent(current) }
-            Action("Skip ${current.label}", theme, compact = true, action = onSkipCurrent)
-            Action("Skip Controls", theme, compact = true, action = onNext)
+            WizardInsetCard(theme) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Copy("ACTIVE CONTROLLER", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 700, scale = 0.74f)
+                        Copy(controllerLabel, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
+                    }
+                    PlatformLayoutToggleButton(theme = theme, layout = layout, onToggle = onToggleLayout)
+                }
+                if (needsProbe && !layoutConfirmed) {
+                    Copy(
+                        "Press your bottom face button once to confirm A/B, or tap the colored layout badge.",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
+                    )
+                }
+            }
+            if (conflict != null) {
+                WizardInsetCard(theme, accentBorder = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ManualGlassBadge(theme, "CUSTOM CONTROLS FOUND", accent = true)
+                        Copy(conflict.spec.label, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
+                    }
+                    Copy(
+                        "${conflict.inspect.classificationReason}. Your controls are never overwritten without asking.",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
+                    )
+                }
+            } else if (current != null) {
+                WizardInsetCard(theme, accentBorder = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ManualGlassBadge(theme, "EMULATOR ${targetIndex + 1} OF ${targets.size}", accent = true)
+                        Copy(current.label, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
+                        Copy("· ${current.systemsSummary}", theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.84f)
+                    }
+                    Copy(
+                        "On the next screen, tap Use this folder, then Allow. Close ${current.label} first if it is running.",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
+                    )
+                }
+            } else {
+                WizardInsetCard(theme) {
+                    Copy(
+                        if (targets.isEmpty()) "No direct-connect emulators installed yet. Controls will be offered on first launch."
+                        else "All detected emulators checked — ready for your game folders.",
+                        theme, MetricRole.BODY, ColorRole.TEXT,
+                    )
+                }
+            }
         }
-    } else {
-        Copy(
-            if (targets.isEmpty()) "No direct-connect emulators installed yet. Goldenage will offer mapping on first launch."
-            else "All detected emulators checked.",
-            theme, MetricRole.BODY, ColorRole.MUTED,
-        )
-        Action("Continue to Games Folder", theme, primary = true, compact = true, action = onNext)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                conflict != null -> {
+                    Action("Add backup profile", theme, primary = true, compact = true) { onResolveConflict(conflict, false) }
+                    Action("Use Goldenage (back up mine)", theme, compact = true) { onResolveConflict(conflict, true) }
+                    Action("Leave untouched", theme, compact = true, action = onCancelConflict)
+                }
+                current != null -> {
+                    Action("Connect ${current.label}", theme, primary = true, compact = true) { onConnectCurrent(current) }
+                    Action("Skip ${current.label}", theme, compact = true, action = onSkipCurrent)
+                    Action("Skip Controls", theme, compact = true, action = onNext)
+                    Action("Back", theme, compact = true, action = onBack)
+                }
+                else -> {
+                    Action("Continue to Games", theme, primary = true, compact = true, action = onNext)
+                    Action("Back", theme, compact = true, action = onBack)
+                }
+            }
+        }
     }
 }
 
@@ -411,105 +599,164 @@ private fun PlatformLayoutToggleButton(
     val fill = if (isXbox) Color(0xFF107C10) else Color(0xFFC8102E)
     val accent = if (isXbox) Color(0xFF4ADE80) else Color(0xFFFF6B81)
     val borderColor = if (focused) theme.ink(ColorRole.FOCUS) else accent
-    val borderWidth = if (focused) 2.5.dp else 1.5.dp
-    val label = if (isXbox) "Xbox Layout (A↓ B→) ⇄" else "Nintendo Layout (B↓ A→) ⇄"
+    val borderWidth = if (focused) 2.dp else 1.5.dp
+    val label = if (isXbox) "Xbox (A↓ B→) ⇄" else "Nintendo (B↓ A→) ⇄"
     Row(
         Modifier
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
-            .background(fill.copy(alpha = if (focused) 0.95f else 0.80f), shape)
+            .background(fill.copy(alpha = if (focused) 0.96f else 0.84f), shape)
             .border(borderWidth, borderColor, shape)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Box(Modifier.size(10.dp).background(accent, CircleShape))
-        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1)
+        Box(Modifier.size(8.dp).background(accent, CircleShape))
+        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1, scale = 0.86f)
     }
 }
 
 @Composable
-private fun RomsStepContent(
+private fun RomsStepView(
     theme: Theme,
     snapshot: StorageDiscoverySnapshot?,
     onOpenFolders: () -> Unit,
     onScaffoldMissing: () -> Unit,
+    onBack: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val drivesText = snapshot?.drives?.joinToString(" + ") { it.label } ?: "Checking storage..."
-    Copy("Detected drives: $drivesText", theme, MetricRole.BODY)
-    val roms = snapshot?.romCandidates.orEmpty()
-    if (roms.isNotEmpty()) {
-        Copy(
-            "Found games folders: ${roms.joinToString(", ") { it.displayPath }}",
-            theme, MetricRole.CAPTION, ColorRole.FOCUS,
-        )
-    } else {
-        Copy("Choose one or more folders where your games are stored (Internal Storage or SD Card).", theme, MetricRole.CAPTION, ColorRole.MUTED)
-    }
-    val art = snapshot?.launcherArtCandidates.orEmpty()
-    if (art.isNotEmpty()) {
-        Copy(
-            "Shared game art detected (read-only): ${art.joinToString(", ") { it.displayPath }}",
-            theme, MetricRole.CAPTION, ColorRole.MUTED,
-        )
-    }
-    Copy(
-        "Existing folders are never renamed or moved. Games and saves stay strictly read-only.",
-        theme, MetricRole.CAPTION, ColorRole.MUTED,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Action("Choose Games Folder(s)", theme, primary = true, compact = true, action = onOpenFolders)
-        Action("Create missing platform folders", theme, compact = true, action = onScaffoldMissing)
-        Action("Continue to BIOS", theme, compact = true, action = onNext)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WizardInsetCard(theme, accentBorder = true) {
+                val drivesText = snapshot?.drives?.joinToString("  +  ") { it.label } ?: "Checking storage..."
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ManualGlassBadge(theme, "STORAGE", accent = true)
+                    Copy(drivesText, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
+                }
+                val roms = snapshot?.romCandidates.orEmpty()
+                if (roms.isNotEmpty()) {
+                    Copy(
+                        "Found games folders: ${roms.joinToString(", ") { it.displayPath }}",
+                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
+                    )
+                } else {
+                    Copy(
+                        "Choose one or more folders where your games are stored (Internal Storage or SD Card).",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
+                    )
+                }
+                val art = snapshot?.launcherArtCandidates.orEmpty()
+                if (art.isNotEmpty()) {
+                    Copy(
+                        "Shared game art detected (read-only): ${art.joinToString(", ") { it.displayPath }}",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.84f,
+                    )
+                }
+                Copy(
+                    "Existing folders are never renamed or moved. Games and saves stay strictly read-only.",
+                    theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
+                )
+            }
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Action("Choose Games Folder(s)", theme, primary = true, compact = true, action = onOpenFolders)
+            Action("Create missing folders", theme, compact = true, action = onScaffoldMissing)
+            Action("Continue to BIOS", theme, compact = true, action = onNext)
+            Action("Back", theme, compact = true, action = onBack)
+        }
     }
 }
 
 @Composable
-private fun BiosStepContent(
+private fun BiosStepView(
     theme: Theme,
     snapshot: StorageDiscoverySnapshot?,
     onOpenBios: () -> Unit,
+    onBack: () -> Unit,
     onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val bios = snapshot?.biosCandidates.orEmpty()
-    if (bios.isNotEmpty()) {
-        Copy(
-            "Detected BIOS folder(s): ${bios.joinToString(", ") { it.displayPath }}",
-            theme, MetricRole.BODY, ColorRole.FOCUS,
-        )
-    } else {
-        Copy("Add a BIOS folder if your consoles require firmware files, or skip and add it later.", theme, MetricRole.BODY, ColorRole.MUTED)
-    }
-    val keys = snapshot?.keysCandidates.orEmpty()
-    if (keys.isNotEmpty()) {
-        Copy(
-            "Detected Keys / Firmware folder(s): ${keys.joinToString(", ") { it.displayPath }}",
-            theme, MetricRole.CAPTION, ColorRole.FOCUS,
-        )
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Action("Configure BIOS Folder", theme, primary = true, compact = true, action = onOpenBios)
-        Action("Continue to Library Scan", theme, compact = true, action = onNext)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WizardInsetCard(theme, accentBorder = true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ManualGlassBadge(theme, "FIRMWARE & KEYS", accent = true)
+                    Copy("Console BIOS & system keys", theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
+                }
+                val bios = snapshot?.biosCandidates.orEmpty()
+                if (bios.isNotEmpty()) {
+                    Copy(
+                        "Detected BIOS folder(s): ${bios.joinToString(", ") { it.displayPath }}",
+                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
+                    )
+                } else {
+                    Copy(
+                        "Add a BIOS folder if your consoles require firmware files, or skip and configure it later.",
+                        theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f,
+                    )
+                }
+                val keys = snapshot?.keysCandidates.orEmpty()
+                if (keys.isNotEmpty()) {
+                    Copy(
+                        "Detected Keys / Firmware folder(s): ${keys.joinToString(", ") { it.displayPath }}",
+                        theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.86f,
+                    )
+                }
+            }
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Action("Configure BIOS Folder", theme, primary = true, compact = true, action = onOpenBios)
+            Action("Continue to Finish", theme, compact = true, action = onNext)
+            Action("Back", theme, compact = true, action = onBack)
+        }
     }
 }
 
 @Composable
-private fun ScanStepContent(
+private fun ScanStepView(
     theme: Theme,
     deviceModel: String,
+    onBack: () -> Unit,
     onFinish: () -> Unit,
     onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Copy("Your $deviceModel is ready.", theme, MetricRole.TITLE)
-    Copy(
-        "Tap Finish & Open Library to scan your selected game folders. You can reopen Set up my device anytime in Settings.",
-        theme, MetricRole.BODY, ColorRole.MUTED,
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Action("Finish & Open Library", theme, primary = true, compact = true, action = onFinish)
-        Action("Not now", theme, compact = true, action = onSkip)
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+        WizardInsetCard(theme, accentBorder = true) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ManualGlassBadge(theme, "READY", accent = true)
+                Copy("Your $deviceModel is ready.", theme, MetricRole.BODY, ColorRole.TEXT, weight = 700)
+            }
+            Copy(
+                "Tap Finish & Open Library to start playing. You can reopen Set up my device anytime in Settings.",
+                theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.88f,
+            )
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Action("Finish & Open Library", theme, primary = true, compact = true, action = onFinish)
+            Action("Not now", theme, compact = true, action = onSkip)
+            Action("Back", theme, compact = true, action = onBack)
+        }
     }
 }
 
@@ -539,7 +786,7 @@ private fun handleSafGrantResult(
     }
     if (!EmulatorSafVault.isAuthorityAllowed(uri.authority, spec.providerAuthority)) {
         return SafHandleOutcome(
-            "That folder was not ${spec.label}. Tap Continue and press Use this folder.",
+            "That folder was not ${spec.label}. Tap Connect and press Use this folder.",
             advance = false,
         )
     }
@@ -560,6 +807,9 @@ private fun handleSafGrantResult(
         SafHandleOutcome("Could not inspect ${spec.label}: ${e.message ?: "storage error"}", advance = false)
     }
 }
+
+private fun toggleLayoutName(current: ControllerFaceLayout): String =
+    if (current == ControllerFaceLayout.NINTENDO) ControllerFaceLayout.XBOX.name else ControllerFaceLayout.NINTENDO.name
 
 private fun skipCurrentTarget(store: DeviceSetupStore, spec: EmulatorMappingSpec?) {
     if (spec != null) {
