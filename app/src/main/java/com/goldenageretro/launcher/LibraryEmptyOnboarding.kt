@@ -11,6 +11,7 @@ package com.goldenageretro.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,8 +24,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -39,6 +42,9 @@ import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Optional shell callback to launch the guided 5-step device setup wizard (INV-912). */
+internal val LocalOpenDeviceSetup = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * Guided 3-step first-run checklist displayed when the Library has no game folders yet.
  * Renders all 3 steps on both handheld landscape and narrow phone screens, dynamically surfaces
@@ -52,6 +58,7 @@ internal fun LibraryEmptyOnboarding(
     modifier: Modifier = Modifier,
     onOpenEmulators: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenDeviceSetup: (() -> Unit)? = LocalOpenDeviceSetup.current,
 ) {
     val context = LocalContext.current
     var detectedEmulators by remember { mutableStateOf<Int?>(null) }
@@ -66,11 +73,33 @@ internal fun LibraryEmptyOnboarding(
     ManualGlassCard(theme, modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 ManualGlassBadge(theme, stringResource(R.string.onboarding_badge), accent = true)
-                Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
-                    weight = 700, maxLines = 2)
+                Box(Modifier.weight(1f)) {
+                    Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
+                        weight = 700, maxLines = 2)
+                }
+                if (onOpenDeviceSetup != null) {
+                    Row(
+                        Modifier
+                            .clip(stepShape)
+                            .clickable(onClick = onOpenDeviceSetup)
+                            .background(theme.ink(ColorRole.ACCENT).copy(alpha = 0.16f), stepShape)
+                            .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.70f), stepShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Copy(
+                            stringResource(R.string.device_setup_title),
+                            theme, MetricRole.CAPTION, ColorRole.ACCENT,
+                            weight = 700, maxLines = 1, scale = 0.86f,
+                        )
+                    }
+                }
             }
             Copy(
                 stringResource(R.string.browser_empty), theme, MetricRole.CAPTION, ColorRole.MUTED,

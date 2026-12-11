@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Guided device setup wizard (INV-912 to INV-919). -->
+<resources>
+    <string name="device_setup_title">Set up my device</string>
+    <string name="device_setup_category">Set up my device</string>
+    <string name="device_setup_tile_line">Detect emulators, apply button mappings, pick ROM &amp; BIOS folders, and scan games</string>
+    <string name="device_setup_tile_state">Guided setup</string>
+    <string name="emulators_hub_manage">Manage</string>
+    <string name="emulators_hub_manage_title">Manage %1$s</string>
+    <string name="emulators_hub_controls_heading">Controls</string>
+    <string name="emulators_hub_controls_reapply">Reapply controls</string>
+    <string name="emulators_hub_controls_restore">Restore backup</string>
+    <string name="emulators_hub_updates_heading">Updates</string>
+    <string name="emulators_hub_check_updates">Check for updates</string>
+    <string name="emulators_hub_update_now">Update now</string>
+    <string name="emulators_hub_open_play">Open in Google Play</string>
+    <string name="emulators_hub_ask_before_launch">Pre-launch prompt: Ask</string>
+    <string name="emulators_hub_dont_ask_before_launch">Pre-launch prompt: Off</string>
+    <string-array name="navigation_aliases_device_setup">
+        <item>Set up my device</item>
+        <item>Device setup</item>
+        <item>Setup wizard</item>
+        <item>Controller mapping setup</item>
+        <item>Auto setup</item>
+    </string-array>
+</resources>

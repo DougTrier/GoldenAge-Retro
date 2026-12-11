@@ -329,6 +329,7 @@ private fun settingsCategoryIcon(category: SettingsCategory882): String = when (
     SettingsCategory882.ONLINE -> "☁"
     SettingsCategory882.TOOLS -> "⚙"
     SettingsCategory882.SHARE -> "↗"
+    SettingsCategory882.SETUP -> "✦"
     SettingsCategory882.MAINTENANCE -> "▤"
 }
 

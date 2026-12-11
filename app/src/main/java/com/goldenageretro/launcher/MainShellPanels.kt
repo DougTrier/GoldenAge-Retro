@@ -49,6 +49,7 @@ import com.goldenageretro.launcher.graphics.GraphicsPage
 import com.goldenageretro.launcher.keys.RetroAchievementsPage
 import com.goldenageretro.launcher.keys.SteamPage
 import com.goldenageretro.launcher.launch.EmulatorsHubPage
+import com.goldenageretro.launcher.setup.DeviceSetupPanel
 import com.goldenageretro.launcher.scrape.ScraperPage
 import com.goldenageretro.launcher.share.SharePage
 import com.goldenageretro.launcher.storage.StoragePage
@@ -119,6 +120,13 @@ internal fun WorkspaceSection(
         "bios" -> BiosPage(theme)
         "emulators" -> EmulatorsHubPage(theme, onOpenBios = { onSection("bios") })
         "share" -> SharePage(theme)
+        "device-setup" -> DeviceSetupPanel(
+            theme = theme,
+            onOpenFolders = { onSection("folders") },
+            onOpenBios = { onSection("bios") },
+            onOpenEmulators = { onSection("emulators") },
+            onFinishToLibrary = { onSection("") },
+        )
         else -> SettingsPanel(theme, openHomeSettings, section = section, embedded = true)
     }
 }
@@ -235,6 +243,13 @@ internal fun ShellSettingsHost(
         "storage" -> StoragePage(theme)
         "bios" -> BiosPage(theme)
         "share" -> SharePage(theme)
+        "device-setup" -> DeviceSetupPanel(
+            theme = theme,
+            onOpenFolders = { router.section = "folders" },
+            onOpenBios = { router.section = "bios" },
+            onOpenEmulators = { router.section = "emulators" },
+            onFinishToLibrary = { router.selectTab(Page.LIBRARY) },
+        )
         "custom-source" -> CustomProviderPage(theme)
         "appearance" -> AppearancePage(theme)
         "backup" -> BackupPage(theme)

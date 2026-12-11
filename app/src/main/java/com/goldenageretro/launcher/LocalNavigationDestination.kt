@@ -83,6 +83,11 @@ internal enum class LocalNavigationDestination(
     BIOS_TILE(NavigationKind.SETTING, "setting.bios", R.string.bios1051_title, R.array.navigation_aliases_bios_1051),
     // Appended (baseline 1062): Share Goldenage.
     SHARE_TILE(NavigationKind.SETTING, "setting.share", R.string.share1062_title, R.array.navigation_aliases_share_1062),
+    // Appended: Guided device setup wizard (INV-912 to INV-919).
+    DEVICE_SETUP_TILE(
+        NavigationKind.SETTING, "setting.device-setup",
+        R.string.device_setup_title, R.array.navigation_aliases_device_setup,
+    ),
     ;
 
     /** True when [availability] shows this destination. */

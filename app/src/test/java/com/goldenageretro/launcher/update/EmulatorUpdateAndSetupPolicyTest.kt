@@ -1,0 +1,130 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.update
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Verifies INV-912, INV-913, INV-916, INV-918, and INV-919 for setup & emulator update lifecycle. */
+class EmulatorUpdateAndSetupPolicyTest {
+
+    @Test fun existingUserWithFoldersNeverSeesFirstRunWizard912() {
+        assertFalse(DeviceSetupDecisions.shouldAutoOpenOnboarding(null, hasExistingFoldersOrGames = true))
+        assertFalse(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.COMPLETED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.DISMISSED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+        assertTrue(DeviceSetupDecisions.shouldAutoOpenOnboarding(null, hasExistingFoldersOrGames = false))
+        assertTrue(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.NOT_STARTED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+    }
+
+    @Test fun preLaunchUpdateRespectsDontUpdateAndDontAskAgain913() {
+        val cached = CachedEmulatorRelease(
+            packageName = "org.dolphinemu.dolphinemu",
+            latestVersionName = "2609b",
+            latestVersionCode = 2609L,
+            downloadUrl = "https://example.invalid/dolphin.apk",
+            etag = "\"v1\"",
+            checkedAtMs = 1000L,
+        )
+        val freshRec = EmulatorAutomationRecord("org.dolphinemu.dolphinemu")
+        assertTrue(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(freshRec, "2606a", cached))
+
+        val dismissedSame = freshRec.copy(dismissedUpdateVersion = "2609b")
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dismissedSame, "2606a", cached))
+
+        val newerRelease = cached.copy(latestVersionName = "2610a", latestVersionCode = 2610L)
+        assertTrue(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dismissedSame, "2606a", newerRelease))
+
+        val dontAsk = freshRec.copy(updatePolicy = PreLaunchUpdatePolicy.DONT_ASK_AGAIN)
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dontAsk, "2606a", newerRelease))
+    }
+
+    @Test fun playSignedDolphinNeverCrossUpdatedWithGithubApk916() {
+        val dolphin = requireNotNull(EmulatorUpdateCatalog.entryForPackage("org.dolphinemu.dolphinemu"))
+        val playCert = "172913e46bd3a8d8f135c60fe18af1f62d72e0e5bedeff3f7a5d3b3c1705a6d5"
+        val ghCert = "8e7556d64ce8f7f15e36c4b3380aab0e326431146f9b26d2adee35326951fcab"
+
+        val playDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = playCert,
+            candidateCertSha256 = ghCert,
+        )
+        assertTrue(playDecision is EmulatorUpdateDecision.ManagedByGooglePlay)
+
+        val ghDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = ghCert,
+            candidateCertSha256 = ghCert,
+        )
+        assertEquals(EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = true), ghDecision)
+
+        val spoofDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = ghCert,
+            candidateCertSha256 = "deadbeef00000000000000000000000000000000000000000000000000000000",
+        )
+        assertTrue(spoofDecision is EmulatorUpdateDecision.UntrustedSigner)
+    }
+
+    @Test fun rejectsUnsupportedAbiBeforeDownload916() {
+        val cemu = requireNotNull(EmulatorUpdateCatalog.entryForPackage("info.cemu.cemu"))
+        val res = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = cemu,
+            deviceAbis = setOf("armeabi-v7a"),
+            installedCertSha256 = null,
+            candidateCertSha256 = null,
+        )
+        assertTrue(res is EmulatorUpdateDecision.UnsupportedAbi)
+    }
+
+    @Test fun offlineNullCacheNeverTriggersBlockingPrompt918() {
+        val rec = EmulatorAutomationRecord("org.dolphinemu.dolphinemu")
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(rec, "2606a", cachedRelease = null))
+    }
+
+    @Test fun reinstalledEmulatorResetsOnlyOwnMappingState919() {
+        val mapped = EmulatorAutomationRecord(
+            packageName = "org.dolphinemu.dolphinemu",
+            mappingStatus = EmulatorMappingStatus.MAPPED,
+            mappedFirstInstallTime = 100_000L,
+        )
+        assertEquals(
+            EmulatorMappingStatus.MAPPED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 100_000L, hasPersistedSafGrant = true),
+        )
+        assertEquals(
+            EmulatorMappingStatus.NEVER_PROMPTED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 200_000L, hasPersistedSafGrant = true),
+        )
+        assertEquals(
+            EmulatorMappingStatus.NEVER_PROMPTED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 100_000L, hasPersistedSafGrant = false),
+        )
+    }
+}

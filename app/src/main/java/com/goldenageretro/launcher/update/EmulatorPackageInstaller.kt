@@ -1,0 +1,166 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.update
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.StatFs
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * Hardened Android PackageInstaller bridge for official, cert-pinned emulator APKs (INV-916).
+ *
+ * Mirrors [UpdateInstaller]: verifies APK Signing Block v2/v3 via [ApkSigningBlockVerifier],
+ * rejects cross-signed updates against Play-signed installs, checks free storage space, hashes
+ * streamed bytes on-the-fly, and ALWAYS enforces `USER_ACTION_REQUIRED` per PRIVACY.md and
+ * config/manifest-surface.json (zero silent installs, zero ADB).
+ */
+internal object EmulatorPackageInstaller {
+    private const val CHUNK_BYTES = 64 * 1024
+    private const val MIN_HEADROOM_BYTES = 250L * 1024L * 1024L
+
+    sealed interface Result {
+        data class Committed(val sessionId: Int) : Result
+        data class Blocked(val reason: String) : Result
+    }
+
+    fun hasEnoughStorage(directory: File, apkBytes: Long): Boolean = try {
+        val stat = StatFs(directory.absolutePath)
+        stat.availableBytes >= (apkBytes * 2L + MIN_HEADROOM_BYTES)
+    } catch (_: Exception) {
+        false
+    }
+
+    fun installedCertSha256(context: Context, packageName: String): String? {
+        val info = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            } else {
+                // Deprecated flag fallback for API 30-32 where PackageInfoFlags is unavailable.
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        val bytes = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray() ?: return null
+        return sha256Hex(bytes)
+    }
+
+    fun startVerifiedInstall(
+        context: Context,
+        entry: EmulatorReleaseEntry,
+        apkFile: File,
+        expectedFileSha256: String,
+    ): Result {
+        if (!apkFile.isFile || !apkFile.canRead()) {
+            return Result.Blocked("Downloaded APK is missing or unreadable")
+        }
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            return Result.Blocked("Allow 'Install unknown apps' for Goldenage Retro first")
+        }
+        val apkSize = apkFile.length()
+        if (!hasEnoughStorage(context.cacheDir, apkSize)) {
+            return Result.Blocked("Not enough free storage space for safe installation")
+        }
+
+        val certs = ApkSigningBlockVerifier.verifiedCertificates(apkFile)
+        val candidateCert = certs.firstOrNull()?.let(::sha256Hex)
+            ?: return Result.Blocked("APK failed cryptographic signing block verification")
+
+        val installedCert = installedCertSha256(context, entry.packageName)
+        val decision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = entry,
+            deviceAbis = Build.SUPPORTED_ABIS.toSet(),
+            installedCertSha256 = installedCert,
+            candidateCertSha256 = candidateCert,
+        )
+        if (decision !is EmulatorUpdateDecision.AllowDirectInstall) {
+            return Result.Blocked("Install blocked by policy: $decision")
+        }
+
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(entry.packageName)
+            setSize(apkSize)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Always require Android's confirmation per PRIVACY.md & manifest-surface.json.
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                setPackageSource(PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+            }
+        }
+
+        val sessionId = try {
+            installer.createSession(params)
+        } catch (e: IOException) {
+            return Result.Blocked("Unable to allocate installer session: ${e.message}")
+        } catch (e: SecurityException) {
+            return Result.Blocked("Installer permission refused: ${e.message}")
+        }
+
+        var committed = false
+        try {
+            installer.openSession(sessionId).use { session ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                var total = 0L
+                FileInputStream(apkFile).use { input ->
+                    session.openWrite("base.apk", 0, apkSize).use { out ->
+                        val buf = ByteArray(CHUNK_BYTES)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > apkSize) {
+                                return Result.Blocked("APK size changed while streaming")
+                            }
+                            digest.update(buf, 0, n)
+                            out.write(buf, 0, n)
+                        }
+                        session.fsync(out)
+                    }
+                }
+                val streamedSha = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!streamedSha.equals(expectedFileSha256, ignoreCase = true)) {
+                    return Result.Blocked("APK SHA-256 changed while streaming; session aborted")
+                }
+                val callbackIntent = Intent(UpdateInstaller.ACTION).setClass(context, UpdateResultReceiver::class.java)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                val sender = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags).intentSender
+                session.commit(sender)
+                committed = true
+            }
+            return Result.Committed(sessionId)
+        } catch (e: IOException) {
+            return Result.Blocked("Failed writing APK to installer session: ${e.message}")
+        } finally {
+            if (!committed) {
+                try {
+                    installer.abandonSession(sessionId)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}

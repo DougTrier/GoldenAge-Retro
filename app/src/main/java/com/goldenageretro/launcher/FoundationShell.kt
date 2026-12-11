@@ -466,21 +466,25 @@ private fun FoundationShellSurface(
                         Page.BBS -> OpenPrivateBoard(theme)
                         Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
                             librarySession.SaveableStateProvider(Page.LIBRARY.name) {
-                                LibraryBrowser(
-                                    theme,
-                                    onRandomGame = { router.randomOpen = true },
-                                    onAndroidGames = { router.androidOpen = true },
-                                    onCollections = { router.collectionsOpen = true },
-                                    onDiscover = { router.discoverOpen = true },
-                                    onShortcuts = { router.shortcutsOpen = true },
-                                    restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
-                                    landing = router.platformRequest,
-                                    onLandingTaken = router::consumePlatformRequest,
-                                    talkHooks = voiceHooks?.talk,
-                                    onRestoreTaken = router::consumeHandedBack,
-                                    onOpenEmulators = { router.openSettingsSection("emulators") },
-                                    onOpenSettings = { router.openSettingsSection("") },
-                                ) { router.openSettingsSection("folders") }
+                                CompositionLocalProvider(
+                                    LocalOpenDeviceSetup provides { router.openSettingsSection("device-setup") },
+                                ) {
+                                    LibraryBrowser(
+                                        theme,
+                                        onRandomGame = { router.randomOpen = true },
+                                        onAndroidGames = { router.androidOpen = true },
+                                        onCollections = { router.collectionsOpen = true },
+                                        onDiscover = { router.discoverOpen = true },
+                                        onShortcuts = { router.shortcutsOpen = true },
+                                        restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
+                                        landing = router.platformRequest,
+                                        onLandingTaken = router::consumePlatformRequest,
+                                        talkHooks = voiceHooks?.talk,
+                                        onRestoreTaken = router::consumeHandedBack,
+                                        onOpenEmulators = { router.openSettingsSection("emulators") },
+                                        onOpenSettings = { router.openSettingsSection("") },
+                                    ) { router.openSettingsSection("folders") }
+                                }
                             }
                         }
                         Page.APPS -> AppsPage(theme)

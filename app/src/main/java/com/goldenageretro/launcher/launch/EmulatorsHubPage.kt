@@ -123,6 +123,7 @@ internal fun EmulatorsHubPage(
     val uiState by vm.state.collectAsState()
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
+    var managingEmulator by remember { mutableStateOf<InstalledEmulatorSummary?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val entryFocus = remember { FocusRequester() }
 
@@ -231,6 +232,8 @@ internal fun EmulatorsHubPage(
         )
     }
 
+    managingEmulator?.let { active -> EmulatorManageDialog(theme, active) { managingEmulator = null } }
+
     fun openEmulatorApp(item: InstalledEmulatorSummary) {
         val intent = context.packageManager.getLaunchIntentForPackage(item.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -273,6 +276,7 @@ internal fun EmulatorsHubPage(
         EmulatorsHubTabContent(
             theme = theme, uiState = uiState, cardShape = cardShape,
             onOpenEmulator = ::openEmulatorApp, onOpenAppInfo = ::openAppInfo,
+            onManageEmulator = { managingEmulator = it },
             onGrantCores = ::requestRetroArchCoreAccess,
             onPickSystem = { sys ->
                 if (sys.availablePlayers.isNotEmpty()) pickingSystem = sys else sourcesModal = ObtainiumModal()
@@ -331,6 +335,7 @@ private fun EmulatorsHubTabContent(
     cardShape: androidx.compose.ui.graphics.Shape,
     onOpenEmulator: (InstalledEmulatorSummary) -> Unit,
     onOpenAppInfo: (String) -> Unit,
+    onManageEmulator: (InstalledEmulatorSummary) -> Unit,
     onGrantCores: (String) -> Unit,
     onPickSystem: (SystemDefaultSummary) -> Unit,
     modifier: Modifier = Modifier,
@@ -363,6 +368,7 @@ private fun EmulatorsHubTabContent(
                                             modifier = Modifier.weight(1f),
                                             onOpen = { onOpenEmulator(item) },
                                             onInfo = { onOpenAppInfo(item.packageName) },
+                                            onManage = { onManageEmulator(item) },
                                             onGrantCores = if (item.coreStatus is RetroArchCoreStatus.Unverified) {
                                                 { onGrantCores(item.packageName) }
                                             } else null,
@@ -428,6 +434,7 @@ private fun EmulatorCard(
     shape: androidx.compose.ui.graphics.Shape,
     onOpen: () -> Unit,
     onInfo: () -> Unit,
+    onManage: () -> Unit,
     onGrantCores: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -494,6 +501,17 @@ private fun EmulatorCard(
                         Copy(stringResource(R.string.emulators_hub_grant_cores), theme, MetricRole.CAPTION,
                             ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.80f)
                     }
+                }
+                Row(
+                    Modifier.focusProperties { canFocus = false }
+                        .clip(shape)
+                        .clickable(onClick = onManage)
+                        .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.50f), shape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Copy(stringResource(R.string.emulators_hub_manage), theme, MetricRole.CAPTION,
+                        ColorRole.ACCENT, weight = 600, maxLines = 1, scale = 0.80f)
                 }
                 Row(
                     Modifier.focusProperties { canFocus = false }

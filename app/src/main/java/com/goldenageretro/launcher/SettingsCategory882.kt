@@ -21,6 +21,7 @@ internal enum class SettingsCategory882(@StringRes val label: Int) {
     // Its own group: a fifth Tools tile overflowed the ordinary 785x300 landing, and every other group is full or
     // would split a title word at four across (baseline 1062).
     SHARE(R.string.share1062_category),
+    SETUP(R.string.device_setup_category),
     MAINTENANCE(R.string.settings882_maintenance),
 }
 
@@ -36,6 +37,7 @@ internal fun SettingsTileKey.category882(): SettingsCategory882 = when (this) {
     SettingsTileKey.STEAM, SettingsTileKey.TRANSFER, SettingsTileKey.RECORDINGS,
     SettingsTileKey.BACKUP -> SettingsCategory882.TOOLS
     SettingsTileKey.SHARE -> SettingsCategory882.SHARE
+    SettingsTileKey.DEVICE_SETUP -> SettingsCategory882.SETUP
     // Play history moved here for BIOS files (Doug, 2026-10-28: "Library and files; move Play history"; baseline 1051).
     SettingsTileKey.STORAGE, SettingsTileKey.ADVANCED, SettingsTileKey.UPDATES,
     SettingsTileKey.HISTORY -> SettingsCategory882.MAINTENANCE

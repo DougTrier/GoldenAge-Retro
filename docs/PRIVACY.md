@@ -19,7 +19,8 @@ the default box-art lookup do not require you to create an account.
 Goldenage reads selected game folders through Android's folder picker, explicitly enabled direct access or supported
 network routes. Scanning and art lookup preserve originals; art requests do not upload ROM bytes. Explicit File
 Transfer and BBS file-sharing actions transfer the content you choose through their own receiving/sharing controls.
-Goldenage never silently rewrites emulator settings.
+Goldenage never silently rewrites emulator settings; optional controller profiles are applied only after an explicit
+folder grant and user confirmation, with a backup kept for rollback.
 
 ## What is sent, only when you use it
 
@@ -40,7 +41,8 @@ Goldenage never silently rewrites emulator settings.
 | Private BBS | Public Nostr relays (`relay.nostr.net`, `relay.snort.social`, `nos.lol`, `relay.primal.net`) to find each other; Syncthing's public relays (`relays.syncthing.net`) for files when a direct connection fails; Google's and Cloudflare's public STUN servers (`stun.l.google.com`, `stun.cloudflare.com`) to learn this device's public address for a direct connection | Encrypted traffic between you and the friends you approved. Relays can see that your BBS's public key is reaching another, and when; not what is said or sent. A STUN server sees your public IP address and when a BBS connection is tried, nothing else |
 | File Transfer | Your own local network only | Nothing leaves it; a computer on your Wi-Fi sends files to the handheld after pairing with a code |
 | Update availability (when the build has a configured feed) | The configured GitHub release feed | Metadata only on launch and hourly while GoldenAge is resumed and focused; overdue checks wait for your return. Disable notices to stop automatic checks. Manual checks remain available. APK downloads require an explicit choice; installation requires Android confirmation. |
-| Emulator download links | The emulator's own website, opened in your browser | Only when you choose to open it |
+| Emulator updates & installs (when the user checks or installs) | Official HTTPS upstream release feeds (such as GitHub Releases or Libretro buildbot) | Version metadata only on manual or cached periodic checks (disable pre-launch prompts per emulator anytime). Downloads require explicit user choice, APK signatures are verified against pinned official signing keys, and every installation requires Android's own user confirmation. |
+| Emulator download links | The emulator's own website or Google Play Store, opened in your browser or Play Store | Only when you choose to open it (such as Play-signed or store-only emulators) |
 
 Each of these services has its own privacy policy, which applies to what you send it.
 
