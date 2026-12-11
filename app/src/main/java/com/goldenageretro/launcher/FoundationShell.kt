@@ -84,6 +84,7 @@ import com.goldenageretro.launcher.appearance.rememberThemeContextRoot
 import com.goldenageretro.launcher.appearance.themeContextForRoot
 import com.goldenageretro.launcher.apps.AndroidGamesPanel
 import com.goldenageretro.launcher.apps.AppsPage
+import com.goldenageretro.launcher.apps.NativePortsPanel
 import com.goldenageretro.launcher.capture.Capture
 import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
@@ -482,6 +483,7 @@ private fun FoundationShellSurface(
                             librarySession.SaveableStateProvider(Page.LIBRARY.name) {
                                 CompositionLocalProvider(
                                     LocalOpenDeviceSetup provides { router.openSettingsSection("device-setup") },
+                                    LocalOpenNativePorts provides { router.nativePortsOpen = true },
                                 ) {
                                     LibraryBrowser(
                                         theme,
@@ -548,6 +550,7 @@ private fun ShellModalsHost(
     }, onClose = { router.quickOpen = false })
     if (router.randomOpen) RandomGamePanel(theme, onHelp = router::openManualTopic) { router.randomOpen = false }
     if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
+    if (router.nativePortsOpen) NativePortsPanel(theme) { router.nativePortsOpen = false }
     if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
     if (router.discoverOpen) DiscoverPanel(theme) { router.discoverOpen = false }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }

@@ -75,14 +75,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class GetMoreFilter { NOT_INSTALLED, DIRECT_ONLY, ALL }
+private enum class GetMoreFilter { NOT_INSTALLED, DIRECT_ONLY, ALL, OBTAINIUM }
 
 /**
  * Calm Midnight-Glass modal opened directly over Step 1 of [DeviceSetupPanel] (INV-916, INV-918).
  *
- * Lists GoldenAge Retro's full verified emulator catalog (defaulting to emulators not yet installed),
- * displays real-time download & verification progress, launches Android's live install confirmation
- * prompt from foreground UI, and exports a clean Obtainium JSON pack in one tap.
+ * Normal tabs (`Not Installed`, `Direct Install`, `All`) show one clear action per emulator so new
+ * users are never confused by secondary tools. Power users can switch to the dedicated `Obtainium`
+ * tab for bulk pack export or single-app Obtainium tracking.
  */
 @Composable
 internal fun GetMoreEmulatorsDialog(
@@ -115,10 +115,15 @@ internal fun GetMoreEmulatorsDialog(
                 .thenBy { it.label.lowercase() }
         )
     }
+    val obtainiumEntries = remember(installedPackages) {
+        EmulatorUpdateCatalog.ENTRIES.filter { it.obtainiumSourceUrl != null }
+            .sortedWith(compareBy<EmulatorReleaseEntry> { it.packageName in installedPackages }.thenBy { it.label.lowercase() })
+    }
     val visibleEntries = when (filter) {
         GetMoreFilter.NOT_INSTALLED -> notInstalled
         GetMoreFilter.DIRECT_ONLY -> directNotInstalled
         GetMoreFilter.ALL -> allEntries
+        GetMoreFilter.OBTAINIUM -> obtainiumEntries
     }
 
     LaunchedEffect(installEvent) {
@@ -158,9 +163,13 @@ internal fun GetMoreEmulatorsDialog(
                     availableCount = notInstalled.size,
                     directCount = directNotInstalled.size,
                     totalCount = allEntries.size,
+                    obtainiumCount = obtainiumEntries.size,
                     filter = filter,
                     obtainiumInstalled = obtainiumInstalled,
-                    onFilter = { filter = it },
+                    onFilter = {
+                        filter = it
+                        status = ""
+                    },
                     onExportObtainiumPack = {
                         if (!obtainiumInstalled) {
                             bridge.openWebsite()
@@ -183,9 +192,17 @@ internal fun GetMoreEmulatorsDialog(
                 if (liveProgress != null) {
                     DownloadProgressBanner(theme, liveProgress)
                 } else {
+                    val defaultCopy = if (filter == GetMoreFilter.OBTAINIUM) {
+                        if (obtainiumInstalled) {
+                            "Tap Export Obtainium Pack to import all ${obtainiumEntries.size} at once (Settings -> Import/Export -> Obtainium Import), or tap + Obtainium and press '+' next to the URL."
+                        } else {
+                            "Obtainium tracks GitHub updates automatically. Tap Get Obtainium above to install it, or switch to Not Installed for direct 1-tap installs."
+                        }
+                    } else {
+                        "Tap Install for a direct verified download, or Google Play / Official Site for store releases. You stay right here when done."
+                    }
                     Copy(
-                        if (status.isNotEmpty()) status
-                        else "Tap Install for a direct verified download, + Obtainium for one emulator, or Export Obtainium Pack to import all at once.",
+                        status.ifEmpty { defaultCopy },
                         theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED, scale = 0.84f,
                     )
                 }
@@ -204,10 +221,11 @@ internal fun GetMoreEmulatorsDialog(
                                 theme = theme,
                                 entry = entry,
                                 installed = entry.packageName in installedPackages,
+                                obtainiumMode = filter == GetMoreFilter.OBTAINIUM,
+                                obtainiumInstalled = obtainiumInstalled,
                                 busy = busyId != null,
                                 busyHere = busyId == entry.id,
                                 progressHere = downloadProgress?.takeIf { it.entryId == entry.id },
-                                obtainiumInstalled = obtainiumInstalled,
                                 onDirectInstall = {
                                     busyId = entry.id
                                     status = "Checking latest ${entry.label}..."
@@ -247,6 +265,7 @@ private fun GetMoreHeader(
     availableCount: Int,
     directCount: Int,
     totalCount: Int,
+    obtainiumCount: Int,
     filter: GetMoreFilter,
     obtainiumInstalled: Boolean,
     onFilter: (GetMoreFilter) -> Unit,
@@ -284,11 +303,18 @@ private fun GetMoreHeader(
                 primary = filter == GetMoreFilter.ALL, compact = true,
                 action = { onFilter(GetMoreFilter.ALL) },
             )
-            Spacer(Modifier.weight(1f))
             Action(
-                if (obtainiumInstalled) "Export Obtainium Pack" else "Get Obtainium",
-                theme, compact = true, action = onExportObtainiumPack,
+                "Obtainium ($obtainiumCount)", theme,
+                primary = filter == GetMoreFilter.OBTAINIUM, compact = true,
+                action = { onFilter(GetMoreFilter.OBTAINIUM) },
             )
+            if (filter == GetMoreFilter.OBTAINIUM) {
+                Spacer(Modifier.weight(1f))
+                Action(
+                    if (obtainiumInstalled) "Export Pack" else "Get Obtainium",
+                    theme, compact = true, action = onExportObtainiumPack,
+                )
+            }
         }
     }
 }
@@ -344,10 +370,11 @@ private fun GetMoreEmulatorRow(
     theme: Theme,
     entry: EmulatorReleaseEntry,
     installed: Boolean,
+    obtainiumMode: Boolean,
+    obtainiumInstalled: Boolean,
     busy: Boolean,
     busyHere: Boolean,
     progressHere: EmulatorDownloadProgress?,
-    obtainiumInstalled: Boolean,
     onDirectInstall: () -> Unit,
     onSendObtainium: () -> Unit,
 ) {
@@ -367,11 +394,15 @@ private fun GetMoreEmulatorRow(
             Copy(entry.label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.94f, maxLines = 1)
             Copy(entry.systemsSummary, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f, maxLines = 1)
         }
-        if (installed) {
-            ManualGlassBadge(theme, "✓ INSTALLED", accent = false)
+        if (obtainiumMode) {
+            if (installed) ManualGlassBadge(theme, "✓ INSTALLED", accent = false)
             if (obtainiumInstalled && entry.obtainiumSourceUrl != null && !busy) {
-                Action("+ Obtainium", theme, compact = true, action = onSendObtainium)
+                Action("+ Obtainium", theme, primary = !installed, compact = true, action = onSendObtainium)
+            } else if (busyHere) {
+                ManualGlassBadge(theme, "OPENING...", accent = true)
             }
+        } else if (installed) {
+            ManualGlassBadge(theme, "✓ INSTALLED", accent = false)
         } else {
             val primaryLabel = when {
                 busyHere -> "Working..."
@@ -381,9 +412,6 @@ private fun GetMoreEmulatorRow(
             }
             if (!busy) {
                 Action(primaryLabel, theme, primary = entry.releaseApiUrl != null, compact = true, action = onDirectInstall)
-                if (obtainiumInstalled && entry.obtainiumSourceUrl != null) {
-                    Action("+ Obtainium", theme, compact = true, action = onSendObtainium)
-                }
             } else if (busyHere) {
                 val badge = progressHere?.fraction?.let { "${(it * 100f).toInt()}%" } ?: "WORKING..."
                 ManualGlassBadge(theme, badge, accent = true)
@@ -442,7 +470,7 @@ private fun isObtainiumPresent(context: Context): Boolean = try {
 }
 
 private fun obtainiumFeedback(label: String, result: ObtainiumResult): String = when (result) {
-    ObtainiumResult.OpenedForReview -> "Opened $label in Obtainium — tap Add/Install, then press Back to return here."
+    ObtainiumResult.OpenedForReview -> "Opened $label in Obtainium — tap the '+' button next to its URL, then tap Install."
     ObtainiumResult.Missing -> "Obtainium is not installed on this device."
     ObtainiumResult.Untrusted -> "Installed Obtainium package failed official signature verification."
     ObtainiumResult.Unsupported -> "Obtainium could not handle this source link."

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
@@ -37,6 +38,9 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 import java.text.NumberFormat
+
+/** Opens the Native Ports & Recomps shelf from the Library sidebar when provided by the shell. */
+internal val LocalOpenNativePorts = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Snapshot of sidebar & pull-down platform counts and visibility flags. */
 internal data class LibraryPlatformPanelData(
@@ -196,6 +200,9 @@ internal fun LibraryPlatformPanel(
                     }
                     actions.onAndroidGames?.let { open ->
                         EntryRow(stringResource(R.string.android_games_title), null, false) { open() }
+                    }
+                    LocalOpenNativePorts.current?.let { open ->
+                        EntryRow(stringResource(R.string.native_ports_title), null, false) { open() }
                     }
                     actions.onCollections?.let { open ->
                         EntryRow(stringResource(R.string.collections_title), null, false) { open() }

@@ -78,6 +78,7 @@ internal class ShellRouterState(
     var quickOpen by mutableStateOf(false)
     var randomOpen by mutableStateOf(false)
     var androidOpen by mutableStateOf(false)
+    var nativePortsOpen by mutableStateOf(false)
     var collectionsOpen by mutableStateOf(false)
     var discoverOpen by mutableStateOf(false)
     var shortcutsOpen by mutableStateOf(false)
@@ -121,13 +122,14 @@ internal class ShellRouterState(
     }
 
     fun overlayFlags(): List<Boolean> = listOf(
-        quickOpen, randomOpen, androidOpen, collectionsOpen, discoverOpen, shortcutsOpen,
+        quickOpen, randomOpen, androidOpen, nativePortsOpen, collectionsOpen, discoverOpen, shortcutsOpen,
     )
 
     fun dismissOverlays() {
         quickOpen = false
         randomOpen = false
         androidOpen = false
+        nativePortsOpen = false
         collectionsOpen = false
         discoverOpen = false
         shortcutsOpen = false

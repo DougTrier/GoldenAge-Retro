@@ -1,0 +1,301 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.apps
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
+import android.os.Build
+import com.goldenageretro.launcher.CompanionLaunches
+
+/** One vetted HTTPS discovery site for native Android game ports, recompilations, and fan games. */
+internal data class NativePortDiscoverySite(
+    val id: String,
+    val name: String,
+    val url: String,
+    val summary: String,
+)
+
+/** One installed Android app recognized (or pinned by the user) as a Native Port. */
+internal data class InstalledNativePort(
+    val packageName: String,
+    val label: String,
+    val component: ComponentName,
+    val autoDetected: Boolean,
+    val pinnedByUser: Boolean,
+)
+
+/**
+ * Clean-room local registry & user-pinning store for native Android ports, decompilations, and
+ * static recompilations (Apache 2.0; zero third-party catalog redistribution or network calls).
+ */
+internal object NativePortsCatalog {
+    val DISCOVERY_SITES: List<NativePortDiscoverySite> = listOf(
+        NativePortDiscoverySite(
+            id = "recompa",
+            name = "Recompa",
+            url = "https://recompa.app/",
+            summary = "Community directory of Android static recompilations, decompilations, and source ports.",
+        ),
+        NativePortDiscoverySite(
+            id = "recompsoftware",
+            name = "RecompSoftware",
+            url = "https://recompsoftware.com/",
+            summary = "Static recompilation project tracker and release announcements.",
+        ),
+        NativePortDiscoverySite(
+            id = "androidrecomp",
+            name = "AndroidRecomp",
+            url = "https://androidrecomp.com/android-ports",
+            summary = "Curated guide to native Android game ports and recompilation builds.",
+        ),
+        NativePortDiscoverySite(
+            id = "fangamesdb",
+            name = "FanGamesDB",
+            url = "https://fangamesdb.com/android.html",
+            summary = "Android fan games, classic remakes, and community native builds.",
+        ),
+    )
+
+    /** Known genuine native Android port / decomp / source-port exact package names. */
+    private val KNOWN_EXACT_PACKAGES = setOf(
+        "com.dishii.soh",
+        "com.waterdish.soh",
+        "com.dishii.mm",
+        "com.waterdish.mm",
+        "org.diasurgical.devilutionx",
+        "is.xyz.omw",
+        "is.xyz.omw_nightly",
+        "com.libopenmw.openmw",
+        "com.opentouchgaming.deltatouch",
+        "com.opentouchgaming.quadtouch",
+        "com.opentouchgaming.zetatouch",
+        "com.opentouchgaming.razetouch",
+        "org.eukaryot.sonic3air",
+        "com.xproger.openlara",
+        "org.openttd.sdl",
+        "io.openrct2",
+        "com.vcmi",
+        "org.vcmi",
+        "com.companyname.AM2RWrapper",
+        "com.am2r.game",
+        "com.rsdkv4",
+        "com.rsdkv5",
+        "com.sonicmania.android",
+        "com.sm64coopdx.app",
+        "com.sm64ex.app",
+        "io.github.fgsfdsfgs.perfect_dark",
+        "com.zelda64recomp.android",
+        "com.unleashedrecomp.android",
+        "com.corsixth.android",
+        "org.openjazz.android",
+    )
+
+    /** Known native port package prefixes (matched strictly after excluding emulators and system apps). */
+    private val KNOWN_PREFIXES = listOf(
+        "org.harbourmasters.",
+        "com.waterdish.",
+        "com.dishii.",
+        "com.sm64",
+        "org.sm64",
+        "org.openmw.",
+        "com.opentouchgaming.",
+        "io.openrct2.",
+        "com.recomp.",
+        "org.recomp.",
+        "com.zelda64recomp.",
+        "com.unleashedrecomp.",
+    )
+
+    fun isKnownNativePortPackage(packageName: String): Boolean {
+        val norm = packageName.trim()
+        if (norm.isEmpty()) return false
+        if (norm in KNOWN_EXACT_PACKAGES) return true
+        return KNOWN_PREFIXES.any { norm.startsWith(it, ignoreCase = true) }
+    }
+
+    /** True when [url] is an admitted HTTPS discovery site from [DISCOVERY_SITES]. */
+    fun isAllowedSiteUrl(url: String): Boolean =
+        url.startsWith("https://") && DISCOVERY_SITES.any { it.url == url }
+
+    /**
+     * Opens a vetted discovery website on the companion (bottom) screen when a dual-screen
+     * arrangement is active (INV-613), falling back cleanly to the normal browser on single-screen devices.
+     */
+    fun openDiscoverySite(context: Context, site: NativePortDiscoverySite): Boolean {
+        if (!isAllowedSiteUrl(site.url)) return false
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(site.url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            CompanionLaunches.start(context, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** True if a live companion (bottom) display is currently resolved for opening discovery sites. */
+    fun hasCompanionScreen(context: Context): Boolean {
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://recompa.app/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return CompanionLaunches.screen(context, probe) != null
+    }
+
+    /**
+     * Launches an installed Native Port game on the primary (top) game screen when dual-screen is active
+     * (INV-620), or normally on single-screen devices.
+     */
+    fun launchNativePort(context: Context, port: InstalledNativePort): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(port.component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opts = CompanionLaunches.gameOptions(context, port.component)
+        return try {
+            if (opts != null) context.startActivity(intent, opts)
+            else context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Lists installed native ports (auto-detected + user-pinned, minus user-hidden & emulators). */
+    fun listInstalledPorts(context: Context, store: NativePortsStore): List<InstalledNativePort> {
+        val pinned = store.pinnedPackages()
+        val hidden = store.hiddenPackages()
+        val emulators = AndroidGameList.emulatorPackages(context)
+        val selfPkg = context.packageName
+        return queryLaunchableApps(context)
+            .filter { app ->
+                val pkg = app.packageName
+                if (pkg == selfPkg || pkg == "dev.imranr.obtainium") return@filter false
+                if (pkg in hidden) return@filter false
+                val isPinned = pkg in pinned
+                val isAuto = pkg !in emulators && isKnownNativePortPackage(pkg)
+                isPinned || isAuto
+            }
+            .map { app ->
+                val isPinned = app.packageName in pinned
+                val isAuto = app.packageName !in emulators && isKnownNativePortPackage(app.packageName)
+                app.copy(autoDetected = isAuto, pinnedByUser = isPinned)
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    /** Lists non-emulator user-installed launchable apps that the user can pin to Native Ports in 1 tap. */
+    fun listPinCandidates(context: Context, store: NativePortsStore): List<InstalledNativePort> {
+        val pinned = store.pinnedPackages()
+        val emulators = AndroidGameList.emulatorPackages(context)
+        val selfPkg = context.packageName
+        val pm = context.packageManager
+        return queryLaunchableApps(context)
+            .filter { app ->
+                val pkg = app.packageName
+                if (pkg == selfPkg || pkg == "dev.imranr.obtainium") return@filter false
+                if (pkg in emulators) return@filter false
+                val isSystem = try {
+                    val info = pm.getApplicationInfo(pkg, 0)
+                    (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                } catch (_: Exception) {
+                    false
+                }
+                !isSystem || pkg in pinned
+            }
+            .map { app ->
+                app.copy(
+                    autoDetected = isKnownNativePortPackage(app.packageName),
+                    pinnedByUser = app.packageName in pinned,
+                )
+            }
+            .sortedWith(compareByDescending<InstalledNativePort> { it.pinnedByUser || it.autoDetected }.thenBy { it.label.lowercase() })
+    }
+
+    fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int): Bitmap? = try {
+        val drawable = context.packageManager.getApplicationIcon(packageName)
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
+        } else {
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, sizePx, sizePx)
+            drawable.draw(canvas)
+            bmp
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun queryLaunchableApps(context: Context): List<InstalledNativePort> {
+        val pm = context.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(mainIntent, 0)
+        }
+        val seen = LinkedHashMap<String, InstalledNativePort>()
+        for (ri in activities) {
+            val act = ri.activityInfo ?: continue
+            val pkg = act.packageName ?: continue
+            if (pkg in seen) continue
+            val label = try {
+                ri.loadLabel(pm).toString().trim().ifEmpty { pkg }
+            } catch (_: Exception) {
+                pkg
+            }
+            seen[pkg] = InstalledNativePort(
+                packageName = pkg,
+                label = label.take(48),
+                component = ComponentName(pkg, act.name),
+                autoDetected = false,
+                pinnedByUser = false,
+            )
+        }
+        return seen.values.toList()
+    }
+}
+
+/** Local SharedPreferences store for user-pinned and hidden Native Ports (zero external I/O). */
+internal class NativePortsStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun pinnedPackages(): Set<String> = prefs.getStringSet(KEY_PINNED, emptySet())?.toSet() ?: emptySet()
+
+    fun hiddenPackages(): Set<String> = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+
+    fun pin(packageName: String) {
+        val nextPinned = pinnedPackages() + packageName
+        val nextHidden = hiddenPackages() - packageName
+        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+    }
+
+    fun unpinOrHide(packageName: String, autoDetected: Boolean) {
+        val nextPinned = pinnedPackages() - packageName
+        val nextHidden = if (autoDetected) hiddenPackages() + packageName else hiddenPackages()
+        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "goldenage_native_ports_v1"
+        private const val KEY_PINNED = "pinned_packages"
+        private const val KEY_HIDDEN = "hidden_packages"
+    }
+}

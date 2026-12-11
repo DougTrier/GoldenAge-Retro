@@ -119,6 +119,7 @@ class ShellRouterStateTest {
         router.quickOpen = true
         router.randomOpen = true
         router.androidOpen = true
+        router.nativePortsOpen = true
         router.collectionsOpen = true
         router.discoverOpen = true
         router.shortcutsOpen = true

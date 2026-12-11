@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.update
 
 import com.goldenageretro.hardware.ControllerFaceLayout
+import com.goldenageretro.launcher.apps.NativePortsCatalog
 import com.goldenageretro.launcher.apps.ObtainiumBridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -234,5 +235,19 @@ class EmulatorUpdateAndSetupPolicyTest {
         )
         assertEquals(0.5f, progress.fraction ?: -1f, 0.001f)
         assertTrue(progress.summaryText().contains("50%"))
+    }
+
+    @Test fun nativePortsCatalogValidatesHttpsSitesAndKnownPackages() {
+        assertEquals(4, NativePortsCatalog.DISCOVERY_SITES.size)
+        for (site in NativePortsCatalog.DISCOVERY_SITES) {
+            assertTrue("Site must be HTTPS: ${site.url}", NativePortsCatalog.isAllowedSiteUrl(site.url))
+        }
+        assertFalse(NativePortsCatalog.isAllowedSiteUrl("http://recompa.app/"))
+        assertFalse(NativePortsCatalog.isAllowedSiteUrl("https://evil.invalid/recomp"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("com.dishii.soh"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("org.diasurgical.devilutionx"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("org.harbourmasters.starship"))
+        assertFalse(NativePortsCatalog.isKnownNativePortPackage("org.dolphinemu.dolphinemu"))
+        assertFalse(NativePortsCatalog.isKnownNativePortPackage("com.android.settings"))
     }
 }
