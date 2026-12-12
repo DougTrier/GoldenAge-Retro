@@ -130,8 +130,9 @@ internal object AndroidGameList {
         // Emulators tag themselves as games but open games rather than being one (found on the Odin, October 14:
         // AetherSX2, ARMSX2, Dolphin and DraStic listed as Android games). They are left out before anything is admitted
         // or listed; one added by hand stays (baseline 615).
+        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
         val inventory = NativeAndroidGames(context).read()
-            .leavingOut(emulatorPackages(context), AndroidGameChoices(context).added())
+            .leavingOut(emulatorPackages(context) + pcLaunchers, AndroidGameChoices(context).added())
         val groups = when (inventory) {
             AndroidGameInventory.Unavailable -> return emptyList()
             is AndroidGameInventory.Complete -> inventory.catalog.groups
@@ -152,6 +153,7 @@ internal object AndroidGameList {
     }
 
     private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val refreshAgain = java.util.concurrent.atomic.AtomicBoolean(false)
     private val refreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -159,15 +161,30 @@ internal object AndroidGameList {
      * Library's kept lists (shortcuts, Steam) use it too after a new admission.
      */
     internal fun refreshUnified(context: Context) {
-        if (!refreshing.compareAndSet(false, true)) return
+        if (!refreshing.compareAndSet(false, true)) {
+            refreshAgain.set(true)
+            return
+        }
+        val app = context.applicationContext
         refreshScope.launch {
             try {
-                val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(context, unifiedLeftOut(context))
-                if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) refreshedThisRun.set(true)
-                notePublished(outcome)
+                do {
+                    refreshAgain.set(false)
+                    val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(app, unifiedLeftOut(app))
+                    if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) {
+                        refreshedThisRun.set(true)
+                    }
+                    notePublished(outcome)
+                } while (refreshAgain.compareAndSet(true, false))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            } finally {
+                refreshing.set(false)
+                if (refreshAgain.compareAndSet(true, false)) {
+                    refreshUnified(app)
+                }
             }
-            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-            finally { refreshing.set(false) }
         }
     }
 
@@ -187,13 +204,28 @@ internal object AndroidGameList {
     @Volatile private var emulatorList: Set<String>? = null
 
     /**
-     * What the unified Library leaves out (INV-540): the same emulators the sync leaves out, so ones admitted before
-     * the list, or listed by a later update, never become cards; one the person added stays.
+     * What the unified Library leaves out (INV-540): emulators and PC/streaming launchers (unless added by hand),
+     * apps the user explicitly removed from the Library/Native Ports shelf, and packages uninstalled from Android.
      */
     internal fun unifiedLeftOut(context: Context): com.goldenageretro.persistence.UnifiedLibraryLeftOut {
         val app = context.applicationContext
-        return com.goldenageretro.persistence.UnifiedLibraryLeftOut.listed(emulatorPackages(app)) {
-            AndroidGameChoices(app).added()
+        val emulators = emulatorPackages(app)
+        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
+        val addedByHand = AndroidGameChoices(app).added()
+        val hiddenByUserSet = NativePortsStore(app).hiddenPackages()
+        val mySerial = runCatching {
+            app.getSystemService(android.os.UserManager::class.java)
+                ?.getSerialNumberForUser(android.os.Process.myUserHandle())
+        }.getOrNull()
+        val installedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+        return com.goldenageretro.persistence.UnifiedLibraryLeftOut { locator ->
+            val pkg = locator.packageName
+            val keptByHand = (pkg to locator.userSerial) in addedByHand
+            val excludedApp = (pkg in emulators || pkg in pcLaunchers) && !keptByHand
+            val hiddenByUser = pkg in hiddenByUserSet && !keptByHand
+            val uninstalled = (mySerial == null || locator.userSerial == mySerial) &&
+                !installedCache.computeIfAbsent(pkg) { NativePortsCatalog.isPackageInstalled(app, it) }
+            excludedApp || hiddenByUser || uninstalled
         }
     }
 

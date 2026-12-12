@@ -11,7 +11,8 @@ repository.
 2. **File Transfer only adds.** It creates new files in the receiving folder shown on the handheld and never overwrites or deletes what is
    already there. A file is published only once it has arrived whole and been verified.
 3. **Emulator settings belong to the emulator.** Goldenage never silently rewrites an emulator's configuration and
-   never replaces system graphics drivers.
+   never replaces system graphics drivers. Optional controller profile delivery occurs only after an explicit user
+   Android folder grant and explicit confirmation, preserving any custom user controls via backup and rollback.
 
 ## Your choices
 

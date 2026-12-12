@@ -92,6 +92,8 @@ internal fun LibraryBrowserViewportShell(
     cardsActions: LibraryCardsActions,
     topChrome: @Composable () -> Unit,
     footerChrome: @Composable () -> Unit,
+    nativePortsSelected: Boolean = false,
+    nativePortsContent: (@Composable () -> Unit)? = null,
 ) {
     val reserve = theme.metric(MetricRole.ACTION).dp
     val reportFloor = LocalPageFloor.current
@@ -154,6 +156,7 @@ internal fun LibraryBrowserViewportShell(
                     }
                     .onFocusChanged { anchor.pageFocused = it.hasFocus }
                     .onPreviewKeyEvent { event ->
+                        if (nativePortsSelected) return@onPreviewKeyEvent false
                         if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                             if (hasPlayWith()) return@onPreviewKeyEvent true
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
@@ -174,14 +177,16 @@ internal fun LibraryBrowserViewportShell(
                 top = topChrome,
                 body = {
                     if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        LibraryCardsArea(theme, cardsData, cardsActions)
+                        if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
+                        else LibraryCardsArea(theme, cardsData, cardsActions)
                     } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         LibraryPlatformPanel(
                             theme, platformPanelData, platformPanelActions,
                             Modifier.width(SIDEBAR).fillMaxHeight(),
                         )
                         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                            LibraryCardsArea(theme, cardsData, cardsActions)
+                            if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
+                            else LibraryCardsArea(theme, cardsData, cardsActions)
                         }
                     }
                 },

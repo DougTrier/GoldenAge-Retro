@@ -15,8 +15,11 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.launcher.art.GameArt
@@ -29,6 +32,10 @@ import com.goldenageretro.launcher.launch.RetroArchCoreAccessRequest
 import com.goldenageretro.launcher.launch.RouteChoices
 import com.goldenageretro.launcher.launch.RouteConfirmation
 import com.goldenageretro.launcher.launch.RouteOption
+import com.goldenageretro.launcher.setup.PendingPreLaunchPrompt
+import com.goldenageretro.launcher.setup.PreLaunchAutomationPromptHost
+import com.goldenageretro.launcher.setup.PreLaunchGateDecision
+import com.goldenageretro.launcher.setup.evaluatePreLaunchForPlatform
 import com.goldenageretro.launcher.storage.keptCopiesOffered
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchChoiceCommand
@@ -39,7 +46,9 @@ import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Live host bridge supplied by [LibraryBrowser] to [LibraryPlayWithController]. */
 internal class LibraryPlayWithHost(
@@ -74,8 +83,10 @@ internal class LibraryPlayWithHost(
 @Stable
 internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
     internal var host: LibraryPlayWithHost = initialHost
+    internal var pendingPreLaunch by mutableStateOf<PendingPreLaunchPrompt?>(null)
 
     fun stop(keepCoreAccess: Boolean = false) {
+        pendingPreLaunch = null
         host.playWithSlot.stop(keepCoreAccess, host.isRebuilding()) { host.launcher.retireBeforeDispatch() }
     }
 
@@ -228,11 +239,29 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
             }
             return
         }
-        fun local(canonical: ProviderPlayOptions? = null) {
+        fun local(canonical: ProviderPlayOptions? = null, bypassPreLaunchGate: Boolean = false) {
             PlayBlock.reason(game.platformId)?.let { report(host.resources.getString(it)); return }
             val platformId = game.platformId ?: return
             val shownBefore = host.getMessage()
             host.scope.launch {
+                if (!bypassPreLaunchGate) {
+                    val gate = withContext(Dispatchers.IO) {
+                        evaluatePreLaunchForPlatform(host.context, platformId)
+                    }
+                    if (gate != PreLaunchGateDecision.ProceedImmediately) {
+                        pendingPreLaunch = PendingPreLaunchPrompt(gate) {
+                            host.scope.launch {
+                                var waitedMs = 0L
+                                while (!window.hasWindowFocus() && waitedMs < 1_500L) {
+                                    kotlinx.coroutines.delay(25L)
+                                    waitedMs += 25L
+                                }
+                                local(canonical, bypassPreLaunchGate = true)
+                            }
+                        }
+                        return@launch
+                    }
+                }
                 val target = LaunchTarget(game.gameId.toString(), platformId)
                 val sent = if (canonical == null) {
                     host.launcher.launch(target, RETURN_LIBRARY, null, ownsInput = ::current)
@@ -656,5 +685,8 @@ internal fun LibraryPlayWithOverlaysHost(
             )
         }
         if (sheet.origin == PlayWithOrigin.DETAILS) CompanionGameDetails(content = chooser) else chooser()
+    }
+    controller.pendingPreLaunch?.let { prompt ->
+        PreLaunchAutomationPromptHost(theme, prompt) { controller.pendingPreLaunch = null }
     }
 }

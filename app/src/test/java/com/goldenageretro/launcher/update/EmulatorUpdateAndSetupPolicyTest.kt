@@ -1,0 +1,329 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.update
+
+import com.goldenageretro.hardware.ControllerFaceLayout
+import com.goldenageretro.launcher.apps.NativePortsCatalog
+import com.goldenageretro.launcher.apps.ObtainiumBridge
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Verifies INV-912, INV-913, INV-916, INV-918, and INV-919 for setup & emulator update lifecycle. */
+class EmulatorUpdateAndSetupPolicyTest {
+
+    @Test fun existingUserWithFoldersNeverSeesFirstRunWizard912() {
+        assertFalse(DeviceSetupDecisions.shouldAutoOpenOnboarding(null, hasExistingFoldersOrGames = true))
+        assertFalse(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.COMPLETED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.DISMISSED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+        assertTrue(DeviceSetupDecisions.shouldAutoOpenOnboarding(null, hasExistingFoldersOrGames = false))
+        assertTrue(
+            DeviceSetupDecisions.shouldAutoOpenOnboarding(
+                OnboardingStatus.NOT_STARTED,
+                hasExistingFoldersOrGames = false,
+            )
+        )
+    }
+
+    @Test fun preLaunchUpdateRespectsDontUpdateAndDontAskAgain913() {
+        val cached = CachedEmulatorRelease(
+            packageName = "org.dolphinemu.dolphinemu",
+            latestVersionName = "2609b",
+            latestVersionCode = 2609L,
+            downloadUrl = "https://example.invalid/dolphin.apk",
+            etag = "\"v1\"",
+            checkedAtMs = 1000L,
+        )
+        val freshRec = EmulatorAutomationRecord("org.dolphinemu.dolphinemu")
+        assertTrue(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(freshRec, "2606a", cached))
+
+        val dismissedSame = freshRec.copy(dismissedUpdateVersion = "2609b")
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dismissedSame, "2606a", cached))
+
+        val newerRelease = cached.copy(latestVersionName = "2610a", latestVersionCode = 2610L)
+        assertTrue(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dismissedSame, "2606a", newerRelease))
+
+        val dontAsk = freshRec.copy(updatePolicy = PreLaunchUpdatePolicy.DONT_ASK_AGAIN)
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(dontAsk, "2606a", newerRelease))
+    }
+
+    @Test fun playSignedDolphinNeverCrossUpdatedWithGithubApk916() {
+        val dolphin = requireNotNull(EmulatorUpdateCatalog.entryForPackage("org.dolphinemu.dolphinemu"))
+        val playCert = "172913e46bd3a8d8f135c60fe18af1f62d72e0e5bedeff3f7a5d3b3c1705a6d5"
+        val ghCert = "8e7556d64ce8f7f15e36c4b3380aab0e326431146f9b26d2adee35326951fcab"
+
+        val playDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = playCert,
+            candidateCertSha256 = ghCert,
+        )
+        assertTrue(playDecision is EmulatorUpdateDecision.ManagedByGooglePlay)
+
+        val ghDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = ghCert,
+            candidateCertSha256 = ghCert,
+        )
+        assertEquals(EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = true), ghDecision)
+
+        val spoofDecision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = dolphin,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = ghCert,
+            candidateCertSha256 = "deadbeef00000000000000000000000000000000000000000000000000000000",
+        )
+        assertTrue(spoofDecision is EmulatorUpdateDecision.UntrustedSigner)
+    }
+
+    @Test fun rejectsUnsupportedAbiBeforeDownload916() {
+        val cemu = requireNotNull(EmulatorUpdateCatalog.entryForPackage("info.cemu.cemu"))
+        val res = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = cemu,
+            deviceAbis = setOf("armeabi-v7a"),
+            installedCertSha256 = null,
+            candidateCertSha256 = null,
+        )
+        assertTrue(res is EmulatorUpdateDecision.UnsupportedAbi)
+    }
+
+    @Test fun offlineNullCacheNeverTriggersBlockingPrompt918() {
+        val rec = EmulatorAutomationRecord("org.dolphinemu.dolphinemu")
+        assertFalse(DeviceSetupDecisions.shouldOfferPreLaunchUpdate(rec, "2606a", cachedRelease = null))
+    }
+
+    @Test fun reinstalledEmulatorResetsOnlyOwnMappingState919() {
+        val mapped = EmulatorAutomationRecord(
+            packageName = "org.dolphinemu.dolphinemu",
+            mappingStatus = EmulatorMappingStatus.MAPPED,
+            mappedFirstInstallTime = 100_000L,
+        )
+        assertEquals(
+            EmulatorMappingStatus.MAPPED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 100_000L, hasPersistedSafGrant = true),
+        )
+        assertEquals(
+            EmulatorMappingStatus.NEVER_PROMPTED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 200_000L, hasPersistedSafGrant = true),
+        )
+        assertEquals(
+            EmulatorMappingStatus.NEVER_PROMPTED,
+            DeviceSetupDecisions.effectiveMappingStatus(mapped, currentFirstInstallTime = 100_000L, hasPersistedSafGrant = false),
+        )
+    }
+
+    @Test fun githubReleaseParserPrefersVanillaApkOverGooglePlayAndExcludesDelistedEntries() {
+        assertEquals(null, EmulatorUpdateCatalog.entryForPackage("com.dsemu.drastic"))
+        val duck = requireNotNull(EmulatorUpdateCatalog.entryForPackage("com.github.stenzek.duckstation"))
+        val duckDecision = EmulatorUpdateCatalog.evaluateAdmission(duck, setOf("arm64-v8a"), null, null)
+        assertTrue(duckDecision is EmulatorUpdateDecision.ManagedByGooglePlay)
+
+        val selected = EmulatorUpdateCatalog.selectBestApkUrl(
+            listOf(
+                "azahar-android-googleplay-2127.1.apk" to
+                    "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-googleplay-2127.1.apk",
+                "azahar-android-vanilla-2127.1.apk" to
+                    "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk",
+            )
+        )
+        assertEquals(
+            "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk",
+            selected,
+        )
+    }
+
+    @Test fun detectsOutdatedMappedLayoutOnlyWhenSafGrantExists() {
+        val mappedNintendo = EmulatorAutomationRecord(
+            packageName = "org.dolphinemu.dolphinemu",
+            mappingStatus = EmulatorMappingStatus.MAPPED,
+            mappedLayout = ControllerFaceLayout.NINTENDO.name,
+            mappedSecondaryOnly = true,
+        )
+        assertTrue(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.XBOX, hasPersistedSafGrant = true,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.NINTENDO, hasPersistedSafGrant = true,
+            )
+        )
+        assertFalse(
+            DeviceSetupDecisions.needsLayoutUpdate(
+                mappedNintendo, ControllerFaceLayout.XBOX, hasPersistedSafGrant = false,
+            )
+        )
+    }
+
+    @Test fun allObtainiumCatalogSourcesPassStrictBridgeValidation() {
+        val sources = EmulatorUpdateCatalog.ENTRIES.mapNotNull { it.obtainiumSourceUrl }
+        assertTrue("Expected verified Obtainium GitHub sources", sources.size >= 9)
+        for (url in sources) {
+            assertTrue("Invalid Obtainium source URL: $url", ObtainiumBridge.validSource(url))
+        }
+        val lemuroid = requireNotNull(EmulatorUpdateCatalog.entryForPackage("com.swordfish.lemuroid"))
+        val nether = requireNotNull(EmulatorUpdateCatalog.entryForPackage("xyz.aethersx2.android"))
+        assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, lemuroid.channel)
+        assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, nether.channel)
+        assertTrue(lemuroid.directCertSha256Allowlist.isNotEmpty())
+        assertTrue(nether.directCertSha256Allowlist.isNotEmpty())
+        // Fail closed when candidate cert is missing or unpinned.
+        assertTrue(
+            EmulatorUpdateCatalog.evaluateAdmission(lemuroid, setOf("arm64-v8a"), null, null)
+                is EmulatorUpdateDecision.UntrustedSigner
+        )
+        assertTrue(
+            EmulatorUpdateCatalog.evaluateAdmission(nether, setOf("arm64-v8a"), null, "")
+                is EmulatorUpdateDecision.UntrustedSigner
+        )
+        assertEquals(
+            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
+            EmulatorUpdateCatalog.evaluateAdmission(
+                lemuroid, setOf("arm64-v8a"), null, lemuroid.directCertSha256Allowlist.first(),
+            ),
+        )
+        assertEquals(
+            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
+            EmulatorUpdateCatalog.evaluateAdmission(
+                nether, setOf("arm64-v8a"), null, nether.directCertSha256Allowlist.first(),
+            ),
+        )
+    }
+
+    @Test fun everyDirectInstallEntryHasPinnedSha256CertAndEmptyAllowlistFailsClosed916() {
+        val hex64 = Regex("^[0-9a-f]{64}$")
+        val directEntries = EmulatorUpdateCatalog.ENTRIES.filter { it.releaseApiUrl != null }
+        assertTrue("Expected at least 15 direct pinned entries", directEntries.size >= 15)
+        for (entry in directEntries) {
+            assertTrue("Missing pinned cert for ${entry.id}", entry.directCertSha256Allowlist.isNotEmpty())
+            for (cert in entry.directCertSha256Allowlist) {
+                assertTrue("Invalid SHA-256 cert format for ${entry.id}: $cert", hex64.matches(cert))
+            }
+        }
+        val syntheticUnpinned = directEntries.first().copy(directCertSha256Allowlist = emptySet())
+        val decision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = syntheticUnpinned,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = null,
+            candidateCertSha256 = "0".repeat(64),
+        )
+        assertTrue("Empty allowlist must fail closed", decision is EmulatorUpdateDecision.UntrustedSigner)
+    }
+
+    @Test fun versionComparisonHandlesPrefixesTrailingZerosAndPrereleases() {
+        assertEquals(0, EmulatorUpdateCatalog.compareVersionStrings("v1.2.0", "1.2"))
+        assertEquals(0, EmulatorUpdateCatalog.compareVersionStrings("r2606", "2606"))
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("1.2.0", "1.2.0-rc1") > 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("1.2.0-beta.1", "1.2.0") < 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("v2.0.1", "v2.0.0") > 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("2609b", "2606a") > 0)
+    }
+
+    @Test fun downloadUrlValidatorRejectsHttpAndHostSpoofing() {
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/foo.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "http://github.com/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com@evil.example/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://evil-githubusercontent.com/app.apk",
+            )
+        )
+    }
+
+    @Test fun setupResumeCheckpointPreservesExactModalAndStep() {
+        val checkpoint = SetupResumeCheckpoint(
+            stepName = "EMULATORS",
+            getMoreOpen = true,
+            controlTargetIndex = 2,
+        )
+        assertEquals("EMULATORS", checkpoint.stepName)
+        assertTrue(checkpoint.getMoreOpen)
+        assertEquals(2, checkpoint.controlTargetIndex)
+    }
+
+    @Test fun expandedCatalogAndObtainiumPackExportMatchSchema() {
+        assertTrue("Expected full verified catalog >= 60 emulators", EmulatorUpdateCatalog.ENTRIES.size >= 60)
+        val (jsonText, count) = ObtainiumPackExporter.buildPackJson()
+        assertTrue("Expected >= 25 GitHub Obtainium sources", count >= 25)
+        assertTrue(jsonText.contains("\"apps\": ["))
+        assertTrue(jsonText.contains("\"additionalSettings\": \"{"))
+        assertTrue(jsonText.contains("\\\"includePrereleases\\\":true"))
+        assertTrue(jsonText.contains("\\\"apkFilterRegEx\\\":\\\"coexists\\\""))
+        assertTrue(jsonText.contains("\"overrideSource\": \"GitHub\""))
+
+        val azaharPlus = requireNotNull(EmulatorUpdateCatalog.entryForPackage("io.github.azaharplus.android"))
+        val picked = EmulatorUpdateCatalog.selectBestApkUrl(
+            listOf(
+                "azaharplus-2127.1-A-android_replaces_azahar.apk" to "https://github.com/AzaharPlus/AzaharPlus/releases/download/1/replaces.apk",
+                "azaharplus-2127.1-A-android_coexists_with_azahar.apk" to "https://github.com/AzaharPlus/AzaharPlus/releases/download/1/coexists.apk",
+            ),
+            preferredToken = azaharPlus.obtainiumApkFilter,
+        )
+        assertEquals("https://github.com/AzaharPlus/AzaharPlus/releases/download/1/coexists.apk", picked)
+
+        val progress = EmulatorDownloadProgress(
+            entryId = "joey64",
+            label = "Joey64",
+            phase = "Downloading",
+            bytesDownloaded = 5L * 1024L * 1024L,
+            totalBytes = 10L * 1024L * 1024L,
+        )
+        assertEquals(0.5f, progress.fraction ?: -1f, 0.001f)
+        assertTrue(progress.summaryText().contains("50%"))
+    }
+
+    @Test fun nativePortsCatalogValidatesHttpsSitesAndKnownPackages() {
+        assertEquals(4, NativePortsCatalog.DISCOVERY_SITES.size)
+        for (site in NativePortsCatalog.DISCOVERY_SITES) {
+            assertTrue("Site must be HTTPS: ${site.url}", NativePortsCatalog.isAllowedSiteUrl(site.url))
+        }
+        assertFalse(NativePortsCatalog.isAllowedSiteUrl("http://recompa.app/"))
+        assertFalse(NativePortsCatalog.isAllowedSiteUrl("https://evil.invalid/recomp"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("com.dishii.soh"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("org.diasurgical.devilutionx"))
+        assertTrue(NativePortsCatalog.isKnownNativePortPackage("org.harbourmasters.starship"))
+        assertFalse(NativePortsCatalog.isKnownNativePortPackage("org.dolphinemu.dolphinemu"))
+        assertFalse(NativePortsCatalog.isKnownNativePortPackage("com.android.settings"))
+        val recompa = requireNotNull(NativePortsCatalog.DISCOVERY_SITES.firstOrNull { it.id == "recompa" })
+        assertEquals("io.github.kalasyan.recompa", recompa.companionPackage)
+        assertTrue(recompa.companionReleaseApiUrl?.startsWith("https://api.github.com/") == true)
+        assertTrue(recompa.companionCertSha256Allowlist.isNotEmpty())
+    }
+}

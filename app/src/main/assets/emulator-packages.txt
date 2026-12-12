@@ -175,3 +175,29 @@ xyz.aethersx2.tturnip
 
 # Reviewed native .8bw importer; Run emulation confirmation remains native.
 de.rainerhock.eightbitwonders
+
+# Additional standalone emulators verified installed on test handhelds.
+app.gamenative.gold
+ca.halsafar.genesisdroid
+com.androidemu.gba
+com.atelieryl.wonderdroid
+com.joeysretro.joey64
+com.johnemulators.johngbac
+com.johnemulators.johnness
+com.nostalgiaemulators.gbalite
+com.nostalgiaemulators.gbclite
+com.nostalgiaemulators.gglite
+com.nostalgiaemulators.neslite
+com.nostalgiaemulators.smslite
+com.opendoorstudios.ds4droid
+com.supernds.free
+com.swordfish.lemuroid
+cz.pstehlik.colleen
+dev.neofodere.agba
+io.github.borked3ds.android
+io.github.kyannon.gbads
+net.rpcsx
+org.dolphinemu.handheld
+org.easyrpg.player
+org.touchhle.android
+org.yuzu.yuzu_emu

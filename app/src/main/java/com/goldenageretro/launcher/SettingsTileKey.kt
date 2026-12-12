@@ -52,6 +52,8 @@ internal enum class SettingsTileKey(
     BIOS("bios", LocalNavigationDestination.BIOS_TILE),
     // Share Goldenage (IMP-32.17, baseline 1062): put Goldenage on another Android device without the internet.
     SHARE("share", LocalNavigationDestination.SHARE_TILE),
+    // Guided device setup wizard (INV-912 to INV-919): emulators, controller mappings, ROMs, BIOS & scan.
+    DEVICE_SETUP("device-setup", LocalNavigationDestination.DEVICE_SETUP_TILE),
     ;
 
     /** The Settings section a navigation landing opens: this tile's own, or none when the tile is only highlighted. */

@@ -18,9 +18,11 @@ import android.view.KeyEvent
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -123,6 +126,10 @@ internal fun EmulatorsHubPage(
     val uiState by vm.state.collectAsState()
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
+    var managingEmulatorPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    val managingEmulator = remember(managingEmulatorPkg, uiState.installed) {
+        managingEmulatorPkg?.let { pkg -> uiState.installed.firstOrNull { it.packageName == pkg } }
+    }
     var feedback by remember { mutableStateOf<String?>(null) }
     val entryFocus = remember { FocusRequester() }
 
@@ -176,7 +183,7 @@ internal fun EmulatorsHubPage(
     val hostActivity = LocalActivity.current as? MainActivity
     DisposableEffect(hostActivity, vm) {
         val handler: (Int) -> Boolean = { keyCode ->
-            if (sourcesModal == null && pickingSystem == null &&
+            if (sourcesModal == null && pickingSystem == null && managingEmulatorPkg == null &&
                 (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1)
             ) {
                 vm.toggleTab()
@@ -231,6 +238,8 @@ internal fun EmulatorsHubPage(
         )
     }
 
+    managingEmulator?.let { active -> EmulatorManageDialog(theme, active) { managingEmulatorPkg = null } }
+
     fun openEmulatorApp(item: InstalledEmulatorSummary) {
         val intent = context.packageManager.getLaunchIntentForPackage(item.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -250,7 +259,9 @@ internal fun EmulatorsHubPage(
     val cardShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     Column(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown &&
+            if (sourcesModal == null && pickingSystem == null && managingEmulatorPkg == null &&
+                event.type == KeyEventType.KeyDown &&
+                event.nativeKeyEvent.repeatCount == 0 &&
                 (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_L1 ||
                     event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_R1)
             ) {
@@ -273,6 +284,7 @@ internal fun EmulatorsHubPage(
         EmulatorsHubTabContent(
             theme = theme, uiState = uiState, cardShape = cardShape,
             onOpenEmulator = ::openEmulatorApp, onOpenAppInfo = ::openAppInfo,
+            onManageEmulator = { managingEmulatorPkg = it.packageName },
             onGrantCores = ::requestRetroArchCoreAccess,
             onPickSystem = { sys ->
                 if (sys.availablePlayers.isNotEmpty()) pickingSystem = sys else sourcesModal = ObtainiumModal()
@@ -331,6 +343,7 @@ private fun EmulatorsHubTabContent(
     cardShape: androidx.compose.ui.graphics.Shape,
     onOpenEmulator: (InstalledEmulatorSummary) -> Unit,
     onOpenAppInfo: (String) -> Unit,
+    onManageEmulator: (InstalledEmulatorSummary) -> Unit,
     onGrantCores: (String) -> Unit,
     onPickSystem: (SystemDefaultSummary) -> Unit,
     modifier: Modifier = Modifier,
@@ -363,6 +376,7 @@ private fun EmulatorsHubTabContent(
                                             modifier = Modifier.weight(1f),
                                             onOpen = { onOpenEmulator(item) },
                                             onInfo = { onOpenAppInfo(item.packageName) },
+                                            onManage = { onManageEmulator(item) },
                                             onGrantCores = if (item.coreStatus is RetroArchCoreStatus.Unverified) {
                                                 { onGrantCores(item.packageName) }
                                             } else null,
@@ -421,6 +435,7 @@ private fun EmulatorsHubTabContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EmulatorCard(
     theme: Theme,
@@ -428,10 +443,12 @@ private fun EmulatorCard(
     shape: androidx.compose.ui.graphics.Shape,
     onOpen: () -> Unit,
     onInfo: () -> Unit,
+    onManage: () -> Unit,
     onGrantCores: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var selectHeld by remember { mutableStateOf(false) }
     val isRetroArch = item.coreStatus !is RetroArchCoreStatus.NotRetroArch
     val borderState = rememberAnimatedColor(
         when {
@@ -453,16 +470,33 @@ private fun EmulatorCard(
     Column(
         modifier
             .clip(shape)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) selectHeld = false
+            }
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
+                val native = event.nativeKeyEvent
+                if (native.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                    if (event.type == KeyEventType.KeyDown) {
+                        if (native.repeatCount == 0) selectHeld = true
+                        return@onPreviewKeyEvent true
+                    }
+                    if (event.type == KeyEventType.KeyUp) {
+                        val fire = selectHeld && !native.isCanceled
+                        selectHeld = false
+                        if (fire) onManage()
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+                if (event.type != KeyEventType.KeyDown || native.repeatCount > 0) return@onPreviewKeyEvent false
+                when (native.keyCode) {
                     KeyEvent.KEYCODE_BUTTON_X -> { onInfo(); true }
                     KeyEvent.KEYCODE_BUTTON_Y -> if (onGrantCores != null) { onGrantCores(); true } else false
                     else -> false
                 }
             }
-            .clickable(onClick = onOpen)
+            .combinedClickable(onClick = onOpen, onLongClick = onManage)
             .drawWithCache {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val stroke = Stroke(width = borderWidth.toPx())
@@ -491,9 +525,20 @@ private fun EmulatorCard(
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Copy(stringResource(R.string.emulators_hub_grant_cores), theme, MetricRole.CAPTION,
+                        Copy(stringResource(R.string.emulators_hub_grant_cores_short), theme, MetricRole.CAPTION,
                             ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.80f)
                     }
+                }
+                Row(
+                    Modifier.focusProperties { canFocus = false }
+                        .clip(shape)
+                        .clickable(onClick = onManage)
+                        .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.50f), shape)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Copy(stringResource(R.string.emulators_hub_manage), theme, MetricRole.CAPTION,
+                        ColorRole.ACCENT, weight = 600, maxLines = 1, scale = 0.80f)
                 }
                 Row(
                     Modifier.focusProperties { canFocus = false }

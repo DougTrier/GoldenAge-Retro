@@ -65,6 +65,8 @@ class SettingsTileKeyTest {
 
     @Test fun eachKeyIsTheSectionItsTileOpens() {
         assertEquals(listOf("folders", "arrange", "voice", "review", "ignored", "home", "scraper", "cover-style", "updates",
-            "history", "graphics", "panels", "retroachievements", "steam", "storage", "custom-source", "appearance", "backup", "recordings", "transfer", "advanced", "bios", "share"), SettingsTileKey.entries.map { it.key })
+            "history", "graphics", "panels", "retroachievements", "steam", "storage", "custom-source", "appearance",
+            "backup", "recordings", "transfer", "advanced", "bios", "share", "device-setup"),
+            SettingsTileKey.entries.map { it.key })
     }
 }

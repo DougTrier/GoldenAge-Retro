@@ -55,6 +55,14 @@ Commons Attribution-ShareAlike 4.0 International License
 own reviewed classifications. The file itself is licensed under CC BY-SA 4.0.
 No game file is included.
 
+Offline controller database (app/src/main/assets/goldenage-controller-db.json):
+clean-room compiled Android controller profiles derived from:
+- libretro/retroarch-joypad-autoconfig (https://github.com/libretro/retroarch-joypad-autoconfig),
+  licensed under the MIT License;
+- mdqinc/SDL_GameControllerDB (https://github.com/mdqinc/SDL_GameControllerDB),
+  licensed under the zlib License;
+plus Goldenage first-party verified handheld profiles.
+
 Third-party dependencies retain their own copyrights and licenses; their
 notices ship in the app (app/src/main/assets/licenses/THIRD-PARTY-NOTICES.txt).
 The source-derived SQLite module (core/sqlite) contains SQLite 3.53.4,

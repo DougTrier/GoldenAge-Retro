@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
@@ -30,13 +31,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.LibraryPlatformFilter
 import com.goldenageretro.persistence.ShelfPlatform
+import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 import java.text.NumberFormat
+
+/** Opens the Native Ports & Recomps shelf from the Library sidebar when provided by the shell. */
+internal val LocalOpenNativePorts = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Snapshot of sidebar & pull-down platform counts and visibility flags. */
 internal data class LibraryPlatformPanelData(
@@ -65,6 +71,10 @@ internal data class LibraryPlatformPanelData(
     val livePickerEpoch: () -> PickerEpochToken,
     val liveStartedFlag: () -> Boolean,
     val lifecycle: Lifecycle,
+    val nativePortsSelected: Boolean = false,
+    val nativePortsCount: Long? = null,
+    val pcSteamSelected: Boolean = false,
+    val pcSteamCount: Long? = null,
 )
 
 /** Callbacks triggered from platform sidebar / pull-down rows. */
@@ -81,6 +91,8 @@ internal data class LibraryPlatformPanelActions(
     val onCollections: (() -> Unit)?,
     val onDiscover: (() -> Unit)?,
     val onShortcuts: (() -> Unit)?,
+    val onOpenNativePorts: (() -> Unit)? = null,
+    val onOpenPcSteam: (() -> Unit)? = null,
 )
 
 /** Result/shown count caption displayed beneath the sidebar (wide) or in the footer (narrow). */
@@ -146,9 +158,17 @@ internal fun LibraryPlatformPanel(
         }
     }
 
-    val choiceView = data.choiceView
-    val unifiedAll = data.unifiedAll
-    val ordinary = data.ordinary
+        val choiceView = data.choiceView
+        val unifiedAll = data.unifiedAll
+        val ordinary = data.ordinary
+        val inlineShelfActive = data.nativePortsSelected || data.pcSteamSelected
+        val androidProviderKey = LibraryPages.providerKey(GameProviderKind.ANDROID)
+        val androidProviderCount = data.providerRows.firstOrNull { it.first == androidProviderKey }?.second
+        val androidCardView = PlatformLibraryView(
+            LibraryBrowseScope.LIBRARY_VISIBLE,
+            LibraryPlatformFilter(androidProviderKey),
+            choiceView.collection,
+        )
     Column(
         modifier.background(
             if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
@@ -162,7 +182,7 @@ internal fun LibraryPlatformPanel(
         EntryRow(
             theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row),
             data.favorites,
-            choiceView == favView,
+            !inlineShelfActive && choiceView == favView,
             naturalHeights = data.sidebarPinnedHeights,
             onMore = actions.onOpenFavoriteJobs,
         ) { actions.onPick(favView) }
@@ -177,13 +197,13 @@ internal fun LibraryPlatformPanel(
                     if (data.hiddenCount == null || data.hiddenCount != 0L || choiceView == hidView) {
                         EntryRow(
                             stringResource(R.string.browser_hidden_row), data.hiddenCount,
-                            choiceView == hidView,
+                            !inlineShelfActive && choiceView == hidView,
                         ) { actions.onPick(hidView) }
                     }
                     EntryRow(
                         theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
                         unifiedAll.takeIf { ordinary },
-                        data.view == null,
+                        !inlineShelfActive && data.view == null,
                         onMore = actions.onOpenAllMenu,
                     ) { actions.onPick(null) }
                 }
@@ -195,16 +215,36 @@ internal fun LibraryPlatformPanel(
                         EntryRow(stringResource(R.string.reel_title), null, false) { open() }
                     }
                     actions.onAndroidGames?.let { open ->
-                        EntryRow(stringResource(R.string.android_games_title), null, false) { open() }
+                        val hasAndroidCards = androidProviderCount != null && androidProviderCount > 0L
+                        EntryRow(
+                            stringResource(R.string.android_games_title),
+                            androidProviderCount.takeIf { hasAndroidCards },
+                            !inlineShelfActive && choiceView == androidCardView,
+                        ) {
+                            if (hasAndroidCards) actions.onPick(androidCardView) else open()
+                        }
+                    }
+                    val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
+                    openNativePorts?.let { open ->
+                        EntryRow(
+                            stringResource(R.string.native_ports_title),
+                            data.nativePortsCount?.takeIf { it > 0L },
+                            data.nativePortsSelected,
+                        ) { open() }
+                    }
+                    val openPcSteam = actions.onOpenPcSteam ?: actions.onShortcuts
+                    openPcSteam?.let { open ->
+                        EntryRow(
+                            stringResource(R.string.shortcuts_title),
+                            data.pcSteamCount?.takeIf { it > 0L },
+                            data.pcSteamSelected,
+                        ) { open() }
                     }
                     actions.onCollections?.let { open ->
                         EntryRow(stringResource(R.string.collections_title), null, false) { open() }
                     }
                     actions.onDiscover?.let { open ->
                         EntryRow(stringResource(R.string.discover_title), null, false) { open() }
-                    }
-                    actions.onShortcuts?.let { open ->
-                        EntryRow(stringResource(R.string.shortcuts_title), null, false) { open() }
                     }
                 }
             }
@@ -223,19 +263,25 @@ internal fun LibraryPlatformPanel(
                     EntryRow(
                         platformViewName(rowView),
                         entry.games.takeIf { data.platformsKnown },
-                        choiceView == rowView,
+                        !inlineShelfActive && choiceView == rowView,
                         onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                     ) {
                         if (actions.canPickLocalPlatform()) actions.onPick(rowView)
                     }
                 }
-                items(data.providerRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
+                val remainingProviderRows = data.providerRows.filterNot { (key, _) ->
+                    key == androidProviderKey && actions.onAndroidGames != null
+                }
+                items(remainingProviderRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
                     val rowView = PlatformLibraryView(
                         LibraryBrowseScope.LIBRARY_VISIBLE,
                         LibraryPlatformFilter(key),
                         choiceView.collection,
                     )
-                    EntryRow(platformViewName(rowView), count, choiceView == rowView) { actions.onPick(rowView) }
+                    EntryRow(
+                        platformViewName(rowView), count,
+                        !inlineShelfActive && choiceView == rowView,
+                    ) { actions.onPick(rowView) }
                 }
                 if (arranged.hidden.isNotEmpty()) {
                     item(key = ROW_ARRANGED_HIDDEN) {
@@ -261,7 +307,7 @@ internal fun LibraryPlatformPanel(
                             EntryRow(
                                 platformViewName(rowView),
                                 entry.games.takeIf { data.platformsKnown },
-                                choiceView == rowView,
+                                !inlineShelfActive && choiceView == rowView,
                                 onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                             ) { actions.onPick(rowView) }
                         }
@@ -270,16 +316,33 @@ internal fun LibraryPlatformPanel(
             }
         }
         if (!sheet) {
-            Box(
-                Modifier.fillMaxWidth().padding(top = 4.dp)
-                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            ) {
-                LibraryResultCount(
-                    theme, data.matchedCount, data.searching, data.shownGamesCount,
-                    data.viewTotal, data.numbers, data.sidebarCountHeights,
-                )
-            }
+            LibrarySidebarCountFooter(theme, data)
+        }
+    }
+}
+
+@Composable
+private fun LibrarySidebarCountFooter(theme: Theme, data: LibraryPlatformPanelData) {
+    Box(
+        Modifier.fillMaxWidth().padding(top = 4.dp)
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        val activeInlineCount = when {
+            data.nativePortsSelected -> data.nativePortsCount
+            data.pcSteamSelected -> data.pcSteamCount
+            else -> null
+        }
+        if (activeInlineCount != null) {
+            LibraryResultCount(
+                theme, null, false, activeInlineCount.toInt(), activeInlineCount,
+                data.numbers, data.sidebarCountHeights,
+            )
+        } else {
+            LibraryResultCount(
+                theme, data.matchedCount, data.searching, data.shownGamesCount,
+                data.viewTotal, data.numbers, data.sidebarCountHeights,
+            )
         }
     }
 }

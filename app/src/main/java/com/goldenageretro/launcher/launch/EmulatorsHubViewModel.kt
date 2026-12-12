@@ -292,6 +292,36 @@ internal fun countInstalledEmulators(context: Context): Int {
     return count
 }
 
+/** Fast, read-only list of all installed emulator display labels matching the Emulators Hub count exactly. */
+internal fun listInstalledEmulatorLabels(context: Context): List<String> {
+    val packages = LinkedHashSet<String>()
+    for (route in EmulatorRoutes.offered()) {
+        if (BorrowedEmulatorPackages.allows(context, route)) {
+            packages += route.packageName
+        }
+    }
+    for (custom in CustomRoutes.allRoutes(context)) {
+        packages += custom.packageName
+    }
+    val pm = context.packageManager
+    val rawLabels = LinkedHashMap<String, String>()
+    for (pkg in packages) {
+        val label = try {
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().take(48)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } ?: continue
+        rawLabels[pkg] = label
+    }
+    val disambiguated = disambiguateEmulatorLabels(rawLabels)
+    return disambiguated.entries
+        .sortedWith(
+            compareByDescending<Map.Entry<String, String>> { it.key in EmulatorRoutes.retroArchPackages }
+                .thenBy { it.value.lowercase() },
+        )
+        .map { it.value }
+}
+
 /**
  * Full read-only IO scan of installed emulators (including CustomRoutes), verified RetroArch cores, and durable
  * per-system default routes.

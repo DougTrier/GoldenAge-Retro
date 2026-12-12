@@ -14,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,12 +42,16 @@ import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Optional shell callback to launch the guided 5-step device setup wizard (INV-912). */
+internal val LocalOpenDeviceSetup = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * Guided 3-step first-run checklist displayed when the Library has no game folders yet.
  * Renders all 3 steps on both handheld landscape and narrow phone screens, dynamically surfaces
  * detected emulator counts, and keeps Step 1's [R.string.browser_add_folders] primary button
  * so navigation, focus, and accessibility contracts remain intact.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryEmptyOnboarding(
     theme: Theme,
@@ -52,6 +59,7 @@ internal fun LibraryEmptyOnboarding(
     modifier: Modifier = Modifier,
     onOpenEmulators: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenDeviceSetup: (() -> Unit)? = LocalOpenDeviceSetup.current,
 ) {
     val context = LocalContext.current
     var detectedEmulators by remember { mutableStateOf<Int?>(null) }
@@ -66,11 +74,23 @@ internal fun LibraryEmptyOnboarding(
     ManualGlassCard(theme, modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 ManualGlassBadge(theme, stringResource(R.string.onboarding_badge), accent = true)
-                Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
-                    weight = 700, maxLines = 2)
+                Box(Modifier.weight(1f, fill = false)) {
+                    Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
+                        weight = 700, maxLines = 2)
+                }
+                if (onOpenDeviceSetup != null) {
+                    Action(
+                        stringResource(R.string.device_setup_title),
+                        theme, primary = false, compact = true, action = onOpenDeviceSetup,
+                    )
+                }
             }
             Copy(
                 stringResource(R.string.browser_empty), theme, MetricRole.CAPTION, ColorRole.MUTED,

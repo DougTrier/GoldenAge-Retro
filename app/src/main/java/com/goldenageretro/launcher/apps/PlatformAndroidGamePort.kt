@@ -120,7 +120,10 @@ internal class PlatformAndroidGamePort(context: Context) : NativeAndroidGamePort
         val info = launcher.getApplicationInfo(component.packageName, 0, user) ?: return null
         check(info.packageName == component.packageName) { "Application package mismatch" }
         if (Build.VERSION.SDK_INT >= 35 && info.isArchived) return null
-        if (requireGame && info.category != ApplicationInfo.CATEGORY_GAME || !info.enabled ||
+        @Suppress("DEPRECATION")
+        val isGameTagged = info.category == ApplicationInfo.CATEGORY_GAME ||
+            (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        if (requireGame && !isGameTagged || !info.enabled ||
             info.flags and ApplicationInfo.FLAG_INSTALLED == 0 ||
             info.flags and ApplicationInfo.FLAG_SUSPENDED != 0
         ) return null

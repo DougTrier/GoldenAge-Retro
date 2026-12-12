@@ -239,6 +239,29 @@ internal fun GameOptions(theme: Theme, opening: Any, game: LibraryGamePreview, h
                 }
                 val hideLine = if (hidden) R.string.browser_show_again_line else R.string.browser_hide_line
                 Copy(stringResource(hideLine), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                if (com.goldenageretro.persistence.providers.GameProviderKind.ANDROID in game.providerKinds) {
+                    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                    val androidLocator by androidx.compose.runtime.produceState<
+                        com.goldenageretro.persistence.providers.AndroidGameLocator?
+                        >(null, game.gameId) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.goldenageretro.launcher.apps.resolveAndroidGameLocator(appContext, game)
+                        }
+                    }
+                    androidLocator?.let { locator ->
+                        OwnedRow(theme, opening, onPress = {
+                            if (host.hasWindowFocus()) {
+                                com.goldenageretro.launcher.apps.NativePortsCatalog.uninstallNativePort(
+                                    appContext,
+                                    locator.packageName,
+                                )
+                                onDismiss()
+                            }
+                        }) {
+                            Copy(stringResource(R.string.action_uninstall_app), theme, maxLines = 2)
+                        }
+                    }
+                }
             }
         }
     }

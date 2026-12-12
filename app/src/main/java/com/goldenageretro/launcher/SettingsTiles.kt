@@ -232,6 +232,9 @@ private fun buildSettingsTiles(
     return buildList {
         add(Tile(stringResource(R.string.folders_tile), stringResource(R.string.folders_tile_line), null,
             key = SettingsTileKey.FOLDERS) { onSection("folders") })
+        add(Tile(stringResource(R.string.device_setup_title), stringResource(R.string.device_setup_tile_line),
+            stringResource(R.string.device_setup_tile_state), key = SettingsTileKey.DEVICE_SETUP,
+            tone = TileStatusTone.ACTIVE) { onSection("device-setup") })
         add(Tile(stringResource(R.string.arrange_title), stringResource(R.string.tile_arrange_line),
             if (screens >= 2) stringResource(R.string.tile_two_screens) else stringResource(R.string.tile_one_screen),
             key = SettingsTileKey.ARRANGE,
@@ -553,6 +556,7 @@ private fun settingsTileIcon(key: SettingsTileKey): String = when (key) {
     SettingsTileKey.RECORDINGS -> "●"
     SettingsTileKey.BACKUP -> "↻"
     SettingsTileKey.SHARE -> "↗"
+    SettingsTileKey.DEVICE_SETUP -> "✦"
     SettingsTileKey.STORAGE -> "▤"
     SettingsTileKey.ADVANCED -> "⚙"
     SettingsTileKey.UPDATES -> "↑"

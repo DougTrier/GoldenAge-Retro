@@ -68,16 +68,23 @@ internal object AppLibrary {
     fun state(context: Context, entry: AppEntry): AppLibraryState {
         val serial = serial(context, entry) ?: return AppLibraryState.NotInLibrary
         if ((entry.component.packageName to serial) in AndroidGameChoices(context).added()) return AppLibraryState.AddedByHand
-        val category = try {
-            if (entry.user == Process.myUserHandle()) context.packageManager.getApplicationInfo(entry.component.packageName, 0).category
-            else ApplicationInfo.CATEGORY_UNDEFINED
-        } catch (_: PackageManager.NameNotFoundException) { ApplicationInfo.CATEGORY_UNDEFINED }
-        return if (category == ApplicationInfo.CATEGORY_GAME) AppLibraryState.GameTagged else AppLibraryState.NotInLibrary
+        val isGame = try {
+            if (entry.user == Process.myUserHandle()) {
+                val info = context.packageManager.getApplicationInfo(entry.component.packageName, 0)
+                @Suppress("DEPRECATION")
+                info.category == ApplicationInfo.CATEGORY_GAME ||
+                    (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            } else false
+        } catch (_: PackageManager.NameNotFoundException) { false }
+        return if (isGame) AppLibraryState.GameTagged else AppLibraryState.NotInLibrary
     }
 
     /** Android's uninstall confirmation for the app; false when Android offers none. The person confirms it there. */
-    fun uninstall(context: Context, entry: AppEntry): Boolean = ask(context,
-        Intent(Intent.ACTION_DELETE, "package:${entry.component.packageName}".toUri()))
+    fun uninstall(context: Context, entry: AppEntry): Boolean = uninstallPackage(context, entry.component.packageName)
+
+    /** Android's uninstall confirmation for [packageName]; false when Android offers none. */
+    fun uninstallPackage(context: Context, packageName: String): Boolean = ask(context,
+        Intent(Intent.ACTION_DELETE, "package:$packageName".toUri()))
 
     /** The app's page in the installed store, where an update is offered; false when no store handles it. */
     fun storePage(context: Context, entry: AppEntry): Boolean = ask(context,
@@ -100,11 +107,15 @@ internal fun AppLibraryActions(theme: Theme, entry: AppEntry) {
     if (serial != null && entry.user == Process.myUserHandle()) when (state) {
         AppLibraryState.NotInLibrary -> Action(stringResource(R.string.apps_add_to_library), theme, compact = true) {
             status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = true)) {
+                NativePortsStore(context).unhide(entry.component.packageName)
+                AndroidGameList.refreshUnified(context)
                 state = AppLibraryState.AddedByHand; R.string.apps_added_to_library
             } else R.string.apps_library_not_saved
         }
         AppLibraryState.AddedByHand -> Action(stringResource(R.string.apps_remove_from_library), theme, compact = true) {
             status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = false)) {
+                NativePortsStore(context).hide(entry.component.packageName)
+                AndroidGameList.refreshUnified(context)
                 state = AppLibraryState.NotInLibrary; R.string.apps_removed_from_library
             } else R.string.apps_library_not_saved
         }

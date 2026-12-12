@@ -557,6 +557,7 @@ internal fun GameDetailsControlsPane(
     onGetKeyedArt: (KeyedArt) -> Unit,
     onGetAchievements: () -> Unit,
     onFavorite: () -> Unit,
+    onClose: () -> Unit = {},
     onSetReportOpen: (Boolean) -> Unit,
     onPictureChanged: () -> Unit,
     onWebsiteRefused: (Boolean) -> Unit,
@@ -599,6 +600,14 @@ internal fun GameDetailsControlsPane(
                     ) { if (it in tabs.indices) onSelectTab(it) }
                 }
             }
+            com.goldenageretro.launcher.apps.AndroidCardManageStrip(
+                theme = theme,
+                game = game,
+                preview = preview,
+                viewOccurrence = viewOccurrence,
+                admitted = admitted,
+                onRemoved = onClose,
+            )
             if (hasPlayWith) {
                 OwnedAction(
                     stringResource(R.string.card_play_with), theme, viewOccurrence,

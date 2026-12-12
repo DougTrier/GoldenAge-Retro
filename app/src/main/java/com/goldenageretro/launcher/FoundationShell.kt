@@ -84,12 +84,14 @@ import com.goldenageretro.launcher.appearance.rememberThemeContextRoot
 import com.goldenageretro.launcher.appearance.themeContextForRoot
 import com.goldenageretro.launcher.apps.AndroidGamesPanel
 import com.goldenageretro.launcher.apps.AppsPage
+import com.goldenageretro.launcher.apps.NativePortsPanel
 import com.goldenageretro.launcher.capture.Capture
 import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.launch.StillOpenNotice
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
+import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.UpdateController
 import com.goldenageretro.launcher.update.UpdateFeed
 import com.goldenageretro.launcher.update.UpdateNoticeHeader
@@ -203,11 +205,28 @@ internal fun FoundationShell(
     val captureShortcut = remember(router.pageName, router.section) { CaptureShortcut(appContext).read() }
     val librarySession = rememberSaveableStateHolder()
     val page = router.page
+    val setupStore = remember(appContext) { DeviceSetupStore(appContext) }
+    var previousSection by remember { mutableStateOf(router.section) }
+    LaunchedEffect(Unit) {
+        if (setupStore.pendingResumeCheckpoint() != null) {
+            router.openSettingsSection("device-setup")
+        }
+    }
+    LaunchedEffect(page, router.section) {
+        val inSetupFlow = page == Page.SETTINGS && (
+            router.section == "device-setup" ||
+                (router.returnToDeviceSetup && router.section in ShellRouterState.DEVICE_SETUP_SUBSECTIONS)
+            )
+        if (previousSection == "device-setup" && !inSetupFlow) {
+            setupStore.clearResumeCheckpoint()
+        }
+        previousSection = if (inSetupFlow) "device-setup" else if (page == Page.SETTINGS) router.section else ""
+    }
     LaunchedEffect(openBbs) { if (openBbs > 0) router.openBbsTab() }
     LaunchedEffect(homeReturn) { if (homeReturn > 0) router.openLibraryRoot() }
     var previousPage by remember { mutableStateOf(page) }
     BackHandler(enabled = page != Page.LIBRARY) { router.pageName = Page.LIBRARY.name }
-    BackHandler(enabled = page == Page.SETTINGS && router.section.isNotEmpty()) { router.section = "" }
+    BackHandler(enabled = page == Page.SETTINGS && router.section.isNotEmpty()) { router.handleSettingsSectionBack() }
     LaunchedEffect(page) {
         if (previousPage == Page.LIBRARY && page != Page.LIBRARY) onLibraryExit()
         previousPage = page
@@ -466,21 +485,26 @@ private fun FoundationShellSurface(
                         Page.BBS -> OpenPrivateBoard(theme)
                         Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
                             librarySession.SaveableStateProvider(Page.LIBRARY.name) {
-                                LibraryBrowser(
-                                    theme,
-                                    onRandomGame = { router.randomOpen = true },
-                                    onAndroidGames = { router.androidOpen = true },
-                                    onCollections = { router.collectionsOpen = true },
-                                    onDiscover = { router.discoverOpen = true },
-                                    onShortcuts = { router.shortcutsOpen = true },
-                                    restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
-                                    landing = router.platformRequest,
-                                    onLandingTaken = router::consumePlatformRequest,
-                                    talkHooks = voiceHooks?.talk,
-                                    onRestoreTaken = router::consumeHandedBack,
-                                    onOpenEmulators = { router.openSettingsSection("emulators") },
-                                    onOpenSettings = { router.openSettingsSection("") },
-                                ) { router.openSettingsSection("folders") }
+                                CompositionLocalProvider(
+                                    LocalOpenDeviceSetup provides { router.openSettingsSection("device-setup") },
+                                    LocalOpenNativePorts provides { router.nativePortsOpen = true },
+                                ) {
+                                    LibraryBrowser(
+                                        theme,
+                                        onRandomGame = { router.randomOpen = true },
+                                        onAndroidGames = { router.androidOpen = true },
+                                        onCollections = { router.collectionsOpen = true },
+                                        onDiscover = { router.discoverOpen = true },
+                                        onShortcuts = { router.shortcutsOpen = true },
+                                        restore = router.handedBack?.takeIf { it.page == Page.LIBRARY.name },
+                                        landing = router.platformRequest,
+                                        onLandingTaken = router::consumePlatformRequest,
+                                        talkHooks = voiceHooks?.talk,
+                                        onRestoreTaken = router::consumeHandedBack,
+                                        onOpenEmulators = { router.openSettingsSection("emulators") },
+                                        onOpenSettings = { router.openSettingsSection("") },
+                                    ) { router.openSettingsSection("folders") }
+                                }
                             }
                         }
                         Page.APPS -> AppsPage(theme)
@@ -530,6 +554,7 @@ private fun ShellModalsHost(
     }, onClose = { router.quickOpen = false })
     if (router.randomOpen) RandomGamePanel(theme, onHelp = router::openManualTopic) { router.randomOpen = false }
     if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
+    if (router.nativePortsOpen) NativePortsPanel(theme) { router.nativePortsOpen = false }
     if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
     if (router.discoverOpen) DiscoverPanel(theme) { router.discoverOpen = false }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }

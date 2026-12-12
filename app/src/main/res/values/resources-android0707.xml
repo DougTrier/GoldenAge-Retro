@@ -10,6 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 <resources>
     <!-- IMP-07.07: installed Android games in the Library, and the Apps page's Library, uninstall and store actions. -->
     <string name="android_games_title">Android</string>
+    <string name="native_ports_title">Native Ports</string>
     <string name="android_games_reading">Reading installed games…</string>
     <string name="android_games_empty">No Android games yet. Games from the Play Store appear here; add any other app from the Apps page with Add to Library.</string>
     <string name="android_games_not_in_front">Goldenage was not in front, so nothing was started.</string>

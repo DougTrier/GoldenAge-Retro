@@ -142,6 +142,8 @@ internal fun LibraryTopChrome(
     view: PlatformLibraryView?,
     viewCount: Long?,
     numbers: NumberFormat,
+    inlineShelfLabel: String? = null,
+    inlineShelfCount: Long? = null,
     onHideLetters: () -> Unit,
     onPickLetter: (String) -> Unit,
     onFocusSearch: () -> Unit,
@@ -177,9 +179,11 @@ internal fun LibraryTopChrome(
             RankingLine(theme, order, onRestoreRanking)
         }
         if (narrow) Box(Modifier.onSizeChanged { onPlatformHeight(it.height) }) {
+            val effectiveLabel = inlineShelfLabel ?: platformViewName(view)
+            val effectiveCount = if (inlineShelfLabel != null) inlineShelfCount else viewCount
             PlatformButton(
                 theme,
-                platformViewName(view) to viewCount?.let {
+                effectiveLabel to effectiveCount?.let {
                     pluralStringResource(
                         R.plurals.browser_platform_games,
                         it.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
@@ -214,6 +218,7 @@ internal fun LibraryFooterChrome(
     searching: Boolean,
     shownGamesCount: Int,
     viewTotal: Long?,
+    inlineShelfCount: Long? = null,
     keyboardShown: Boolean,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     canOpenFavoriteJobs: (Any) -> Boolean,
@@ -285,7 +290,13 @@ internal fun LibraryFooterChrome(
                     }
                 }
                 if (narrow) {
-                    LibraryResultCount(theme, matchedCount, searching, shownGamesCount, viewTotal, numbers)
+                    if (inlineShelfCount != null) {
+                        LibraryResultCount(
+                            theme, null, false, inlineShelfCount.toInt(), inlineShelfCount, numbers,
+                        )
+                    } else {
+                        LibraryResultCount(theme, matchedCount, searching, shownGamesCount, viewTotal, numbers)
+                    }
                 }
             }
         }
