@@ -232,8 +232,15 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                                 if (NativePortsCatalog.launchNativePort(context, port)) onClose()
                                 else status = "Could not launch ${port.label}."
                             },
+                            onInfo = { port ->
+                                val ok = NativePortsCatalog.openAppInfo(context, port.packageName)
+                                status = if (ok) "Opened App Info for ${port.label}." else "Could not open App Info."
+                            },
                             onRemove = { port ->
                                 store.unpinOrHide(port.packageName, port.autoDetected)
+                                scope.launch(Dispatchers.IO) {
+                                    NativePortsCatalog.syncPortToUnifiedLibrary(context, port.packageName, include = false)
+                                }
                                 status = "Removed ${port.label} from Native Ports (app remains installed)."
                                 refreshTick++
                             },
@@ -260,10 +267,16 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                             val included = app.pinnedByUser || (app.autoDetected && app.packageName !in store.hiddenPackages())
                             if (included) {
                                 store.unpinOrHide(app.packageName, app.autoDetected)
+                                scope.launch(Dispatchers.IO) {
+                                    NativePortsCatalog.syncPortToUnifiedLibrary(context, app.packageName, include = false)
+                                }
                                 status = "Removed ${app.label} from Native Ports."
                             } else {
                                 store.pin(app.packageName)
-                                status = "Pinned ${app.label} to Native Ports!"
+                                scope.launch(Dispatchers.IO) {
+                                    NativePortsCatalog.syncPortToUnifiedLibrary(context, app.packageName, include = true)
+                                }
+                                status = "Added ${app.label} to Native Ports & Library cards!"
                             }
                             refreshTick++
                         }
@@ -389,6 +402,7 @@ private fun MyNativePortsBody(
     installedCompanions: Set<String>,
     busySiteId: String?,
     onPlay: (InstalledNativePort) -> Unit,
+    onInfo: (InstalledNativePort) -> Unit,
     onRemove: (InstalledNativePort) -> Unit,
     onOpenSite: (NativePortDiscoverySite) -> Unit,
     onOpenCompanion: (NativePortDiscoverySite) -> Unit,
@@ -415,8 +429,22 @@ private fun MyNativePortsBody(
                 )
             }
         }
-        else -> ports.forEach { port ->
-            InstalledNativePortRow(theme, port, onPlay = { onPlay(port) }, onRemove = { onRemove(port) })
+        else -> {
+            ports.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { port ->
+                        InstalledNativePortCard(
+                            theme = theme,
+                            port = port,
+                            modifier = Modifier.weight(1f),
+                            onPlay = { onPlay(port) },
+                            onInfo = { onInfo(port) },
+                            onRemove = { onRemove(port) },
+                        )
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
@@ -462,32 +490,56 @@ private fun PinAppsBody(
 }
 
 @Composable
-private fun InstalledNativePortRow(
+private fun InstalledNativePortCard(
     theme: Theme,
     port: InstalledNativePort,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
+    onInfo: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.86f), shape)
+    Column(
+        modifier
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
             .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.42f), shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        NativePortIcon(port.packageName)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Copy(port.label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.96f, maxLines = 1)
-            Copy(
-                if (port.pinnedByUser) "Pinned native port" else "Detected native port",
-                theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 1,
-            )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.85f), shape)
+                    .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.30f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                NativePortIcon(port.packageName, sizeDp = 48)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Copy(port.label, theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
+                val meta = buildString {
+                    append(if (port.autoDetected) "Native Port" else "Pinned Port")
+                    port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
+                }
+                Copy(meta, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.82f, maxLines = 1)
+                Copy(port.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.72f, maxLines = 1)
+            }
         }
-        Action("Play", theme, primary = true, compact = true, action = onPlay)
-        Action("Remove", theme, compact = true, action = onRemove)
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Action("▶ Play", theme, primary = true, compact = true, action = onPlay)
+            Action("Info", theme, compact = true, action = onInfo)
+            Spacer(Modifier.weight(1f))
+            Action("Remove", theme, compact = true, action = onRemove)
+        }
     }
 }
 
@@ -541,11 +593,11 @@ private fun NativePortSiteRow(
 }
 
 @Composable
-private fun NativePortIcon(packageName: String) {
+private fun NativePortIcon(packageName: String, sizeDp: Int = 36) {
     val context = LocalContext.current.applicationContext
-    val sizePx = with(LocalDensity.current) { 36.dp.roundToPx() }
+    val sizePx = with(LocalDensity.current) { sizeDp.dp.roundToPx() }
     val bmp by produceState<Bitmap?>(null, packageName, sizePx) {
         value = withContext(Dispatchers.IO) { NativePortsCatalog.loadAppIconBitmap(context, packageName, sizePx) }
     }
-    bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(36.dp)) }
+    bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(sizeDp.dp)) }
 }

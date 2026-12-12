@@ -21,6 +21,8 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Process
+import android.os.UserManager
 import android.provider.Settings
 import com.goldenageretro.launcher.CompanionLaunches
 import com.goldenageretro.launcher.update.EmulatorInstallChannel
@@ -47,6 +49,7 @@ internal data class InstalledNativePort(
     val component: ComponentName,
     val autoDetected: Boolean,
     val pinnedByUser: Boolean,
+    val versionName: String? = null,
 )
 
 /**
@@ -205,6 +208,33 @@ internal object NativePortsCatalog {
         return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
     }
 
+    /** Opens Android App Info for [packageName] on the companion (bottom) screen when dual-screen is active. */
+    fun openAppInfo(context: Context, packageName: String): Boolean {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            CompanionLaunches.start(context, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Adds or removes a Native Port from GoldenAge Retro's unified Android games list so it also appears
+     * as a full card (with artwork, Favorites, Search, and Details) inside the main Library grid.
+     */
+    suspend fun syncPortToUnifiedLibrary(context: Context, packageName: String, include: Boolean) {
+        val serial = runCatching {
+            context.getSystemService(UserManager::class.java)?.getSerialNumberForUser(Process.myUserHandle())
+        }.getOrNull() ?: return
+        AndroidGameChoices(context).set(packageName, serial, add = include)
+        try {
+            AndroidGameList.read(context)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Copies a local ROMs folder path to Android's clipboard for quick pasting into a port's file picker. */
     fun copyPathToClipboard(context: Context, label: String, path: String): Boolean = try {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -359,12 +389,18 @@ internal object NativePortsCatalog {
             } catch (_: Exception) {
                 pkg
             }
+            val version = try {
+                pm.getPackageInfo(pkg, 0).versionName?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
             seen[pkg] = InstalledNativePort(
                 packageName = pkg,
                 label = label.take(48),
                 component = ComponentName(pkg, act.name),
                 autoDetected = false,
                 pinnedByUser = false,
+                versionName = version,
             )
         }
         return seen.values.toList()

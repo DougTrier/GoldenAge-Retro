@@ -31,8 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.LibraryPlatformFilter
 import com.goldenageretro.persistence.ShelfPlatform
+import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -150,9 +152,16 @@ internal fun LibraryPlatformPanel(
         }
     }
 
-    val choiceView = data.choiceView
-    val unifiedAll = data.unifiedAll
-    val ordinary = data.ordinary
+        val choiceView = data.choiceView
+        val unifiedAll = data.unifiedAll
+        val ordinary = data.ordinary
+        val androidProviderKey = LibraryPages.providerKey(GameProviderKind.ANDROID)
+        val androidProviderCount = data.providerRows.firstOrNull { it.first == androidProviderKey }?.second
+        val androidCardView = PlatformLibraryView(
+            LibraryBrowseScope.LIBRARY_VISIBLE,
+            LibraryPlatformFilter(androidProviderKey),
+            choiceView.collection,
+        )
     Column(
         modifier.background(
             if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
@@ -199,7 +208,14 @@ internal fun LibraryPlatformPanel(
                         EntryRow(stringResource(R.string.reel_title), null, false) { open() }
                     }
                     actions.onAndroidGames?.let { open ->
-                        EntryRow(stringResource(R.string.android_games_title), null, false) { open() }
+                        val hasAndroidCards = androidProviderCount != null && androidProviderCount > 0L
+                        EntryRow(
+                            stringResource(R.string.android_games_title),
+                            androidProviderCount.takeIf { hasAndroidCards },
+                            choiceView == androidCardView,
+                        ) {
+                            if (hasAndroidCards) actions.onPick(androidCardView) else open()
+                        }
                     }
                     LocalOpenNativePorts.current?.let { open ->
                         EntryRow(stringResource(R.string.native_ports_title), null, false) { open() }
@@ -236,7 +252,10 @@ internal fun LibraryPlatformPanel(
                         if (actions.canPickLocalPlatform()) actions.onPick(rowView)
                     }
                 }
-                items(data.providerRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
+                val remainingProviderRows = data.providerRows.filterNot { (key, _) ->
+                    key == androidProviderKey && actions.onAndroidGames != null
+                }
+                items(remainingProviderRows, key = { (key, _) -> ROW_PROVIDER + key }) { (key, count) ->
                     val rowView = PlatformLibraryView(
                         LibraryBrowseScope.LIBRARY_VISIBLE,
                         LibraryPlatformFilter(key),

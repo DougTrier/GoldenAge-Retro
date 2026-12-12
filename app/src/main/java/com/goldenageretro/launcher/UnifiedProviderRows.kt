@@ -65,12 +65,26 @@ internal object UnifiedListedGames {
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
+    private val androidSynced = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** Starts a pass unless one is running; a failed pass is tried again at the next Library read. */
     fun start(context: Context) {
         if (!running.compareAndSet(false, true)) return
         val app = context.applicationContext
         scope.launch {
-            try { sync(app) } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            try {
+                if (androidSynced.compareAndSet(false, true)) {
+                    try {
+                        AndroidGameList.read(app)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        androidSynced.set(false)
+                        throw cancelled
+                    } catch (_: Exception) {
+                        androidSynced.set(false)
+                    }
+                }
+                sync(app)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { } finally { running.set(false) }
         }
     }
