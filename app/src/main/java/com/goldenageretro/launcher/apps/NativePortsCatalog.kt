@@ -114,6 +114,7 @@ internal object NativePortsCatalog {
         "io.openrct2",
         "com.vcmi",
         "org.vcmi",
+        "is.xyz.vcmi",
         "com.companyname.AM2RWrapper",
         "com.am2r.game",
         "com.rsdkv4",

@@ -32,6 +32,8 @@ import com.goldenageretro.launcher.apps.NativePortsInlinePane
 import com.goldenageretro.launcher.apps.NativePortsStore
 import com.goldenageretro.launcher.apps.ObservePackageChanges
 import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
+import com.goldenageretro.launcher.shortcuts.PcSteamInlinePane
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.goldenageretro.persistence.GenreSearchCoverage
@@ -263,9 +265,9 @@ internal fun LibraryBrowserViewportAndModals(
     val gap = theme.tight()
     val chromeGap = gap / 4
     val keyboardShown = rememberKeyboardShown()
-    val nativePortsState = rememberNativePortsInlineState(s.context, ui.reload)
-    val onPickAndLeaveNativePorts: (PlatformLibraryView?) -> Unit = { next ->
-        nativePortsState.selected = false; onPick(next)
+    val inlineShelf = rememberLibraryInlineShelfState(s.context, ui.reload)
+    val onPickAndLeaveInline: (PlatformLibraryView?) -> Unit = { next ->
+        inlineShelf.active = null; onPick(next)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < NARROW
@@ -281,10 +283,13 @@ internal fun LibraryBrowserViewportAndModals(
             meta.providerRows, s.arrangement, s.hiddenPlatformsOpen, matched?.size, s.searching, shownGames.size,
             viewCount(), s.numbers, sidebarPinnedHeights, sidebarRowHeights, sidebarCountHeights, ui.pickerEpoch,
             { vm.current.picking }, { vm.current.pickerEpoch }, { vm.current.started }, s.lifecycle,
-            nativePortsSelected = nativePortsState.selected, nativePortsCount = nativePortsState.count,
+            nativePortsSelected = inlineShelf.active == LibraryInlineShelf.NATIVE_PORTS,
+            nativePortsCount = inlineShelf.nativePortsCount,
+            pcSteamSelected = inlineShelf.active == LibraryInlineShelf.PC_STEAM,
+            pcSteamCount = inlineShelf.pcSteamCount,
         )
         val platformPanelActions = LibraryPlatformPanelActions(
-            onPick = onPickAndLeaveNativePorts,
+            onPick = onPickAndLeaveInline,
             canPickLocalPlatform = {
                 ordinary || meta.selectedPlatformsRead.readyFor(vm.current.reload)?.let {
                     collectionFence?.admits(it.collection) == true
@@ -310,7 +315,11 @@ internal fun LibraryBrowserViewportAndModals(
             onDiscover = onDiscover, onShortcuts = onShortcuts,
             onOpenNativePorts = {
                 s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-                nativePortsState.selected = true; vm.setPicking(false)
+                inlineShelf.active = LibraryInlineShelf.NATIVE_PORTS; vm.setPicking(false)
+            },
+            onOpenPcSteam = {
+                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
+                inlineShelf.active = LibraryInlineShelf.PC_STEAM; vm.setPicking(false)
             },
         )
         val cardsData = LibraryCardsData(
@@ -376,12 +385,18 @@ internal fun LibraryBrowserViewportAndModals(
             platformPanelData = platformPanelData, platformPanelActions = platformPanelActions,
             cardsData = cardsData, cardsActions = cardsActions, viewCount = viewCount, liveAuthority = liveAuthority,
             liveSelection = liveSelection, onSetWords = onSetWords, onPreparePool = onPreparePool,
-            onPick = onPickAndLeaveNativePorts,
+            onPick = onPickAndLeaveInline,
             onStepLetter = onStepLetter, onEndSelecting = onEndSelecting, onRetry = onRetry,
             onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings, onOpenFolders = onOpenFolders,
-            nativePortsSelected = nativePortsState.selected,
+            nativePortsSelected = inlineShelf.active != null,
             nativePortsContent = {
-                NativePortsInlinePane(theme, narrow, gap, s.words) { nativePortsState.count = it }
+                when (inlineShelf.active) {
+                    LibraryInlineShelf.NATIVE_PORTS ->
+                        NativePortsInlinePane(theme, narrow, gap, s.words) { inlineShelf.nativePortsCount = it }
+                    LibraryInlineShelf.PC_STEAM ->
+                        PcSteamInlinePane(theme, narrow, gap, s.words) { inlineShelf.pcSteamCount = it }
+                    null -> Unit
+                }
             },
         )
         LibraryBrowserModalsRegion(
@@ -395,14 +410,17 @@ internal fun LibraryBrowserViewportAndModals(
     }
 }
 
-private class NativePortsInlineState {
-    var selected by mutableStateOf(false)
-    var count by mutableStateOf<Long?>(null)
+private enum class LibraryInlineShelf { NATIVE_PORTS, PC_STEAM }
+
+private class LibraryInlineShelfState {
+    var active by mutableStateOf<LibraryInlineShelf?>(null)
+    var nativePortsCount by mutableStateOf<Long?>(null)
+    var pcSteamCount by mutableStateOf<Long?>(null)
 }
 
 @Composable
-private fun rememberNativePortsInlineState(context: android.content.Context, reload: Int): NativePortsInlineState {
-    val state = remember { NativePortsInlineState() }
+private fun rememberLibraryInlineShelfState(context: android.content.Context, reload: Int): LibraryInlineShelfState {
+    val state = remember { LibraryInlineShelfState() }
     val store = remember(context) { NativePortsStore(context) }
     var pkgTick by remember { mutableIntStateOf(0) }
     ObservePackageChanges {
@@ -410,11 +428,14 @@ private fun rememberNativePortsInlineState(context: android.content.Context, rel
         AndroidGameList.refreshUnified(context.applicationContext)
     }
     LaunchedEffect(context, reload, pkgTick) {
-        state.count = withContext(Dispatchers.IO) {
-            NativePortsCatalog.listInstalledPorts(context, store).size.toLong()
+        val (np, pc) = withContext(Dispatchers.IO) {
+            NativePortsCatalog.listInstalledPorts(context, store).size.toLong() to
+                PcSteamCatalog.listItems(context).size.toLong()
         }
+        state.nativePortsCount = np
+        state.pcSteamCount = pc
     }
-    BackHandler(enabled = state.selected) { state.selected = false }
+    BackHandler(enabled = state.active != null) { state.active = null }
     return state
 }
 

@@ -200,21 +200,22 @@ internal object AndroidGameList {
     @Volatile private var emulatorList: Set<String>? = null
 
     /**
-     * What the unified Library leaves out (INV-540): emulators (unless added by hand), apps the user explicitly
-     * removed from the Library/Native Ports shelf, and packages that have been uninstalled from Android.
+     * What the unified Library leaves out (INV-540): emulators and PC/streaming launchers (unless added by hand),
+     * apps the user explicitly removed from the Library/Native Ports shelf, and packages uninstalled from Android.
      */
     internal fun unifiedLeftOut(context: Context): com.goldenageretro.persistence.UnifiedLibraryLeftOut {
         val app = context.applicationContext
         val emulators = emulatorPackages(app)
+        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
         val choices = AndroidGameChoices(app)
         val portsStore = NativePortsStore(app)
         return com.goldenageretro.persistence.UnifiedLibraryLeftOut { locator ->
             val pkg = locator.packageName
             val keptByHand = (pkg to locator.userSerial) in choices.added()
-            val excludedEmulator = pkg in emulators && !keptByHand
+            val excludedApp = (pkg in emulators || pkg in pcLaunchers) && !keptByHand
             val hiddenByUser = pkg in portsStore.hiddenPackages() && !keptByHand
             val uninstalled = !NativePortsCatalog.isPackageInstalled(app, pkg)
-            excludedEmulator || hiddenByUser || uninstalled
+            excludedApp || hiddenByUser || uninstalled
         }
     }
 

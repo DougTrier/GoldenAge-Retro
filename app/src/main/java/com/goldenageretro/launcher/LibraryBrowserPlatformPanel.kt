@@ -73,6 +73,8 @@ internal data class LibraryPlatformPanelData(
     val lifecycle: Lifecycle,
     val nativePortsSelected: Boolean = false,
     val nativePortsCount: Long? = null,
+    val pcSteamSelected: Boolean = false,
+    val pcSteamCount: Long? = null,
 )
 
 /** Callbacks triggered from platform sidebar / pull-down rows. */
@@ -90,6 +92,7 @@ internal data class LibraryPlatformPanelActions(
     val onDiscover: (() -> Unit)?,
     val onShortcuts: (() -> Unit)?,
     val onOpenNativePorts: (() -> Unit)? = null,
+    val onOpenPcSteam: (() -> Unit)? = null,
 )
 
 /** Result/shown count caption displayed beneath the sidebar (wide) or in the footer (narrow). */
@@ -158,6 +161,7 @@ internal fun LibraryPlatformPanel(
         val choiceView = data.choiceView
         val unifiedAll = data.unifiedAll
         val ordinary = data.ordinary
+        val inlineShelfActive = data.nativePortsSelected || data.pcSteamSelected
         val androidProviderKey = LibraryPages.providerKey(GameProviderKind.ANDROID)
         val androidProviderCount = data.providerRows.firstOrNull { it.first == androidProviderKey }?.second
         val androidCardView = PlatformLibraryView(
@@ -178,7 +182,7 @@ internal fun LibraryPlatformPanel(
         EntryRow(
             theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row),
             data.favorites,
-            !data.nativePortsSelected && choiceView == favView,
+            !inlineShelfActive && choiceView == favView,
             naturalHeights = data.sidebarPinnedHeights,
             onMore = actions.onOpenFavoriteJobs,
         ) { actions.onPick(favView) }
@@ -193,13 +197,13 @@ internal fun LibraryPlatformPanel(
                     if (data.hiddenCount == null || data.hiddenCount != 0L || choiceView == hidView) {
                         EntryRow(
                             stringResource(R.string.browser_hidden_row), data.hiddenCount,
-                            !data.nativePortsSelected && choiceView == hidView,
+                            !inlineShelfActive && choiceView == hidView,
                         ) { actions.onPick(hidView) }
                     }
                     EntryRow(
                         theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
                         unifiedAll.takeIf { ordinary },
-                        !data.nativePortsSelected && data.view == null,
+                        !inlineShelfActive && data.view == null,
                         onMore = actions.onOpenAllMenu,
                     ) { actions.onPick(null) }
                 }
@@ -215,7 +219,7 @@ internal fun LibraryPlatformPanel(
                         EntryRow(
                             stringResource(R.string.android_games_title),
                             androidProviderCount.takeIf { hasAndroidCards },
-                            !data.nativePortsSelected && choiceView == androidCardView,
+                            !inlineShelfActive && choiceView == androidCardView,
                         ) {
                             if (hasAndroidCards) actions.onPick(androidCardView) else open()
                         }
@@ -228,14 +232,19 @@ internal fun LibraryPlatformPanel(
                             data.nativePortsSelected,
                         ) { open() }
                     }
+                    val openPcSteam = actions.onOpenPcSteam ?: actions.onShortcuts
+                    openPcSteam?.let { open ->
+                        EntryRow(
+                            stringResource(R.string.shortcuts_title),
+                            data.pcSteamCount?.takeIf { it > 0L },
+                            data.pcSteamSelected,
+                        ) { open() }
+                    }
                     actions.onCollections?.let { open ->
                         EntryRow(stringResource(R.string.collections_title), null, false) { open() }
                     }
                     actions.onDiscover?.let { open ->
                         EntryRow(stringResource(R.string.discover_title), null, false) { open() }
-                    }
-                    actions.onShortcuts?.let { open ->
-                        EntryRow(stringResource(R.string.shortcuts_title), null, false) { open() }
                     }
                 }
             }
@@ -254,7 +263,7 @@ internal fun LibraryPlatformPanel(
                     EntryRow(
                         platformViewName(rowView),
                         entry.games.takeIf { data.platformsKnown },
-                        !data.nativePortsSelected && choiceView == rowView,
+                        !inlineShelfActive && choiceView == rowView,
                         onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                     ) {
                         if (actions.canPickLocalPlatform()) actions.onPick(rowView)
@@ -271,7 +280,7 @@ internal fun LibraryPlatformPanel(
                     )
                     EntryRow(
                         platformViewName(rowView), count,
-                        !data.nativePortsSelected && choiceView == rowView,
+                        !inlineShelfActive && choiceView == rowView,
                     ) { actions.onPick(rowView) }
                 }
                 if (arranged.hidden.isNotEmpty()) {
@@ -319,10 +328,15 @@ private fun LibrarySidebarCountFooter(theme: Theme, data: LibraryPlatformPanelDa
             .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        val npCount = data.nativePortsCount
-        if (data.nativePortsSelected && npCount != null) {
+        val activeInlineCount = when {
+            data.nativePortsSelected -> data.nativePortsCount
+            data.pcSteamSelected -> data.pcSteamCount
+            else -> null
+        }
+        if (activeInlineCount != null) {
             LibraryResultCount(
-                theme, null, false, npCount.toInt(), npCount, data.numbers, data.sidebarCountHeights,
+                theme, null, false, activeInlineCount.toInt(), activeInlineCount,
+                data.numbers, data.sidebarCountHeights,
             )
         } else {
             LibraryResultCount(
