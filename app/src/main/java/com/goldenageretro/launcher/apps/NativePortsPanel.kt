@@ -197,7 +197,7 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                         if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED, scale = 0.84f,
                     )
                 }
-                if (romFolders.isNotEmpty() && tab != NativePortsTab.ADD_APPS) {
+                if (romFolders.isNotEmpty() && tab == NativePortsTab.DISCOVER_SITES) {
                     val uniqueDrives = buildList {
                         romFolders.firstOrNull { it.isPrimaryDrive }?.let(::add)
                         romFolders.firstOrNull { !it.isPrimaryDrive }?.let(::add)
