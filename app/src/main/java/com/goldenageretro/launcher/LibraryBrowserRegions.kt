@@ -26,9 +26,11 @@ import androidx.compose.ui.unit.Dp
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy
 import com.goldenageretro.launcher.appearance.ThemeLibraryContent
+import com.goldenageretro.launcher.apps.AndroidGameList
 import com.goldenageretro.launcher.apps.NativePortsCatalog
 import com.goldenageretro.launcher.apps.NativePortsInlinePane
 import com.goldenageretro.launcher.apps.NativePortsStore
+import com.goldenageretro.launcher.apps.ObservePackageChanges
 import com.goldenageretro.launcher.apps.liveStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -402,7 +404,12 @@ private class NativePortsInlineState {
 private fun rememberNativePortsInlineState(context: android.content.Context, reload: Int): NativePortsInlineState {
     val state = remember { NativePortsInlineState() }
     val store = remember(context) { NativePortsStore(context) }
-    LaunchedEffect(context, reload) {
+    var pkgTick by remember { mutableIntStateOf(0) }
+    ObservePackageChanges {
+        pkgTick++
+        AndroidGameList.refreshUnified(context.applicationContext)
+    }
+    LaunchedEffect(context, reload, pkgTick) {
         state.count = withContext(Dispatchers.IO) {
             NativePortsCatalog.listInstalledPorts(context, store).size.toLong()
         }

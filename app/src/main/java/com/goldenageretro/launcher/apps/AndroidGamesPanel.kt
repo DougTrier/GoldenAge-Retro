@@ -152,6 +152,7 @@ internal object AndroidGameList {
     }
 
     private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val refreshAgain = java.util.concurrent.atomic.AtomicBoolean(false)
     private val refreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -159,15 +160,27 @@ internal object AndroidGameList {
      * Library's kept lists (shortcuts, Steam) use it too after a new admission.
      */
     internal fun refreshUnified(context: Context) {
-        if (!refreshing.compareAndSet(false, true)) return
+        if (!refreshing.compareAndSet(false, true)) {
+            refreshAgain.set(true)
+            return
+        }
+        val app = context.applicationContext
         refreshScope.launch {
             try {
-                val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(context, unifiedLeftOut(context))
-                if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) refreshedThisRun.set(true)
-                notePublished(outcome)
+                do {
+                    refreshAgain.set(false)
+                    val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(app, unifiedLeftOut(app))
+                    if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) {
+                        refreshedThisRun.set(true)
+                    }
+                    notePublished(outcome)
+                } while (refreshAgain.compareAndSet(true, false))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+            } finally {
+                refreshing.set(false)
             }
-            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-            finally { refreshing.set(false) }
         }
     }
 
@@ -187,13 +200,21 @@ internal object AndroidGameList {
     @Volatile private var emulatorList: Set<String>? = null
 
     /**
-     * What the unified Library leaves out (INV-540): the same emulators the sync leaves out, so ones admitted before
-     * the list, or listed by a later update, never become cards; one the person added stays.
+     * What the unified Library leaves out (INV-540): emulators (unless added by hand), apps the user explicitly
+     * removed from the Library/Native Ports shelf, and packages that have been uninstalled from Android.
      */
     internal fun unifiedLeftOut(context: Context): com.goldenageretro.persistence.UnifiedLibraryLeftOut {
         val app = context.applicationContext
-        return com.goldenageretro.persistence.UnifiedLibraryLeftOut.listed(emulatorPackages(app)) {
-            AndroidGameChoices(app).added()
+        val emulators = emulatorPackages(app)
+        val choices = AndroidGameChoices(app)
+        val portsStore = NativePortsStore(app)
+        return com.goldenageretro.persistence.UnifiedLibraryLeftOut { locator ->
+            val pkg = locator.packageName
+            val keptByHand = (pkg to locator.userSerial) in choices.added()
+            val excludedEmulator = pkg in emulators && !keptByHand
+            val hiddenByUser = pkg in portsStore.hiddenPackages() && !keptByHand
+            val uninstalled = !NativePortsCatalog.isPackageInstalled(app, pkg)
+            excludedEmulator || hiddenByUser || uninstalled
         }
     }
 

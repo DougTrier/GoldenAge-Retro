@@ -251,7 +251,7 @@ internal fun GameOptions(theme: Theme, opening: Any, game: LibraryGamePreview, h
                     androidLocator?.let { locator ->
                         OwnedRow(theme, opening, onPress = {
                             if (host.hasWindowFocus()) {
-                                com.goldenageretro.launcher.apps.AppLibrary.uninstallPackage(
+                                com.goldenageretro.launcher.apps.NativePortsCatalog.uninstallNativePort(
                                     appContext,
                                     locator.packageName,
                                 )

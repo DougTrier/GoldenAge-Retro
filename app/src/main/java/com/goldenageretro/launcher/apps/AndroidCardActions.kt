@@ -70,9 +70,7 @@ internal suspend fun removeAndroidGameFromLibrary(
         } catch (_: Exception) {
         }
         try {
-            val store = NativePortsStore(app)
-            val isAuto = NativePortsCatalog.isKnownNativePortPackage(locator.packageName)
-            store.unpinOrHide(locator.packageName, isAuto)
+            NativePortsStore(app).hide(locator.packageName)
         } catch (_: Exception) {
         }
         try {
@@ -149,7 +147,7 @@ internal fun AndroidCardManageStrip(
                 compact = true,
                 action = {
                     if (busy) return@Action
-                    val ok = AppLibrary.uninstallPackage(context, resolved.packageName)
+                    val ok = NativePortsCatalog.uninstallNativePort(context, resolved.packageName)
                     if (ok) {
                         pendingUninstallPkg = resolved.packageName
                         status = "Confirm uninstall in Android to remove this app."

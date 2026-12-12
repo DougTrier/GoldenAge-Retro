@@ -220,9 +220,21 @@ internal object NativePortsCatalog {
         }
     }
 
-    /** Opens Android's native uninstall confirmation prompt for [packageName]. */
-    fun uninstallNativePort(context: Context, packageName: String): Boolean =
-        AppLibrary.uninstallPackage(context, packageName)
+    /**
+     * Opens Android's native uninstall confirmation prompt for [packageName] directly on the active
+     * foreground screen so the confirmation dialog is never obscured behind a companion deck.
+     */
+    fun uninstallNativePort(context: Context, packageName: String): Boolean {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(context.packageManager) == null) return false
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            AppLibrary.uninstallPackage(context, packageName)
+        }
+    }
 
     /** True when [packageName] is currently installed on this device. */
     fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
@@ -436,8 +448,19 @@ internal class NativePortsStore(context: Context) {
 
     fun unpinOrHide(packageName: String, autoDetected: Boolean) {
         val nextPinned = pinnedPackages() - packageName
-        val nextHidden = if (autoDetected) hiddenPackages() + packageName else hiddenPackages()
+        val nextHidden = hiddenPackages() + packageName
         prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+    }
+
+    fun hide(packageName: String) {
+        val nextPinned = pinnedPackages() - packageName
+        val nextHidden = hiddenPackages() + packageName
+        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+    }
+
+    fun unhide(packageName: String) {
+        val nextHidden = hiddenPackages() - packageName
+        prefs.edit().putStringSet(KEY_HIDDEN, nextHidden).commit()
     }
 
     companion object {

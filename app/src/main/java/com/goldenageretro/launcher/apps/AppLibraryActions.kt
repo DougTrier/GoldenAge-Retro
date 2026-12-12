@@ -103,11 +103,15 @@ internal fun AppLibraryActions(theme: Theme, entry: AppEntry) {
     if (serial != null && entry.user == Process.myUserHandle()) when (state) {
         AppLibraryState.NotInLibrary -> Action(stringResource(R.string.apps_add_to_library), theme, compact = true) {
             status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = true)) {
+                NativePortsStore(context).unhide(entry.component.packageName)
+                AndroidGameList.refreshUnified(context)
                 state = AppLibraryState.AddedByHand; R.string.apps_added_to_library
             } else R.string.apps_library_not_saved
         }
         AppLibraryState.AddedByHand -> Action(stringResource(R.string.apps_remove_from_library), theme, compact = true) {
             status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = false)) {
+                NativePortsStore(context).hide(entry.component.packageName)
+                AndroidGameList.refreshUnified(context)
                 state = AppLibraryState.NotInLibrary; R.string.apps_removed_from_library
             } else R.string.apps_library_not_saved
         }
