@@ -123,6 +123,8 @@ internal object NativePortsCatalog {
         "com.unleashedrecomp.android",
         "com.corsixth.android",
         "org.openjazz.android",
+        "com.izzy.kart",
+        "net.freyta.smw",
     )
 
     /** Known native port package prefixes (matched strictly after excluding emulators and system apps). */

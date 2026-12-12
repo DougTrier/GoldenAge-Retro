@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -215,10 +216,11 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                         }
                     }
                 }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                key(tab) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                     when (tab) {
                         NativePortsTab.MY_PORTS -> MyNativePortsBody(
                             theme = theme,
@@ -265,6 +267,7 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                             }
                             refreshTick++
                         }
+                    }
                     }
                 }
             }
