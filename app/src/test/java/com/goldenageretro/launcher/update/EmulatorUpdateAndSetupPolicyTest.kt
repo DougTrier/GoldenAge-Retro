@@ -185,13 +185,85 @@ class EmulatorUpdateAndSetupPolicyTest {
         val nether = requireNotNull(EmulatorUpdateCatalog.entryForPackage("xyz.aethersx2.android"))
         assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, lemuroid.channel)
         assertEquals(EmulatorInstallChannel.DIRECT_GITHUB_APK, nether.channel)
-        assertEquals(
-            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
-            EmulatorUpdateCatalog.evaluateAdmission(lemuroid, setOf("arm64-v8a"), null, null),
+        assertTrue(lemuroid.directCertSha256Allowlist.isNotEmpty())
+        assertTrue(nether.directCertSha256Allowlist.isNotEmpty())
+        // Fail closed when candidate cert is missing or unpinned.
+        assertTrue(
+            EmulatorUpdateCatalog.evaluateAdmission(lemuroid, setOf("arm64-v8a"), null, null)
+                is EmulatorUpdateDecision.UntrustedSigner
+        )
+        assertTrue(
+            EmulatorUpdateCatalog.evaluateAdmission(nether, setOf("arm64-v8a"), null, "")
+                is EmulatorUpdateDecision.UntrustedSigner
         )
         assertEquals(
             EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
-            EmulatorUpdateCatalog.evaluateAdmission(nether, setOf("arm64-v8a"), null, null),
+            EmulatorUpdateCatalog.evaluateAdmission(
+                lemuroid, setOf("arm64-v8a"), null, lemuroid.directCertSha256Allowlist.first(),
+            ),
+        )
+        assertEquals(
+            EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = false),
+            EmulatorUpdateCatalog.evaluateAdmission(
+                nether, setOf("arm64-v8a"), null, nether.directCertSha256Allowlist.first(),
+            ),
+        )
+    }
+
+    @Test fun everyDirectInstallEntryHasPinnedSha256CertAndEmptyAllowlistFailsClosed916() {
+        val hex64 = Regex("^[0-9a-f]{64}$")
+        val directEntries = EmulatorUpdateCatalog.ENTRIES.filter { it.releaseApiUrl != null }
+        assertTrue("Expected at least 15 direct pinned entries", directEntries.size >= 15)
+        for (entry in directEntries) {
+            assertTrue("Missing pinned cert for ${entry.id}", entry.directCertSha256Allowlist.isNotEmpty())
+            for (cert in entry.directCertSha256Allowlist) {
+                assertTrue("Invalid SHA-256 cert format for ${entry.id}: $cert", hex64.matches(cert))
+            }
+        }
+        val syntheticUnpinned = directEntries.first().copy(directCertSha256Allowlist = emptySet())
+        val decision = EmulatorUpdateCatalog.evaluateAdmission(
+            entry = syntheticUnpinned,
+            deviceAbis = setOf("arm64-v8a"),
+            installedCertSha256 = null,
+            candidateCertSha256 = "0".repeat(64),
+        )
+        assertTrue("Empty allowlist must fail closed", decision is EmulatorUpdateDecision.UntrustedSigner)
+    }
+
+    @Test fun versionComparisonHandlesPrefixesTrailingZerosAndPrereleases() {
+        assertEquals(0, EmulatorUpdateCatalog.compareVersionStrings("v1.2.0", "1.2"))
+        assertEquals(0, EmulatorUpdateCatalog.compareVersionStrings("r2606", "2606"))
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("1.2.0", "1.2.0-rc1") > 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("1.2.0-beta.1", "1.2.0") < 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("v2.0.1", "v2.0.0") > 0)
+        assertTrue(EmulatorUpdateCatalog.compareVersionStrings("2609b", "2606a") > 0)
+    }
+
+    @Test fun downloadUrlValidatorRejectsHttpAndHostSpoofing() {
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/foo.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "http://github.com/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com@evil.example/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://evil-githubusercontent.com/app.apk",
+            )
         )
     }
 
@@ -252,5 +324,6 @@ class EmulatorUpdateAndSetupPolicyTest {
         val recompa = requireNotNull(NativePortsCatalog.DISCOVERY_SITES.firstOrNull { it.id == "recompa" })
         assertEquals("io.github.kalasyan.recompa", recompa.companionPackage)
         assertTrue(recompa.companionReleaseApiUrl?.startsWith("https://api.github.com/") == true)
+        assertTrue(recompa.companionCertSha256Allowlist.isNotEmpty())
     }
 }

@@ -15,6 +15,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -51,14 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.goldenageretro.hardware.ControllerClassifier
 import com.goldenageretro.hardware.ControllerFaceLayout
+import com.goldenageretro.hardware.ControllerMatch
 import com.goldenageretro.hardware.DetectedController
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
@@ -137,51 +136,75 @@ internal fun DeviceSetupPanel(
     var pendingConflict by remember { mutableStateOf<PendingConflictState?>(null) }
     var storageSnapshot by remember { mutableStateOf<StorageDiscoverySnapshot?>(null) }
     var installedEmulatorLabels by remember { mutableStateOf<List<String>?>(null) }
+    var controllerMatch by remember { mutableStateOf<ControllerMatch?>(null) }
+    var installedCatalogPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var tier1Targets by remember { mutableStateOf<List<EmulatorMappingSpec>>(emptyList()) }
+    var outdatedTargets by remember { mutableStateOf<List<EmulatorMappingSpec>>(emptyList()) }
 
     LaunchedEffect(stepName, showGetMoreModal, controlTargetIndex) {
         store.saveResumeCheckpoint(SetupResumeCheckpoint(stepName, showGetMoreModal, controlTargetIndex))
     }
 
     RefreshOnResume { packageRefreshTick++ }
-    val controllerMatch = remember { AndroidControllerProbe.detectAndMatchPrimary(context) }
-    val installedCatalogPackages = remember(packageRefreshTick) {
-        EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
-            .map { it.packageName }.toSet()
+    LaunchedEffect(Unit) {
+        controllerMatch = withContext(Dispatchers.IO) { AndroidControllerProbe.detectAndMatchPrimary(context) }
     }
-    val tier1Targets = remember(packageRefreshTick) {
-        EmulatorMappingProfiles.TIER_1_SPECS.filter {
-            isPackageInstalled(context, it.packageName) &&
-                EmulatorMappingProfiles.hasExportedDocumentsProvider(context, it)
-        }
-    }
-
-    val outdatedTargets = remember(tier1Targets, selectedLayout, mappingRevision) {
-        findOutdatedMappedTargets(context, store, tier1Targets, selectedLayout)
-    }
-
     LaunchedEffect(packageRefreshTick) {
         installedEmulatorLabels = withContext(Dispatchers.IO) { listInstalledEmulatorLabels(context) }
         storageSnapshot = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context) }
+        installedCatalogPackages = withContext(Dispatchers.IO) {
+            EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
+                .map { it.packageName }.toSet()
+        }
+        tier1Targets = withContext(Dispatchers.IO) {
+            EmulatorMappingProfiles.TIER_1_SPECS.filter {
+                isPackageInstalled(context, it.packageName) &&
+                    EmulatorMappingProfiles.hasExportedDocumentsProvider(context, it)
+            }
+        }
+    }
+    LaunchedEffect(tier1Targets, selectedLayout, mappingRevision) {
+        outdatedTargets = withContext(Dispatchers.IO) {
+            findOutdatedMappedTargets(context, store, tier1Targets, selectedLayout)
+        }
     }
 
     val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val spec = tier1Targets.getOrNull(controlTargetIndex) ?: return@rememberLauncherForActivityResult
-        val outcome = handleSafGrantResult(
-            context, store, spec, res.resultCode, res.data, controllerMatch?.controller, selectedLayout,
-        )
-        statusMessage = outcome.message
-        pendingConflict = outcome.conflict
-        mappingRevision++
-        if (outcome.advance) controlTargetIndex++
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                handleSafGrantResult(
+                    context, store, spec, res.resultCode, res.data, controllerMatch?.controller, selectedLayout,
+                )
+            }
+            statusMessage = outcome.message
+            pendingConflict = outcome.conflict
+            mappingRevision++
+            if (outcome.advance) controlTargetIndex++
+        }
     }
     val scaffoldLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (uri != null) {
             scope.launch {
-                val out = withContext(Dispatchers.IO) { DeviceFolderScaffolder.createMissingInSafTree(context, uri) }
-                statusMessage = "Created ${out.created.size} missing folder(s); ${out.alreadyPresent.size} already present."
+                val msg = withContext(Dispatchers.IO) {
+                    runCatching { DeviceFolderScaffolder.createMissingInSafTree(context, uri) }.fold(
+                        onSuccess = { out ->
+                            "Created ${out.created.size} missing folder(s); ${out.alreadyPresent.size} already present."
+                        },
+                        onFailure = { err ->
+                            "Could not create folders: ${err.message ?: "storage error"}"
+                        },
+                    )
+                }
+                statusMessage = msg
             }
         }
+    }
+
+    BackHandler(enabled = step.ordinal > 0 && pendingConflict == null && !showGetMoreModal) {
+        statusMessage = ""
+        stepName = WizardStep.entries[step.ordinal - 1].name
     }
 
     if (showGetMoreModal) {
@@ -197,18 +220,7 @@ internal fun DeviceSetupPanel(
     }
 
     Column(
-        Modifier.fillMaxSize().onPreviewKeyEvent { keyEvent ->
-            if (step == WizardStep.CONTROLS && keyEvent.type == KeyEventType.KeyDown) {
-                val detected = ControllerClassifier.layoutFromBottomButtonKeyCode(keyEvent.nativeKeyEvent.keyCode)
-                if (detected != null) {
-                    selectedLayoutName = detected.name
-                    store.setPreferredFaceLayout(detected)
-                    layoutConfirmed = true
-                    return@onPreviewKeyEvent true
-                }
-            }
-            false
-        },
+        Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ManualGlassCard(theme, Modifier.weight(1f).fillMaxWidth()) {
@@ -249,10 +261,16 @@ internal fun DeviceSetupPanel(
                         skipCurrentTarget(store, tier1Targets.getOrNull(controlTargetIndex)); controlTargetIndex++
                     },
                     onResolveConflict = { state, makeDefault ->
-                        statusMessage = resolveConflictChoice(
-                            context, store, state, controllerMatch?.controller, selectedLayout, makeDefault,
-                        )
-                        pendingConflict = null; mappingRevision++; controlTargetIndex++
+                        scope.launch {
+                            statusMessage = withContext(Dispatchers.IO) {
+                                resolveConflictChoice(
+                                    context, store, state, controllerMatch?.controller, selectedLayout, makeDefault,
+                                )
+                            }
+                            pendingConflict = null
+                            mappingRevision++
+                            controlTargetIndex++
+                        }
                     },
                     onCancelConflict = {
                         pendingConflict = null; statusMessage = "Kept your existing controls untouched."; controlTargetIndex++
@@ -297,23 +315,30 @@ private fun WizardHeaderRail(
     onJumpStep: (WizardStep) -> Unit,
 ) {
     val pillShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Row(
+    FlowRow(
         Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Copy(stringResource(R.string.device_setup_title), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             WizardStep.entries.forEach { s ->
                 val isCurrent = s == activeStep
                 val isDone = s.ordinal < activeStep.ordinal
+                var pillFocused by remember { mutableStateOf(false) }
                 val bg = when {
                     isCurrent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.22f)
                     isDone -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.14f)
                     else -> theme.ink(ColorRole.INSET).copy(alpha = 0.55f)
                 }
                 val edge = when {
+                    pillFocused -> theme.ink(ColorRole.FOCUS)
                     isCurrent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.85f)
                     isDone -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.45f)
                     else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.22f)
@@ -327,10 +352,15 @@ private fun WizardHeaderRail(
                 Row(
                     Modifier
                         .clip(pillShape)
-                        .clickable(enabled = isDone) { onJumpStep(s) }
+                        .defaultMinSize(minHeight = 32.dp)
+                        .then(
+                            if (isDone) {
+                                Modifier.onFocusChanged { pillFocused = it.isFocused }.clickable { onJumpStep(s) }
+                            } else Modifier,
+                        )
                         .background(bg, pillShape)
-                        .border(1.dp, edge, pillShape)
-                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                        .border(if (pillFocused) 2.dp else 1.dp, edge, pillShape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Copy("$prefix ${s.shortLabel}", theme, MetricRole.CAPTION, role, weight = 700, scale = 0.78f, maxLines = 1)
@@ -339,7 +369,7 @@ private fun WizardHeaderRail(
         }
     }
     if (statusMessage.isNotEmpty()) {
-        Copy(statusMessage, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.86f)
+        Copy(statusMessage, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600, maxLines = 2, scale = 0.86f)
     }
 }
 
@@ -405,7 +435,6 @@ private fun DeviceSetupStepHost(
             theme, Build.MODEL,
             onBack = { onGoToStep(WizardStep.BIOS) },
             onFinish = { onFinish(true) },
-            onSkip = { onFinish(false) },
             modifier = modifier,
         )
     }
@@ -446,9 +475,9 @@ private fun EmulatorsStepView(
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            WizardInsetCard(theme, accentBorder = true) {
+            WizardInsetCard(theme, Modifier.padding(vertical = 2.dp), accentBorder = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val badge = if (installedLabels == null) "SCANNING..." else "$count INSTALLED"
                     ManualGlassBadge(theme, badge, accent = count > 0)
@@ -517,12 +546,13 @@ private fun ControlsStepView(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             WizardInsetCard(theme) {
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Copy("ACTIVE CONTROLLER", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 700, scale = 0.74f)
                         Copy(controllerLabel, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
                     }
@@ -536,10 +566,11 @@ private fun ControlsStepView(
                 }
                 if (outdatedMappedCount > 0) {
                     val targetName = if (layout == ControllerFaceLayout.XBOX) "Xbox (A on bottom)" else "Nintendo (B on bottom)"
-                    Row(
+                    FlowRow(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Copy(
                             "$outdatedMappedCount already-mapped emulator(s) used the other layout.",
@@ -552,7 +583,7 @@ private fun ControlsStepView(
                     }
                 } else if (needsProbe && !layoutConfirmed) {
                     Copy(
-                        "Press your bottom face button once to confirm A/B, or press the colored layout button.",
+                        "Choose the colored layout button that matches your handheld's bottom face button.",
                         theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.82f,
                     )
                 }
@@ -625,24 +656,25 @@ private fun PlatformLayoutToggleButton(
     var focused by remember { mutableStateOf(false) }
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     val isXbox = layout == ControllerFaceLayout.XBOX
-    val fill = if (isXbox) Color(0xFF107C10) else Color(0xFFC8102E)
-    val accent = if (isXbox) Color(0xFF4ADE80) else Color(0xFFFF6B81)
+    val fill = if (isXbox) Color(0xFF0E6B0E) else Color(0xFFB00E26)
+    val accent = if (isXbox) Color(0xFF86EFAC) else Color(0xFFFDA4AF)
     val borderColor = if (focused) theme.ink(ColorRole.FOCUS) else accent
-    val borderWidth = if (focused) 2.dp else 1.5.dp
+    val borderWidth = if (focused) 2.5.dp else 1.5.dp
     val label = if (isXbox) "Xbox · A is on bottom" else "Nintendo · B is on bottom"
     Row(
         Modifier
             .clip(shape)
+            .defaultMinSize(minHeight = 48.dp)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
-            .background(fill.copy(alpha = if (focused) 0.96f else 0.84f), shape)
+            .background(fill.copy(alpha = if (focused) 1f else 0.92f), shape)
             .border(borderWidth, borderColor, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(8.dp).background(accent, CircleShape))
-        Copy(label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, maxLines = 1, scale = 0.84f)
+        Box(Modifier.size(9.dp).background(accent, CircleShape))
+        Copy(label, theme, MetricRole.CAPTION, ink = 0xFFFFFFFFL, weight = 700, maxLines = 1, scale = 0.86f)
     }
 }
 
@@ -698,9 +730,9 @@ private fun RomsStepView(
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            WizardInsetCard(theme, accentBorder = true) {
+            WizardInsetCard(theme, Modifier.padding(vertical = 2.dp), accentBorder = true) {
                 val drivesText = snapshot?.drives?.joinToString("  +  ") {
                     if (it.isPrimary) "Internal Storage" else "External (${it.label})"
                 } ?: "Checking storage..."
@@ -761,9 +793,9 @@ private fun BiosStepView(
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            WizardInsetCard(theme, accentBorder = true) {
+            WizardInsetCard(theme, Modifier.padding(vertical = 2.dp), accentBorder = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ManualGlassBadge(theme, "FIRMWARE & KEYS", accent = true)
                     Copy("Console BIOS & system keys", theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.90f)
@@ -803,7 +835,6 @@ private fun ScanStepView(
     deviceModel: String,
     onBack: () -> Unit,
     onFinish: () -> Unit,
-    onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -823,7 +854,6 @@ private fun ScanStepView(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Action("Finish & Open Library", theme, primary = true, compact = true, action = onFinish)
-            Action("Not now", theme, compact = true, action = onSkip)
             Action("Back", theme, compact = true, action = onBack)
         }
     }
@@ -848,16 +878,16 @@ private fun handleSafGrantResult(
         return SafHandleOutcome("${spec.label} skipped. Tip: tap Use this folder, then Allow next time.", advance = true)
     }
     val uri = data?.data ?: return SafHandleOutcome("No folder returned for ${spec.label}.", advance = false)
-    val flags = (data.flags) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    try {
-        context.contentResolver.takePersistableUriPermission(uri, flags)
-    } catch (_: SecurityException) {
-    }
     if (!EmulatorSafVault.isAuthorityAllowed(uri.authority, spec.providerAuthority)) {
         return SafHandleOutcome(
             "That folder was not ${spec.label}. Tap Connect and press Use this folder.",
             advance = false,
         )
+    }
+    val flags = (data.flags) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    try {
+        context.contentResolver.takePersistableUriPermission(uri, flags)
+    } catch (_: SecurityException) {
     }
     store.saveSafTreeUri(spec.packageName, uri.toString())
     return try {

@@ -307,7 +307,7 @@ internal fun LibraryPlatformPanel(
                             EntryRow(
                                 platformViewName(rowView),
                                 entry.games.takeIf { data.platformsKnown },
-                                choiceView == rowView,
+                                !inlineShelfActive && choiceView == rowView,
                                 onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                             ) { actions.onPick(rowView) }
                         }

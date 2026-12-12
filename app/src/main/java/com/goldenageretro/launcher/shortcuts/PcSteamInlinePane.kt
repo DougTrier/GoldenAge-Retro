@@ -14,21 +14,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -40,49 +39,32 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.goldenageretro.launcher.Action
-import com.goldenageretro.launcher.CARD_LINE
-import com.goldenageretro.launcher.CARD_TITLE
-import com.goldenageretro.launcher.CardButton
 import com.goldenageretro.launcher.CompanionLaunches
 import com.goldenageretro.launcher.Copy
-import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.NARROW_CARD
-import com.goldenageretro.launcher.Panel
 import com.goldenageretro.launcher.R
-import com.goldenageretro.launcher.RegisterLocalCompanionInput
-import com.goldenageretro.launcher.ReleaseTitle
+import com.goldenageretro.launcher.apps.InlineAppShelfCard
+import com.goldenageretro.launcher.apps.InlineDialogFrame
 import com.goldenageretro.launcher.apps.NativePortIcon
 import com.goldenageretro.launcher.apps.NativePortsCatalog
 import com.goldenageretro.launcher.apps.ObservePackageChanges
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
-import com.goldenageretro.launcher.rememberAnimatedColor
-import com.goldenageretro.launcher.tight
 import com.goldenageretro.persistence.providers.MoonlightApplication
 import com.goldenageretro.persistence.providers.MoonlightGameLocator
 import com.goldenageretro.theme.ColorRole
-import com.goldenageretro.theme.ElementProperty
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
@@ -179,8 +161,7 @@ internal object PcSteamCatalog {
         GameShortcuts.kept(context).sortedBy { it.label.lowercase() }.forEach { shortcut ->
             result.add(PcSteamCardItem.Shortcut(shortcut))
         }
-        val installedLaunchers = resolveInstalledLaunchers(context)
-        result.addAll(installedLaunchers)
+        result.addAll(resolveInstalledLaunchers(context))
         return result
     }
 
@@ -222,7 +203,13 @@ internal object PcSteamCatalog {
                 spec.packageName
             }
             val version = try {
-                pm.getPackageInfo(spec.packageName, 0).versionName?.trim()?.takeIf { it.isNotEmpty() }
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(spec.packageName, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(spec.packageName, 0)
+                }
+                info.versionName?.trim()?.takeIf { it.isNotEmpty() }
             } catch (_: Exception) {
                 null
             }
@@ -255,8 +242,11 @@ internal fun PcSteamInlinePane(
     var refreshTick by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<PcSteamCardItem>?>(null) }
     var status by remember { mutableStateOf("") }
-    var showSetup by remember { mutableStateOf(false) }
-    var managing by remember { mutableStateOf<PcSteamCardItem?>(null) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
+    var managingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val managing = remember(managingKey, items) {
+        managingKey?.let { key -> items?.firstOrNull { it.key == key } }
+    }
 
     ObservePackageChanges { refreshTick++ }
 
@@ -264,8 +254,8 @@ internal fun PcSteamInlinePane(
         val loaded = withContext(Dispatchers.IO) { PcSteamCatalog.listItems(context) }
         items = loaded
         onCountChanged(loaded.size.toLong())
-        val active = managing
-        if (active != null && loaded.none { it.key == active.key }) managing = null
+        val activeKey = managingKey
+        if (activeKey != null && loaded.none { it.key == activeKey }) managingKey = null
     }
 
     val filtered = remember(items, searchQuery) {
@@ -317,7 +307,7 @@ internal fun PcSteamInlinePane(
             }
             when {
                 filtered == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Copy("Scanning PC & streaming apps...", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    Copy(stringResource(R.string.pc_steam_scanning), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
                 items.orEmpty().isEmpty() -> Box(
                     Modifier.fillMaxSize()
@@ -326,10 +316,17 @@ internal fun PcSteamInlinePane(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Copy("No PC or Streaming Apps Yet", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, centred = true)
                         Copy(
-                            "Install GameNative, Moonlight, Steam Link, or Xbox — or tap Pair PC & Shortcuts above to link Sunshine.",
+                            stringResource(R.string.pc_steam_empty_title),
+                            theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, centred = true,
+                        )
+                        Copy(
+                            stringResource(R.string.pc_steam_empty_body),
                             theme, MetricRole.CAPTION, ColorRole.MUTED, centred = true, maxLines = 2,
+                        )
+                        Action(
+                            stringResource(R.string.action_pair_pc_shortcuts),
+                            theme, primary = true, compact = true, action = { showSetup = true },
                         )
                     }
                 }
@@ -343,13 +340,17 @@ internal fun PcSteamInlinePane(
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     itemsIndexed(filtered, key = { _, item -> item.key }) { index, item ->
-                        PcSteamShelfCard(
+                        InlineAppShelfCard(
                             theme = theme,
-                            item = item,
+                            title = item.title,
+                            subtitle = item.subtitle,
+                            badge = item.badge,
+                            badgeAccent = item is PcSteamCardItem.SunshineGame,
+                            iconPackage = item.iconPackage,
                             ordinal = index.toLong() + 1L,
                             modifier = Modifier.height(cardHeight),
                             onPlay = { playItem(item) },
-                            onManage = { managing = item },
+                            onManage = { managingKey = item.key },
                         )
                     }
                 }
@@ -364,15 +365,15 @@ internal fun PcSteamInlinePane(
         ManagePcSteamDialog(
             theme = theme,
             item = item,
-            onPlay = { managing = null; playItem(item) },
-            onSetup = { managing = null; showSetup = true },
+            onPlay = { managingKey = null; playItem(item) },
+            onSetup = { managingKey = null; showSetup = true },
             onAppInfo = { pkg ->
-                managing = null
+                managingKey = null
                 val ok = NativePortsCatalog.openAppInfo(context, pkg)
                 status = if (ok) "Opened App Info for ${item.title}." else "Could not open App Info."
             },
             onRemoveShortcut = { shortcut ->
-                managing = null
+                managingKey = null
                 scope.launch {
                     withContext(Dispatchers.IO) { GameShortcuts.remove(context, shortcut) }
                     status = "Removed ${shortcut.label} shortcut."
@@ -380,16 +381,17 @@ internal fun PcSteamInlinePane(
                 }
             },
             onUninstall = { pkg ->
-                managing = null
+                managingKey = null
                 val ok = NativePortsCatalog.uninstallNativePort(context, pkg)
                 status = if (ok) "Confirm uninstall for ${item.title} in Android."
                 else "Android did not offer an uninstall prompt for ${item.title}."
             },
-            onDismiss = { managing = null },
+            onDismiss = { managingKey = null },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PcSteamShelfBar(
     theme: Theme,
@@ -397,15 +399,16 @@ private fun PcSteamShelfBar(
     status: String,
     onSetup: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         Modifier
             .fillMaxWidth()
             .background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Copy(stringResource(R.string.shortcuts_title), theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
                 if (count != null) ManualGlassBadge(theme, "$count READY", accent = count > 0)
@@ -414,88 +417,7 @@ private fun PcSteamShelfBar(
                 Copy(status, theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.80f, maxLines = 1)
             }
         }
-        Action("Pair PC & Shortcuts", theme, primary = true, compact = true, action = onSetup)
-    }
-}
-
-@Composable
-private fun PcSteamShelfCard(
-    theme: Theme,
-    item: PcSteamCardItem,
-    ordinal: Long,
-    modifier: Modifier = Modifier,
-    onPlay: () -> Unit,
-    onManage: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val style = theme.element(ThemeElement.GAME_CARD)
-    fun set(p: ElementProperty) = theme.elementValue(ThemeElement.GAME_CARD, p) != null
-    val shape = if (set(ElementProperty.ROUND)) elementShape(theme, style.round)
-        else RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-    val cardFill = if (set(ElementProperty.FILL)) {
-        style.fill?.let { Color(theme.surfaceFill(it)) } ?: theme.glass()
-    } else theme.glass()
-    val restEdge = if (set(ElementProperty.BORDER)) {
-        Color(style.border ?: theme.color(ColorRole.SURFACE))
-    } else theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
-    val borderWidth = if (focused) (theme.metric(MetricRole.OUTLINE) + 1).dp else theme.metric(MetricRole.OUTLINE).dp
-    val edgeState = rememberAnimatedColor(if (focused) theme.ink(ColorRole.FOCUS) else restEdge)
-    val surfaceState = rememberAnimatedColor(
-        if (focused) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
-    )
-
-    Column(
-        modifier
-            .fillMaxWidth()
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = borderWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = edgeState.value, style = stroke)
-                }
-            }
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(role = Role.Button, onLongClick = onManage, onClick = onManage)
-            .onPreviewKeyEvent {
-                if (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) return@onPreviewKeyEvent false
-                if (it.type == KeyEventType.KeyUp) onManage()
-                true
-            }
-            .padding(theme.tight() / 1.5f),
-        verticalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            item.iconPackage?.let { NativePortIcon(it, sizeDp = 76) }
-            Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                ManualGlassBadge(theme, item.badge, accent = item is PcSteamCardItem.SunshineGame)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Column(Modifier.weight(1f)) {
-                ReleaseTitle(theme, item.title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
-                Copy(item.subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
-            }
-            CardButton(
-                theme, "⋯", ThemeElement.FAVORITE_BUTTON, "Manage", Modifier,
-                description = "Manage ${item.title}", onClick = onManage,
-            )
-            CardButton(
-                theme, "▶", ThemeElement.PLAY_BUTTON, "Play", Modifier,
-                description = "Play ${item.title}", onClick = onPlay,
-            )
-        }
+        Action(stringResource(R.string.action_pair_pc_shortcuts), theme, primary = true, compact = true, action = onSetup)
     }
 }
 
@@ -511,54 +433,61 @@ private fun ManagePcSteamDialog(
     onDismiss: () -> Unit,
 ) {
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LibraryDialogInput()
-        RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Panel(theme) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
-                            .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.30f), shape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        item.iconPackage?.let { NativePortIcon(it, sizeDp = 44) }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Copy(item.title, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.84f)
-                        Copy(item.subtitle, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f, maxLines = 1)
-                        if (item is PcSteamCardItem.LauncherApp) {
-                            Copy(item.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.74f, maxLines = 1)
-                        }
-                    }
+    InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 540.dp) { initialFocus ->
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
+                    .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.30f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                item.iconPackage?.let { NativePortIcon(it, sizeDp = 44) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Copy(item.title, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.84f)
+                Copy(item.subtitle, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f, maxLines = 1)
+                if (item is PcSteamCardItem.LauncherApp) {
+                    Copy(item.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.74f, maxLines = 1)
                 }
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+            Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(
+                    "▶ ${stringResource(R.string.action_play_label)}", theme,
+                    Modifier.weight(1f).focusRequester(initialFocus), primary = true, compact = true, action = onPlay,
+                )
+                Action(
+                    stringResource(R.string.action_pair_pc_shortcuts), theme,
+                    Modifier.weight(1f), compact = true, action = onSetup,
+                )
+            }
+            when (item) {
+                is PcSteamCardItem.LauncherApp -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Action("▶ Play", theme, Modifier.weight(1f), primary = true, compact = true, action = onPlay)
-                        Action("Pair PC & Shortcuts", theme, Modifier.weight(1f), compact = true, action = onSetup)
-                    }
-                    when (item) {
-                        is PcSteamCardItem.LauncherApp -> {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Action("App Info", theme, Modifier.weight(1f), compact = true, action = { onAppInfo(item.packageName) })
-                                Action("Uninstall App", theme, Modifier.weight(1f), compact = true, action = { onUninstall(item.packageName) })
-                            }
-                        }
-                        is PcSteamCardItem.Shortcut -> {
-                            Action("Remove Shortcut", theme, Modifier.fillMaxWidth(), compact = true, action = { onRemoveShortcut(item.shortcut) })
-                        }
-                        is PcSteamCardItem.SunshineGame -> Unit
+                        Action(
+                            stringResource(R.string.action_app_info), theme,
+                            Modifier.weight(1f), compact = true, action = { onAppInfo(item.packageName) },
+                        )
+                        Action(
+                            stringResource(R.string.action_uninstall_app), theme,
+                            Modifier.weight(1f), compact = true, action = { onUninstall(item.packageName) },
+                        )
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
+                is PcSteamCardItem.Shortcut -> {
+                    Action(
+                        stringResource(R.string.action_remove_shortcut), theme,
+                        Modifier.fillMaxWidth(), compact = true, action = { onRemoveShortcut(item.shortcut) },
+                    )
                 }
+                is PcSteamCardItem.SunshineGame -> Unit
             }
         }
     }

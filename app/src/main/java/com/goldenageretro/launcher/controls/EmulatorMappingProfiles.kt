@@ -81,28 +81,6 @@ object EmulatorMappingProfiles {
             secondaryRelPath = listOf("controllerProfiles", "GoldenAge_Gamepad.xml"),
             mimeType = "application/xml",
         ),
-        EmulatorMappingSpec(
-            id = "eden",
-            label = "Eden",
-            packageName = "dev.eden.eden_emulator",
-            systemsSummary = "Nintendo Switch",
-            tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
-            providerAuthority = "dev.eden.eden_emulator.user",
-            initialRootId = "root",
-            primaryRelPath = listOf("config", "config.ini"),
-            secondaryRelPath = listOf("config", "goldenage-controller.ini"),
-        ),
-        EmulatorMappingSpec(
-            id = "drastic",
-            label = "DraStic",
-            packageName = "com.dsemu.drastic",
-            systemsSummary = "Nintendo DS",
-            tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
-            providerAuthority = "com.dsemu.drastic.provider",
-            initialRootId = null,
-            primaryRelPath = listOf("config", "drastic.cfg"),
-            secondaryRelPath = listOf("config", "goldenage-drastic-preset.cfg"),
-        ),
     )
 
     val TIER_2_SPECS: List<EmulatorMappingSpec> = listOf(
@@ -166,7 +144,15 @@ object EmulatorMappingProfiles {
     fun hasExportedDocumentsProvider(context: Context, spec: EmulatorMappingSpec): Boolean {
         val expected = spec.providerAuthority ?: return false
         val intent = Intent(DocumentsContract.PROVIDER_INTERFACE).setPackage(spec.packageName)
-        val providers = context.packageManager.queryIntentContentProviders(intent, 0)
+        val providers = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.queryIntentContentProviders(
+                intent,
+                android.content.pm.PackageManager.ResolveInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentContentProviders(intent, 0)
+        }
         return providers.any { it.providerInfo?.authority == expected && it.providerInfo?.exported == true }
     }
 
@@ -200,14 +186,14 @@ object EmulatorMappingProfiles {
                     MappingOrigin.USER_CUSTOMIZED to "Detected custom PPSSPP controller mappings"
                 }
             }
-            "azahar", "eden" -> {
+            "azahar" -> {
                 val hasControls = trimmed.contains("[Controls]", ignoreCase = true) &&
                     (trimmed.contains("button_a", ignoreCase = true) ||
                         trimmed.contains("player_0_button_", ignoreCase = true))
                 if (!hasControls) {
-                    MappingOrigin.STOCK_DEFAULT to "Stock config without custom gamepad bindings"
+                    MappingOrigin.STOCK_DEFAULT to "Stock Azahar config without custom gamepad bindings"
                 } else {
-                    MappingOrigin.USER_CUSTOMIZED to "Detected custom gamepad bindings in config.ini"
+                    MappingOrigin.USER_CUSTOMIZED to "Detected custom gamepad bindings in Azahar config.ini"
                 }
             }
             "retroarch" -> MappingOrigin.USER_CUSTOMIZED to "Existing RetroArch autoconfig file present"
@@ -245,6 +231,40 @@ object EmulatorMappingProfiles {
             "flycast" -> buildFlycastCfg(devName, south, east, west, north)
             else -> buildGenericIni(spec.label, devName, vid, pid, south, east, west, north)
         }
+    }
+
+    /**
+     * Merges a generated `[Controls]` INI block into an existing multi-section `config.ini` (such as Azahar)
+     * without disturbing `[Renderer]`, `[Audio]`, `[System]`, or any other user settings (INV-915).
+     */
+    fun mergeIntoExistingConfig(specId: String, existingText: String?, generatedProfile: String): String {
+        if (specId != "azahar" || existingText.isNullOrBlank()) return generatedProfile
+        val lines = existingText.lines()
+        val out = ArrayList<String>(lines.size + 32)
+        var inControls = false
+        var replaced = false
+        for (line in lines) {
+            val trimmed = line.trim()
+            val isHeader = trimmed.startsWith("[") && trimmed.endsWith("]")
+            if (isHeader) {
+                if (trimmed.equals("[Controls]", ignoreCase = true)) {
+                    inControls = true
+                    if (!replaced) {
+                        out.add(generatedProfile.trimEnd())
+                        replaced = true
+                    }
+                    continue
+                } else if (inControls) {
+                    inControls = false
+                }
+            }
+            if (!inControls) out.add(line)
+        }
+        if (!replaced) {
+            if (out.isNotEmpty() && out.last().isNotBlank()) out.add("")
+            out.add(generatedProfile.trimEnd())
+        }
+        return out.joinToString("\n") + "\n"
     }
 
     private data class FaceQuad(val south: Int, val east: Int, val west: Int, val north: Int)

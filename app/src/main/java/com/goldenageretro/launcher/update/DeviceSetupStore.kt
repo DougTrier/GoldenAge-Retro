@@ -139,14 +139,14 @@ internal class DeviceSetupStore(context: Context) {
         prefs.edit().putString(KEY_FACE_LAYOUT, layout.name).apply()
     }
 
-    /** Persists the active setup location synchronously so even an immediate force-stop returns here. */
+    /** Persists the active setup location asynchronously so returning from installers resumes here. */
     fun saveResumeCheckpoint(checkpoint: SetupResumeCheckpoint) {
         val obj = JSONObject().apply {
             put("stepName", checkpoint.stepName)
             put("getMoreOpen", checkpoint.getMoreOpen)
             put("controlTargetIndex", checkpoint.controlTargetIndex)
         }
-        prefs.edit().putString(KEY_RESUME_CHECKPOINT, obj.toString()).commit()
+        prefs.edit().putString(KEY_RESUME_CHECKPOINT, obj.toString()).apply()
     }
 
     fun pendingResumeCheckpoint(): SetupResumeCheckpoint? {
@@ -165,7 +165,7 @@ internal class DeviceSetupStore(context: Context) {
     }
 
     fun clearResumeCheckpoint() {
-        prefs.edit().remove(KEY_RESUME_CHECKPOINT).commit()
+        prefs.edit().remove(KEY_RESUME_CHECKPOINT).apply()
     }
 
     /** Silently migrates existing users upgrading from prior versions so onboarding never ambushes them (INV-912). */

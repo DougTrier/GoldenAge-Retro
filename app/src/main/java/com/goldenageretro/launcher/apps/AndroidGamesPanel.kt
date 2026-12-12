@@ -130,8 +130,9 @@ internal object AndroidGameList {
         // Emulators tag themselves as games but open games rather than being one (found on the Odin, October 14:
         // AetherSX2, ARMSX2, Dolphin and DraStic listed as Android games). They are left out before anything is admitted
         // or listed; one added by hand stays (baseline 615).
+        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
         val inventory = NativeAndroidGames(context).read()
-            .leavingOut(emulatorPackages(context), AndroidGameChoices(context).added())
+            .leavingOut(emulatorPackages(context) + pcLaunchers, AndroidGameChoices(context).added())
         val groups = when (inventory) {
             AndroidGameInventory.Unavailable -> return emptyList()
             is AndroidGameInventory.Complete -> inventory.catalog.groups
@@ -180,6 +181,9 @@ internal object AndroidGameList {
             } catch (_: Exception) {
             } finally {
                 refreshing.set(false)
+                if (refreshAgain.compareAndSet(true, false)) {
+                    refreshUnified(app)
+                }
             }
         }
     }
@@ -207,14 +211,20 @@ internal object AndroidGameList {
         val app = context.applicationContext
         val emulators = emulatorPackages(app)
         val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
-        val choices = AndroidGameChoices(app)
-        val portsStore = NativePortsStore(app)
+        val addedByHand = AndroidGameChoices(app).added()
+        val hiddenByUserSet = NativePortsStore(app).hiddenPackages()
+        val mySerial = runCatching {
+            app.getSystemService(android.os.UserManager::class.java)
+                ?.getSerialNumberForUser(android.os.Process.myUserHandle())
+        }.getOrNull()
+        val installedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
         return com.goldenageretro.persistence.UnifiedLibraryLeftOut { locator ->
             val pkg = locator.packageName
-            val keptByHand = (pkg to locator.userSerial) in choices.added()
+            val keptByHand = (pkg to locator.userSerial) in addedByHand
             val excludedApp = (pkg in emulators || pkg in pcLaunchers) && !keptByHand
-            val hiddenByUser = pkg in portsStore.hiddenPackages() && !keptByHand
-            val uninstalled = !NativePortsCatalog.isPackageInstalled(app, pkg)
+            val hiddenByUser = pkg in hiddenByUserSet && !keptByHand
+            val uninstalled = (mySerial == null || locator.userSerial == mySerial) &&
+                !installedCache.computeIfAbsent(pkg) { NativePortsCatalog.isPackageInstalled(app, it) }
             excludedApp || hiddenByUser || uninstalled
         }
     }

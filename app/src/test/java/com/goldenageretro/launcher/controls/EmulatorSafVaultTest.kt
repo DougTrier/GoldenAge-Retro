@@ -43,6 +43,49 @@ class EmulatorSafVaultTest {
                 expectedAuthority = "org.dolphinemu.dolphinemu.user",
             )
         )
+        assertTrue(
+            EmulatorSafVault.isAuthorityAllowed(
+                treeAuthority = "com.android.externalstorage.documents",
+                expectedAuthority = null,
+            )
+        )
+        assertFalse(
+            EmulatorSafVault.isAuthorityAllowed(
+                treeAuthority = "com.evil.provider",
+                expectedAuthority = null,
+            )
+        )
+    }
+
+    @Test fun azaharConfigMergePreservesRendererAndAudioSections() {
+        val existing = """
+            [Renderer]
+            use_gles = true
+            resolution_factor = 3
+
+            [Controls]
+            button_a = old_binding
+
+            [Audio]
+            volume = 0.8
+        """.trimIndent()
+        val patch = "[Controls]\nbutton_a = new_binding\n"
+        val merged = EmulatorMappingProfiles.mergeIntoExistingConfig("azahar", existing, patch)
+        assertTrue(merged.contains("[Renderer]"))
+        assertTrue(merged.contains("resolution_factor = 3"))
+        assertTrue(merged.contains("[Audio]"))
+        assertTrue(merged.contains("volume = 0.8"))
+        assertTrue(merged.contains("button_a = new_binding"))
+        assertFalse(merged.contains("button_a = old_binding"))
+    }
+
+    @Test fun tier1SpecsNeverIncludeUnverifiedGenericIniTargets() {
+        val ids = EmulatorMappingProfiles.TIER_1_SPECS.map { it.id }.toSet()
+        assertFalse("eden must not use generic INI overwrite", "eden" in ids)
+        assertFalse("drastic must not use generic INI overwrite", "drastic" in ids)
+        assertTrue("retroarch" in ids)
+        assertTrue("dolphin" in ids)
+        assertTrue("cemu" in ids)
     }
 
     @Test fun retroArchTargetsOnlyAutoconfigNeverMainCfgInv01() {

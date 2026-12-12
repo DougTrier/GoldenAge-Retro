@@ -11,10 +11,11 @@ package com.goldenageretro.launcher
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -51,6 +51,7 @@ internal val LocalOpenDeviceSetup = staticCompositionLocalOf<(() -> Unit)?> { nu
  * detected emulator counts, and keeps Step 1's [R.string.browser_add_folders] primary button
  * so navigation, focus, and accessibility contracts remain intact.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryEmptyOnboarding(
     theme: Theme,
@@ -73,32 +74,22 @@ internal fun LibraryEmptyOnboarding(
     ManualGlassCard(theme, modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 ManualGlassBadge(theme, stringResource(R.string.onboarding_badge), accent = true)
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f, fill = false)) {
                     Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
                         weight = 700, maxLines = 2)
                 }
                 if (onOpenDeviceSetup != null) {
-                    Row(
-                        Modifier
-                            .clip(stepShape)
-                            .clickable(onClick = onOpenDeviceSetup)
-                            .background(theme.ink(ColorRole.ACCENT).copy(alpha = 0.16f), stepShape)
-                            .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.70f), stepShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Copy(
-                            stringResource(R.string.device_setup_title),
-                            theme, MetricRole.CAPTION, ColorRole.ACCENT,
-                            weight = 700, maxLines = 1, scale = 0.86f,
-                        )
-                    }
+                    Action(
+                        stringResource(R.string.device_setup_title),
+                        theme, primary = false, compact = true, action = onOpenDeviceSetup,
+                    )
                 }
             }
             Copy(

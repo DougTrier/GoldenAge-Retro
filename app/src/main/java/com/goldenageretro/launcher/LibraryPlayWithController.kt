@@ -46,7 +46,9 @@ import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Live host bridge supplied by [LibraryBrowser] to [LibraryPlayWithController]. */
 internal class LibraryPlayWithHost(
@@ -240,15 +242,26 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
         fun local(canonical: ProviderPlayOptions? = null, bypassPreLaunchGate: Boolean = false) {
             PlayBlock.reason(game.platformId)?.let { report(host.resources.getString(it)); return }
             val platformId = game.platformId ?: return
-            if (!bypassPreLaunchGate) {
-                val gate = evaluatePreLaunchForPlatform(host.context, platformId)
-                if (gate != PreLaunchGateDecision.ProceedImmediately) {
-                    pendingPreLaunch = PendingPreLaunchPrompt(gate) { local(canonical, bypassPreLaunchGate = true) }
-                    return
-                }
-            }
             val shownBefore = host.getMessage()
             host.scope.launch {
+                if (!bypassPreLaunchGate) {
+                    val gate = withContext(Dispatchers.IO) {
+                        evaluatePreLaunchForPlatform(host.context, platformId)
+                    }
+                    if (gate != PreLaunchGateDecision.ProceedImmediately) {
+                        pendingPreLaunch = PendingPreLaunchPrompt(gate) {
+                            host.scope.launch {
+                                var waitedMs = 0L
+                                while (!window.hasWindowFocus() && waitedMs < 1_500L) {
+                                    kotlinx.coroutines.delay(25L)
+                                    waitedMs += 25L
+                                }
+                                local(canonical, bypassPreLaunchGate = true)
+                            }
+                        }
+                        return@launch
+                    }
+                }
                 val target = LaunchTarget(game.gameId.toString(), platformId)
                 val sent = if (canonical == null) {
                     host.launcher.launch(target, RETURN_LIBRARY, null, ownsInput = ::current)

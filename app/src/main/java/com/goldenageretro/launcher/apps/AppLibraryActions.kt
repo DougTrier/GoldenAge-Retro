@@ -68,11 +68,15 @@ internal object AppLibrary {
     fun state(context: Context, entry: AppEntry): AppLibraryState {
         val serial = serial(context, entry) ?: return AppLibraryState.NotInLibrary
         if ((entry.component.packageName to serial) in AndroidGameChoices(context).added()) return AppLibraryState.AddedByHand
-        val category = try {
-            if (entry.user == Process.myUserHandle()) context.packageManager.getApplicationInfo(entry.component.packageName, 0).category
-            else ApplicationInfo.CATEGORY_UNDEFINED
-        } catch (_: PackageManager.NameNotFoundException) { ApplicationInfo.CATEGORY_UNDEFINED }
-        return if (category == ApplicationInfo.CATEGORY_GAME) AppLibraryState.GameTagged else AppLibraryState.NotInLibrary
+        val isGame = try {
+            if (entry.user == Process.myUserHandle()) {
+                val info = context.packageManager.getApplicationInfo(entry.component.packageName, 0)
+                @Suppress("DEPRECATION")
+                info.category == ApplicationInfo.CATEGORY_GAME ||
+                    (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            } else false
+        } catch (_: PackageManager.NameNotFoundException) { false }
+        return if (isGame) AppLibraryState.GameTagged else AppLibraryState.NotInLibrary
     }
 
     /** Android's uninstall confirmation for the app; false when Android offers none. The person confirms it there. */

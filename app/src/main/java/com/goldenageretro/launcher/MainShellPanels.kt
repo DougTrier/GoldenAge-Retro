@@ -245,9 +245,9 @@ internal fun ShellSettingsHost(
         "share" -> SharePage(theme)
         "device-setup" -> DeviceSetupPanel(
             theme = theme,
-            onOpenFolders = { router.section = "folders" },
-            onOpenBios = { router.section = "bios" },
-            onOpenEmulators = { router.section = "emulators" },
+            onOpenFolders = { router.openFromDeviceSetup("folders") },
+            onOpenBios = { router.openFromDeviceSetup("bios") },
+            onOpenEmulators = { router.openFromDeviceSetup("emulators") },
             onFinishToLibrary = { router.selectTab(Page.LIBRARY) },
         )
         "custom-source" -> CustomProviderPage(theme)

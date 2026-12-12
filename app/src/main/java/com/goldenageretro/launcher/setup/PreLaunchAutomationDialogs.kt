@@ -13,20 +13,44 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.goldenageretro.hardware.ControllerFaceLayout
+import androidx.compose.ui.window.DialogProperties
+import com.goldenageretro.hardware.ControllerMatch
 import com.goldenageretro.hardware.DetectedController
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.LocalPrimary
 import com.goldenageretro.launcher.Panel
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.launcher.controls.EmulatorMappingProfiles
 import com.goldenageretro.launcher.controls.EmulatorSafVault
@@ -40,6 +64,9 @@ import com.goldenageretro.launcher.update.PreLaunchUpdatePolicy
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Pending pre-launch dialog paired with the deferred launch continuation (INV-177). */
 internal class PendingPreLaunchPrompt(
@@ -49,7 +76,7 @@ internal class PendingPreLaunchPrompt(
 
 /**
  * Evaluates pre-launch mapping & cached update prompts strictly from local state (INV-918: zero network).
- * Only fires when a single installed emulator package handles [platformId].
+ * Only fires when a single installed emulator package handles [platformId]. Call off-main.
  */
 internal fun evaluatePreLaunchForPlatform(context: Context, platformId: String): PreLaunchGateDecision {
     val pkgs = try {
@@ -63,7 +90,12 @@ internal fun evaluatePreLaunchForPlatform(context: Context, platformId: String):
     val spec = EmulatorMappingProfiles.specForPackage(pkg)
     val providerOk = spec != null && EmulatorMappingProfiles.hasExportedDocumentsProvider(context, spec)
     val info = try {
-        context.packageManager.getPackageInfo(pkg, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(pkg, 0)
+        }
     } catch (_: Exception) {
         null
     }
@@ -99,49 +131,75 @@ internal fun PreLaunchAutomationPromptHost(
     prompt: PendingPreLaunchPrompt,
     onDone: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
     val store = remember(context) { DeviceSetupStore(context) }
-    val controllerMatch = remember(context) { AndroidControllerProbe.detectAndMatchPrimary(context) }
+    val controllerMatch by produceState<ControllerMatch?>(null, context) {
+        value = withContext(Dispatchers.IO) { AndroidControllerProbe.detectAndMatchPrimary(context) }
+    }
+    var applying by remember(prompt) { mutableStateOf(false) }
     val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val decision = prompt.decision as? PreLaunchGateDecision.OfferFirstLaunchMapping
         val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
         if (decision != null && uri != null &&
             EmulatorSafVault.isAuthorityAllowed(uri.authority, decision.spec.providerAuthority)
         ) {
+            applying = true
             val flags = (res.data?.flags ?: 0) and
                 (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, flags)
-            } catch (_: SecurityException) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.takePersistableUriPermission(uri, flags)
+                    } catch (_: SecurityException) {
+                    }
+                    store.saveSafTreeUri(decision.spec.packageName, uri.toString())
+                    applyNonDestructiveOnFirstLaunch(context, store, decision, uri, controllerMatch?.controller)
+                }
+                applying = false
+                onDone()
+                prompt.onProceed()
             }
-            store.saveSafTreeUri(decision.spec.packageName, uri.toString())
-            applyNonDestructiveOnFirstLaunch(context, store, decision, uri, controllerMatch?.controller)
-        }
-        onDone()
-        prompt.onProceed()
-    }
-
-    when (val d = prompt.decision) {
-        PreLaunchGateDecision.ProceedImmediately -> {
+        } else {
             onDone()
             prompt.onProceed()
         }
+    }
+
+    LaunchedEffect(prompt) {
+        if (prompt.decision is PreLaunchGateDecision.ProceedImmediately) {
+            onDone()
+            prompt.onProceed()
+        }
+    }
+
+    when (val d = prompt.decision) {
+        PreLaunchGateDecision.ProceedImmediately -> Unit
         is PreLaunchGateDecision.OfferFirstLaunchMapping -> FirstLaunchMappingOfferDialog(
             theme = theme,
             emulatorLabel = d.spec.label,
             controllerLabel = controllerMatch?.controller?.name ?: "controller",
+            applying = applying,
             onSetupAndPlay = {
-                safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(d.spec))
+                if (!applying) safLauncher.launch(EmulatorMappingProfiles.buildDirectJumpSafIntent(d.spec))
             },
             onLaunchWithoutSetup = {
-                onDone()
-                prompt.onProceed()
+                if (!applying) {
+                    onDone()
+                    prompt.onProceed()
+                }
             },
             onDontAskAgain = {
-                val rec = store.recordFor(d.spec.packageName)
-                store.saveRecord(rec.copy(mappingStatus = EmulatorMappingStatus.DONT_ASK_AGAIN))
-                onDone()
-                prompt.onProceed()
+                if (!applying) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            val rec = store.recordFor(d.spec.packageName)
+                            store.saveRecord(rec.copy(mappingStatus = EmulatorMappingStatus.DONT_ASK_AGAIN))
+                        }
+                        onDone()
+                        prompt.onProceed()
+                    }
+                }
             },
         )
         is PreLaunchGateDecision.OfferUpdate -> PreLaunchEmulatorUpdateDialog(
@@ -164,16 +222,24 @@ internal fun PreLaunchAutomationPromptHost(
                 onDone()
             },
             onDontUpdate = {
-                val rec = store.recordFor(d.entry.packageName)
-                store.saveRecord(rec.copy(dismissedUpdateVersion = d.latestVersion))
-                onDone()
-                prompt.onProceed()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        val rec = store.recordFor(d.entry.packageName)
+                        store.saveRecord(rec.copy(dismissedUpdateVersion = d.latestVersion))
+                    }
+                    onDone()
+                    prompt.onProceed()
+                }
             },
             onDontAskAgain = {
-                val rec = store.recordFor(d.entry.packageName)
-                store.saveRecord(rec.copy(updatePolicy = PreLaunchUpdatePolicy.DONT_ASK_AGAIN))
-                onDone()
-                prompt.onProceed()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        val rec = store.recordFor(d.entry.packageName)
+                        store.saveRecord(rec.copy(updatePolicy = PreLaunchUpdatePolicy.DONT_ASK_AGAIN))
+                    }
+                    onDone()
+                    prompt.onProceed()
+                }
             },
         )
     }
@@ -192,14 +258,20 @@ private fun applyNonDestructiveOnFirstLaunch(
         val sec = EmulatorMappingProfiles.generateProfile(offer.spec, pad, layout, isSecondary = true)
         val secondaryOnly = inspect.origin == MappingOrigin.USER_CUSTOMIZED
         val receipt = if (secondaryOnly) {
-            // Never silently overwrite custom user controls on first launch (INV-915).
             EmulatorSafVault.applySecondaryProfile(context, treeUri, offer.spec, sec)
         } else {
             val act = EmulatorMappingProfiles.generateProfile(offer.spec, pad, layout, isSecondary = false)
             EmulatorSafVault.applyAndMakeDefaultWithBackup(context, treeUri, offer.spec, sec, act)
         }
+        if (!receipt.readbackVerified) return
         val installTime = try {
-            context.packageManager.getPackageInfo(offer.spec.packageName, 0).firstInstallTime
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(offer.spec.packageName, PackageManager.PackageInfoFlags.of(0L))
+                    .firstInstallTime
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(offer.spec.packageName, 0).firstInstallTime
+            }
         } catch (_: Exception) {
             0L
         }
@@ -212,7 +284,7 @@ private fun applyNonDestructiveOnFirstLaunch(
                 mappedLayout = layout.name,
                 mappedSecondaryOnly = secondaryOnly,
                 lastBackupRelPath = receipt.backupRelPath ?: rec.lastBackupRelPath,
-            )
+            ),
         )
     } catch (_: Exception) {
     }
@@ -227,24 +299,40 @@ internal fun FirstLaunchMappingOfferDialog(
     theme: Theme,
     emulatorLabel: String,
     controllerLabel: String,
+    applying: Boolean = false,
     onSetupAndPlay: () -> Unit,
     onLaunchWithoutSetup: () -> Unit,
     onDontAskAgain: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onLaunchWithoutSetup) {
-        Panel(theme) {
-            Copy("Set up $emulatorLabel controls?", theme, MetricRole.TITLE)
-            Copy(
-                "Apply your $controllerLabel mapping before starting? Existing custom controls are never overwritten.",
-                theme, MetricRole.BODY, ColorRole.MUTED,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Action("Set up controls & play", theme, primary = true, action = onSetupAndPlay)
-                Action("Launch without setup", theme, action = onLaunchWithoutSetup)
-                Action("Don't ask again", theme, compact = true, action = onDontAskAgain)
+    val dialogPrimary = remember { FocusRequester() }
+    Dialog(onDismissRequest = onLaunchWithoutSetup, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
+        val focused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(focused) { if (focused) runCatching { dialogPrimary.requestFocus() } }
+        CompositionLocalProvider(LocalPrimary provides dialogPrimary) {
+            Box(Modifier.widthIn(max = 580.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Panel(theme) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Copy("Set up $emulatorLabel controls?", theme, MetricRole.TITLE)
+                        Copy(
+                            if (applying) "Applying your $controllerLabel profile safely..."
+                            else "Apply your $controllerLabel mapping before starting? Existing custom controls are never overwritten.",
+                            theme, MetricRole.BODY, ColorRole.MUTED,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Action("Set up controls & play", theme, primary = true, action = onSetupAndPlay)
+                            Action("Launch without setup", theme, action = onLaunchWithoutSetup)
+                            Action("Don't ask again", theme, compact = true, action = onDontAskAgain)
+                        }
+                    }
+                }
             }
         }
     }
@@ -265,25 +353,39 @@ internal fun PreLaunchEmulatorUpdateDialog(
     onDontUpdate: () -> Unit,
     onDontAskAgain: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDontUpdate) {
-        Panel(theme) {
-            Copy("Update $emulatorLabel before playing?", theme, MetricRole.TITLE)
-            val detail = if (managedByPlayStore) {
-                "Version $latestVersion is available (installed: $installedVersion). Open Google Play to keep saves safe."
-            } else {
-                "Version $latestVersion is available (installed: $installedVersion). Your saves and controls stay intact."
-            }
-            Copy(detail, theme, MetricRole.BODY, ColorRole.MUTED)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Action(
-                    if (managedByPlayStore) "Open in Google Play" else "Update now",
-                    theme, primary = true, action = onUpdateNow,
-                )
-                Action("Don't update", theme, action = onDontUpdate)
-                Action("Don't ask again", theme, compact = true, action = onDontAskAgain)
+    val dialogPrimary = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDontUpdate, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LibraryDialogInput()
+        RegisterLocalCompanionInput()
+        val focused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(focused) { if (focused) runCatching { dialogPrimary.requestFocus() } }
+        CompositionLocalProvider(LocalPrimary provides dialogPrimary) {
+            Box(Modifier.widthIn(max = 580.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Panel(theme) {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Copy("Update $emulatorLabel before playing?", theme, MetricRole.TITLE)
+                        val detail = if (managedByPlayStore) {
+                            "Version $latestVersion is available (installed: $installedVersion). Open Google Play to keep saves safe."
+                        } else {
+                            "Version $latestVersion is available (installed: $installedVersion). Your saves and controls stay intact."
+                        }
+                        Copy(detail, theme, MetricRole.BODY, ColorRole.MUTED)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Action(
+                                if (managedByPlayStore) "Open in Google Play" else "Update now",
+                                theme, primary = true, action = onUpdateNow,
+                            )
+                            Action("Don't update", theme, action = onDontUpdate)
+                            Action("Don't ask again", theme, compact = true, action = onDontAskAgain)
+                        }
+                    }
+                }
             }
         }
     }

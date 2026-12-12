@@ -22,17 +22,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,32 +44,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
-import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.ManualGlassBadge
-import com.goldenageretro.launcher.Panel
 import com.goldenageretro.launcher.R
-import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
-import com.goldenageretro.launcher.update.EmulatorDownloadProgress
 import com.goldenageretro.launcher.update.EmulatorInstallEvent
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.theme.ColorRole
@@ -81,15 +76,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Watches Android package add/remove broadcasts plus [Lifecycle.Event.ON_RESUME] so both single-screen
- * and dual-screen handhelds refresh installed native ports immediately after an install or uninstall.
+ * Watches Android package add/remove broadcasts plus subsequent [Lifecycle.Event.ON_RESUME] events
+ * (skipping the initial resume on mount) so single-screen and dual-screen handhelds refresh installed
+ * ports immediately after an install or uninstall without stale closures or mount double-fires.
  */
 @Composable
 internal fun ObservePackageChanges(onChanged: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestOnChanged by rememberUpdatedState(onChanged)
     DisposableEffect(lifecycle) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) onChanged() }
+        var skippedInitial = false
+        val obs = LifecycleEventObserver { _, ev ->
+            if (ev == Lifecycle.Event.ON_RESUME) {
+                if (skippedInitial) latestOnChanged() else skippedInitial = true
+            }
+        }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
@@ -102,7 +104,7 @@ internal fun ObservePackageChanges(onChanged: () -> Unit) {
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                onChanged()
+                latestOnChanged()
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -134,6 +136,7 @@ internal fun NativePortIcon(packageName: String, sizeDp: Int = 36) {
  * Clean, spacious discovery dialog for vetted Native Ports sources.
  * Opens discovery sites/apps on the bottom screen on dual-screen handhelds while keeping GoldenAge on top.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
     val context = LocalContext.current.applicationContext
@@ -150,14 +153,25 @@ internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
         NativePortsCatalog.DISCOVERY_SITES.filter { NativePortsCatalog.isCompanionAppInstalled(context, it) }
             .map { it.id }.toSet()
     }
+    val ownedEntryIds = remember {
+        NativePortsCatalog.DISCOVERY_SITES.map { "companion_${it.id}" }.toSet()
+    }
 
     ObservePackageChanges { refreshTick++ }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            busySiteId?.let { EmulatorPackageInstaller.clearEvent("companion_$it") }
+        }
+    }
 
     LaunchedEffect(refreshTick) {
         romFolders = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context).romCandidates }
     }
     LaunchedEffect(installEvent) {
-        when (val ev = installEvent) {
+        val ev = installEvent ?: return@LaunchedEffect
+        if (ev.entryId !in ownedEntryIds) return@LaunchedEffect
+        when (ev) {
             is EmulatorInstallEvent.Confirming -> {
                 val prompt = ev.prompt ?: return@LaunchedEffect
                 EmulatorPackageInstaller.promptShown(prompt)
@@ -171,15 +185,14 @@ internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
             is EmulatorInstallEvent.Installed -> {
                 status = "Installed ${ev.label}!"
                 busySiteId = null
-                EmulatorPackageInstaller.clearEvent()
+                EmulatorPackageInstaller.clearEvent(ev.entryId)
                 refreshTick++
             }
             is EmulatorInstallEvent.Failed -> {
                 status = ev.reason
                 busySiteId = null
-                EmulatorPackageInstaller.clearEvent()
+                EmulatorPackageInstaller.clearEvent(ev.entryId)
             }
-            null -> Unit
         }
     }
 
@@ -206,73 +219,67 @@ internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LibraryDialogInput()
-        RegisterLocalCompanionInput()
-        val panelShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-        Column(
-            Modifier
-                .widthIn(max = 880.dp)
-                .fillMaxHeight(0.94f)
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .background(theme.ink(ColorRole.SURFACE).copy(alpha = 0.96f), panelShape)
-                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), panelShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 880.dp, heightFraction = 0.92f) { initialFocus ->
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Copy("Get Native Ports", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, scale = 0.88f)
-                ManualGlassBadge(
-                    theme,
-                    if (hasBottomScreen) "OPENS ON BOTTOM SCREEN" else "VETTED SOURCES",
-                    accent = hasBottomScreen,
+            Copy(
+                stringResource(R.string.action_get_native_ports),
+                theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, scale = 0.88f,
+            )
+            ManualGlassBadge(
+                theme,
+                if (hasBottomScreen) "OPENS ON BOTTOM SCREEN" else "VETTED SOURCES",
+                accent = hasBottomScreen,
+            )
+            Spacer(Modifier.weight(1f))
+            Action(
+                stringResource(R.string.view_close), theme,
+                Modifier.focusRequester(initialFocus), compact = true, action = onDismiss,
+            )
+        }
+        val liveProgress = downloadProgress?.takeIf { it.entryId in ownedEntryIds }
+        if (liveProgress != null) {
+            ApkDownloadProgressBanner(theme, liveProgress)
+        } else if (status.isNotEmpty()) {
+            Copy(status, theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.82f, maxLines = 2)
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NativePortsCatalog.DISCOVERY_SITES.forEachIndexed { index, site ->
+                NativePortSiteRow(
+                    theme = theme,
+                    site = site,
+                    isFirst = index == 0,
+                    hasBottomScreen = hasBottomScreen,
+                    companionInstalled = site.id in installedCompanions,
+                    busy = busySiteId != null,
+                    busyHere = busySiteId == site.id,
+                    onOpenSite = { openSite(site) },
+                    onOpenCompanion = { openCompanion(site) },
+                    onInstallCompanion = { installCompanion(site) },
                 )
-                Spacer(Modifier.weight(1f))
-                Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
             }
-            val liveProgress = downloadProgress
-            if (liveProgress != null) {
-                CompanionProgressBar(theme, liveProgress)
-            } else if (status.isNotEmpty()) {
-                Copy(status, theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.82f, maxLines = 1)
-            }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                NativePortsCatalog.DISCOVERY_SITES.forEach { site ->
-                    NativePortSiteRow(
-                        theme = theme,
-                        site = site,
-                        hasBottomScreen = hasBottomScreen,
-                        companionInstalled = site.id in installedCompanions,
-                        busy = busySiteId != null,
-                        busyHere = busySiteId == site.id,
-                        onOpenSite = { openSite(site) },
-                        onOpenCompanion = { openCompanion(site) },
-                        onInstallCompanion = { installCompanion(site) },
-                    )
+        }
+        val uniqueDrives = buildList {
+            romFolders.firstOrNull { it.isPrimaryDrive }?.let(::add)
+            romFolders.firstOrNull { !it.isPrimaryDrive }?.let(::add)
+        }
+        if (uniqueDrives.isNotEmpty()) {
+            CopyRomPathFooter(theme, uniqueDrives) { folder ->
+                val fullPath = if (folder.isPrimaryDrive) {
+                    "/storage/emulated/0/${folder.relativePath}"
+                } else {
+                    "/storage/${folder.volumeId}/${folder.relativePath}"
                 }
-            }
-            val uniqueDrives = buildList {
-                romFolders.firstOrNull { it.isPrimaryDrive }?.let(::add)
-                romFolders.firstOrNull { !it.isPrimaryDrive }?.let(::add)
-            }
-            if (uniqueDrives.isNotEmpty()) {
-                CopyRomPathFooter(theme, uniqueDrives) { folder ->
-                    val fullPath = if (folder.isPrimaryDrive) {
-                        "/storage/emulated/0/${folder.relativePath}"
-                    } else {
-                        "/storage/${folder.volumeId}/${folder.relativePath}"
-                    }
-                    status = if (NativePortsCatalog.copyPathToClipboard(context, "Games folder", fullPath)) {
-                        "Copied $fullPath — paste when a port asks for your ROM."
-                    } else "Could not copy folder path."
-                }
+                status = if (NativePortsCatalog.copyPathToClipboard(context, "Games folder", fullPath)) {
+                    "Copied $fullPath — paste when a port asks for your ROM."
+                } else "Could not copy folder path."
             }
         }
     }
@@ -297,78 +304,95 @@ internal fun AddNativePortAppsDialog(
         candidates = withContext(Dispatchers.IO) { NativePortsCatalog.listPinCandidates(context, store) }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LibraryDialogInput()
-        RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 860.dp).fillMaxHeight(0.86f).padding(horizontal = 20.dp, vertical = 10.dp)) {
-            Panel(theme) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Copy("Add Installed App", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
-                    Spacer(Modifier.weight(1f))
-                    Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
-                }
-                Copy(
-                    status.ifEmpty { "Pin any installed native port or recompilation to launch it from Native Ports." },
-                    theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED,
-                    scale = 0.84f, maxLines = 1,
-                )
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+    InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 860.dp, heightFraction = 0.88f) { initialFocus ->
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Copy(
+                stringResource(R.string.action_add_installed_app),
+                theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700,
+            )
+            Spacer(Modifier.weight(1f))
+            Action(
+                stringResource(R.string.view_close), theme,
+                Modifier.focusRequester(initialFocus), compact = true, action = onDismiss,
+            )
+        }
+        Copy(
+            status.ifEmpty { "Pin any installed native port or recompilation to launch it from Native Ports." },
+            theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED,
+            scale = 0.84f, maxLines = 2,
+        )
+        val items = candidates
+        when {
+            items == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Copy("Reading installed apps...", theme, MetricRole.CAPTION, ColorRole.MUTED)
+            }
+            items.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Copy("No user-installed apps available.", theme, MetricRole.CAPTION, ColorRole.MUTED)
+            }
+            else -> {
+                val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val items = candidates
-                    when {
-                        items == null -> Copy("Reading installed apps...", theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        items.isEmpty() -> Copy("No user-installed apps available.", theme, MetricRole.CAPTION, ColorRole.MUTED)
-                        else -> items.forEach { app ->
-                            val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-                            val included = app.pinnedByUser || (app.autoDetected && app.packageName !in store.hiddenPackages())
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.84f), shape)
-                                    .border(
-                                        1.dp,
-                                        theme.ink(if (included) ColorRole.FOCUS else ColorRole.MUTED)
-                                            .copy(alpha = if (included) 0.45f else 0.25f),
-                                        shape,
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                NativePortIcon(app.packageName)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Copy(app.label, theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700, scale = 0.94f, maxLines = 1)
-                                    Copy(app.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.76f, maxLines = 1)
-                                }
-                                Action(
-                                    if (included) "✓ Added" else "+ Add",
-                                    theme, primary = !included, compact = true,
-                                    action = {
-                                        if (included) {
-                                            store.unpinOrHide(app.packageName, app.autoDetected)
-                                            scope.launch(Dispatchers.IO) {
-                                                NativePortsCatalog.syncPortToUnifiedLibrary(context, app.packageName, include = false)
-                                            }
-                                            status = "Removed ${app.label} from Native Ports."
-                                            onChanged(status)
-                                        } else {
-                                            store.pin(app.packageName)
-                                            scope.launch(Dispatchers.IO) {
-                                                NativePortsCatalog.syncPortToUnifiedLibrary(context, app.packageName, include = true)
-                                            }
-                                            status = "Added ${app.label} to Native Ports!"
-                                            onChanged(status)
-                                        }
-                                        refreshTick++
-                                    },
+                    itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
+                        val included = app.pinnedByUser ||
+                            (app.autoDetected && app.packageName !in store.hiddenPackages())
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(theme.ink(ColorRole.INSET).copy(alpha = 0.84f), shape)
+                                .border(
+                                    1.dp,
+                                    theme.ink(if (included) ColorRole.FOCUS else ColorRole.MUTED)
+                                        .copy(alpha = if (included) 0.45f else 0.25f),
+                                    shape,
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            NativePortIcon(app.packageName)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Copy(
+                                    app.label, theme, MetricRole.CAPTION, ColorRole.TEXT,
+                                    weight = 700, scale = 0.94f, maxLines = 1,
+                                )
+                                Copy(
+                                    app.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED,
+                                    scale = 0.76f, maxLines = 1,
                                 )
                             }
+                            Action(
+                                if (included) "✓ Added" else "+ Add",
+                                theme, primary = index == 0 && !included, compact = true,
+                                action = {
+                                    if (included) {
+                                        store.unpinOrHide(app.packageName, app.autoDetected)
+                                        scope.launch(Dispatchers.IO) {
+                                            NativePortsCatalog.syncPortToUnifiedLibrary(
+                                                context, app.packageName, include = false,
+                                            )
+                                        }
+                                        status = "Removed ${app.label} from Native Ports."
+                                        onChanged(status)
+                                    } else {
+                                        store.pin(app.packageName)
+                                        scope.launch(Dispatchers.IO) {
+                                            NativePortsCatalog.syncPortToUnifiedLibrary(
+                                                context, app.packageName, include = true,
+                                            )
+                                        }
+                                        status = "Added ${app.label} to Native Ports!"
+                                        onChanged(status)
+                                    }
+                                    refreshTick++
+                                },
+                            )
                         }
                     }
                 }
@@ -389,57 +413,62 @@ internal fun ManageNativePortDialog(
     onDismiss: () -> Unit,
 ) {
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LibraryDialogInput()
-        RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 520.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Panel(theme) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
-                            .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.30f), shape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        NativePortIcon(port.packageName, sizeDp = 44)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Copy(port.label, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.84f)
-                        val meta = buildString {
-                            append(if (port.autoDetected) "Native Port" else "Pinned Port")
-                            port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
-                        }
-                        Copy(meta, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f, maxLines = 1)
-                        Copy(port.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.74f, maxLines = 1)
-                    }
+    InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 540.dp) { initialFocus ->
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
+                    .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.30f), shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                NativePortIcon(port.packageName, sizeDp = 44)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Copy(port.label, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.84f)
+                val meta = buildString {
+                    append(if (port.autoDetected) "Native Port" else "Pinned Port")
+                    port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
                 }
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Action("▶ Play", theme, Modifier.weight(1f), primary = true, compact = true, action = onPlay)
-                        Action("App Info", theme, Modifier.weight(1f), compact = true, action = onAppInfo)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Action("Remove from Library", theme, Modifier.weight(1f), compact = true, action = onRemove)
-                        Action("Uninstall App", theme, Modifier.weight(1f), compact = true, action = onUninstall)
-                    }
-                }
-                Copy(
-                    "Remove hides this port from GoldenAge while keeping it installed. Uninstall opens Android's prompt to delete the app.",
-                    theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 2,
+                Copy(meta, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f, maxLines = 1)
+                Copy(port.packageName, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.74f, maxLines = 1)
+            }
+            Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(
+                    "▶ ${stringResource(R.string.action_play_label)}", theme,
+                    Modifier.weight(1f).focusRequester(initialFocus), primary = true, compact = true, action = onPlay,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
-                }
+                Action(
+                    stringResource(R.string.action_app_info), theme,
+                    Modifier.weight(1f), compact = true, action = onAppInfo,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(
+                    stringResource(R.string.action_remove_from_library), theme,
+                    Modifier.weight(1f), compact = true, action = onRemove,
+                )
+                Action(
+                    stringResource(R.string.action_uninstall_app), theme,
+                    Modifier.weight(1f), compact = true, action = onUninstall,
+                )
             }
         }
+        Copy(
+            stringResource(R.string.native_ports_manage_hint),
+            theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 2,
+        )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CopyRomPathFooter(
     theme: Theme,
@@ -447,14 +476,15 @@ private fun CopyRomPathFooter(
     onCopy: (DetectedFolderCandidate) -> Unit,
 ) {
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Row(
+    FlowRow(
         Modifier
             .fillMaxWidth()
             .background(theme.ink(ColorRole.INSET).copy(alpha = 0.70f), shape)
             .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.22f), shape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Copy("Copy ROMs path:", theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f)
         romFolders.forEach { folder ->
@@ -464,41 +494,12 @@ private fun CopyRomPathFooter(
     }
 }
 
-@Composable
-private fun CompanionProgressBar(theme: Theme, progress: EmulatorDownloadProgress) {
-    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    val trackShape = RoundedCornerShape(999.dp)
-    val fraction = progress.fraction
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
-            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f), shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Copy(progress.summaryText(), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, scale = 0.86f)
-            Spacer(Modifier.weight(1f))
-            val badge = fraction?.let { "${(it * 100f).toInt()}%" } ?: "WORKING"
-            ManualGlassBadge(theme, badge, accent = true)
-        }
-        Box(
-            Modifier.fillMaxWidth().height(7.dp).clip(trackShape)
-                .background(theme.ink(ColorRole.MUTED).copy(alpha = 0.25f)),
-        ) {
-            Box(
-                Modifier.fillMaxWidth(fraction?.coerceIn(0.05f, 1f) ?: 0.35f).fillMaxHeight()
-                    .clip(trackShape).background(theme.ink(ColorRole.ACCENT)),
-            )
-        }
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NativePortSiteRow(
     theme: Theme,
     site: NativePortDiscoverySite,
+    isFirst: Boolean,
     hasBottomScreen: Boolean,
     companionInstalled: Boolean,
     busy: Boolean,
@@ -508,7 +509,7 @@ private fun NativePortSiteRow(
     onInstallCompanion: () -> Unit,
 ) {
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Row(
+    FlowRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -519,32 +520,39 @@ private fun NativePortSiteRow(
                 shape,
             )
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Copy(site.name, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, scale = 0.86f, maxLines = 1)
                 ManualGlassBadge(theme, site.badge, accent = site.standalonePlayReady)
                 if (companionInstalled) ManualGlassBadge(theme, "APP INSTALLED", accent = false)
             }
-            Copy(site.summary, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 1)
+            Copy(site.summary, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 2)
         }
-        if (site.companionPackage != null) {
-            if (companionInstalled) {
-                Action("Open App", theme, primary = true, compact = true, action = onOpenCompanion)
-                Action("Website", theme, compact = true, action = onOpenSite)
-            } else if (!busy) {
-                Action("Install App", theme, primary = true, compact = true, action = onInstallCompanion)
-                Action("Website", theme, compact = true, action = onOpenSite)
-            } else if (busyHere) {
-                ManualGlassBadge(theme, "WORKING...", accent = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (site.companionPackage != null) {
+                if (companionInstalled) {
+                    Action("Open App", theme, primary = isFirst, compact = true, action = onOpenCompanion)
+                    Action("Website", theme, compact = true, action = onOpenSite)
+                } else if (!busy) {
+                    Action("Install App", theme, primary = isFirst, compact = true, action = onInstallCompanion)
+                    Action("Website", theme, compact = true, action = onOpenSite)
+                } else if (busyHere) {
+                    ManualGlassBadge(theme, "WORKING...", accent = true)
+                }
+            } else {
+                Action(
+                    if (hasBottomScreen) "Open" else "Open Site",
+                    theme, primary = isFirst, compact = true, action = onOpenSite,
+                )
             }
-        } else {
-            Action(
-                if (hasBottomScreen) "Open" else "Open Site",
-                theme, primary = true, compact = true, action = onOpenSite,
-            )
         }
     }
 }

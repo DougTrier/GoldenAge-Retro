@@ -61,10 +61,12 @@ internal class ShellRouterState(
     initialManualResources: Boolean = false,
     initialSettingsTile: String? = null,
     initialSettingsGroup: String? = null,
+    initialReturnToDeviceSetup: Boolean = false,
 ) {
     var pageName by mutableStateOf(initialPageName)
     var section by mutableStateOf(initialSection)
     var manualResources by mutableStateOf(initialManualResources)
+    var returnToDeviceSetup by mutableStateOf(initialReturnToDeviceSetup)
 
     // Back returns to the screen it came from (INV-639): the Settings tile last opened and the group last chosen.
     var settingsTile by mutableStateOf(initialSettingsTile)
@@ -116,7 +118,12 @@ internal class ShellRouterState(
         settingsTile = null
         artFirst = false
         highlight = null
-        val nextSection = if (cat == SettingsCategory882.SHARE.name) "share" else ""
+        val nextSection = when (cat) {
+            SettingsCategory882.SHARE.name -> "share"
+            SettingsCategory882.SETUP.name -> "device-setup"
+            else -> ""
+        }
+        returnToDeviceSetup = false
         openSettingsSection(nextSection)
         return nextSection
     }
@@ -144,14 +151,34 @@ internal class ShellRouterState(
         highlight = null
         manualRequest = null
         if (leavingPage) artFirst = false
+        returnToDeviceSetup = false
         pageName = target.name
         section = targetSection
     }
 
     fun openSettingsSection(targetSection: String) {
         if (pageName != Page.SETTINGS.name) artFirst = false
+        if (targetSection !in DEVICE_SETUP_SUBSECTIONS) returnToDeviceSetup = false
         pageName = Page.SETTINGS.name
         section = targetSection
+    }
+
+    /** Opens a Settings sub-section from the Device Setup wizard so Back returns directly to the wizard. */
+    fun openFromDeviceSetup(targetSection: String) {
+        returnToDeviceSetup = targetSection in DEVICE_SETUP_SUBSECTIONS
+        pageName = Page.SETTINGS.name
+        section = targetSection
+    }
+
+    /** Handles Back inside Settings sections, returning to Device Setup when launched from the wizard. */
+    fun handleSettingsSectionBack() {
+        if (returnToDeviceSetup && section in DEVICE_SETUP_SUBSECTIONS) {
+            returnToDeviceSetup = false
+            section = "device-setup"
+        } else {
+            returnToDeviceSetup = false
+            section = ""
+        }
     }
 
     fun openLibraryRoot() {
@@ -306,8 +333,15 @@ internal class ShellRouterState(
     }
 
     companion object {
+        val DEVICE_SETUP_SUBSECTIONS = setOf("folders", "bios", "emulators")
+
         val Saver: Saver<ShellRouterState, Any> = listSaver(
-            save = { listOf(it.pageName, it.section, it.manualResources, it.settingsTile, it.settingsGroup) },
+            save = {
+                listOf(
+                    it.pageName, it.section, it.manualResources,
+                    it.settingsTile, it.settingsGroup, it.returnToDeviceSetup,
+                )
+            },
             restore = { saved ->
                 ShellRouterState(
                     initialPageName = saved[0] as String,
@@ -315,6 +349,7 @@ internal class ShellRouterState(
                     initialManualResources = saved[2] as Boolean,
                     initialSettingsTile = saved[3] as String?,
                     initialSettingsGroup = saved[4] as String?,
+                    initialReturnToDeviceSetup = saved.getOrNull(5) as? Boolean ?: false,
                 )
             },
         )

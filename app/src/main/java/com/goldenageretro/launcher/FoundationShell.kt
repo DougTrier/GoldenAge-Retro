@@ -213,16 +213,20 @@ internal fun FoundationShell(
         }
     }
     LaunchedEffect(page, router.section) {
-        if (previousSection == "device-setup" && (page != Page.SETTINGS || router.section != "device-setup")) {
+        val inSetupFlow = page == Page.SETTINGS && (
+            router.section == "device-setup" ||
+                (router.returnToDeviceSetup && router.section in ShellRouterState.DEVICE_SETUP_SUBSECTIONS)
+            )
+        if (previousSection == "device-setup" && !inSetupFlow) {
             setupStore.clearResumeCheckpoint()
         }
-        previousSection = if (page == Page.SETTINGS) router.section else ""
+        previousSection = if (inSetupFlow) "device-setup" else if (page == Page.SETTINGS) router.section else ""
     }
     LaunchedEffect(openBbs) { if (openBbs > 0) router.openBbsTab() }
     LaunchedEffect(homeReturn) { if (homeReturn > 0) router.openLibraryRoot() }
     var previousPage by remember { mutableStateOf(page) }
     BackHandler(enabled = page != Page.LIBRARY) { router.pageName = Page.LIBRARY.name }
-    BackHandler(enabled = page == Page.SETTINGS && router.section.isNotEmpty()) { router.section = "" }
+    BackHandler(enabled = page == Page.SETTINGS && router.section.isNotEmpty()) { router.handleSettingsSectionBack() }
     LaunchedEffect(page) {
         if (previousPage == Page.LIBRARY && page != Page.LIBRARY) onLibraryExit()
         previousPage = page

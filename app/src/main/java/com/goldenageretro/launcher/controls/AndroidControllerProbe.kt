@@ -72,7 +72,7 @@ internal object AndroidControllerProbe {
         } catch (_: Exception) {
             emptyList()
         }
-        cachedCatalog = loaded
+        if (loaded.isNotEmpty()) cachedCatalog = loaded
         return loaded
     }
 

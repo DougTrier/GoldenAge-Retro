@@ -9,9 +9,9 @@
 
 package com.goldenageretro.launcher.update
 
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
@@ -24,14 +24,36 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Foreground-observed Android PackageInstaller callback state for official emulator sessions (INV-916). */
 internal sealed interface EmulatorInstallEvent {
-    data class Confirming(val sessionId: Int, val label: String, val prompt: Intent?) : EmulatorInstallEvent
-    data class Installed(val sessionId: Int, val label: String) : EmulatorInstallEvent
-    data class Failed(val sessionId: Int, val label: String, val reason: String) : EmulatorInstallEvent
+    val entryId: String
+    val sessionId: Int
+    val label: String
+
+    data class Confirming(
+        override val entryId: String,
+        override val sessionId: Int,
+        override val label: String,
+        val prompt: Intent?,
+    ) : EmulatorInstallEvent
+
+    data class Installed(
+        override val entryId: String,
+        override val sessionId: Int,
+        override val label: String,
+    ) : EmulatorInstallEvent
+
+    data class Failed(
+        override val entryId: String,
+        override val sessionId: Int,
+        override val label: String,
+        val reason: String,
+    ) : EmulatorInstallEvent
 }
 
 /** Live foreground download & signature-verification progress for an emulator APK transfer (INV-916). */
@@ -62,15 +84,19 @@ internal data class EmulatorDownloadProgress(
 /**
  * Hardened Android PackageInstaller bridge for official, cert-pinned emulator APKs (INV-916).
  *
- * Mirrors [UpdateInstaller]: verifies APK Signing Block v2/v3 via [ApkSigningBlockVerifier],
- * rejects cross-signed updates against Play-signed installs, checks free storage space, hashes
- * streamed bytes on-the-fly, and ALWAYS enforces `USER_ACTION_REQUIRED` per PRIVACY.md and
- * config/manifest-surface.json (zero silent installs, zero ADB).
+ * Mirrors [UpdateInstaller] & [UpdateAdmission]: enforces strict HTTPS host allowlist and manual
+ * redirect checks, bounds download size, verifies APK Signing Block v2/v3 + X.509 cert pinning
+ * + manifest packageName/non-debuggable/anti-downgrade, abandons stale sessions, hashes streamed
+ * bytes on-the-fly, and ALWAYS enforces `USER_ACTION_REQUIRED` via [UpdateInstaller.commitSessionSender]
+ * (INV-387: single reviewed mutable PendingIntent).
  */
 internal object EmulatorPackageInstaller {
     private const val CHUNK_BYTES = 64 * 1024
     private const val MIN_HEADROOM_BYTES = 250L * 1024L * 1024L
+    internal const val MAX_APK_BYTES = 256L * 1024L * 1024L
+    private const val MAX_REDIRECTS = 5
 
+    private val downloadInFlight = AtomicBoolean(false)
     private val mutableEvents = MutableStateFlow<EmulatorInstallEvent?>(null)
     val events: StateFlow<EmulatorInstallEvent?> = mutableEvents.asStateFlow()
 
@@ -84,13 +110,15 @@ internal object EmulatorPackageInstaller {
         val next = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 if (confirmation != null) current.copy(prompt = confirmation)
-                else EmulatorInstallEvent.Failed(session, current.label, "Android did not provide an install prompt.")
+                else EmulatorInstallEvent.Failed(
+                    current.entryId, session, current.label, "Android did not provide an install prompt.",
+                )
             PackageInstaller.STATUS_SUCCESS ->
-                EmulatorInstallEvent.Installed(session, current.label)
+                EmulatorInstallEvent.Installed(current.entryId, session, current.label)
             PackageInstaller.STATUS_FAILURE_ABORTED ->
-                EmulatorInstallEvent.Failed(session, current.label, "${current.label} install cancelled.")
+                EmulatorInstallEvent.Failed(current.entryId, session, current.label, "${current.label} install cancelled.")
             else ->
-                EmulatorInstallEvent.Failed(session, current.label, "${current.label} install did not complete.")
+                EmulatorInstallEvent.Failed(current.entryId, session, current.label, "${current.label} install did not complete.")
         }
         mutableEvents.compareAndSet(current, next)
     }
@@ -100,8 +128,25 @@ internal object EmulatorPackageInstaller {
         if (current.prompt === prompt) mutableEvents.compareAndSet(current, current.copy(prompt = null))
     }
 
-    fun clearEvent() {
-        mutableEvents.value = null
+    fun clearEvent(entryId: String? = null) {
+        val current = mutableEvents.value ?: return
+        if (entryId == null || current.entryId == entryId) {
+            mutableEvents.compareAndSet(current, null)
+        }
+    }
+
+    /** True only for vetted GitHub release/asset HTTPS hosts (no arbitrary third-party redirects). */
+    internal fun isAllowedDownloadUrl(url: String): Boolean {
+        val uri = try {
+            URI(url)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "github.com" ||
+            host == "api.github.com" ||
+            host.endsWith(".githubusercontent.com")
     }
 
     sealed interface Result {
@@ -111,28 +156,29 @@ internal object EmulatorPackageInstaller {
 
     fun hasEnoughStorage(directory: File, apkBytes: Long): Boolean = try {
         val stat = StatFs(directory.absolutePath)
-        stat.availableBytes >= (apkBytes * 2L + MIN_HEADROOM_BYTES)
+        apkBytes in 1L..MAX_APK_BYTES && stat.availableBytes >= (apkBytes * 2L + MIN_HEADROOM_BYTES)
     } catch (_: Exception) {
         false
     }
 
     fun installedCertSha256(context: Context, packageName: String): String? {
-        val info = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    packageName,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
-                )
-            } else {
-                // Deprecated flag fallback for API 30-32 where PackageInfoFlags is unavailable.
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            }
-        } catch (_: PackageManager.NameNotFoundException) {
-            return null
-        }
+        val info = installedPackageInfo(context, packageName, PackageManager.GET_SIGNING_CERTIFICATES) ?: return null
         val bytes = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray() ?: return null
         return sha256Hex(bytes)
+    }
+
+    private fun installedLongVersionCode(context: Context, packageName: String): Long? =
+        installedPackageInfo(context, packageName, 0)?.longVersionCode
+
+    private fun installedPackageInfo(context: Context, packageName: String, flags: Int) = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, flags)
+        }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     fun startVerifiedInstall(
@@ -148,31 +194,66 @@ internal object EmulatorPackageInstaller {
             return Result.Blocked("Allow 'Install unknown apps' for Goldenage Retro first")
         }
         val apkSize = apkFile.length()
+        if (apkSize !in 1L..MAX_APK_BYTES) {
+            return Result.Blocked("APK size is outside the allowed limit")
+        }
         if (!hasEnoughStorage(context.cacheDir, apkSize)) {
             return Result.Blocked("Not enough free storage space for safe installation")
         }
 
-        val certs = ApkSigningBlockVerifier.verifiedCertificates(apkFile)
-        val candidateCert = certs.firstOrNull()?.let(::sha256Hex)
-            ?: return Result.Blocked("APK failed cryptographic signing block verification")
+        // 1. Cryptographic APK Signature Scheme v2/v3 block verification.
+        val verifiedCerts = ApkSigningBlockVerifier.verifiedCertificates(apkFile)
+        if (verifiedCerts.isEmpty()) {
+            return Result.Blocked("APK failed cryptographic signing block verification")
+        }
+        val signers = verifiedCerts.map(ApkInspector::signer)
+        if (signers.any { it.kind != SignerKind.ORDINARY }) {
+            return Result.Blocked("Rejected debug-signed or unreadable APK certificate")
+        }
+        val pinnedSet = entry.directCertSha256Allowlist.map { it.lowercase() }.toSet()
+        val matchedSigner = signers.firstOrNull { it.sha256.lowercase() in pinnedSet }
+            ?: return Result.Blocked("APK signer is not in the pinned certificate allowlist for ${entry.label}")
 
+        // 2. Android manifest & anti-downgrade verification (mirrors UpdateAdmission).
+        val apkFacts = ApkInspector.inspect(context, apkFile)
+            ?: return Result.Blocked("Downloaded file is not a valid Android APK")
+        if (apkFacts.packageName != entry.packageName) {
+            return Result.Blocked("APK package (${apkFacts.packageName}) does not match ${entry.packageName}")
+        }
+        if (apkFacts.debuggable) {
+            return Result.Blocked("Rejected debuggable APK build")
+        }
+        if (apkFacts.multipleSigners && matchedSigner.sha256.lowercase() !in pinnedSet) {
+            return Result.Blocked("Rejected multi-signer APK")
+        }
+        val installedCode = installedLongVersionCode(context, entry.packageName)
+        if (installedCode != null && apkFacts.versionCode <= installedCode) {
+            return Result.Blocked("Downloaded APK is not newer than the installed version (anti-downgrade)")
+        }
+
+        // 3. Policy admission gate (fail-closed cert pin + cross-sign check).
         val installedCert = installedCertSha256(context, entry.packageName)
         val decision = EmulatorUpdateCatalog.evaluateAdmission(
             entry = entry,
             deviceAbis = Build.SUPPORTED_ABIS.toSet(),
             installedCertSha256 = installedCert,
-            candidateCertSha256 = candidateCert,
+            candidateCertSha256 = matchedSigner.sha256,
         )
         if (decision !is EmulatorUpdateDecision.AllowDirectInstall) {
-            return Result.Blocked("Install blocked by policy: $decision")
+            return Result.Blocked("Install blocked by security policy: $decision")
         }
 
         val installer = context.packageManager.packageInstaller
+        installer.mySessions.forEach { stale ->
+            try {
+                installer.abandonSession(stale.sessionId)
+            } catch (_: SecurityException) {
+            }
+        }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(entry.packageName)
             setSize(apkSize)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Always require Android's confirmation per PRIVACY.md & manifest-surface.json.
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -209,17 +290,12 @@ internal object EmulatorPackageInstaller {
                         session.fsync(out)
                     }
                 }
-                val streamedSha = digest.digest().joinToString("") { "%02x".format(it) }
+                val streamedSha = UpdateAdmission.hex(digest.digest())
                 if (!streamedSha.equals(expectedFileSha256, ignoreCase = true)) {
                     return Result.Blocked("APK SHA-256 changed while streaming; session aborted")
                 }
-                val callbackIntent = Intent(UpdateInstaller.ACTION)
-                    .setClass(context, UpdateResultReceiver::class.java)
-                    .setPackage(context.packageName)
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-                val sender = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags).intentSender
-                mutableEvents.value = EmulatorInstallEvent.Confirming(sessionId, entry.label, prompt = null)
+                val sender = UpdateInstaller.commitSessionSender(context, sessionId)
+                mutableEvents.value = EmulatorInstallEvent.Confirming(entry.id, sessionId, entry.label, prompt = null)
                 session.commit(sender)
                 committed = true
             }
@@ -236,24 +312,42 @@ internal object EmulatorPackageInstaller {
         }
     }
 
-    /** Downloads an official HTTPS APK, hashes it, verifies its signature, and launches Android's installer prompt. */
+    /** Downloads an official HTTPS APK, hashes it, verifies its signature & manifest, and prompts Android's installer. */
     fun downloadAndInstallVerified(
         context: Context,
         entry: EmulatorReleaseEntry,
         downloadUrl: String,
     ): String {
-        if (!downloadUrl.startsWith("https://")) return "Refused non-HTTPS download URL."
-        val tempFile = File(context.cacheDir, "emu_install_${entry.id}.apk")
-        val conn = (URL(downloadUrl).openConnection() as? HttpURLConnection)
-            ?: return "Unable to open download connection."
+        if (entry.directCertSha256Allowlist.isEmpty()) {
+            return "${entry.label} does not have a pinned signing certificate; install from its official page."
+        }
+        if (!isAllowedDownloadUrl(downloadUrl)) {
+            return "Refused untrusted download host for ${entry.label}."
+        }
+        if (!downloadInFlight.compareAndSet(false, true)) {
+            return "Another download is already in progress. Wait for it to finish."
+        }
+        val tempFile = try {
+            File.createTempFile("emu_install_${entry.id}_", ".apk", context.cacheDir)
+        } catch (_: IOException) {
+            downloadInFlight.set(false)
+            return "Unable to prepare temporary download file."
+        }
+        var conn: HttpURLConnection? = null
         return try {
             mutableProgress.value = EmulatorDownloadProgress(entry.id, entry.label, "Connecting to")
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 25_000
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", "GoldenageRetro-VerifiedInstall")
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return "Download failed (HTTP ${conn.responseCode})."
+            conn = openValidatedHttpsConnection(downloadUrl)
+                ?: return "Download blocked: untrusted redirect or network error."
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) return "Download failed (HTTP $code)."
             val totalBytes = conn.contentLengthLong
+            if (totalBytes > MAX_APK_BYTES) {
+                return "Download refused: APK exceeds ${MAX_APK_BYTES / (1024 * 1024)} MB safety limit."
+            }
+            val expectedBytes = if (totalBytes > 0L) totalBytes else 1L
+            if (!hasEnoughStorage(context.cacheDir, expectedBytes)) {
+                return "Not enough free storage space to download ${entry.label}."
+            }
             mutableProgress.value = EmulatorDownloadProgress(entry.id, entry.label, "Downloading", 0L, totalBytes)
             val digest = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
@@ -264,11 +358,17 @@ internal object EmulatorPackageInstaller {
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        downloaded += n
+                        if (downloaded > MAX_APK_BYTES) {
+                            return "Download aborted: exceeded ${MAX_APK_BYTES / (1024 * 1024)} MB limit."
+                        }
                         digest.update(buf, 0, n)
                         out.write(buf, 0, n)
-                        downloaded += n
                         if (downloaded - lastReported >= 131_072L || (totalBytes > 0L && downloaded >= totalBytes)) {
                             lastReported = downloaded
+                            if (!hasEnoughStorage(context.cacheDir, downloaded)) {
+                                return "Download aborted: low free storage space."
+                            }
                             mutableProgress.value = EmulatorDownloadProgress(
                                 entry.id, entry.label, "Downloading", downloaded, totalBytes,
                             )
@@ -279,7 +379,7 @@ internal object EmulatorPackageInstaller {
             mutableProgress.value = EmulatorDownloadProgress(
                 entry.id, entry.label, "Verifying", downloaded, if (totalBytes > 0L) totalBytes else downloaded,
             )
-            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            val sha = UpdateAdmission.hex(digest.digest())
             when (val res = startVerifiedInstall(context, entry, tempFile, sha)) {
                 is Result.Committed -> "${entry.label} verified! Confirm Android's install prompt."
                 is Result.Blocked -> res.reason
@@ -288,11 +388,39 @@ internal object EmulatorPackageInstaller {
             "Install failed for ${entry.label}: ${e.message ?: "network error"}"
         } finally {
             mutableProgress.value = null
-            conn.disconnect()
+            conn?.disconnect()
             tempFile.delete()
+            downloadInFlight.set(false)
         }
     }
 
+    /** Manually follows HTTPS-only redirects across vetted GitHub asset hosts (max [MAX_REDIRECTS] hops). */
+    private fun openValidatedHttpsConnection(initialUrl: String): HttpURLConnection? {
+        var currentUrl = initialUrl
+        repeat(MAX_REDIRECTS + 1) {
+            if (!isAllowedDownloadUrl(currentUrl)) return null
+            val connection = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 25_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "GoldenageRetro-VerifiedInstall")
+            val code = connection.responseCode
+            if (code in 301..308 && code != 304) {
+                val loc = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (loc.isNullOrBlank()) return null
+                currentUrl = try {
+                    URI(currentUrl).resolve(loc).toString()
+                } catch (_: Exception) {
+                    return null
+                }
+            } else {
+                return connection
+            }
+        }
+        return null
+    }
+
     private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        UpdateAdmission.hex(MessageDigest.getInstance("SHA-256").digest(bytes))
 }

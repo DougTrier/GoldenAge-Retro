@@ -604,6 +604,8 @@ internal fun GameDetailsControlsPane(
                 theme = theme,
                 game = game,
                 preview = preview,
+                viewOccurrence = viewOccurrence,
+                admitted = admitted,
                 onRemoved = onClose,
             )
             if (hasPlayWith) {

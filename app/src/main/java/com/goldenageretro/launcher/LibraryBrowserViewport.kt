@@ -156,6 +156,7 @@ internal fun LibraryBrowserViewportShell(
                     }
                     .onFocusChanged { anchor.pageFocused = it.hasFocus }
                     .onPreviewKeyEvent { event ->
+                        if (nativePortsSelected) return@onPreviewKeyEvent false
                         if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                             if (hasPlayWith()) return@onPreviewKeyEvent true
                             if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {

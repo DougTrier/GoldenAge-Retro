@@ -20,8 +20,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy
@@ -265,9 +267,30 @@ internal fun LibraryBrowserViewportAndModals(
     val gap = theme.tight()
     val chromeGap = gap / 4
     val keyboardShown = rememberKeyboardShown()
-    val inlineShelf = rememberLibraryInlineShelfState(s.context, ui.reload)
+    val inlineShelf = rememberLibraryInlineShelfState(
+        s.context, ui.reload, backEnabled = !s.matchSort.lettersShown && !ui.selecting,
+    )
     val onPickAndLeaveInline: (PlatformLibraryView?) -> Unit = { next ->
         inlineShelf.active = null; onPick(next)
+    }
+    val openInlineShelf: (LibraryInlineShelf) -> Unit = { target ->
+        if (ui.selecting) onEndSelecting()
+        s.platformOwner.abandonOpening()
+        s.jumpOwner.pause()
+        s.matchSort.hideLetters()
+        s.letter = null
+        inlineShelf.active = target
+        vm.setPicking(false)
+    }
+    val activeInlineLabel = when (inlineShelf.active) {
+        LibraryInlineShelf.NATIVE_PORTS -> stringResource(R.string.native_ports_title)
+        LibraryInlineShelf.PC_STEAM -> stringResource(R.string.shortcuts_title)
+        null -> null
+    }
+    val activeInlineCount = when (inlineShelf.active) {
+        LibraryInlineShelf.NATIVE_PORTS -> inlineShelf.nativePortsCount
+        LibraryInlineShelf.PC_STEAM -> inlineShelf.pcSteamCount
+        null -> null
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < NARROW
@@ -313,14 +336,8 @@ internal fun LibraryBrowserViewportAndModals(
             onToggleHiddenPlatforms = { s.hiddenPlatformsOpen = !s.hiddenPlatformsOpen },
             onRandomGame = onRandomGame, onAndroidGames = onAndroidGames, onCollections = onCollections,
             onDiscover = onDiscover, onShortcuts = onShortcuts,
-            onOpenNativePorts = {
-                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-                inlineShelf.active = LibraryInlineShelf.NATIVE_PORTS; vm.setPicking(false)
-            },
-            onOpenPcSteam = {
-                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-                inlineShelf.active = LibraryInlineShelf.PC_STEAM; vm.setPicking(false)
-            },
+            onOpenNativePorts = { openInlineShelf(LibraryInlineShelf.NATIVE_PORTS) },
+            onOpenPcSteam = { openInlineShelf(LibraryInlineShelf.PC_STEAM) },
         )
         val cardsData = LibraryCardsData(
             s.art, s.coverStyle, talk, voice, ui.message, status.partlyFailed, status.gridFailed, status.gridLoading,
@@ -335,43 +352,14 @@ internal fun LibraryBrowserViewportAndModals(
         val cardsActions = rememberLibraryCardsActions(
             s, vm, sel, playWithController, shelfActions, renderedAuthority, liveAuthority, liveSelection, currentGames,
         )
-        PublishLibraryDeckState(
-            deckBus = deckBus, resources = s.resources, platformsList = meta.platformsRead.last?.second.orEmpty(),
-            platformsKnown = meta.platforms != null, choiceView = s.choiceView,
-            activeCards = if (query != null) matched.orEmpty() else shownGames, focusedGameKey = ui.focusedGameKey,
-            deckViewName = platformViewName(s.view),
-            deckTotal = if (query != null) matched?.size?.toLong() else viewCount(),
-            words = s.words, favoritesCount = meta.favorites, lettersMode = s.matchSort.lettersShown,
-            platformViewName = { platformViewName(it) },
-            onOpenGame = { g ->
-                if (s.playWithSlot.sheet == null && !vm.current.selecting) {
-                    s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
-                    s.viewing = g.gameId.toString()
-                }
-            },
-            onPlayGame = { g -> playWithController.play(g, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
-            onSelectAll = { onPick(null) },
-            onSelectFavorites = {
-                onPick(PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, s.choiceView.collection))
-            },
-            onSelectPlatform = { pid ->
-                onPick(
-                    PlatformLibraryView(
-                        LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(pid), s.choiceView.collection,
-                    ),
-                )
-            },
-            onClearSearch = { onSetWords(""); s.letter = null },
-            onToggleLetters = {
-                if (s.matchSort.lettersShown) {
-                    s.jumpOwner.pause(); s.matchSort.hideLetters(); s.letter = null
-                } else {
-                    s.platformOwner.abandonOpening(); onPreparePool()
-                    if (query == null) onSetWords(""); s.matchSort.showLetters()
-                }
-            },
-            onOpenRandom = onRandomGame, onOpenCollections = onCollections, onOpenDiscover = onDiscover,
-            onOpenAndroidGames = onAndroidGames, onOpenShortcuts = onShortcuts,
+        LibraryDeckBridge(
+            deckBus = deckBus, s = s, vm = vm, ui = ui, meta = meta, playWithController = playWithController,
+            renderedAuthority = renderedAuthority, query = query, matched = matched, shownGames = shownGames,
+            viewCount = viewCount, inlineShelf = inlineShelf, activeInlineLabel = activeInlineLabel,
+            activeInlineCount = activeInlineCount, onPickAndLeaveInline = onPickAndLeaveInline,
+            onOpenInlineShelf = openInlineShelf, onSetWords = onSetWords, onPreparePool = onPreparePool,
+            onRandomGame = onRandomGame, onCollections = onCollections, onDiscover = onDiscover,
+            onAndroidGames = onAndroidGames,
         )
         LibraryBrowserViewportBody(
             theme = theme, s = s, vm = vm, ui = ui, meta = meta, sel = sel, shelfActions = shelfActions,
@@ -389,6 +377,8 @@ internal fun LibraryBrowserViewportAndModals(
             onStepLetter = onStepLetter, onEndSelecting = onEndSelecting, onRetry = onRetry,
             onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings, onOpenFolders = onOpenFolders,
             nativePortsSelected = inlineShelf.active != null,
+            inlineShelfLabel = activeInlineLabel,
+            inlineShelfCount = activeInlineCount,
             nativePortsContent = {
                 when (inlineShelf.active) {
                     LibraryInlineShelf.NATIVE_PORTS ->
@@ -412,15 +402,111 @@ internal fun LibraryBrowserViewportAndModals(
 
 private enum class LibraryInlineShelf { NATIVE_PORTS, PC_STEAM }
 
-private class LibraryInlineShelfState {
-    var active by mutableStateOf<LibraryInlineShelf?>(null)
+@Composable
+private fun LibraryDeckBridge(
+    deckBus: ThorDeckBus?,
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    ui: LibraryBrowserUiState,
+    meta: LibraryMetadataSnapshot,
+    playWithController: LibraryPlayWithController,
+    renderedAuthority: PlayWithAuthority,
+    query: LibraryQuery?,
+    matched: List<LibraryGamePreview>?,
+    shownGames: List<LibraryGamePreview>,
+    viewCount: () -> Long?,
+    inlineShelf: LibraryInlineShelfState,
+    activeInlineLabel: String?,
+    activeInlineCount: Long?,
+    onPickAndLeaveInline: (PlatformLibraryView?) -> Unit,
+    onOpenInlineShelf: (LibraryInlineShelf) -> Unit,
+    onSetWords: (String) -> Unit,
+    onPreparePool: () -> Unit,
+    onRandomGame: (() -> Unit)?,
+    onCollections: (() -> Unit)?,
+    onDiscover: (() -> Unit)?,
+    onAndroidGames: (() -> Unit)?,
+) {
+    PublishLibraryDeckState(
+        deckBus = deckBus, resources = s.resources, platformsList = meta.platformsRead.last?.second.orEmpty(),
+        platformsKnown = meta.platforms != null, choiceView = s.choiceView,
+        activeCards = when {
+            inlineShelf.active != null -> emptyList()
+            query != null -> matched.orEmpty()
+            else -> shownGames
+        },
+        focusedGameKey = if (inlineShelf.active != null) null else ui.focusedGameKey,
+        deckViewName = activeInlineLabel ?: platformViewName(s.view),
+        deckTotal = when {
+            inlineShelf.active != null -> activeInlineCount
+            query != null -> matched?.size?.toLong()
+            else -> viewCount()
+        },
+        words = s.words, favoritesCount = meta.favorites,
+        lettersMode = s.matchSort.lettersShown && inlineShelf.active == null,
+        platformViewName = { platformViewName(it) },
+        onOpenGame = { g ->
+            if (s.playWithSlot.sheet == null && !vm.current.selecting) {
+                s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
+                s.viewing = g.gameId.toString()
+            }
+        },
+        onPlayGame = { g -> playWithController.play(g, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
+        onSelectAll = { onPickAndLeaveInline(null) },
+        onSelectFavorites = {
+            onPickAndLeaveInline(
+                PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, s.choiceView.collection),
+            )
+        },
+        onSelectPlatform = { pid ->
+            onPickAndLeaveInline(
+                PlatformLibraryView(
+                    LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(pid), s.choiceView.collection,
+                ),
+            )
+        },
+        onClearSearch = { onSetWords(""); s.letter = null },
+        onToggleLetters = {
+            if (inlineShelf.active != null) return@PublishLibraryDeckState
+            if (s.matchSort.lettersShown) {
+                s.jumpOwner.pause(); s.matchSort.hideLetters(); s.letter = null
+            } else {
+                s.platformOwner.abandonOpening(); onPreparePool()
+                if (query == null) onSetWords(""); s.matchSort.showLetters()
+            }
+        },
+        onOpenRandom = onRandomGame, onOpenCollections = onCollections, onOpenDiscover = onDiscover,
+        onOpenAndroidGames = onAndroidGames,
+        onOpenShortcuts = { onOpenInlineShelf(LibraryInlineShelf.PC_STEAM) },
+    )
+}
+
+private class LibraryInlineShelfState(
+    initialActive: LibraryInlineShelf?,
+    private val onActiveChanged: (String?) -> Unit,
+) {
+    private var activeState by mutableStateOf(initialActive)
+    var active: LibraryInlineShelf?
+        get() = activeState
+        set(value) {
+            activeState = value
+            onActiveChanged(value?.name)
+        }
     var nativePortsCount by mutableStateOf<Long?>(null)
     var pcSteamCount by mutableStateOf<Long?>(null)
 }
 
 @Composable
-private fun rememberLibraryInlineShelfState(context: android.content.Context, reload: Int): LibraryInlineShelfState {
-    val state = remember { LibraryInlineShelfState() }
+private fun rememberLibraryInlineShelfState(
+    context: android.content.Context,
+    reload: Int,
+    backEnabled: Boolean,
+): LibraryInlineShelfState {
+    var savedActiveName by rememberSaveable { mutableStateOf<String?>(null) }
+    val state = remember {
+        val initial = savedActiveName?.let { name -> LibraryInlineShelf.entries.firstOrNull { it.name == name } }
+        LibraryInlineShelfState(initial) { savedActiveName = it }
+    }
     val store = remember(context) { NativePortsStore(context) }
     var pkgTick by remember { mutableIntStateOf(0) }
     ObservePackageChanges {
@@ -435,7 +521,7 @@ private fun rememberLibraryInlineShelfState(context: android.content.Context, re
         state.nativePortsCount = np
         state.pcSteamCount = pc
     }
-    BackHandler(enabled = state.active != null) { state.active = null }
+    BackHandler(enabled = backEnabled && state.active != null) { state.active = null }
     return state
 }
 
@@ -489,12 +575,15 @@ private fun LibraryBrowserViewportBody(
     onOpenSettings: (() -> Unit)?,
     onOpenFolders: () -> Unit,
     nativePortsSelected: Boolean = false,
+    inlineShelfLabel: String? = null,
+    inlineShelfCount: Long? = null,
     nativePortsContent: (@Composable () -> Unit)? = null,
 ) {
     LibraryBrowserViewportShell(
         theme = theme, narrow = narrow, gap = gap, chromeGap = chromeGap, keyboardShown = keyboardShown,
         activeOffer = status.activeOffer, publishedEmptyLibrary = status.publishedEmptyLibrary,
-        wordsBlank = s.words.isBlank(), lettersMode = s.matchSort.lettersShown, selecting = ui.selecting,
+        wordsBlank = s.words.isBlank(), lettersMode = s.matchSort.lettersShown && !nativePortsSelected,
+        selecting = ui.selecting,
         picking = ui.picking, hasActiveBatchStrip = sel.run != null && !sel.batch.progressShown,
         offeredHeight = offered, platformTall = platformTall, cardFooterHeights = cardFooterHeights,
         sidebarPinnedHeights = sidebarPinnedHeights, sidebarRowHeights = sidebarRowHeights,
@@ -511,12 +600,15 @@ private fun LibraryBrowserViewportBody(
         nativePortsContent = nativePortsContent,
         topChrome = {
             LibraryTopChrome(
-                theme = theme, chromeGap = chromeGap, lettersMode = s.matchSort.lettersShown, query = query,
+                theme = theme, chromeGap = chromeGap, lettersMode = s.matchSort.lettersShown && !nativePortsSelected,
+                query = query,
                 matchGroup = s.matchSort.chosenGroup, letter = s.letter, orderedMatches = orderedMatches,
                 lettersWithGames = lettersWithGames, narrow = narrow, words = s.words, talk = talk, voice = voice,
                 searchFirst = s.searchFirst, matchSorted = s.matchSort.titleOrder,
                 matchedNotEmpty = !matched.isNullOrEmpty(), order = order, view = s.view, viewCount = viewCount(),
                 numbers = s.numbers,
+                inlineShelfLabel = inlineShelfLabel,
+                inlineShelfCount = inlineShelfCount,
                 onHideLetters = { s.jumpOwner.pause(); s.matchSort.hideLetters(); s.letter = null },
                 onPickLetter = { key ->
                     if (query != null) { s.matchSort.choose(key); s.jumpOwner.jump(key, queryOccurrence) }
@@ -524,8 +616,10 @@ private fun LibraryBrowserViewportBody(
                 },
                 onFocusSearch = onPreparePool,
                 onShowLetters = {
-                    s.platformOwner.abandonOpening(); onPreparePool()
-                    if (query == null) onSetWords(""); s.matchSort.showLetters()
+                    if (!nativePortsSelected) {
+                        s.platformOwner.abandonOpening(); onPreparePool()
+                        if (query == null) onSetWords(""); s.matchSort.showLetters()
+                    }
                 },
                 onSubmitSearch = localNav.onSubmit,
                 onEditWords = { onSetWords(it); if (it.isNotBlank()) s.letter = null },
@@ -552,6 +646,7 @@ private fun LibraryBrowserViewportBody(
                 showProgress = sel.batch.progressShown, selectedFreeArt = sel.selectedFreeArt,
                 selectedFreeArtLabel = sel.selectedFreeArtLabel, matchedCount = matched?.size,
                 searching = s.searching, shownGamesCount = shownGames.size, viewTotal = viewCount(),
+                inlineShelfCount = inlineShelfCount,
                 keyboardShown = keyboardShown, liveSelection = liveSelection,
                 canOpenFavoriteJobs = { at ->
                     at === renderedAuthority && vm.current.started && s.hostView.hasWindowFocus() &&

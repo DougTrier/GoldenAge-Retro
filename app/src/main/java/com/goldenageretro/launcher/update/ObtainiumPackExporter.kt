@@ -85,14 +85,17 @@ internal object ObtainiumPackExporter {
         if (count == 0) {
             return ObtainiumPackExportResult(FILE_NAME, 0, saved = false, error = "No Obtainium sources available.")
         }
+        var insertedUri: android.net.Uri? = null
         return try {
             val resolver = context.contentResolver
             val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            resolver.delete(
-                collection,
-                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                arrayOf(FILE_NAME),
-            )
+            runCatching {
+                resolver.delete(
+                    collection,
+                    "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                    arrayOf(FILE_NAME),
+                )
+            }
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, FILE_NAME)
                 put(MediaStore.Downloads.MIME_TYPE, "application/json")
@@ -101,20 +104,28 @@ internal object ObtainiumPackExporter {
             }
             val uri = resolver.insert(collection, values)
                 ?: return ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = "Could not create Downloads file.")
-            resolver.openOutputStream(uri)?.use { out ->
+            insertedUri = uri
+            val stream = resolver.openOutputStream(uri)
+                ?: run {
+                    runCatching { resolver.delete(uri, null, null) }
+                    return ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = "Could not write Downloads file.")
+                }
+            stream.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.flush()
-            } ?: return ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = "Could not write Downloads file.")
+            }
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             ObtainiumPackExportResult(FILE_NAME, count, saved = true)
         } catch (e: Exception) {
+            insertedUri?.let { orphan -> runCatching { context.contentResolver.delete(orphan, null, null) } }
             ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = e.message ?: "Export failed")
         }
     }
 
-    private fun extractGithubOwner(url: String): String? {
+    internal fun extractGithubOwner(url: String): String? {
+        if (!url.startsWith("https://github.com/")) return null
         val trimmed = url.removePrefix("https://github.com/").trim('/')
         val parts = trimmed.split('/')
         return parts.firstOrNull()?.takeIf { parts.size >= 2 && it.isNotBlank() }

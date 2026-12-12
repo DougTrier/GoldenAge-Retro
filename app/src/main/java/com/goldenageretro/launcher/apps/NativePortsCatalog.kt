@@ -40,6 +40,7 @@ internal data class NativePortDiscoverySite(
     val summary: String,
     val companionPackage: String? = null,
     val companionReleaseApiUrl: String? = null,
+    val companionCertSha256Allowlist: Set<String> = emptySet(),
 )
 
 /** One installed Android app recognized (or pinned by the user) as a Native Port. */
@@ -75,6 +76,7 @@ internal object NativePortsCatalog {
             summary = "Android recompilations, decompilations & source ports — pick your own ROM/game file once on first launch.",
             companionPackage = "io.github.kalasyan.recompa",
             companionReleaseApiUrl = "https://api.github.com/repos/kalasyan/recompa/releases/latest",
+            companionCertSha256Allowlist = setOf("ece8e1f6600132283a734b03dfe3880fe555561afe1b7e1d1a0adc7235204203"),
         ),
         NativePortDiscoverySite(
             id = "recompsoftware",
@@ -155,12 +157,7 @@ internal object NativePortsCatalog {
 
     fun isCompanionAppInstalled(context: Context, site: NativePortDiscoverySite): Boolean {
         val pkg = site.companionPackage ?: return false
-        return try {
-            context.packageManager.getPackageInfo(pkg, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+        return isPackageInstalled(context, pkg)
     }
 
     /** Opens an installed companion manager app (such as Recompa) on the companion (bottom) screen when available. */
@@ -202,7 +199,7 @@ internal object NativePortsCatalog {
             releaseApiUrl = apiUrl,
             officialPageUrl = site.url,
             supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
-            directCertSha256Allowlist = emptySet(),
+            directCertSha256Allowlist = site.companionCertSha256Allowlist,
         )
         val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
             ?: return "Could not fetch latest ${site.name} release. Try opening the website instead."
@@ -239,7 +236,12 @@ internal object NativePortsCatalog {
 
     /** True when [packageName] is currently installed on this device. */
     fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
-        context.packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, 0)
+        }
         true
     } catch (_: PackageManager.NameNotFoundException) {
         false
@@ -251,7 +253,9 @@ internal object NativePortsCatalog {
      */
     suspend fun syncPortToUnifiedLibrary(context: Context, packageName: String, include: Boolean) {
         val serial = runCatching {
-            context.getSystemService(UserManager::class.java)?.getSerialNumberForUser(Process.myUserHandle())
+            context.getSystemService(UserManager::class.java)
+                ?.getSerialNumberForUser(Process.myUserHandle())
+                ?.takeIf { it >= 0L }
         }.getOrNull() ?: return
         AndroidGameChoices(context).set(packageName, serial, add = include)
         try {
@@ -433,38 +437,51 @@ internal object NativePortsCatalog {
     }
 }
 
-/** Local SharedPreferences store for user-pinned and hidden Native Ports (zero external I/O). */
+/** Thread-safe local SharedPreferences store for user-pinned and hidden Native Ports (zero external I/O). */
 internal class NativePortsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun pinnedPackages(): Set<String> = prefs.getStringSet(KEY_PINNED, emptySet())?.toSet() ?: emptySet()
+    fun pinnedPackages(): Set<String> = synchronized(LOCK) {
+        prefs.getStringSet(KEY_PINNED, emptySet())?.toSet() ?: emptySet()
+    }
 
-    fun hiddenPackages(): Set<String> = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+    fun hiddenPackages(): Set<String> = synchronized(LOCK) {
+        prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+    }
 
     fun pin(packageName: String) {
-        val nextPinned = pinnedPackages() + packageName
-        val nextHidden = hiddenPackages() - packageName
-        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+        synchronized(LOCK) {
+            val nextPinned = pinnedPackages() + packageName
+            val nextHidden = hiddenPackages() - packageName
+            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
+        }
     }
 
     fun unpinOrHide(packageName: String, autoDetected: Boolean) {
-        val nextPinned = pinnedPackages() - packageName
-        val nextHidden = hiddenPackages() + packageName
-        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+        synchronized(LOCK) {
+            val nextPinned = pinnedPackages() - packageName
+            val nextHidden = if (autoDetected) hiddenPackages() + packageName else hiddenPackages()
+            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
+        }
     }
 
     fun hide(packageName: String) {
-        val nextPinned = pinnedPackages() - packageName
-        val nextHidden = hiddenPackages() + packageName
-        prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).commit()
+        synchronized(LOCK) {
+            val nextPinned = pinnedPackages() - packageName
+            val nextHidden = hiddenPackages() + packageName
+            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
+        }
     }
 
     fun unhide(packageName: String) {
-        val nextHidden = hiddenPackages() - packageName
-        prefs.edit().putStringSet(KEY_HIDDEN, nextHidden).commit()
+        synchronized(LOCK) {
+            val nextHidden = hiddenPackages() - packageName
+            prefs.edit().putStringSet(KEY_HIDDEN, nextHidden).apply()
+        }
     }
 
     companion object {
+        private val LOCK = Any()
         private const val PREFS_NAME = "goldenage_native_ports_v1"
         private const val KEY_PINNED = "pinned_packages"
         private const val KEY_HIDDEN = "hidden_packages"

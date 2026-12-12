@@ -23,6 +23,7 @@ data class SafInspectResult(
     val existingSizeBytes: Long,
     val existingSha256: String,
     val existingText: String?,
+    val existingBytes: ByteArray? = null,
 )
 
 /** Cryptographic write receipt produced after readback SHA-256 verification (INV-915). */
@@ -45,6 +46,7 @@ data class SafWriteReceipt(
 internal object EmulatorSafVault {
     private const val BACKUP_DIR = "GoldenAge_Backups"
     private const val MAX_CONFIG_READ_BYTES = 512 * 1024
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
     /** Rejects any path segment that could escape the granted SAF tree (INV-914). */
     fun isSafeSegment(segment: String): Boolean =
@@ -58,7 +60,7 @@ internal object EmulatorSafVault {
 
     /** Verifies a user-selected SAF tree authority matches the expected DocumentsProvider (INV-914). */
     fun isAuthorityAllowed(treeAuthority: String?, expectedAuthority: String?): Boolean {
-        if (expectedAuthority == null) return !treeAuthority.isNullOrBlank()
+        if (expectedAuthority == null) return treeAuthority == EXTERNAL_STORAGE_AUTHORITY
         return treeAuthority == expectedAuthority
     }
 
@@ -81,6 +83,7 @@ internal object EmulatorSafVault {
             existingSizeBytes = bytes.size.toLong(),
             existingSha256 = sha256Hex(bytes),
             existingText = text,
+            existingBytes = bytes,
         )
     }
 
@@ -122,27 +125,37 @@ internal object EmulatorSafVault {
         requireValidTarget(treeUri, spec)
         val before = inspectReadOnly(context, treeUri, spec)
         var backupPath: String? = null
-        if (before.primaryExists && before.existingText != null) {
+        if (before.primaryExists) {
+            val origBytes = before.existingBytes
+                ?: before.existingText?.toByteArray(Charsets.UTF_8)
+                ?: throw IOException("Unable to read original config bytes for backup")
             val baseName = spec.primaryRelPath.last()
             val backupSegs = listOf(BACKUP_DIR, "${spec.id}-$nowMs-$baseName.bak")
-            val origBytes = before.existingText.toByteArray(Charsets.UTF_8)
-            val (_, backupVerified) = writeAndVerify(context, treeUri, backupSegs, origBytes, "text/plain")
+            val (_, backupVerified) = writeAndVerify(context, treeUri, backupSegs, origBytes, "application/octet-stream")
             if (!backupVerified) {
                 throw IOException("Backup SHA-256 verification failed; aborting write to protect user file")
             }
             backupPath = backupSegs.joinToString("/")
         }
-        writeAndVerify(
+        val (_, secondaryVerified) = writeAndVerify(
             context, treeUri, spec.secondaryRelPath,
             secondaryContent.toByteArray(Charsets.UTF_8), spec.mimeType,
         )
+        if (!secondaryVerified) {
+            throw IOException("Secondary profile SHA-256 readback verification failed")
+        }
+        val mergedActive = EmulatorMappingProfiles.mergeIntoExistingConfig(spec.id, before.existingText, activeContent)
         val (sha, verified) = writeAndVerify(
-            context, treeUri, spec.primaryRelPath, activeContent.toByteArray(Charsets.UTF_8), spec.mimeType
+            context, treeUri, spec.primaryRelPath, mergedActive.toByteArray(Charsets.UTF_8), spec.mimeType
         )
+        if (!verified) {
+            backupPath?.let { runCatching { rollbackFromBackup(context, treeUri, spec, it) } }
+            throw IOException("Primary profile SHA-256 readback verification failed; restored backup")
+        }
         return SafWriteReceipt(
             writtenRelPath = spec.primaryRelPath.joinToString("/"),
             writtenSha256 = sha,
-            readbackVerified = verified,
+            readbackVerified = true,
             backupRelPath = backupPath,
             originalUntouched = !before.primaryExists,
         )
@@ -239,12 +252,17 @@ internal object EmulatorSafVault {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         )
+        var caseInsensitiveMatch: String? = null
         context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
-                if (cursor.getString(1) == name) return cursor.getString(0)
+                val displayName = cursor.getString(1) ?: continue
+                if (displayName == name) return cursor.getString(0)
+                if (caseInsensitiveMatch == null && displayName.equals(name, ignoreCase = true)) {
+                    caseInsensitiveMatch = cursor.getString(0)
+                }
             }
         }
-        return null
+        return caseInsensitiveMatch
     }
 
     private fun readBounded(context: Context, uri: Uri): ByteArray {

@@ -47,6 +47,14 @@ data class CachedEmulatorRelease(
     val checkedAtMs: Long,
 )
 
+/** Outcome of a conditional GitHub Release feed check (INV-918). */
+internal sealed interface GithubReleaseFetchResult {
+    data class Found(val release: CachedEmulatorRelease) : GithubReleaseFetchResult
+    data object NotModified : GithubReleaseFetchResult
+    data object RateLimited : GithubReleaseFetchResult
+    data class Unavailable(val reason: String) : GithubReleaseFetchResult
+}
+
 /** Admission decision before any emulator APK download or PackageInstaller session (INV-916). */
 sealed interface EmulatorUpdateDecision {
     data class AllowDirectInstall(val isUpgrade: Boolean) : EmulatorUpdateDecision
@@ -127,6 +135,8 @@ internal object EmulatorUpdateCatalog {
         abis: Set<String> = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
         certs: Set<String> = emptySet(),
         playCerts: Set<String> = emptySet(),
+        apkFilter: String = "",
+        prereleases: Boolean = false,
     ) = EmulatorReleaseEntry(
         id = id,
         label = label,
@@ -137,6 +147,8 @@ internal object EmulatorUpdateCatalog {
         releaseApiUrl = null,
         officialPageUrl = pageUrl,
         obtainiumSourceUrl = obtainiumUrl,
+        obtainiumApkFilter = apkFilter,
+        obtainiumIncludePrereleases = prereleases,
         supportedAbis = abis,
         directCertSha256Allowlist = certs,
         playStoreCertSha256Allowlist = playCerts,
@@ -165,7 +177,7 @@ internal object EmulatorUpdateCatalog {
             pageUrl = "https://www.ppsspp.org/download/", starter = true,
             certs = setOf("c5342629df16762391907b3297aad122b4c1a8a9e608dfb94217a08e3bbf13a2"),
         ),
-        // Direct verified GitHub APK releases (1-tap Install + Obtainium)
+        // Direct verified GitHub APK releases (1-tap cert-pinned Install + Obtainium)
         gh(
             id = "azahar", label = "Azahar", pkg = "org.azahar_emu.azahar",
             systems = "Nintendo 3DS", repo = "azahar-emu/azahar",
@@ -173,14 +185,19 @@ internal object EmulatorUpdateCatalog {
             certs = setOf("5ba2563e0d13fae2aba067d1c230cd1c863a93005c10d648ce5b331792aa0af1"),
             apkFilter = "vanilla",
         ),
-        gh(
+        // Debug-signed upstream releases route safely to Official Site / Obtainium (INV-916: never pin debug keys).
+        site(
             id = "azaharplus", label = "+AzaharPlus+", pkg = "io.github.azaharplus.android",
-            systems = "Nintendo 3DS", repo = "AzaharPlus/AzaharPlus",
+            systems = "Nintendo 3DS", pageUrl = "https://github.com/AzaharPlus/AzaharPlus/releases",
+            obtainiumUrl = "https://github.com/AzaharPlus/AzaharPlus",
+            abis = setOf("arm64-v8a"),
             apkFilter = "coexists",
+            prereleases = true,
         ),
         gh(
             id = "borked3ds", label = "Borked3DS", pkg = "io.github.borked3ds.android",
             systems = "Nintendo 3DS", repo = "Borked3DS/Borked3DS",
+            certs = setOf("1f4cd0bd74bc775dc49f51ef2e289ca4718ae2deeaa3e4f14ff952fdeebc6b10"),
         ),
         gh(
             id = "flycast", label = "Flycast", pkg = "com.flycast.emulator",
@@ -197,103 +214,126 @@ internal object EmulatorUpdateCatalog {
         gh(
             id = "cemu", label = "Cemu Android", pkg = "info.cemu.cemu",
             systems = "Wii U", repo = "SSimco/Cemu",
+            certs = setOf("55d41ffc6b197c77958372301f529ca231ecd5b22bc83564de42087f4bcadb33"),
         ),
         gh(
             id = "vita3k", label = "Vita3K", pkg = "org.vita3k.emulator",
             systems = "PlayStation Vita", repo = "Vita3K/Vita3K-Android",
+            certs = setOf("eadeff93b5fb0317051111f77d56abbaa0e6716cc847969926aa36dac4beb202"),
         ),
         gh(
             id = "joey64", label = "Joey64", pkg = "com.joeysretro.joey64",
             systems = "Nintendo 64 / 64DD", repo = "JoeysRetroHandhelds/Joey64",
             abis = setOf("arm64-v8a", "armeabi-v7a"),
+            certs = setOf("0defa68321fa580a1436342042fcdbaa9797593f352081b3112b6a728c308df0"),
         ),
         gh(
             id = "gopher64", label = "Gopher64", pkg = "io.github.gopher64.gopher64",
             systems = "Nintendo 64", repo = "gopher64/gopher64",
+            certs = setOf("20d8b6128cdf5fd89619cdd6c0a090244d99ebe976a3e4d85aa717ddaca4f64a"),
         ),
         gh(
             id = "aps3e", label = "aPS3e", pkg = "aenu.aps3e",
             systems = "PlayStation 3", repo = "aenu1/aps3e",
+            certs = setOf("7acaebec9e121cf269d2654a40423463456dd3bde8219a4d1359bf38138690ca"),
         ),
         gh(
             id = "nethersx2", label = "NetherSX2", pkg = "xyz.aethersx2.android",
             systems = "PlayStation 2", repo = "Trixarian/NetherSX2-patch",
+            certs = setOf("9bf3772a94603282fb13c64ea8771d66817382f6aca9923e8a178e7219340296"),
         ),
-        gh(
+        site(
             id = "armsx1", label = "ARMSX1", pkg = "com.nanodata.armsx",
-            systems = "PlayStation 1", repo = "ARMSX2/ARMSX1",
+            systems = "PlayStation 1", pageUrl = "https://github.com/ARMSX2/ARMSX1/releases",
+            obtainiumUrl = "https://github.com/ARMSX2/ARMSX1",
+            abis = setOf("arm64-v8a"),
         ),
         gh(
             id = "armsx2", label = "ARMSX2", pkg = "com.armsx2",
             systems = "PlayStation 2", repo = "ARMSX2/ARMSX2",
+            certs = setOf("df91c9ce39d3f53c9bab5f2c1e0820e761800c93f1805305b87e87486d244d5a"),
             apkFilter = "sdk33",
         ),
-        gh(
+        site(
             id = "armsx3", label = "ARMSX3", pkg = "com.armsx3",
-            systems = "PlayStation 3", repo = "ARMSX2/ARMSX3",
-            apkFilter = "sdk33",
+            systems = "PlayStation 3", pageUrl = "https://github.com/ARMSX2/ARMSX3/releases",
+            obtainiumUrl = "https://github.com/ARMSX2/ARMSX3",
+            abis = setOf("arm64-v8a"),
         ),
         gh(
             id = "lemuroid", label = "Lemuroid", pkg = "com.swordfish.lemuroid",
             systems = "Multi-system retro launcher", repo = "Swordfish90/Lemuroid",
             abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
+            certs = setOf("4fa1cb59ea4d8ca8555315eba215205f667975ba8985bbe736904f21bfebbeaf"),
         ),
         gh(
             id = "skyemu", label = "SkyEmu", pkg = "com.sky.SkyEmu",
             systems = "GB / GBC / GBA / Nintendo DS", repo = "skylersaleh/SkyEmu",
             abis = setOf("arm64-v8a", "armeabi-v7a"),
+            certs = setOf("15c1f0e5ecdf7893e9cb1a4a9a7d62b72f4e91eef7b302de6f9f8666ee17f0a2"),
         ),
-        gh(
+        site(
             id = "mame4droid2024", label = "MAME4droid Current", pkg = "com.seleuco.mame4d2024",
-            systems = "Arcade (MAME)", repo = "seleuco/MAME4droid-Current",
+            systems = "Arcade (MAME)", pageUrl = "https://github.com/seleuco/MAME4droid-Current/releases",
+            obtainiumUrl = "https://github.com/seleuco/MAME4droid-Current",
             abis = setOf("arm64-v8a", "armeabi-v7a"),
         ),
-        gh(
+        site(
             id = "keisho", label = "Keisho", pkg = "io.github.keisho_emu.keisho",
-            systems = "Sega Model 2 & Model 3", repo = "keisho-emu/keisho",
+            systems = "Sega Model 2 & Model 3", pageUrl = "https://github.com/keisho-emu/keisho/releases",
+            obtainiumUrl = "https://github.com/keisho-emu/keisho",
+            abis = setOf("arm64-v8a"),
         ),
-        gh(
+        site(
             id = "zaxnes", label = "Zaxnes", pkg = "io.github.nixxou.zaxnes",
-            systems = "NES", repo = "nixxou/zaxnes",
+            systems = "NES", pageUrl = "https://github.com/nixxou/zaxnes/releases",
+            obtainiumUrl = "https://github.com/nixxou/zaxnes",
+            abis = setOf("arm64-v8a"),
         ),
         gh(
             id = "hakux", label = "hakuX", pkg = "com.rfandango.haku_x",
             systems = "Original Xbox", repo = "rfandango/hakuX",
+            certs = setOf("c4a350d5ce0d9183868eb4f91afc2a78275f93c4ef7817ed42cae0f316ca6828"),
         ),
         gh(
             id = "gamenative", label = "GameNative", pkg = "app.gamenative",
             systems = "PC / Steam Windows games", repo = "utkarshdalal/GameNative",
+            certs = setOf("84f18931feba0334b66e5d1fc94a3f396a77f2b384c4a5da90ec76c59cb629de"),
         ),
         gh(
             id = "j2meloader", label = "J2ME Loader", pkg = "ru.playsoftware.j2meloader",
             systems = "Java ME (J2ME)", repo = "nikita36078/J2ME-Loader",
             abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
+            certs = setOf("de1bd54dfc5a8b856c4e82486dfb0c9857427b8f918f2a35d029d5bf569af79c"),
         ),
         gh(
             id = "jlmod", label = "JL-Mod", pkg = "ru.woesss.j2meloader",
             systems = "Java ME (J2ME)", repo = "woesss/JL-Mod",
             abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
+            certs = setOf("197257390fd08c4166cd992494913f0da905387d541175a087dc17d0a86c304e"),
             apkFilter = "arm64",
         ),
         gh(
             id = "eka2l1", label = "EKA2L1", pkg = "com.github.eka2l1",
             systems = "Symbian / N-Gage", repo = "EKA2L1/EKA2L1",
+            certs = setOf("de1bd54dfc5a8b856c4e82486dfb0c9857427b8f918f2a35d029d5bf569af79c"),
         ),
-        gh(
+        site(
             id = "ruffle", label = "Ruffle Android", pkg = "rs.ruffle",
-            systems = "Adobe Flash (.swf)", repo = "ruffle-rs/ruffle-android",
+            systems = "Adobe Flash (.swf)", pageUrl = "https://github.com/ruffle-rs/ruffle-android/releases",
+            obtainiumUrl = "https://github.com/ruffle-rs/ruffle-android",
             abis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
-            prerelease = true,
-            apkFilter = "arm64",
         ),
         gh(
             id = "tic80", label = "TIC-80", pkg = "com.nesbox.tic",
             systems = "TIC-80 Fantasy Computer", repo = "nesbox/TIC-80",
             abis = setOf("arm64-v8a", "armeabi-v7a"),
+            certs = setOf("05c4629ef97c2a7a65925d37e4a39c80ad95173c98ea2652b2bafc8705ae13bb"),
         ),
-        gh(
+        site(
             id = "uae4arm", label = "Uae4arm", pkg = "atua.anddev.uae4arm",
-            systems = "Commodore Amiga", repo = "lubomyr/uae4arm",
+            systems = "Commodore Amiga", pageUrl = "https://github.com/lubomyr/uae4arm/releases",
+            obtainiumUrl = "https://github.com/lubomyr/uae4arm",
             abis = setOf("arm64-v8a", "armeabi-v7a"),
         ),
         // Verified official project download sites
@@ -396,31 +436,41 @@ internal object EmulatorUpdateCatalog {
             return EmulatorUpdateDecision.ManagedByGooglePlay(playUri)
         }
         val normCandidate = candidateCertSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        if (normCandidate != null) {
-            if (entry.directCertSha256Allowlist.isNotEmpty() && normCandidate !in entry.directCertSha256Allowlist) {
-                return EmulatorUpdateDecision.UntrustedSigner("APK certificate not in official allowlist")
-            }
-            if (normInstalled != null && normCandidate != normInstalled) {
-                return EmulatorUpdateDecision.UntrustedSigner(
-                    "APK certificate differs from installed app; refusing cross-signed update"
-                )
-            }
+        if (entry.directCertSha256Allowlist.isEmpty()) {
+            return EmulatorUpdateDecision.UntrustedSigner(
+                "No pinned official signing certificate configured; install from official page"
+            )
+        }
+        if (normCandidate == null) {
+            return EmulatorUpdateDecision.UntrustedSigner("Missing verified APK signing certificate")
+        }
+        val normalizedAllowlist = entry.directCertSha256Allowlist.map { it.trim().lowercase() }.toSet()
+        if (normCandidate !in normalizedAllowlist) {
+            return EmulatorUpdateDecision.UntrustedSigner("APK certificate not in official allowlist")
+        }
+        if (normInstalled != null && normCandidate != normInstalled) {
+            return EmulatorUpdateDecision.UntrustedSigner(
+                "APK certificate differs from installed app; refusing cross-signed update"
+            )
         }
         return EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = normInstalled != null)
     }
 
     /**
      * Conditional HTTPS GitHub Release check using `If-None-Match` (304 Not Modified does not consume
-     * GitHub's unauthenticated rate limit, INV-918). Returns null on 304, offline, or any non-200 error.
+     * GitHub's unauthenticated rate limit, INV-918).
      */
-    fun fetchLatestGithubRelease(
+    fun fetchLatestGithubReleaseStatus(
         entry: EmulatorReleaseEntry,
         previousEtag: String?,
         nowMs: Long = System.currentTimeMillis(),
-    ): CachedEmulatorRelease? {
-        val urlText = entry.releaseApiUrl ?: return null
-        if (!urlText.startsWith("https://")) return null
-        val conn = (URL(urlText).openConnection() as? HttpURLConnection) ?: return null
+    ): GithubReleaseFetchResult {
+        val urlText = entry.releaseApiUrl ?: return GithubReleaseFetchResult.Unavailable("No direct release feed")
+        if (!urlText.startsWith("https://api.github.com/")) {
+            return GithubReleaseFetchResult.Unavailable("Untrusted release feed host")
+        }
+        val conn = (URL(urlText).openConnection() as? HttpURLConnection)
+            ?: return GithubReleaseFetchResult.Unavailable("Unable to open network connection")
         return try {
             conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = READ_TIMEOUT_MS
@@ -430,29 +480,46 @@ internal object EmulatorUpdateCatalog {
             if (!previousEtag.isNullOrBlank()) {
                 conn.setRequestProperty("If-None-Match", previousEtag)
             }
-            val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK) return null
-            val body = conn.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    total += n
-                    if (total > MAX_JSON_BYTES) return null
-                    out.write(buf, 0, n)
+            when (val code = conn.responseCode) {
+                HttpURLConnection.HTTP_NOT_MODIFIED -> GithubReleaseFetchResult.NotModified
+                403, 429 -> GithubReleaseFetchResult.RateLimited
+                HttpURLConnection.HTTP_OK -> {
+                    val body = conn.inputStream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_JSON_BYTES) {
+                                return GithubReleaseFetchResult.Unavailable("Release metadata exceeded size limit")
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        String(out.toByteArray(), Charsets.UTF_8)
+                    }
+                    val etag = conn.getHeaderField("ETag")
+                    val parsed = parseGithubReleaseJson(entry, body, etag, nowMs)
+                    if (parsed != null) GithubReleaseFetchResult.Found(parsed)
+                    else GithubReleaseFetchResult.Unavailable("No compatible Android APK in latest release")
                 }
-                String(out.toByteArray(), Charsets.UTF_8)
+                else -> GithubReleaseFetchResult.Unavailable("GitHub returned HTTP $code")
             }
-            val etag = conn.getHeaderField("ETag")
-            parseGithubReleaseJson(entry, body, etag, nowMs)
         } catch (_: Exception) {
-            null
+            GithubReleaseFetchResult.Unavailable("Network error while checking release")
         } finally {
             conn.disconnect()
         }
     }
+
+    /** Convenience wrapper returning the parsed release when found, or null on 304/offline/error. */
+    fun fetchLatestGithubRelease(
+        entry: EmulatorReleaseEntry,
+        previousEtag: String?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): CachedEmulatorRelease? =
+        (fetchLatestGithubReleaseStatus(entry, previousEtag, nowMs) as? GithubReleaseFetchResult.Found)?.release
 
     internal fun parseGithubReleaseJson(
         entry: EmulatorReleaseEntry,
@@ -487,26 +554,39 @@ internal object EmulatorUpdateCatalog {
         )
     }
 
-    /** Selects the best official HTTPS APK asset, preferring direct/vanilla/arm64/coexist builds over Play or debug APKs. */
+    /** Selects the best official HTTPS APK asset for [deviceAbis], preferring direct/vanilla/matching-ABI builds. */
     internal fun selectBestApkUrl(
         assets: List<Pair<String, String>>,
         assetSuffix: String = ".apk",
         preferredToken: String = "",
+        deviceAbis: List<String> = runCatching { android.os.Build.SUPPORTED_ABIS?.toList() }.getOrNull().orEmpty(),
     ): String? {
+        val prefersArm64 = deviceAbis.isEmpty() || "arm64-v8a" in deviceAbis
+        val prefersArm32Only = deviceAbis.isNotEmpty() && "arm64-v8a" !in deviceAbis && "armeabi-v7a" in deviceAbis
+        val prefersX86Only = deviceAbis.isNotEmpty() && "arm64-v8a" !in deviceAbis &&
+            ("x86_64" in deviceAbis || "x86" in deviceAbis)
         var bestUrl: String? = null
         var bestScore = Int.MIN_VALUE
         for ((name, dl) in assets) {
             if (!name.endsWith(assetSuffix, ignoreCase = true) || !dl.startsWith("https://")) continue
             val low = name.lowercase()
             if ("debug" in low) continue
+            val hasArm64 = "arm64" in low || "aarch64" in low
+            val hasArm32 = "armeabi" in low || "armv7" in low
+            val hasX86 = "x86" in low
+            val isUniversal = "universal" in low || (!hasArm64 && !hasArm32 && !hasX86)
             var score = 0
             if (preferredToken.isNotBlank() && preferredToken.lowercase() in low) score += 50
             if ("vanilla" in low || "coexists" in low) score += 30
-            if ("arm64" in low || "aarch64" in low || "universal" in low) score += 20
+            if (prefersArm64 && (hasArm64 || isUniversal)) score += 20
+            if (prefersArm64 && !hasArm64 && (hasArm32 || hasX86)) score -= 25
+            if (prefersArm32Only && (hasArm32 || isUniversal)) score += 20
+            if (prefersArm32Only && hasArm64 && !hasArm32) score -= 25
+            if (prefersX86Only && (hasX86 || isUniversal)) score += 20
+            if (prefersX86Only && !hasX86 && (hasArm64 || hasArm32)) score -= 25
             if ("sdk33" in low || "a13" in low) score += 10
             if ("googleplay" in low) score -= 40
             if ("replaces_azahar" in low || "legacy-xr" in low) score -= 35
-            if ("armeabi-v7a" in low || "x86" in low) score -= 25
             if (score > bestScore) {
                 bestScore = score
                 bestUrl = dl
@@ -525,14 +605,38 @@ internal object EmulatorUpdateCatalog {
         return acc
     }
 
-    /** Compares version strings numerically by segment (handles 2606a < 2609b, 5.0-20699 < 5.0-21383, 1.22.2 < 1.23.0). */
+    private val VERSION_PREFIX = Regex("^(?:release[-_]?|rel[-_]?|ver\\.?|v|r)(?=\\d)", RegexOption.IGNORE_CASE)
+    private val PRERELEASE_TOKENS = setOf("alpha", "beta", "rc", "dev", "nightly", "preview", "pre", "snapshot")
+
+    /**
+     * Compares version strings cleanly across GitHub tags (`v1.2.0`, `r123`, `1.2-beta1`) and Android
+     * `versionName`s (`1.2`, `1.2.0`): strips leading `v`/`r`/`rel-` prefixes, normalizes trailing `.0`
+     * segments, and ranks pre-release suffixes strictly below final releases.
+     */
     internal fun compareVersionStrings(left: String, right: String): Int {
-        val leftParts = Regex("\\d+|[a-zA-Z]+").findAll(left.trim()).map { it.value }.toList()
-        val rightParts = Regex("\\d+|[a-zA-Z]+").findAll(right.trim()).map { it.value }.toList()
-        val maxLen = maxOf(leftParts.size, rightParts.size)
-        for (i in 0 until maxLen) {
-            val lp = leftParts.getOrNull(i)
-            val rp = rightParts.getOrNull(i)
+        val (leftCore, leftPre) = splitCoreAndPrerelease(left)
+        val (rightCore, rightPre) = splitCoreAndPrerelease(right)
+        val maxCore = maxOf(leftCore.size, rightCore.size)
+        for (i in 0 until maxCore) {
+            val lp = leftCore.getOrNull(i) ?: "0"
+            val rp = rightCore.getOrNull(i) ?: "0"
+            val ln = lp.toLongOrNull()
+            val rn = rp.toLongOrNull()
+            val cmp = when {
+                ln != null && rn != null -> ln.compareTo(rn)
+                ln != null -> 1
+                rn != null -> -1
+                else -> lp.compareTo(rp, ignoreCase = true)
+            }
+            if (cmp != 0) return cmp
+        }
+        if (leftPre.isEmpty() && rightPre.isEmpty()) return 0
+        if (leftPre.isEmpty()) return 1
+        if (rightPre.isEmpty()) return -1
+        val maxPre = maxOf(leftPre.size, rightPre.size)
+        for (i in 0 until maxPre) {
+            val lp = leftPre.getOrNull(i)
+            val rp = rightPre.getOrNull(i)
             if (lp == null && rp == null) return 0
             if (lp == null) return -1
             if (rp == null) return 1
@@ -542,5 +646,17 @@ internal object EmulatorUpdateCatalog {
             if (cmp != 0) return cmp
         }
         return 0
+    }
+
+    private fun splitCoreAndPrerelease(raw: String): Pair<List<String>, List<String>> {
+        val cleaned = VERSION_PREFIX.replace(raw.trim(), "")
+        val tokens = Regex("\\d+|[a-zA-Z]+").findAll(cleaned).map { it.value }.toList()
+        val preIdx = tokens.indexOfFirst { it.lowercase() in PRERELEASE_TOKENS }
+        val core = (if (preIdx >= 0) tokens.subList(0, preIdx) else tokens).toMutableList()
+        val pre = if (preIdx >= 0) tokens.subList(preIdx, tokens.size) else emptyList()
+        while (core.size > 1 && core.last().toLongOrNull() == 0L) {
+            core.removeAt(core.lastIndex)
+        }
+        return core to pre
     }
 }

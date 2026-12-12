@@ -258,7 +258,7 @@ internal fun GameOptions(theme: Theme, opening: Any, game: LibraryGamePreview, h
                                 onDismiss()
                             }
                         }) {
-                            Copy("Uninstall App", theme, maxLines = 2)
+                            Copy(stringResource(R.string.action_uninstall_app), theme, maxLines = 2)
                         }
                     }
                 }

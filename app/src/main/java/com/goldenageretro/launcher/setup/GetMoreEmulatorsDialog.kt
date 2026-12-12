@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -20,40 +21,37 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
-import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.ManualGlassBadge
-import com.goldenageretro.launcher.Panel
 import com.goldenageretro.launcher.R
-import com.goldenageretro.launcher.RegisterLocalCompanionInput
+import com.goldenageretro.launcher.apps.ApkDownloadProgressBanner
+import com.goldenageretro.launcher.apps.InlineDialogFrame
 import com.goldenageretro.launcher.apps.ObtainiumBridge
 import com.goldenageretro.launcher.apps.ObtainiumPreparation
 import com.goldenageretro.launcher.apps.ObtainiumResult
@@ -66,6 +64,7 @@ import com.goldenageretro.launcher.update.EmulatorInstallEvent
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.launcher.update.EmulatorReleaseEntry
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
+import com.goldenageretro.launcher.update.GithubReleaseFetchResult
 import com.goldenageretro.launcher.update.ObtainiumPackExporter
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -100,8 +99,10 @@ internal fun GetMoreEmulatorsDialog(
     val installEvent by EmulatorPackageInstaller.events.collectAsState()
     val downloadProgress by EmulatorPackageInstaller.progress.collectAsState()
     var busyId by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf(GetMoreFilter.NOT_INSTALLED) }
+    var filterName by rememberSaveable { mutableStateOf(GetMoreFilter.NOT_INSTALLED.name) }
+    val filter = GetMoreFilter.entries.firstOrNull { it.name == filterName } ?: GetMoreFilter.NOT_INSTALLED
     var status by remember { mutableStateOf("") }
+    val catalogEntryIds = remember { EmulatorUpdateCatalog.ENTRIES.map { it.id }.toSet() }
 
     val notInstalled = remember(installedPackages) {
         EmulatorUpdateCatalog.ENTRIES.filterNot { it.packageName in installedPackages }
@@ -126,8 +127,14 @@ internal fun GetMoreEmulatorsDialog(
         GetMoreFilter.OBTAINIUM -> obtainiumEntries
     }
 
+    DisposableEffect(Unit) {
+        onDispose { busyId?.let { EmulatorPackageInstaller.clearEvent(it) } }
+    }
+
     LaunchedEffect(installEvent) {
-        when (val ev = installEvent) {
+        val ev = installEvent ?: return@LaunchedEffect
+        if (ev.entryId !in catalogEntryIds) return@LaunchedEffect
+        when (ev) {
             is EmulatorInstallEvent.Confirming -> {
                 val prompt = ev.prompt ?: return@LaunchedEffect
                 EmulatorPackageInstaller.promptShown(prompt)
@@ -141,124 +148,123 @@ internal fun GetMoreEmulatorsDialog(
             is EmulatorInstallEvent.Installed -> {
                 status = "Installed ${ev.label}!"
                 busyId = null
-                EmulatorPackageInstaller.clearEvent()
+                EmulatorPackageInstaller.clearEvent(ev.entryId)
                 onInstalledChanged()
             }
             is EmulatorInstallEvent.Failed -> {
                 status = ev.reason
                 busyId = null
-                EmulatorPackageInstaller.clearEvent()
+                EmulatorPackageInstaller.clearEvent(ev.entryId)
             }
-            null -> Unit
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LibraryDialogInput()
-        RegisterLocalCompanionInput()
-        Box(Modifier.widthIn(max = 860.dp).padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Panel(theme) {
-                GetMoreHeader(
-                    theme = theme,
-                    availableCount = notInstalled.size,
-                    directCount = directNotInstalled.size,
-                    totalCount = allEntries.size,
-                    obtainiumCount = obtainiumEntries.size,
-                    filter = filter,
-                    obtainiumInstalled = obtainiumInstalled,
-                    onFilter = {
-                        filter = it
-                        status = ""
-                    },
-                    onExportObtainiumPack = {
-                        if (!obtainiumInstalled) {
-                            bridge.openWebsite()
-                            status = "Opened official Obtainium website. Install Obtainium, then return here."
-                        } else {
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) { ObtainiumPackExporter.exportToDownloads(context) }
-                                if (res.saved) {
-                                    openObtainiumApp(context)
-                                    status = "Saved ${res.appCount} emulators to Downloads/${res.fileName} — in Obtainium tap Settings -> Import/Export -> Obtainium Import."
-                                } else {
-                                    status = "Could not export Obtainium pack: ${res.error ?: "unknown error"}"
-                                }
-                            }
-                        }
-                    },
-                    onDismiss = onDismiss,
-                )
-                val liveProgress = downloadProgress
-                if (liveProgress != null) {
-                    DownloadProgressBanner(theme, liveProgress)
+    InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 880.dp, heightFraction = 0.94f) { initialFocus ->
+        GetMoreHeader(
+            theme = theme,
+            availableCount = notInstalled.size,
+            directCount = directNotInstalled.size,
+            totalCount = allEntries.size,
+            obtainiumCount = obtainiumEntries.size,
+            filter = filter,
+            obtainiumInstalled = obtainiumInstalled,
+            closeFocus = initialFocus,
+            onFilter = {
+                filterName = it.name
+                status = ""
+            },
+            onExportObtainiumPack = {
+                if (!obtainiumInstalled) {
+                    bridge.openWebsite()
+                    status = "Opened official Obtainium website. Install Obtainium, then return here."
                 } else {
-                    val defaultCopy = if (filter == GetMoreFilter.OBTAINIUM) {
-                        if (obtainiumInstalled) {
-                            "Tap Export Obtainium Pack to import all ${obtainiumEntries.size} at once (Settings -> Import/Export -> Obtainium Import), or tap + Obtainium and press '+' next to the URL."
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { ObtainiumPackExporter.exportToDownloads(context) }
+                        if (res.saved) {
+                            openObtainiumApp(context)
+                            status = "Saved ${res.appCount} emulators to Downloads/${res.fileName} — in Obtainium tap Settings -> Import/Export -> Obtainium Import."
                         } else {
-                            "Obtainium tracks GitHub updates automatically. Tap Get Obtainium above to install it, or switch to Not Installed for direct 1-tap installs."
+                            status = "Could not export Obtainium pack: ${res.error ?: "unknown error"}"
                         }
-                    } else {
-                        "Tap Install for a direct verified download, or Google Play / Official Site for store releases. You stay right here when done."
                     }
-                    Copy(
-                        status.ifEmpty { defaultCopy },
-                        theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED, scale = 0.84f,
-                    )
                 }
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 315.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (visibleEntries.isEmpty()) {
-                        Copy(
-                            "No emulators match this filter — switch to All (${allEntries.size}) to browse every supported emulator.",
-                            theme, MetricRole.BODY, ColorRole.MUTED,
-                        )
-                    } else {
-                        visibleEntries.forEach { entry ->
-                            GetMoreEmulatorRow(
-                                theme = theme,
-                                entry = entry,
-                                installed = entry.packageName in installedPackages,
-                                obtainiumMode = filter == GetMoreFilter.OBTAINIUM,
-                                obtainiumInstalled = obtainiumInstalled,
-                                busy = busyId != null,
-                                busyHere = busyId == entry.id,
-                                progressHere = downloadProgress?.takeIf { it.entryId == entry.id },
-                                onDirectInstall = {
-                                    busyId = entry.id
-                                    status = "Checking latest ${entry.label}..."
-                                    scope.launch {
-                                        status = withContext(Dispatchers.IO) {
-                                            runDirectInstallOrPage(context, store, entry)
-                                        }
-                                        busyId = null
-                                    }
-                                },
-                                onSendObtainium = {
-                                    val src = entry.obtainiumSourceUrl ?: return@GetMoreEmulatorRow
-                                    busyId = entry.id
-                                    status = "Opening ${entry.label} in Obtainium..."
-                                    scope.launch {
-                                        val prepared = withContext(Dispatchers.IO) { bridge.prepare(src) }
-                                        val result = when (prepared) {
-                                            is ObtainiumPreparation.Prepared -> bridge.dispatch(prepared)
-                                            is ObtainiumPreparation.Refusal -> prepared.result
-                                        }
-                                        status = obtainiumFeedback(entry.label, result)
-                                        busyId = null
-                                    }
-                                },
-                            )
-                        }
-                    }
+            },
+            onDismiss = onDismiss,
+        )
+        val liveProgress = downloadProgress?.takeIf { it.entryId in catalogEntryIds }
+        if (liveProgress != null) {
+            ApkDownloadProgressBanner(theme, liveProgress)
+        } else {
+            val defaultCopy = if (filter == GetMoreFilter.OBTAINIUM) {
+                if (obtainiumInstalled) {
+                    "Tap Export Pack to import all ${obtainiumEntries.size} at once, or tap + Obtainium and press '+' next to the URL."
+                } else {
+                    "Obtainium tracks GitHub updates automatically. Tap Get Obtainium above to install it, or switch to Not Installed for direct 1-tap installs."
+                }
+            } else {
+                "Tap Install for a verified pinned-cert download, or Google Play / Official Site for store releases. You stay right here when done."
+            }
+            Copy(
+                status.ifEmpty { defaultCopy },
+                theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED,
+                scale = 0.84f, maxLines = 2,
+            )
+        }
+        if (visibleEntries.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Copy(
+                    "No emulators match this filter — switch to All (${allEntries.size}) to browse every supported emulator.",
+                    theme, MetricRole.BODY, ColorRole.MUTED,
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                itemsIndexed(visibleEntries, key = { _, entry -> entry.id }) { index, entry ->
+                    GetMoreEmulatorRow(
+                        theme = theme,
+                        entry = entry,
+                        isFirst = index == 0,
+                        installed = entry.packageName in installedPackages,
+                        obtainiumMode = filter == GetMoreFilter.OBTAINIUM,
+                        obtainiumInstalled = obtainiumInstalled,
+                        busy = busyId != null,
+                        busyHere = busyId == entry.id,
+                        progressHere = liveProgress?.takeIf { it.entryId == entry.id },
+                        onDirectInstall = {
+                            busyId = entry.id
+                            status = "Checking latest ${entry.label}..."
+                            scope.launch {
+                                status = withContext(Dispatchers.IO) {
+                                    runDirectInstallOrPage(context, store, entry)
+                                }
+                                busyId = null
+                            }
+                        },
+                        onSendObtainium = {
+                            val src = entry.obtainiumSourceUrl ?: return@GetMoreEmulatorRow
+                            busyId = entry.id
+                            status = "Opening ${entry.label} in Obtainium..."
+                            scope.launch {
+                                val prepared = withContext(Dispatchers.IO) { bridge.prepare(src) }
+                                val result = when (prepared) {
+                                    is ObtainiumPreparation.Prepared -> bridge.dispatch(prepared)
+                                    is ObtainiumPreparation.Refusal -> prepared.result
+                                }
+                                status = obtainiumFeedback(entry.label, result)
+                                busyId = null
+                            }
+                        },
+                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GetMoreHeader(
     theme: Theme,
@@ -268,25 +274,34 @@ private fun GetMoreHeader(
     obtainiumCount: Int,
     filter: GetMoreFilter,
     obtainiumInstalled: Boolean,
+    closeFocus: FocusRequester,
     onFilter: (GetMoreFilter) -> Unit,
     onExportObtainiumPack: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Copy("Get more emulators", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
+            Copy(
+                stringResource(R.string.action_get_more_emulators),
+                theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, scale = 0.90f,
+            )
             ManualGlassBadge(theme, "$availableCount NOT INSTALLED", accent = availableCount > 0)
             Spacer(Modifier.weight(1f))
-            Action(stringResource(R.string.view_close), theme, compact = true, action = onDismiss)
+            Action(
+                stringResource(R.string.view_close), theme,
+                Modifier.focusRequester(closeFocus), compact = true, action = onDismiss,
+            )
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Action(
                 "Not Installed ($availableCount)", theme,
@@ -309,7 +324,6 @@ private fun GetMoreHeader(
                 action = { onFilter(GetMoreFilter.OBTAINIUM) },
             )
             if (filter == GetMoreFilter.OBTAINIUM) {
-                Spacer(Modifier.weight(1f))
                 Action(
                     if (obtainiumInstalled) "Export Pack" else "Get Obtainium",
                     theme, compact = true, action = onExportObtainiumPack,
@@ -320,55 +334,10 @@ private fun GetMoreHeader(
 }
 
 @Composable
-private fun DownloadProgressBanner(theme: Theme, progress: EmulatorDownloadProgress) {
-    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    val trackShape = RoundedCornerShape(999.dp)
-    val fraction = progress.fraction
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.90f), shape)
-            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f), shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Copy(progress.summaryText(), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, scale = 0.88f)
-            Spacer(Modifier.weight(1f))
-            val badge = when {
-                progress.phase == "Verifying" -> "VERIFYING"
-                fraction != null -> "${(fraction * 100f).toInt()}%"
-                else -> "DOWNLOADING"
-            }
-            ManualGlassBadge(theme, badge, accent = true)
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(trackShape)
-                .background(theme.ink(ColorRole.MUTED).copy(alpha = 0.25f)),
-        ) {
-            val fillWidth = when {
-                progress.phase == "Verifying" -> 1f
-                fraction != null -> fraction.coerceIn(0.04f, 1f)
-                else -> 0.35f
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth(fillWidth)
-                    .fillMaxHeight()
-                    .clip(trackShape)
-                    .background(theme.ink(if (progress.phase == "Verifying") ColorRole.FOCUS else ColorRole.ACCENT)),
-            )
-        }
-    }
-}
-
-@Composable
 private fun GetMoreEmulatorRow(
     theme: Theme,
     entry: EmulatorReleaseEntry,
+    isFirst: Boolean,
     installed: Boolean,
     obtainiumMode: Boolean,
     obtainiumInstalled: Boolean,
@@ -397,7 +366,7 @@ private fun GetMoreEmulatorRow(
         if (obtainiumMode) {
             if (installed) ManualGlassBadge(theme, "✓ INSTALLED", accent = false)
             if (obtainiumInstalled && entry.obtainiumSourceUrl != null && !busy) {
-                Action("+ Obtainium", theme, primary = !installed, compact = true, action = onSendObtainium)
+                Action("+ Obtainium", theme, primary = isFirst && !installed, compact = true, action = onSendObtainium)
             } else if (busyHere) {
                 ManualGlassBadge(theme, "OPENING...", accent = true)
             }
@@ -411,7 +380,10 @@ private fun GetMoreEmulatorRow(
                 else -> "Official Site"
             }
             if (!busy) {
-                Action(primaryLabel, theme, primary = entry.releaseApiUrl != null, compact = true, action = onDirectInstall)
+                Action(
+                    primaryLabel, theme,
+                    primary = isFirst && entry.releaseApiUrl != null, compact = true, action = onDirectInstall,
+                )
             } else if (busyHere) {
                 val badge = progressHere?.fraction?.let { "${(it * 100f).toInt()}%" } ?: "WORKING..."
                 ManualGlassBadge(theme, badge, accent = true)
@@ -437,10 +409,20 @@ private fun runDirectInstallOrPage(
             }
             return "Allow 'Install unknown apps' for Goldenage Retro, then press Back and tap Install again."
         }
-        val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
-        if (latest != null) {
-            store.saveCachedRelease(latest)
-            return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
+        val cached = store.cachedRelease(entry.packageName)
+        val fetch = EmulatorUpdateCatalog.fetchLatestGithubReleaseStatus(entry, previousEtag = cached?.etag)
+        val downloadUrl = when (fetch) {
+            is GithubReleaseFetchResult.Found -> {
+                store.saveCachedRelease(fetch.release)
+                fetch.release.downloadUrl
+            }
+            GithubReleaseFetchResult.NotModified -> cached?.downloadUrl
+            GithubReleaseFetchResult.RateLimited ->
+                return "GitHub API rate limit reached — opening ${entry.label}'s official page instead or retry shortly."
+            is GithubReleaseFetchResult.Unavailable -> null
+        }
+        if (!downloadUrl.isNullOrBlank()) {
+            return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, downloadUrl)
         }
     }
     val view = Intent(Intent.ACTION_VIEW, Uri.parse(entry.officialPageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -463,7 +445,12 @@ private fun openObtainiumApp(context: Context): String {
 }
 
 private fun isObtainiumPresent(context: Context): Boolean = try {
-    context.packageManager.getPackageInfo("dev.imranr.obtainium", 0)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.getPackageInfo("dev.imranr.obtainium", PackageManager.PackageInfoFlags.of(0L))
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo("dev.imranr.obtainium", 0)
+    }
     true
 } catch (_: PackageManager.NameNotFoundException) {
     false

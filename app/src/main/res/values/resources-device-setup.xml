@@ -25,6 +25,29 @@ SPDX-License-Identifier: Apache-2.0
     <string name="emulators_hub_open_play">Open in Google Play</string>
     <string name="emulators_hub_ask_before_launch">Pre-launch prompt: Ask</string>
     <string name="emulators_hub_dont_ask_before_launch">Pre-launch prompt: Off</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_removing">Removing…</string>
+    <string name="action_uninstall">Uninstall</string>
+    <string name="action_uninstall_app">Uninstall App</string>
+    <string name="action_app_info">App Info</string>
+    <string name="action_remove_from_library">Remove from Library</string>
+    <string name="action_remove_shortcut">Remove Shortcut</string>
+    <string name="action_get_native_ports">Get Native Ports</string>
+    <string name="action_add_app">+ Add App</string>
+    <string name="action_add_installed_app">Add Installed App</string>
+    <string name="action_pair_pc_shortcuts">Pair PC &amp; Shortcuts</string>
+    <string name="action_get_more_emulators">Get more emulators</string>
+    <string name="action_manage_label">Manage</string>
+    <string name="action_play_label">Play</string>
+    <string name="android_uninstall_confirm">Confirm uninstall in Android to remove this app.</string>
+    <string name="android_uninstall_unavailable">Android did not offer an uninstall prompt for this app.</string>
+    <string name="native_ports_empty_title">No Native Ports Installed Yet</string>
+    <string name="native_ports_empty_body">Browse vetted sources to install a native port, or pin one you already installed.</string>
+    <string name="native_ports_scanning">Scanning installed native ports…</string>
+    <string name="native_ports_manage_hint">Remove hides this port from GoldenAge while keeping it installed. Uninstall opens Android’s prompt to delete the app.</string>
+    <string name="pc_steam_empty_title">No PC or Streaming Apps Yet</string>
+    <string name="pc_steam_empty_body">Install GameNative, Moonlight, Steam Link, or Xbox — or tap Pair PC &amp; Shortcuts above to link Sunshine.</string>
+    <string name="pc_steam_scanning">Scanning PC &amp; streaming apps…</string>
     <string-array name="navigation_aliases_device_setup">
         <item>Set up my device</item>
         <item>Device setup</item>

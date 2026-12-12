@@ -53,9 +53,11 @@ internal object DeviceFolderScaffolder {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
         val existing = mutableSetOf<String>()
         val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(0)
+        val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+            ?: return ScaffoldOutcome(created = emptyList(), alreadyPresent = emptyList(), failed = desiredFolders)
+        cursor.use {
+            while (it.moveToNext()) {
+                val name = it.getString(0)
                 if (!name.isNullOrBlank()) existing += name
             }
         }

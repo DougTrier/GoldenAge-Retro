@@ -9,15 +9,14 @@
 
 package com.goldenageretro.launcher.apps
 
-import android.view.KeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,39 +32,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.Action
-import com.goldenageretro.launcher.CARD_LINE
-import com.goldenageretro.launcher.CARD_TITLE
-import com.goldenageretro.launcher.CardButton
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.NARROW_CARD
-import com.goldenageretro.launcher.ReleaseTitle
-import com.goldenageretro.launcher.elementShape
+import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.glass
-import com.goldenageretro.launcher.ink
-import com.goldenageretro.launcher.rememberAnimatedColor
-import com.goldenageretro.launcher.tight
 import com.goldenageretro.theme.ColorRole
-import com.goldenageretro.theme.ElementProperty
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
-import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,28 +78,22 @@ internal fun NativePortsInlinePane(
     var refreshTick by remember { mutableIntStateOf(0) }
     var installedPorts by remember { mutableStateOf<List<InstalledNativePort>?>(null) }
     var status by remember { mutableStateOf("") }
-    var showGetPorts by remember { mutableStateOf(false) }
-    var showAddApps by remember { mutableStateOf(false) }
-    var managingPort by remember { mutableStateOf<InstalledNativePort?>(null) }
-
-    ObservePackageChanges {
-        refreshTick++
-        scope.launch(Dispatchers.IO) {
-            try {
-                AndroidGameList.read(context)
-                AndroidGameList.refreshUnified(context)
-            } catch (_: Exception) {
-            }
-        }
+    var showGetPorts by rememberSaveable { mutableStateOf(false) }
+    var showAddApps by rememberSaveable { mutableStateOf(false) }
+    var managingPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    val managingPort = remember(managingPkg, installedPorts) {
+        managingPkg?.let { pkg -> installedPorts?.firstOrNull { it.packageName == pkg } }
     }
+
+    ObservePackageChanges { refreshTick++ }
 
     LaunchedEffect(refreshTick) {
         val loaded = withContext(Dispatchers.IO) { NativePortsCatalog.listInstalledPorts(context, store) }
         installedPorts = loaded
         onCountChanged(loaded.size.toLong())
-        val active = managingPort
-        if (active != null && loaded.none { it.packageName == active.packageName }) {
-            managingPort = null
+        val activePkg = managingPkg
+        if (activePkg != null && loaded.none { it.packageName == activePkg }) {
+            managingPkg = null
         }
     }
 
@@ -146,7 +123,10 @@ internal fun NativePortsInlinePane(
             when {
                 filteredPorts == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Copy("Scanning installed native ports...", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        Copy(
+                            stringResource(R.string.native_ports_scanning),
+                            theme, MetricRole.CAPTION, ColorRole.MUTED,
+                        )
                     }
                 }
                 installedPorts.orEmpty().isEmpty() -> {
@@ -169,9 +149,17 @@ internal fun NativePortsInlinePane(
                         verticalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         itemsIndexed(filteredPorts, key = { _, p -> p.packageName }) { index, port ->
-                            NativePortShelfCard(
+                            val subtitle = buildString {
+                                append(if (port.autoDetected) "Native Port" else "Pinned Port")
+                                port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
+                            }
+                            InlineAppShelfCard(
                                 theme = theme,
-                                port = port,
+                                title = port.label,
+                                subtitle = subtitle,
+                                badge = if (port.autoDetected) "NATIVE PORT" else "PINNED",
+                                badgeAccent = false,
+                                iconPackage = port.packageName,
                                 ordinal = index.toLong() + 1L,
                                 modifier = Modifier.height(cardHeight),
                                 onPlay = {
@@ -179,7 +167,7 @@ internal fun NativePortsInlinePane(
                                         status = "Could not launch ${port.label}."
                                     }
                                 },
-                                onManage = { managingPort = port },
+                                onManage = { managingPkg = port.packageName },
                             )
                         }
                     }
@@ -204,18 +192,18 @@ internal fun NativePortsInlinePane(
             theme = theme,
             port = port,
             onPlay = {
-                managingPort = null
+                managingPkg = null
                 if (!NativePortsCatalog.launchNativePort(context, port)) {
                     status = "Could not launch ${port.label}."
                 }
             },
             onAppInfo = {
-                managingPort = null
+                managingPkg = null
                 val ok = NativePortsCatalog.openAppInfo(context, port.packageName)
                 status = if (ok) "Opened App Info for ${port.label}." else "Could not open App Info."
             },
             onRemove = {
-                managingPort = null
+                managingPkg = null
                 store.unpinOrHide(port.packageName, port.autoDetected)
                 scope.launch(Dispatchers.IO) {
                     NativePortsCatalog.syncPortToUnifiedLibrary(context, port.packageName, include = false)
@@ -224,16 +212,17 @@ internal fun NativePortsInlinePane(
                 refreshTick++
             },
             onUninstall = {
-                managingPort = null
+                managingPkg = null
                 val ok = NativePortsCatalog.uninstallNativePort(context, port.packageName)
                 status = if (ok) "Confirm uninstall for ${port.label} in Android."
                 else "Android did not offer an uninstall prompt for ${port.label}."
             },
-            onDismiss = { managingPort = null },
+            onDismiss = { managingPkg = null },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NativePortsShelfBar(
     theme: Theme,
@@ -242,17 +231,21 @@ private fun NativePortsShelfBar(
     onGetPorts: () -> Unit,
     onAddApps: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         Modifier
             .fillMaxWidth()
             .background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Copy("Native Ports", theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
+                Copy(
+                    stringResource(R.string.native_ports_title),
+                    theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1,
+                )
                 if (count != null) {
                     ManualGlassBadge(theme, "$count INSTALLED", accent = count > 0)
                 }
@@ -261,11 +254,14 @@ private fun NativePortsShelfBar(
                 Copy(status, theme, MetricRole.CAPTION, ColorRole.FOCUS, scale = 0.80f, maxLines = 1)
             }
         }
-        Action("Get Native Ports", theme, primary = true, compact = true, action = onGetPorts)
-        Action("+ Add App", theme, compact = true, action = onAddApps)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Action(stringResource(R.string.action_get_native_ports), theme, primary = true, compact = true, action = onGetPorts)
+            Action(stringResource(R.string.action_add_app), theme, compact = true, action = onAddApps)
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NativePortsEmptyCard(
     theme: Theme,
@@ -283,100 +279,21 @@ private fun NativePortsEmptyCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Copy("No Native Ports Installed Yet", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, centred = true)
             Copy(
-                "Tap Get Native Ports above to browse vetted sources, or + Add App to pin one you already installed.",
+                stringResource(R.string.native_ports_empty_title),
+                theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, centred = true,
+            )
+            Copy(
+                stringResource(R.string.native_ports_empty_body),
                 theme, MetricRole.CAPTION, ColorRole.MUTED, centred = true, maxLines = 2,
             )
-        }
-    }
-}
-
-/**
- * Full-size game card styled identically to [com.goldenageretro.launcher.ShelfCard] so Native Ports
- * feel completely native inside the main Library viewport.
- */
-@Composable
-private fun NativePortShelfCard(
-    theme: Theme,
-    port: InstalledNativePort,
-    ordinal: Long,
-    modifier: Modifier = Modifier,
-    onPlay: () -> Unit,
-    onManage: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val style = theme.element(ThemeElement.GAME_CARD)
-    fun set(p: ElementProperty) = theme.elementValue(ThemeElement.GAME_CARD, p) != null
-    val shape = if (set(ElementProperty.ROUND)) elementShape(theme, style.round)
-        else RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
-    val cardFill = if (set(ElementProperty.FILL)) {
-        style.fill?.let { Color(theme.surfaceFill(it)) } ?: theme.glass()
-    } else theme.glass()
-    val restEdge = if (set(ElementProperty.BORDER)) {
-        Color(style.border ?: theme.color(ColorRole.SURFACE))
-    } else theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
-    val borderWidth = if (focused) (theme.metric(MetricRole.OUTLINE) + 1).dp else theme.metric(MetricRole.OUTLINE).dp
-    val edgeState = rememberAnimatedColor(if (focused) theme.ink(ColorRole.FOCUS) else restEdge)
-    val surfaceState = rememberAnimatedColor(
-        if (focused) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
-    )
-
-    Column(
-        modifier
-            .fillMaxWidth()
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = borderWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = edgeState.value, style = stroke)
-                }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Action(stringResource(R.string.action_get_native_ports), theme, primary = true, compact = true, action = onGetPorts)
+                Action(stringResource(R.string.action_add_app), theme, compact = true, action = onAddApps)
             }
-            .onFocusChanged { focused = it.isFocused }
-            .combinedClickable(role = Role.Button, onLongClick = onManage, onClick = onManage)
-            .onPreviewKeyEvent {
-                if (it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) return@onPreviewKeyEvent false
-                if (it.type == KeyEventType.KeyUp) onManage()
-                true
-            }
-            .padding(theme.tight() / 1.5f),
-        verticalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            NativePortIcon(port.packageName, sizeDp = 76)
-            Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                ManualGlassBadge(theme, if (port.autoDetected) "NATIVE PORT" else "PINNED", accent = false)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Column(Modifier.weight(1f)) {
-                ReleaseTitle(theme, port.label, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
-                val meta = buildString {
-                    append(if (port.autoDetected) "Native Port" else "Pinned Port")
-                    port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
-                }
-                Copy(meta, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
-            }
-            CardButton(
-                theme, "⋯", ThemeElement.FAVORITE_BUTTON, "Manage", Modifier,
-                description = "Manage ${port.label}", onClick = onManage,
-            )
-            CardButton(
-                theme, "▶", ThemeElement.PLAY_BUTTON, "Play", Modifier,
-                description = "Play ${port.label}", onClick = onPlay,
-            )
         }
     }
 }

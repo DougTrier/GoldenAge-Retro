@@ -23,15 +23,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.OwnedAction
+import com.goldenageretro.launcher.R
 import com.goldenageretro.persistence.GameProviders
 import com.goldenageretro.persistence.LibraryGamePreview
-import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.ProviderTargetsRead
 import com.goldenageretro.persistence.providers.AndroidGameLocator
 import com.goldenageretro.persistence.providers.GameProviderKind
@@ -60,7 +62,6 @@ internal suspend fun resolveAndroidGameLocator(context: Context, game: LibraryGa
  */
 internal suspend fun removeAndroidGameFromLibrary(
     context: Context,
-    game: LibraryGamePreview,
     locator: AndroidGameLocator,
 ) {
     val app = context.applicationContext
@@ -71,10 +72,6 @@ internal suspend fun removeAndroidGameFromLibrary(
         }
         try {
             NativePortsStore(app).hide(locator.packageName)
-        } catch (_: Exception) {
-        }
-        try {
-            LibraryShelf.open(app).hideStamped(game, true)
         } catch (_: Exception) {
         }
         try {
@@ -94,6 +91,8 @@ internal fun AndroidCardManageStrip(
     theme: Theme,
     game: LibraryGamePreview,
     preview: Boolean,
+    viewOccurrence: Any,
+    admitted: (Any) -> Boolean,
     onRemoved: () -> Unit,
 ) {
     if (preview || GameProviderKind.ANDROID !in game.providerKinds) return
@@ -105,7 +104,7 @@ internal fun AndroidCardManageStrip(
     val resolved = locator ?: return
     var busy by remember(game.gameId) { mutableStateOf(false) }
     var status by remember(game.gameId) { mutableStateOf("") }
-    var pendingUninstallPkg by remember(game.gameId) { mutableStateOf<String?>(null) }
+    var pendingUninstallPkg by rememberSaveable(game.gameId) { mutableStateOf<String?>(null) }
     var checkTick by remember(game.gameId) { mutableIntStateOf(0) }
 
     ObservePackageChanges { checkTick++ }
@@ -115,7 +114,7 @@ internal fun AndroidCardManageStrip(
         val stillInstalled = withContext(Dispatchers.IO) { NativePortsCatalog.isPackageInstalled(context, pkg) }
         if (!stillInstalled) {
             pendingUninstallPkg = null
-            removeAndroidGameFromLibrary(context, game, resolved)
+            removeAndroidGameFromLibrary(context, resolved)
             onRemoved()
         }
     }
@@ -125,37 +124,39 @@ internal fun AndroidCardManageStrip(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action(
-                if (busy) "Removing..." else "Remove",
+            OwnedAction(
+                stringResource(if (busy) R.string.action_removing else R.string.action_remove),
                 theme,
+                viewOccurrence,
                 Modifier.weight(1f),
                 compact = true,
-                action = {
-                    if (busy) return@Action
-                    busy = true
-                    scope.launch {
-                        removeAndroidGameFromLibrary(context, game, resolved)
-                        busy = false
-                        onRemoved()
-                    }
-                },
-            )
-            Action(
-                "Uninstall",
+                fill = true,
+            ) { owner ->
+                if (!admitted(owner) || busy) return@OwnedAction
+                busy = true
+                scope.launch {
+                    removeAndroidGameFromLibrary(context, resolved)
+                    busy = false
+                    onRemoved()
+                }
+            }
+            OwnedAction(
+                stringResource(R.string.action_uninstall),
                 theme,
+                viewOccurrence,
                 Modifier.weight(1f),
                 compact = true,
-                action = {
-                    if (busy) return@Action
-                    val ok = NativePortsCatalog.uninstallNativePort(context, resolved.packageName)
-                    if (ok) {
-                        pendingUninstallPkg = resolved.packageName
-                        status = "Confirm uninstall in Android to remove this app."
-                    } else {
-                        status = "Android did not offer an uninstall prompt for this app."
-                    }
-                },
-            )
+                fill = true,
+            ) { owner ->
+                if (!admitted(owner) || busy) return@OwnedAction
+                val ok = NativePortsCatalog.uninstallNativePort(context, resolved.packageName)
+                if (ok) {
+                    pendingUninstallPkg = resolved.packageName
+                    status = context.getString(R.string.android_uninstall_confirm)
+                } else {
+                    status = context.getString(R.string.android_uninstall_unavailable)
+                }
+            }
         }
         if (status.isNotEmpty()) {
             Copy(status, theme, MetricRole.CAPTION, ColorRole.ACCENT, scale = 0.82f, maxLines = 2)

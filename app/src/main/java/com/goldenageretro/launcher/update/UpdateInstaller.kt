@@ -83,15 +83,8 @@ internal object UpdateInstaller {
                 if (total != admitted.bytes || !MessageDigest.isEqual(digest.digest(), expected)) {
                     return Started.Failed(UpdateFailure.ALTERED)
                 }
-                // INV-387's one reviewed mutable PendingIntent (test_burn_tools.PendingIntentsAreImmutable pins it here):
-                // the installer writes its status into it, so it cannot be immutable (AOSP 28993d22b3a9). The intent
-                // names its class and package, and the receiver is not exported, so nothing can redirect it. Before API
-                // 31 every PendingIntent is mutable and the flag does not exist.
-                val pending = PendingIntent.getBroadcast(context, id,
-                    Intent(ACTION).setClass(context, UpdateResultReceiver::class.java).setPackage(context.packageName),
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0))
-                session.commit(pending.intentSender)
+                val pending = commitSessionSender(context, id)
+                session.commit(pending)
                 committed = true
                 return Started.Committed(id)
             }
@@ -102,6 +95,22 @@ internal object UpdateInstaller {
         } finally {
             if (!committed) abandon(installer, id)
         }
+    }
+
+    /**
+     * INV-387's one reviewed mutable PendingIntent (test_burn_tools.PendingIntentsAreImmutable pins it here):
+     * the installer writes its status into it, so it cannot be immutable (AOSP 28993d22b3a9). The intent names
+     * its class and package, and the receiver is not exported, so nothing can redirect it.
+     */
+    internal fun commitSessionSender(context: Context, sessionId: Int): android.content.IntentSender {
+        val pending = PendingIntent.getBroadcast(
+            context,
+            sessionId,
+            Intent(ACTION).setClass(context, UpdateResultReceiver::class.java).setPackage(context.packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0),
+        )
+        return pending.intentSender
     }
 
     private fun abandon(installer: PackageInstaller, id: Int) {
