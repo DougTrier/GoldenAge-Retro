@@ -197,7 +197,11 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                     )
                 }
                 if (romFolders.isNotEmpty() && tab != NativePortsTab.ADD_APPS) {
-                    CopyRomPathStrip(theme, romFolders) { folder ->
+                    val uniqueDrives = buildList {
+                        romFolders.firstOrNull { it.isPrimaryDrive }?.let(::add)
+                        romFolders.firstOrNull { !it.isPrimaryDrive }?.let(::add)
+                    }
+                    CopyRomPathStrip(theme, uniqueDrives) { folder ->
                         val fullPath = if (folder.isPrimaryDrive) {
                             "/storage/emulated/0/${folder.relativePath}"
                         } else {
@@ -212,7 +216,7 @@ internal fun NativePortsPanel(theme: Theme, onClose: () -> Unit) {
                     }
                 }
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     when (tab) {
@@ -287,20 +291,15 @@ private fun CopyRomPathStrip(
     romFolders: List<DetectedFolderCandidate>,
     onCopy: (DetectedFolderCandidate) -> Unit,
 ) {
-    val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.72f), shape)
-            .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.24f), shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Copy("Need your ROMs path?", theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f)
-        romFolders.take(2).forEach { folder ->
-            val label = if (folder.isPrimaryDrive) "Copy Internal ROMs" else "Copy SD ROMs"
-            Action(label, theme, compact = true, action = { onCopy(folder) })
+        Copy("Copy ROMs path:", theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f)
+        romFolders.forEach { folder ->
+            val drive = if (folder.isPrimaryDrive) "Internal" else "SD"
+            Action("$drive/${folder.relativePath}", theme, compact = true, action = { onCopy(folder) })
         }
     }
 }
