@@ -249,5 +249,8 @@ class EmulatorUpdateAndSetupPolicyTest {
         assertTrue(NativePortsCatalog.isKnownNativePortPackage("org.harbourmasters.starship"))
         assertFalse(NativePortsCatalog.isKnownNativePortPackage("org.dolphinemu.dolphinemu"))
         assertFalse(NativePortsCatalog.isKnownNativePortPackage("com.android.settings"))
+        val recompa = requireNotNull(NativePortsCatalog.DISCOVERY_SITES.firstOrNull { it.id == "recompa" })
+        assertEquals("io.github.kalasyan.recompa", recompa.companionPackage)
+        assertTrue(recompa.companionReleaseApiUrl?.startsWith("https://api.github.com/") == true)
     }
 }

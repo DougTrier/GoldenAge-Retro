@@ -9,6 +9,8 @@
 
 package com.goldenageretro.launcher.apps
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,7 +21,12 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import com.goldenageretro.launcher.CompanionLaunches
+import com.goldenageretro.launcher.update.EmulatorInstallChannel
+import com.goldenageretro.launcher.update.EmulatorPackageInstaller
+import com.goldenageretro.launcher.update.EmulatorReleaseEntry
+import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 
 /** One vetted HTTPS discovery site for native Android game ports, recompilations, and fan games. */
 internal data class NativePortDiscoverySite(
@@ -29,6 +36,8 @@ internal data class NativePortDiscoverySite(
     val badge: String,
     val standalonePlayReady: Boolean,
     val summary: String,
+    val companionPackage: String? = null,
+    val companionReleaseApiUrl: String? = null,
 )
 
 /** One installed Android app recognized (or pinned by the user) as a Native Port. */
@@ -61,6 +70,8 @@ internal object NativePortsCatalog {
             badge = "USES YOUR ROM",
             standalonePlayReady = false,
             summary = "Android recompilations, decompilations & source ports — pick your own ROM/game file once on first launch.",
+            companionPackage = "io.github.kalasyan.recompa",
+            companionReleaseApiUrl = "https://api.github.com/repos/kalasyan/recompa/releases/latest",
         ),
         NativePortDiscoverySite(
             id = "recompsoftware",
@@ -130,6 +141,81 @@ internal object NativePortsCatalog {
         "com.unleashedrecomp.",
     )
 
+    /** Companion manager apps excluded from playable native port listings. */
+    private val COMPANION_PACKAGES = setOf(
+        "dev.imranr.obtainium",
+        "io.github.kalasyan.recompa",
+    )
+
+    fun isCompanionAppInstalled(context: Context, site: NativePortDiscoverySite): Boolean {
+        val pkg = site.companionPackage ?: return false
+        return try {
+            context.packageManager.getPackageInfo(pkg, 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    /** Opens an installed companion manager app (such as Recompa) on the companion (bottom) screen when available. */
+    fun openCompanionApp(context: Context, site: NativePortDiscoverySite): Boolean {
+        val pkg = site.companionPackage ?: return false
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return false
+        return try {
+            CompanionLaunches.start(context, intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Downloads and verifies an official companion APK via our hardened PackageInstaller pipeline (INV-916). */
+    fun downloadAndInstallCompanionApp(context: Context, site: NativePortDiscoverySite): String {
+        val pkg = site.companionPackage ?: return "No Android app package configured for ${site.name}."
+        val apiUrl = site.companionReleaseApiUrl ?: return "No direct release feed configured for ${site.name}."
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(permIntent)
+            } catch (_: Exception) {
+            }
+            return "Allow 'Install unknown apps' for Goldenage Retro, then press Back and tap Install App again."
+        }
+        val entry = EmulatorReleaseEntry(
+            id = "companion_${site.id}",
+            label = site.name,
+            packageName = pkg,
+            systemsSummary = site.summary,
+            starterPack = false,
+            channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
+            releaseApiUrl = apiUrl,
+            officialPageUrl = site.url,
+            supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
+            directCertSha256Allowlist = emptySet(),
+        )
+        val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
+            ?: return "Could not fetch latest ${site.name} release. Try opening the website instead."
+        return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
+    }
+
+    /** Copies a local ROMs folder path to Android's clipboard for quick pasting into a port's file picker. */
+    fun copyPathToClipboard(context: Context, label: String, path: String): Boolean = try {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, path))
+            true
+        } else {
+            false
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     fun isKnownNativePortPackage(packageName: String): Boolean {
         val norm = packageName.trim()
         if (norm.isEmpty()) return false
@@ -194,7 +280,7 @@ internal object NativePortsCatalog {
         return queryLaunchableApps(context)
             .filter { app ->
                 val pkg = app.packageName
-                if (pkg == selfPkg || pkg == "dev.imranr.obtainium") return@filter false
+                if (pkg == selfPkg || pkg in COMPANION_PACKAGES) return@filter false
                 if (pkg in hidden) return@filter false
                 val isPinned = pkg in pinned
                 val isAuto = pkg !in emulators && isKnownNativePortPackage(pkg)
@@ -217,7 +303,7 @@ internal object NativePortsCatalog {
         return queryLaunchableApps(context)
             .filter { app ->
                 val pkg = app.packageName
-                if (pkg == selfPkg || pkg == "dev.imranr.obtainium") return@filter false
+                if (pkg == selfPkg || pkg in COMPANION_PACKAGES) return@filter false
                 if (pkg in emulators) return@filter false
                 val isSystem = try {
                     val info = pm.getApplicationInfo(pkg, 0)
