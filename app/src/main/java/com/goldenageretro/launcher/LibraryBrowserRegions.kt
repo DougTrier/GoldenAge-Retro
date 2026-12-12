@@ -9,12 +9,15 @@
 
 package com.goldenageretro.launcher
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -23,7 +26,12 @@ import androidx.compose.ui.unit.Dp
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy
 import com.goldenageretro.launcher.appearance.ThemeLibraryContent
+import com.goldenageretro.launcher.apps.NativePortsCatalog
+import com.goldenageretro.launcher.apps.NativePortsInlinePane
+import com.goldenageretro.launcher.apps.NativePortsStore
 import com.goldenageretro.launcher.apps.liveStarted
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.goldenageretro.persistence.GenreSearchCoverage
 import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBrowseView
@@ -253,6 +261,10 @@ internal fun LibraryBrowserViewportAndModals(
     val gap = theme.tight()
     val chromeGap = gap / 4
     val keyboardShown = rememberKeyboardShown()
+    val nativePortsState = rememberNativePortsInlineState(s.context, ui.reload)
+    val onPickAndLeaveNativePorts: (PlatformLibraryView?) -> Unit = { next ->
+        nativePortsState.selected = false; onPick(next)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < NARROW
         val cardFooterHeights = remember { HeaderUnits() }
@@ -267,9 +279,10 @@ internal fun LibraryBrowserViewportAndModals(
             meta.providerRows, s.arrangement, s.hiddenPlatformsOpen, matched?.size, s.searching, shownGames.size,
             viewCount(), s.numbers, sidebarPinnedHeights, sidebarRowHeights, sidebarCountHeights, ui.pickerEpoch,
             { vm.current.picking }, { vm.current.pickerEpoch }, { vm.current.started }, s.lifecycle,
+            nativePortsSelected = nativePortsState.selected, nativePortsCount = nativePortsState.count,
         )
         val platformPanelActions = LibraryPlatformPanelActions(
-            onPick = onPick,
+            onPick = onPickAndLeaveNativePorts,
             canPickLocalPlatform = {
                 ordinary || meta.selectedPlatformsRead.readyFor(vm.current.reload)?.let {
                     collectionFence?.admits(it.collection) == true
@@ -293,6 +306,10 @@ internal fun LibraryBrowserViewportAndModals(
             onToggleHiddenPlatforms = { s.hiddenPlatformsOpen = !s.hiddenPlatformsOpen },
             onRandomGame = onRandomGame, onAndroidGames = onAndroidGames, onCollections = onCollections,
             onDiscover = onDiscover, onShortcuts = onShortcuts,
+            onOpenNativePorts = {
+                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
+                nativePortsState.selected = true; vm.setPicking(false)
+            },
         )
         val cardsData = LibraryCardsData(
             s.art, s.coverStyle, talk, voice, ui.message, status.partlyFailed, status.gridFailed, status.gridLoading,
@@ -356,9 +373,14 @@ internal fun LibraryBrowserViewportAndModals(
             sidebarRowHeights = sidebarRowHeights, sidebarCountHeights = sidebarCountHeights,
             platformPanelData = platformPanelData, platformPanelActions = platformPanelActions,
             cardsData = cardsData, cardsActions = cardsActions, viewCount = viewCount, liveAuthority = liveAuthority,
-            liveSelection = liveSelection, onSetWords = onSetWords, onPreparePool = onPreparePool, onPick = onPick,
+            liveSelection = liveSelection, onSetWords = onSetWords, onPreparePool = onPreparePool,
+            onPick = onPickAndLeaveNativePorts,
             onStepLetter = onStepLetter, onEndSelecting = onEndSelecting, onRetry = onRetry,
             onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings, onOpenFolders = onOpenFolders,
+            nativePortsSelected = nativePortsState.selected,
+            nativePortsContent = {
+                NativePortsInlinePane(theme, narrow, gap, s.words) { nativePortsState.count = it }
+            },
         )
         LibraryBrowserModalsRegion(
             theme = theme, s = s, vm = vm, ui = ui, meta = meta, changes = changes, sel = sel,
@@ -369,6 +391,24 @@ internal fun LibraryBrowserViewportAndModals(
             onEndSelecting = onEndSelecting, onOwnChange = onOwnChange,
         )
     }
+}
+
+private class NativePortsInlineState {
+    var selected by mutableStateOf(false)
+    var count by mutableStateOf<Long?>(null)
+}
+
+@Composable
+private fun rememberNativePortsInlineState(context: android.content.Context, reload: Int): NativePortsInlineState {
+    val state = remember { NativePortsInlineState() }
+    val store = remember(context) { NativePortsStore(context) }
+    LaunchedEffect(context, reload) {
+        state.count = withContext(Dispatchers.IO) {
+            NativePortsCatalog.listInstalledPorts(context, store).size.toLong()
+        }
+    }
+    BackHandler(enabled = state.selected) { state.selected = false }
+    return state
 }
 
 @Composable
@@ -420,6 +460,8 @@ private fun LibraryBrowserViewportBody(
     onOpenEmulators: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
     onOpenFolders: () -> Unit,
+    nativePortsSelected: Boolean = false,
+    nativePortsContent: (@Composable () -> Unit)? = null,
 ) {
     LibraryBrowserViewportShell(
         theme = theme, narrow = narrow, gap = gap, chromeGap = chromeGap, keyboardShown = keyboardShown,
@@ -437,6 +479,8 @@ private fun LibraryBrowserViewportBody(
         onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings,
         platformPanelData = platformPanelData, platformPanelActions = platformPanelActions,
         cardsData = cardsData, cardsActions = cardsActions,
+        nativePortsSelected = nativePortsSelected,
+        nativePortsContent = nativePortsContent,
         topChrome = {
             LibraryTopChrome(
                 theme = theme, chromeGap = chromeGap, lettersMode = s.matchSort.lettersShown, query = query,

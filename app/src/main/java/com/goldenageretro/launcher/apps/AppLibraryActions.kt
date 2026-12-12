@@ -76,8 +76,11 @@ internal object AppLibrary {
     }
 
     /** Android's uninstall confirmation for the app; false when Android offers none. The person confirms it there. */
-    fun uninstall(context: Context, entry: AppEntry): Boolean = ask(context,
-        Intent(Intent.ACTION_DELETE, "package:${entry.component.packageName}".toUri()))
+    fun uninstall(context: Context, entry: AppEntry): Boolean = uninstallPackage(context, entry.component.packageName)
+
+    /** Android's uninstall confirmation for [packageName]; false when Android offers none. */
+    fun uninstallPackage(context: Context, packageName: String): Boolean = ask(context,
+        Intent(Intent.ACTION_DELETE, "package:$packageName".toUri()))
 
     /** The app's page in the installed store, where an update is offered; false when no store handles it. */
     fun storePage(context: Context, entry: AppEntry): Boolean = ask(context,

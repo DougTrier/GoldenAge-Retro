@@ -493,7 +493,7 @@ private fun GameDetailsBody(
                             vm.startAchievementsLookup(scope, id, game, achievements) { liveId() == id }
                         }
                     },
-                    onFavorite = onFavorite, onSetReportOpen = vm::setReportOpen,
+                    onFavorite = onFavorite, onClose = onClose, onSetReportOpen = vm::setReportOpen,
                     onPictureChanged = vm::bumpPictureRevision, onWebsiteRefused = vm::setWebsiteRefused,
                 )
             },

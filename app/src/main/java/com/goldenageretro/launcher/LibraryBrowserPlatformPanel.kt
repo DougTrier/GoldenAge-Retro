@@ -71,6 +71,8 @@ internal data class LibraryPlatformPanelData(
     val livePickerEpoch: () -> PickerEpochToken,
     val liveStartedFlag: () -> Boolean,
     val lifecycle: Lifecycle,
+    val nativePortsSelected: Boolean = false,
+    val nativePortsCount: Long? = null,
 )
 
 /** Callbacks triggered from platform sidebar / pull-down rows. */
@@ -87,6 +89,7 @@ internal data class LibraryPlatformPanelActions(
     val onCollections: (() -> Unit)?,
     val onDiscover: (() -> Unit)?,
     val onShortcuts: (() -> Unit)?,
+    val onOpenNativePorts: (() -> Unit)? = null,
 )
 
 /** Result/shown count caption displayed beneath the sidebar (wide) or in the footer (narrow). */
@@ -175,7 +178,7 @@ internal fun LibraryPlatformPanel(
         EntryRow(
             theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row),
             data.favorites,
-            choiceView == favView,
+            !data.nativePortsSelected && choiceView == favView,
             naturalHeights = data.sidebarPinnedHeights,
             onMore = actions.onOpenFavoriteJobs,
         ) { actions.onPick(favView) }
@@ -190,13 +193,13 @@ internal fun LibraryPlatformPanel(
                     if (data.hiddenCount == null || data.hiddenCount != 0L || choiceView == hidView) {
                         EntryRow(
                             stringResource(R.string.browser_hidden_row), data.hiddenCount,
-                            choiceView == hidView,
+                            !data.nativePortsSelected && choiceView == hidView,
                         ) { actions.onPick(hidView) }
                     }
                     EntryRow(
                         theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
                         unifiedAll.takeIf { ordinary },
-                        data.view == null,
+                        !data.nativePortsSelected && data.view == null,
                         onMore = actions.onOpenAllMenu,
                     ) { actions.onPick(null) }
                 }
@@ -212,13 +215,18 @@ internal fun LibraryPlatformPanel(
                         EntryRow(
                             stringResource(R.string.android_games_title),
                             androidProviderCount.takeIf { hasAndroidCards },
-                            choiceView == androidCardView,
+                            !data.nativePortsSelected && choiceView == androidCardView,
                         ) {
                             if (hasAndroidCards) actions.onPick(androidCardView) else open()
                         }
                     }
-                    LocalOpenNativePorts.current?.let { open ->
-                        EntryRow(stringResource(R.string.native_ports_title), null, false) { open() }
+                    val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
+                    openNativePorts?.let { open ->
+                        EntryRow(
+                            stringResource(R.string.native_ports_title),
+                            data.nativePortsCount?.takeIf { it > 0L },
+                            data.nativePortsSelected,
+                        ) { open() }
                     }
                     actions.onCollections?.let { open ->
                         EntryRow(stringResource(R.string.collections_title), null, false) { open() }
@@ -246,7 +254,7 @@ internal fun LibraryPlatformPanel(
                     EntryRow(
                         platformViewName(rowView),
                         entry.games.takeIf { data.platformsKnown },
-                        choiceView == rowView,
+                        !data.nativePortsSelected && choiceView == rowView,
                         onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                     ) {
                         if (actions.canPickLocalPlatform()) actions.onPick(rowView)
@@ -261,7 +269,10 @@ internal fun LibraryPlatformPanel(
                         LibraryPlatformFilter(key),
                         choiceView.collection,
                     )
-                    EntryRow(platformViewName(rowView), count, choiceView == rowView) { actions.onPick(rowView) }
+                    EntryRow(
+                        platformViewName(rowView), count,
+                        !data.nativePortsSelected && choiceView == rowView,
+                    ) { actions.onPick(rowView) }
                 }
                 if (arranged.hidden.isNotEmpty()) {
                     item(key = ROW_ARRANGED_HIDDEN) {
@@ -296,16 +307,28 @@ internal fun LibraryPlatformPanel(
             }
         }
         if (!sheet) {
-            Box(
-                Modifier.fillMaxWidth().padding(top = 4.dp)
-                    .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            ) {
-                LibraryResultCount(
-                    theme, data.matchedCount, data.searching, data.shownGamesCount,
-                    data.viewTotal, data.numbers, data.sidebarCountHeights,
-                )
-            }
+            LibrarySidebarCountFooter(theme, data)
+        }
+    }
+}
+
+@Composable
+private fun LibrarySidebarCountFooter(theme: Theme, data: LibraryPlatformPanelData) {
+    Box(
+        Modifier.fillMaxWidth().padding(top = 4.dp)
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        val npCount = data.nativePortsCount
+        if (data.nativePortsSelected && npCount != null) {
+            LibraryResultCount(
+                theme, null, false, npCount.toInt(), npCount, data.numbers, data.sidebarCountHeights,
+            )
+        } else {
+            LibraryResultCount(
+                theme, data.matchedCount, data.searching, data.shownGamesCount,
+                data.viewTotal, data.numbers, data.sidebarCountHeights,
+            )
         }
     }
 }

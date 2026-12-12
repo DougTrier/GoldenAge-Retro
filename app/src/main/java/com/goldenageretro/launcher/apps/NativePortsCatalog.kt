@@ -220,6 +220,18 @@ internal object NativePortsCatalog {
         }
     }
 
+    /** Opens Android's native uninstall confirmation prompt for [packageName]. */
+    fun uninstallNativePort(context: Context, packageName: String): Boolean =
+        AppLibrary.uninstallPackage(context, packageName)
+
+    /** True when [packageName] is currently installed on this device. */
+    fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
     /**
      * Adds or removes a Native Port from GoldenAge Retro's unified Android games list so it also appears
      * as a full card (with artwork, Favorites, Search, and Details) inside the main Library grid.
@@ -233,6 +245,7 @@ internal object NativePortsCatalog {
             AndroidGameList.read(context)
         } catch (_: Exception) {
         }
+        AndroidGameList.refreshUnified(context.applicationContext)
     }
 
     /** Copies a local ROMs folder path to Android's clipboard for quick pasting into a port's file picker. */
