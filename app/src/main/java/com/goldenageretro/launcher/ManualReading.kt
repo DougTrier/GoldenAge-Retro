@@ -139,13 +139,21 @@ internal class ManualReading(desired: Int, savedAbove: Int? = null) {
      * `scrollTo`/`animateScrollTo` and an applied anchor never reach here.
      */
     val readerScroll = object : NestedScrollConnection {
+        private var beforeDelta = -1
+
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            beforeDelta = scroll.value
             if (reader(source) && available.y != 0f) readerMoved()
             return Offset.Zero
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            val counted = reader(source) && consumed.y != 0f
+            // A nested child or a fractional remainder can consume a delta at the edge while the
+            // page stays put. Preserve the exact saved anchor until the reader moves the page.
+            val after = scroll.value
+            val stationaryEdge = beforeDelta == after && (after == 0 || after == scroll.maxValue)
+            beforeDelta = -1
+            val counted = reader(source) && consumed.y != 0f && !stationaryEdge
             if (counted) {
                 // In scroll-value units (baseline 186): the page's nested-scroll offsets run opposite to its value.
                 readerScrolled -= consumed.y

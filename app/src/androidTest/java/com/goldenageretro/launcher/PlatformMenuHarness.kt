@@ -65,7 +65,6 @@ import org.junit.Assert.assertTrue
  */
 internal class PlatformMenuHarness(private val ui: AndroidComposeTestRule<*, MainActivity>) {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val target = instrumentation.targetContext
     private val fixture = GenreEditorFixture()
     private val pictured = mutableListOf<LibraryGamePreview>()
     val context get() = fixture.context
@@ -77,7 +76,7 @@ internal class PlatformMenuHarness(private val ui: AndroidComposeTestRule<*, Mai
     val games = mutableStateOf<List<LibraryGamePreview>?>(null)
     val name = mutableStateOf(SHORT_NAME)
 
-    init { GameArt.shared(target) }
+    init { GameArt.shared(context) }
 
     /** The space a dialog with the menu's own properties is given here, in pixels, with its density and font scale. */
     data class Space(val width: Int, val height: Int, val density: Float, val fontScale: Float) {
@@ -131,7 +130,7 @@ internal class PlatformMenuHarness(private val ui: AndroidComposeTestRule<*, Mai
     /** [count] fresh games, each with a picture kept through the scraper's own store. */
     fun withArt(count: Int) = fresh(count).onEach { game ->
         pictured += game
-        val kept = ScrapedMedia(target).save(game.gameId.toString(),
+        val kept = ScrapedMedia(context).save(game.gameId.toString(),
             ScrapedGame(null, null, null, null, null, emptyMap()), mapOf(MediaKind.BOX to png()))
         assertEquals("prerequisite: the game's picture is kept", 1, kept)
     }
@@ -220,8 +219,8 @@ internal class PlatformMenuHarness(private val ui: AndroidComposeTestRule<*, Mai
     fun close() {
         ui.runOnUiThread { ui.activity.setContent { } }
         ui.waitForIdle()
-        pictured.forEach { File(target.filesDir, "scraped/${it.gameId}").deleteRecursively() }
-        instrumentation.runOnMainSync { pictured.forEach { GameArt.shared(target).changed(it.gameId.toString()) } }
+        pictured.forEach { File(context.filesDir, "scraped/${it.gameId}").deleteRecursively() }
+        instrumentation.runOnMainSync { pictured.forEach { GameArt.shared(context).changed(it.gameId.toString()) } }
         fixture.close()
     }
 

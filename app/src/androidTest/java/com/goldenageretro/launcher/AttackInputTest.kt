@@ -21,6 +21,9 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
@@ -277,7 +280,10 @@ class AttackInputTest {
             it.setContent {
                 // In the app every panel sits in the shell, whose Back returns to the Library; here Back stays on the panel.
                 androidx.activity.compose.BackHandler(true) {}
-                Column(Modifier.verticalScroll(rememberScrollState())) { content() }
+                // These tests inject screen coordinates. Match the shell so system bars cannot take a chord's tap.
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState())) {
+                    content()
+                }
             }
         }
         ui.waitForIdle()
@@ -866,11 +872,14 @@ class AttackInputTest {
                 }
             }
             // A detached client view can still have a WindowManager entry on the emulator's overlay display.
-            val displayField = Regex("\\bmDisplayId=$secondDisplay\\b")
+            val displayField = Regex("\\bmDisplayId=(\\d+)\\b")
+            // Window dumps also name other packages in focus and transition records. Match the owning field.
+            val owner = Regex("""\bmOwnerUid=\d+[^\n]*\bpackage=(\S+)""")
             ui.waitUntil(SETUP_RETIRE_TIMEOUT_MS) {
                 val windows = shell("dumpsys window windows")
                 windows.contains("WINDOW MANAGER WINDOWS") && windows.split("Window #").none {
-                    it.contains(context.packageName) && displayField.containsMatchIn(it)
+                    owner.find(it)?.groupValues?.get(1) == context.packageName &&
+                        displayField.find(it)?.groupValues?.get(1) == secondDisplay.toString()
                 }
             }
             automation.waitForIdle(SETUP_IDLE_QUIET_MS, SETUP_RETIRE_TIMEOUT_MS)

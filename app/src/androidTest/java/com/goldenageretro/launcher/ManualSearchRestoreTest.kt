@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher
 
+import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -108,6 +109,12 @@ class ManualSearchRestoreTest {
         manual.expect("the band says it cannot be kept") { manual.drawn(NOT_KEEPABLE) }
         assertEquals("the last kept place is untouched", "folders", storedPlace().query)
         assertTrue("the full query is still shown", manual.query().endsWith("𐌰".repeat(300)))
+        // A new Manual pane restores the shorter query. The rejected edit belonged to the old pane.
+        ui.runOnUiThread { ui.activity.setContent { } }
+        ui.waitForIdle()
+        manual.show(place = null)
+        manual.expect("the last saved search reopens") { manual.query() == "folders" }
+        assertFalse("the restored search must not inherit the long-search warning", manual.drawn(NOT_KEEPABLE))
     }
 
     // 06

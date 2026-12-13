@@ -102,15 +102,15 @@ internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<Activi
     fun gate(): CompletableDeferred<Unit> = fixtures.gate()
 
     /**
-     * A keeper of its own over the real facade on [workspace] (baselines 178C1 and 178C2): [opened] may hold its first
-     * open (a restore still on its way), and [await] may hold a ticket's result; every write and read is the real
+     * A keeper of its own over the real facade on [workspace] (baselines 178C1 and 178C2): [opened] holds session
+     * opens until released, and [await] may hold a ticket's result; every write and read is the real
      * store's. Owned by [fixtures], so it is closed and its slot released after the case.
      */
     fun keeper(workspace: UUID, opened: CompletableDeferred<Unit>? = null,
         await: suspend (ManualKeepTicket) -> ManualKeepResult = { it.await() }, start: Long = 0): ManualPlaceKeeper {
-        val first = AtomicInteger()
         return fixtures.keeper({
-            if (first.getAndIncrement() == 0) opened?.await()
+            // A new pane can replace the first during display resolution. Its restore must wait on the same gate.
+            opened?.await()
             session(workspace)
         }, await, start)
     }

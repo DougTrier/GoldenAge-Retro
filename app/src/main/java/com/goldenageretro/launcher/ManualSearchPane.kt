@@ -189,14 +189,15 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
     }
     BackHandler(enabled = place.open != null) { pane.back() }
 
-    val status by keeper.keep.collectAsState()
+    val keep by keeper.keep.collectAsState()
+    val status = pane.visibleStatus(keep.status)
     val notice by keeper.notice.collectAsState()
     val searchBody: @Composable () -> Unit = {
         // The band with the place's captions under it, spaced as the panel spaces them (baseline 546).
         Column {
-            SearchBand(theme, place.query, status.status, reading, onQuery = pane::type, onClear = pane::clear,
+            SearchBand(theme, place.query, status, reading, onQuery = pane::type, onClear = pane::clear,
                 onTyping = onTyping)
-            PlaceCaption(theme, reading, status.status,
+            PlaceCaption(theme, reading, status,
                 notice.takeIf { pane.noticeShown } ?: ManualRestoreNotice.None)
         }
         when (view) {
@@ -270,6 +271,18 @@ private class SearchPlace(
         keeper.userActed()
     }
 
+    // The keeper survives navigation. A rejected query belongs to the pane that submitted it,
+    // not the valid search restored when the Manual is opened again.
+    private var submitted by mutableStateOf(false)
+
+    fun visibleStatus(status: ManualKeepStatus): ManualKeepStatus =
+        if (!submitted && status == ManualKeepStatus.NotKeepable) ManualKeepStatus.Idle else status
+
+    private fun submit(continuous: Boolean) {
+        submitted = true
+        keeper.keep(place, facts, continuous)
+    }
+
     fun change(next: ManualPlace, continuous: Boolean) {
         if (next != place) {
             readerActs++
@@ -277,7 +290,7 @@ private class SearchPlace(
             reading.readerMoved()
             noticeShown = false
             place = next
-            if (restored) keeper.keep(next, facts, continuous)
+            if (restored) submit(continuous)
         }
     }
 
@@ -304,14 +317,14 @@ private class SearchPlace(
     suspend fun restore() {
         if (recreated) {
             // The activity's own saved place is this session's newest intent; it is kept again, never replaced.
-            keeper.keep(place, facts, false)
+            submit(false)
         } else {
             recreated = true
             when (val found = keeper.restore(facts)) {
                 is ManualRestored.Place -> place = found.place
                 is ManualRestored.Contents -> place = ManualPlace(query = found.query)
                 ManualRestored.FirstUse -> Unit
-                ManualRestored.Superseded -> keeper.keep(place, facts, false)
+                ManualRestored.Superseded -> submit(false)
                 // The stored place is unknown, never empty: nothing is written until the reader's own newer change.
                 ManualRestored.Unavailable -> Unit
             }
@@ -338,7 +351,7 @@ private class SearchPlace(
                 val next = taken?.let { ManualPlaceRules.moved(place, it, view) } ?: place
                 if (next != place) {
                     place = next
-                    keeper.keep(next, facts, true)
+                    submit(true)
                 }
             }
     }

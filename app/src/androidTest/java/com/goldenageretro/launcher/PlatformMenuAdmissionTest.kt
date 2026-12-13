@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.launcher.art.GameArt
@@ -85,7 +86,8 @@ class PlatformMenuAdmissionTest {
     @Test fun theObservedReadyListEnablesExactlyOneExplicitHide() {
         show()
         ready()
-        ui.onNodeWithText(fixture.context.getString(R.string.batch_hide_platform)).assertHasClickAction().performClick()
+        ui.onNodeWithText(fixture.context.getString(R.string.batch_hide_platform))
+            .assertHasClickAction().performScrollTo().performClick()
         ui.waitForIdle()
         assertEquals(1, hides.get())
         assertEquals(0, dismissals.get())

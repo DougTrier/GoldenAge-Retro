@@ -120,7 +120,9 @@ class ManualReaderProvenanceTest {
     /** The topic the viewport's top lies in now, by the topics' own title positions, in reading order. */
     private fun topicAtTop(): String {
         val top = manual.top(viewport())
-        val above = TITLES.indices.filter { manual.top(manual.label(TITLES[it])) <= top + EDGE_PX }
+        // In reading order the first heading below the top ends the search. Later settings links
+        // can share their text with a heading much farther down the same page.
+        val above = TITLES.indices.takeWhile { manual.top(manual.label(TITLES[it])) <= top + EDGE_PX }
         return IDS[above.lastOrNull() ?: 0]
     }
 
@@ -136,9 +138,8 @@ class ManualReaderProvenanceTest {
         }
         val expected = topicAtTop()
         manual.expect("the remembered place is the topic the drag ended in ($expected)") {
-            storedIn(slot)?.reading?.topic == expected
+            storedIn(slot)?.reading?.topic == expected && status(keeper) == ManualKeepStatus.Kept
         }
-        assertEquals("and it is reported kept", ManualKeepStatus.Kept, status(keeper))
     }
 
     // 04
@@ -168,12 +169,18 @@ class ManualReaderProvenanceTest {
         val last = ManualPlace(reading = ManualAnchor(IDS.last(), ManualPlaces.WHOLE))
         manual.show(place = last, keeper = keeper, workspace = slot)
         manual.expect("prerequisite: the page is at the end of its range") {
-            !owner().anchorPending && owner().scroll.value == owner().scroll.maxValue
+            owner().settled && !owner().scroll.isScrollInProgress &&
+                owner().scroll.maxValue in 1 until Int.MAX_VALUE && owner().scroll.value == owner().scroll.maxValue
         }
+        assertEquals("restoring the end must not write a place", ManualKeepStatus.Idle, status(keeper))
         val before = manual.stored(slot)
+        val end = owner().scroll.value
+        val moves = owner().moves
         page().performTouchInput { swipeUp() }
         ui.waitForIdle()
         assertEquals("prerequisite: the drag moved nothing", owner().scroll.maxValue, owner().scroll.value)
+        assertEquals("the end of the page stayed in place", end, owner().scroll.value)
+        assertEquals("the page consumed no movement at the end", moves, owner().moves)
         assertNothingRemembered(keeper, slot, before, "after a drag that moved nothing")
     }
 

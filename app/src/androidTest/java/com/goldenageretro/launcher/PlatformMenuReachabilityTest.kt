@@ -61,7 +61,9 @@ class PlatformMenuReachabilityTest {
     }
 
     private fun press(label: String) {
-        ui.onNodeWithText(label).performClick()
+        val target = ui.onNodeWithText(label)
+        if (label != cancel) target.performScrollTo()
+        target.performClick()
         ui.waitForIdle()
     }
 

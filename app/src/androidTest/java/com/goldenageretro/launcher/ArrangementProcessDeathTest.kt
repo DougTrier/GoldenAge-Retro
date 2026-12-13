@@ -172,6 +172,7 @@ class ArrangementProcessDeathTest {
                 ?: throw AssertionError("prerequisite: an arrangement was kept before the preview: $result")
             ui.waitUntil(20_000) { shown(R.string.settings) }
             tap(R.string.settings)
+            selectSettingsCategory(ui, SettingsCategory882.DEVICE)
             tap(R.string.arrange_title)
             ui.waitUntil(10_000) { shown(R.string.arrange_look) }
             ui.waitUntil(10_000) { windowsOn(second) > 0 }
@@ -232,6 +233,7 @@ class ArrangementProcessDeathTest {
                 assertEquals("opening the app keeps nothing", kept, read(digest))
                 // The setup runs again from the numbers, and its Keep builds on the arrangement that stood.
                 tap(R.string.settings)
+                selectSettingsCategory(ui, SettingsCategory882.DEVICE)
                 tap(R.string.arrange_title)
                 ui.waitUntil(10_000) { shown(R.string.arrange_look) }
                 assertFalse("the page opens at the numbers, not in a preview", shown(R.string.arrange_keep_question))
