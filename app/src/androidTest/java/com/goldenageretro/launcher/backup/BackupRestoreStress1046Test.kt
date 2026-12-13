@@ -22,6 +22,7 @@ import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -52,19 +53,7 @@ class BackupRestoreStress1046Test {
         assertEquals("com.goldenageretro.launcher.proof", real.packageName)
         assertEquals("operator", InstrumentationRegistry.getArguments().getString("backup1046-mode"))
         root = File(real.filesDir, "backup-stress-proof1046-" + UUID.randomUUID()).apply { check(mkdir()) }
-        val noBackup = File(root, "no_backup").apply { check(mkdir()) }
-        context = object : ContextWrapper(real) {
-            override fun getApplicationContext(): Context = this
-            override fun getFilesDir(): File = root
-            override fun getNoBackupFilesDir(): File = noBackup
-            override fun getDatabasePath(name: String): File {
-                if (name == "goldenage-retro.db") return File(root, name)
-                val candidate = File(name).canonicalFile
-                require(File(name).isAbsolute && candidate.toPath().startsWith(root.canonicalFile.toPath()))
-                require(candidate.name == "database.db")
-                return candidate
-            }
-        }
+        context = isolatedRestoreContext(real, root)
     }
 
     @After fun removeTheIsolatedFolder() { if (::root.isInitialized) root.deleteRecursively() }
@@ -133,22 +122,46 @@ class BackupRestoreStress1046Test {
         }
     }
 
-    @Test fun aRestoreCancelledPartWayThenRepeatedLeavesEveryCollectionOnce() = runBlocking {
+    @Test fun cancellingTheCallerDuringApplyAndRetryingLeavesEveryCollectionOnce() = runBlocking {
         val backup = staged(collections = 200, members = 2, favorites = 0)
         val chosen = setOf(BackupSection.COLLECTIONS)
         val first = async(Dispatchers.Default) { Backups.restore(context, backup, chosen) }
         // A paged read during the restore's own writes may report the list changed; that sample is simply retried.
-        withTimeout(300_000) { while ((runCatching { names().size }.getOrNull() ?: 0) < 40) delay(50) }
+        withTimeout(300_000) {
+            while (true) {
+                val count = runCatching { names().size }.getOrNull()
+                if (count != null && count >= 40) {
+                    assertTrue("must observe an in-progress restore", count < 200)
+                    break
+                }
+                delay(50)
+            }
+        }
         first.cancel()
         val interrupted = runCatching { first.await() }
-        assertTrue("the first restore was cancelled, not finished", interrupted.isFailure)
-        val partial = names().size
-        assertTrue("part of the collections were written before the cancel ($partial)", partial in 40 until 200)
+        assertTrue("caller cancellation must propagate", interrupted.exceptionOrNull() is CancellationException)
+        // Once recovery is durable, apply is NonCancellable. Verify completion before a retry can mask a partial write.
+        val expected = List(200) { "Stress $it" }.sorted()
+        assertEquals(expected, names().sorted())
         val second = withTimeout(600_000) { Backups.restore(context, backup, chosen) }
         assertNotNull(second)
         assertEquals(0, result(second, BackupSection.COLLECTIONS).failed)
-        val now = names()
-        assertEquals("every collection exactly once after the repeat", 200, now.size)
-        assertEquals(200, now.toSet().size)
+        assertEquals("every collection exactly once after the repeat", expected, names().sorted())
+    }
+}
+
+internal fun isolatedRestoreContext(real: Context, root: File): Context {
+    val noBackup = File(root, "no_backup").apply { check(mkdir()) }
+    return object : ContextWrapper(real) {
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getNoBackupFilesDir(): File = noBackup
+        override fun getDatabasePath(name: String): File {
+            if (name == "goldenage-retro.db") return File(root, name)
+            val candidate = File(name).canonicalFile
+            require(File(name).isAbsolute && candidate.toPath().startsWith(root.canonicalFile.toPath()))
+            require(candidate.name == "database.db")
+            return candidate
+        }
     }
 }

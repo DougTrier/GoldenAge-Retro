@@ -213,7 +213,7 @@ internal fun LibraryBrowserViewportShell(
                         wordsBlank && !lettersMode && !picking && !selecting && !nativePortsSelected) {
                         Column {
                             topChrome()
-                            QuickScanActions(theme, quick, onOpenFolders, compact = true)
+                            QuickScanActions(theme, quick, onOpenFolders, compact = true, wrapDrives = narrow)
                         }
                     } else topChrome()
                 },

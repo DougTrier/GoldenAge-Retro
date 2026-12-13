@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.backup
 
+import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.launcher.LibraryPanel
@@ -126,15 +127,23 @@ class BackupCollection746Test {
         val result = Backups.restore(context, staged!!, setOf(BackupSection.COLLECTIONS))
         assertEquals(listOf(SectionResult(BackupSection.COLLECTIONS, 0, 0, 0)), result)
         val after = list746Views()
-        assertEquals(before.size * 2, after.size)
+        assertEquals("same-name restore must reuse the existing collections (INV-598)", before.keys, after.keys)
         before.forEach { (id, view) ->
             val actual = after.getValue(id)
             assertEquals("source collection fields/revisions must remain exact", view.copy(stamp = actual.stamp), actual)
         }
-        val restored = after.filterKeys { it !in before }
-        assertEquals("every restored name must equal its exported value",
-            before.values.map { it.name }.groupingBy { it }.eachCount(),
-            restored.values.map { it.name }.groupingBy { it }.eachCount())
+        // Exercise actual creation, including long Unicode names, independently of the merge above.
+        val root = File(context.filesDir, "backup-create746-" + UUID.randomUUID()).apply { check(mkdir()) }
+        try {
+            val target = isolatedRestoreContext(context, root)
+            assertTrue(list746Views(target).isEmpty())
+            assertEquals(result, Backups.restore(target, staged, setOf(BackupSection.COLLECTIONS)))
+            val restored = list746Views(target)
+            assertEquals("every restored name must equal its exported value", names746From(serialized),
+                restored.values.map { it.name }.groupingBy { it }.eachCount())
+        } finally {
+            root.deleteRecursively()
+        }
         assertArrayEquals(settings, File(context.filesDir, "panels-choice").readBytes())
         assertArrayEquals(untouched, bytes)
         recovery746Matches(before)
@@ -149,8 +158,8 @@ class BackupCollection746Test {
         return id
     }
 
-    private suspend fun list746Views(): Map<UUID, LibraryCollectionView> {
-        val store = LibraryCollections.open(context)
+    private suspend fun list746Views(source: Context = context): Map<UUID, LibraryCollectionView> {
+        val store = LibraryCollections.open(source)
         val result = linkedMapOf<UUID, LibraryCollectionView>()
         var cursor: CollectionListCursor? = null
         do {

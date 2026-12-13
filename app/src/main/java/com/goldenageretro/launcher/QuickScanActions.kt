@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () -> Unit,
-    compact: Boolean = false, optional: @Composable () -> Unit = {}) {
+    compact: Boolean = false, wrapDrives: Boolean = false, optional: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val plan = quick.plan
     val scan by ScanSession.folders.collectAsState()
@@ -73,7 +73,8 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
             if (!compact || label != R.string.quick_scan_title) {
                 Copy(stringResource(label), theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700)
             }
-            val scroll = if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+            // A horizontal scroller gives each label unbounded width. Let phone buttons wrap instead.
+            val scroll = if (compact && !wrapDrives) Modifier.horizontalScroll(rememberScrollState()) else Modifier
             FlowRow(Modifier.fillMaxWidth().then(scroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {

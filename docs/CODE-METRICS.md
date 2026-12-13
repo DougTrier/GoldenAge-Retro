@@ -2,11 +2,11 @@
 
 Updated: 2026-12-13 (Version 1.33.9.0 · build 38; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 250,098 lines.**
+**Application source: 250,104 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 241,028 | 96.37% |
+| Kotlin | 241,034 | 96.37% |
 | XML | 6,866 | 2.75% |
 | JavaScript | 1,586 | 0.63% |
 | CSS | 533 | 0.21% |
@@ -20,8 +20,8 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,574 files, 250,098 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,796 files, 347,936 lines | JVM 522, Android 1,274 |
+| Source | Production source | 1,574 files, 250,104 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,796 files, 347,958 lines | JVM 522, Android 1,274 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.39x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 3,829 classes, 1,666 objects, 501 interfaces | Anonymous objects excluded |

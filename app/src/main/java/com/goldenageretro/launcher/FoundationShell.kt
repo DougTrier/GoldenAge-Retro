@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.goldenageretro.launcher.appearance.LocalThemeContextHost
@@ -567,8 +568,12 @@ private fun ShellHeaderBar(
     appContext: android.content.Context,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
-        val narrow = maxWidth < NARROW
         val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        // Large type can force the wordmark onto its own row above the tabs on short handhelds.
+        val headerScale = with(LocalDensity.current) {
+            maxOf(theme.metric(MetricRole.BODY).sp.toDp() / 18.dp, theme.metric(MetricRole.BRAND).sp.toDp() / 32.dp)
+        }
+        val narrow = maxWidth < NARROW || (windowHeight < NARROW && maxWidth < NARROW * headerScale)
         val short = !narrow && windowHeight < SHORT_WINDOW
         val brandUnit = rememberHeaderUnit(BRAND_UNIT)
         FlowRow(
