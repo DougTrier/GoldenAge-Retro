@@ -25,9 +25,9 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Where received files land (contract Â§7; INV-143, INV-263): one folder inside the Goldenage BBS folder. A file is written
+ * Where received files land (contract §7; INV-143, INV-263): one folder inside the Goldenage BBS folder. A file is written
  * to a hidden partial file under a random name, in order, never past its declared size; when it is complete its SHA-256 is
- * checked and only then is it moved to a cleaned name that **never overwrites** â€” `name (2).ext` when taken, chosen against
+ * checked and only then is it moved to a cleaned name that **never overwrites** — `name (2).ext` when taken, chosen against
  * one listing of the folder (INV-312). A wrong hash, a failed write or an abandoned transfer deletes the partial file, and
  * partial files left by a transfer that never ended (the app stopped) are swept after a day (INV-311); nothing
  * half-written is ever visible for long and nothing else in the folder is touched. Nothing received is opened, run or

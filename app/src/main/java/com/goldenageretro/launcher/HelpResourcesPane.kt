@@ -55,15 +55,22 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 
-/** Live search state hosted in the dual-screen Manual top header bar between the badge and Split Settings. */
+/** Stable live search holder hosted in the dual-screen Manual top header bar without triggering recomposition loops. */
+@androidx.compose.runtime.Stable
 internal class HelpResourceHeaderSearch(
-    val query: String,
-    val status: ManualKeepStatus,
     val reading: ManualReading,
-    val onQuery: (String) -> Unit,
-    val onClear: () -> Unit,
-    val onTyping: (Boolean) -> Unit,
-)
+    initialQuery: String,
+    initialStatus: ManualKeepStatus,
+    onQuery: (String) -> Unit,
+    onClear: () -> Unit,
+    onTyping: (Boolean) -> Unit,
+) {
+    var query by mutableStateOf(initialQuery)
+    var status by mutableStateOf(initialStatus)
+    var onQuery: (String) -> Unit = onQuery
+    var onClear: () -> Unit = onClear
+    var onTyping: (Boolean) -> Unit = onTyping
+}
 
 /** Resources are mounted only in their own book section; no index or store opens during ordinary startup. */
 @Composable
@@ -172,19 +179,24 @@ private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading:
         typing = it
         if (began) onInputActive()
     }
-    SideEffect {
-        onHeaderSearchChanged(
-            if (inlineHeaderSearch && view.resource == null) {
-                HelpResourceHeaderSearch(
-                    query = view.place.query,
-                    status = status.status,
-                    reading = reading,
-                    onQuery = model::type,
-                    onClear = model::clear,
-                    onTyping = onTypingChange,
-                )
-            } else null,
+    val headerSearch = remember(reading) {
+        HelpResourceHeaderSearch(
+            reading = reading,
+            initialQuery = view.place.query,
+            initialStatus = status.status,
+            onQuery = model::type,
+            onClear = model::clear,
+            onTyping = onTypingChange,
         )
+    }
+    val showHeaderSearch = inlineHeaderSearch && view.resource == null
+    SideEffect {
+        if (headerSearch.query != view.place.query) headerSearch.query = view.place.query
+        if (headerSearch.status != status.status) headerSearch.status = status.status
+        headerSearch.onQuery = model::type
+        headerSearch.onClear = model::clear
+        headerSearch.onTyping = onTypingChange
+        onHeaderSearchChanged(if (showHeaderSearch) headerSearch else null)
     }
     HelpResourceContents(theme, content, status.status, notice, modifier, embedded, inlineHeaderSearch, onTypingChange)
 }
@@ -193,7 +205,9 @@ private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading:
 @Composable
 private fun Modifier.helpResourceBackModifier(frame: HelpResourceFrame, active: Boolean, typing: Boolean,
     actions: HelpResourceActions, typingNow: () -> Boolean): Modifier {
-    BackHandler(enabled = active && !typing) { actions.owned(frame, actions.back) }
+    BackHandler(enabled = active) {
+        if (typingNow()) actions.hideInput() else actions.owned(frame, actions.back)
+    }
     val backInput = rememberHelpResourceBackInput()
     val backOwner = remember(frame, typing) { Any() }
     val backPress = rememberOwnedPress(backOwner) {
@@ -314,34 +328,68 @@ private fun HelpResourceHeaderStrip(
     } else {
         theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f)
     }
-    Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(bg, shape)
             .border(1.dp, borderColor, shape)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (view.resource != null) {
-            ManualGlassBadge(theme, stringResource(R.string.help_resources_reading_badge), accent = true)
-        }
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Copy(view.title ?: rootTitle, theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
-            if (!view.home && breadcrumb.isNotBlank()) {
-                Copy("· $breadcrumb", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.85f)
+        val compactStrip = maxWidth < 520.dp
+        if (compactStrip) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (view.resource != null) {
+                        ManualGlassBadge(theme, stringResource(R.string.help_resources_reading_badge), accent = true)
+                    }
+                    if (countLabel != null) {
+                        ManualGlassBadge(theme, countLabel, accent = false)
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    if (!view.home) {
+                        OwnedAction(stringResource(R.string.help_resources_back), theme, frame, compact = true) {
+                            actions.owned(it, actions.back)
+                        }
+                    }
+                }
+                Copy(view.title ?: rootTitle, theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 2)
+                if (!view.home && breadcrumb.isNotBlank()) {
+                    Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.85f)
+                }
             }
-        }
-        if (countLabel != null) {
-            ManualGlassBadge(theme, countLabel, accent = false)
-        }
-        if (!view.home) {
-            OwnedAction(stringResource(R.string.help_resources_back), theme, frame, compact = true) {
-                actions.owned(it, actions.back)
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (view.resource != null) {
+                    ManualGlassBadge(theme, stringResource(R.string.help_resources_reading_badge), accent = true)
+                }
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.weight(1f, fill = false)) {
+                        Copy(view.title ?: rootTitle, theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
+                    }
+                    if (!view.home && breadcrumb.isNotBlank()) {
+                        Copy("· $breadcrumb", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.85f)
+                    }
+                }
+                if (countLabel != null) {
+                    ManualGlassBadge(theme, countLabel, accent = false)
+                }
+                if (!view.home) {
+                    OwnedAction(stringResource(R.string.help_resources_back), theme, frame, compact = true) {
+                        actions.owned(it, actions.back)
+                    }
+                }
             }
         }
     }

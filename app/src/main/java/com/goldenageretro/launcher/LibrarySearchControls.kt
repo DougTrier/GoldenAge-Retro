@@ -743,18 +743,22 @@ private fun PlatformSpriteRow(
                 modifier = Modifier.fillMaxSize().alpha(if (selected || focused) 1f else 0.92f),
             )
             if (countText != null) {
-                Row(
-                    Modifier.fillMaxSize().clearAndSetSemantics {},
-                    verticalAlignment = Alignment.CenterVertically,
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
                 ) {
-                    Spacer(Modifier.weight(OVAL_LEFT_WEIGHT))
-                    OvalCountText(
-                        text = countText,
-                        theme = theme,
-                        ink = if (focused) theme.color(ColorRole.FOCUS) else 0xFFFFF8E1L,
-                        modifier = Modifier.weight(OVAL_WELL_WEIGHT).height(bezelHeight * 0.64f),
-                    )
-                    Spacer(Modifier.weight(OVAL_RIGHT_WEIGHT))
+                    Row(
+                        Modifier.fillMaxSize().clearAndSetSemantics {},
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.weight(OVAL_LEFT_WEIGHT))
+                        OvalCountText(
+                            text = countText,
+                            theme = theme,
+                            ink = if (focused) theme.color(ColorRole.FOCUS) else 0xFFFFF8E1L,
+                            modifier = Modifier.weight(OVAL_WELL_WEIGHT).height(bezelHeight * 0.64f),
+                        )
+                        Spacer(Modifier.weight(OVAL_RIGHT_WEIGHT))
+                    }
                 }
             }
         }

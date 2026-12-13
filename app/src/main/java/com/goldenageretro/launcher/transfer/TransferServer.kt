@@ -201,12 +201,12 @@ internal class TransferServer(context: Context, private val address: InetAddress
                 }, routeLimit = ::editorBodyLimit) ?: break
                 if (!stopped) {
                     requests++
-                    onActivity()
                     val response = route(request)
                     if (!paired && request.method == "POST" && request.path == "/pair" && response.isOk) {
                         paired = true
                         synchronized(clients) { slotPool.markAuthenticated(client) }
                     }
+                    if (paired) onActivity()
                     writeTransferResponse(viewWrites, request, client, response, output)
                     keepAlive = request.header("connection")?.equals("close", ignoreCase = true) != true
                 }

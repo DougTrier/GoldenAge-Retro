@@ -136,7 +136,6 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
                 client.soTimeout = HEAD_MS
                 val request = Request.read(input, started = { timed.limit(HEAD_MS.toLong()) }, bodyLimit = { 0 }) ?: break
                 served++
-                onActivity()
                 if (request.path.startsWith("/s/")) {
                     val token = request.path.removePrefix("/s/").substringBefore('/')
                     if (synchronized(lock) { token in sessions }) {
@@ -195,7 +194,10 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
         return when (decision) {
             PairDecision.Locked -> page(out, NearbyPage.closed(), 423)
             PairDecision.Rejected -> page(out, NearbyPage.codeForm(wrongTried = true), 403)
-            is PairDecision.Paired -> redirect(out, "/s/${decision.token}/")
+            is PairDecision.Paired -> {
+                onActivity()
+                redirect(out, "/s/${decision.token}/")
+            }
         }
     }
 
@@ -203,6 +205,7 @@ internal class NearbyServer(private val address: InetAddress, private val facts:
         val token = rest.substringBefore('/')
         val known = synchronized(lock) { token in sessions }
         if (!known) return page(out, NearbyPage.codeForm(wrongTried = false), 401)
+        onActivity()
         val name = AppPackage.fileName(facts.versionName)
         val hostPort = "${address.hostAddress}:$port"
         val after = rest.substringAfter('/', "")

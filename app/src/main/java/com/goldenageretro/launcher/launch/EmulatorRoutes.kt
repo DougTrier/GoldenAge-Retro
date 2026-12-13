@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.launch
 
 import android.annotation.SuppressLint
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import com.goldenageretro.launcher.BuildConfig
 import android.net.Uri
@@ -463,7 +464,9 @@ internal object EmulatorRoutes {
             // Shared direct sources are a separate volume-relative namespace, never an inferred SAF path.
             if (!value.startsWith("shared-")) return null
             val parsed = StorageId.parse(value.removePrefix("shared-")) ?: return null
-            if (parsed.folders.firstOrNull() == "Android" && parsed.folders.getOrNull(1) in setOf("data", "obb")) return null
+            if (parsed.folders.firstOrNull().equals("Android", ignoreCase = true) &&
+                (parsed.folders.getOrNull(1).equals("data", ignoreCase = true) ||
+                    parsed.folders.getOrNull(1).equals("obb", ignoreCase = true))) return null
             return parsed
         }
         val tree = storageId(segments[1]) ?: return null
@@ -579,13 +582,16 @@ internal object EmulatorRoutes {
         val title = when {
             last.endsWith(".ps3folder", ignoreCase = true) -> {
                 val folderName = last.dropLast(".ps3folder".length)
-                if (folderName.isEmpty()) return null
+                if (!StorageId.isPlainName(folderName)) return null
                 parts.dropLast(1) + folderName
             }
-            last == "EBOOT.BIN" -> {
+            last.equals("EBOOT.BIN", ignoreCase = true) -> {
                 val levels = when {
-                    parts.takeLast(3) == listOf("PS3_GAME", "USRDIR", "EBOOT.BIN") -> 3
-                    parts.takeLast(2) == listOf("USRDIR", "EBOOT.BIN") -> 2
+                    parts.size >= 3 &&
+                        parts[parts.lastIndex - 2].equals("PS3_GAME", ignoreCase = true) &&
+                        parts[parts.lastIndex - 1].equals("USRDIR", ignoreCase = true) -> 3
+                    parts.size >= 2 &&
+                        parts[parts.lastIndex - 1].equals("USRDIR", ignoreCase = true) -> 2
                     else -> return null
                 }
                 parts.dropLast(levels)
@@ -610,18 +616,72 @@ internal object EmulatorRoutes {
      * (supporting both disc `PS3_GAME/USRDIR/EBOOT.BIN` and PSN `USRDIR/EBOOT.BIN` layouts).
      */
     internal fun resolvePs3EbootInTitleDir(titleDir: java.io.File): String? {
-        val disc = java.io.File(titleDir, "PS3_GAME/USRDIR/EBOOT.BIN")
-        if (disc.isFile) return disc.path
-        val psn = java.io.File(titleDir, "USRDIR/EBOOT.BIN")
-        if (psn.isFile) return psn.path
+        val dirPath = titleDir.toPath()
+        if (!java.nio.file.Files.isDirectory(dirPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null
+        val canonicalRoot = runCatching { titleDir.canonicalFile }.getOrNull() ?: return null
+        val rootPrefix = canonicalRoot.path.trimEnd(java.io.File.separatorChar) + java.io.File.separatorChar
+        val layouts = listOf(listOf("PS3_GAME", "USRDIR", "EBOOT.BIN"), listOf("USRDIR", "EBOOT.BIN"))
+        for (segments in layouts) {
+            var current = titleDir
+            var safe = true
+            for (index in segments.indices) {
+                val expected = segments[index]
+                val direct = java.io.File(current, expected)
+                val isLast = index == segments.lastIndex
+                val matched = if (
+                    if (isLast) java.nio.file.Files.isRegularFile(direct.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    else java.nio.file.Files.isDirectory(direct.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                ) {
+                    direct
+                } else {
+                    current.listFiles()?.firstOrNull { child ->
+                        child.name.equals(expected, ignoreCase = true) &&
+                            if (isLast) java.nio.file.Files.isRegularFile(child.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            else java.nio.file.Files.isDirectory(child.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    }
+                }
+                if (matched == null) {
+                    safe = false
+                    break
+                }
+                current = matched
+            }
+            if (!safe) continue
+            val canonicalLeaf = runCatching { current.canonicalFile }.getOrNull() ?: continue
+            if (canonicalLeaf.path.startsWith(rootPrefix)) return canonicalLeaf.path
+        }
         return null
     }
 
-    private fun ps3EbootPath(treeUri: String, documentId: String): String? {
+    /**
+     * Resolves a `.ps3folder` stub to the local `EBOOT.BIN` path off the main thread. Checks direct storage first
+     * (rejecting symlinks and out-of-tree paths), with a SAF [DocumentsContract] fallback when scoped storage hides
+     * sibling directories from `java.io.File`.
+     */
+    internal fun resolvePs3EbootPath(context: Context, treeUri: String, documentId: String): String? {
         val dirPath = ps3DirectoryPath(treeUri, documentId) ?: return null
-        val dir = java.io.File(dirPath)
-        return resolvePs3EbootInTitleDir(dir)
+        resolvePs3EbootInTitleDir(java.io.File(dirPath))?.let { return it }
+        return resolvePs3EbootViaSaf(context, treeUri, documentId, dirPath)
     }
+
+    private fun resolvePs3EbootViaSaf(context: Context, treeUri: String, documentId: String, dirPath: String): String? =
+        try {
+            val tree = treeUri.toUri()
+            val treeId = DocumentsContract.getTreeDocumentId(tree)
+            val titleId = ps3DirectoryId(treeId, documentId) ?: return null
+            val candidates = listOf("PS3_GAME/USRDIR/EBOOT.BIN", "USRDIR/EBOOT.BIN")
+            val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            for (rel in candidates) {
+                val ebootDocId = "$titleId/$rel"
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, ebootDocId)
+                val exists = context.contentResolver.query(uri, projection, null, null, null)?.use { it.moveToFirst() }
+                    ?: false
+                if (exists) return java.io.File(dirPath, rel).path
+            }
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
 
     /**
      * The request for one game. The emulator opens in its own task (Doug, 2026-09-27): the Goldenage icon always opens
@@ -637,7 +697,7 @@ internal object EmulatorRoutes {
         storeId: String? = null, gameCode: String? = null, retroArchDocument: Boolean = false,
         nativeTarget: String? = null, namedDocument: Uri? = null,
         convertedJava: ConvertedJavaGames.Target? = null, nativeGameName: String? = null,
-        system: String? = null): Intent? {
+        system: String? = null, ps3EbootPath: String? = null): Intent? {
         if (system != null && system !in route.systems) return null
         val base = Intent().setClassName(route.packageName, route.activity)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -649,7 +709,7 @@ internal object EmulatorRoutes {
         return when (val handoff = route.handoff) {
             is Handoff.ViewData -> if (handoff.path) {
                 val file = if (route.id == "armsx3.eboot" && RouteFormats.extension(documentId) == "ps3folder") {
-                    ps3EbootPath(treeUri, documentId) ?: return null
+                    ps3EbootPath ?: return null
                 } else {
                     devicePath(treeUri.toUri(), documentId) ?: return null
                 }

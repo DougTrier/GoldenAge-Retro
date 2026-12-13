@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.9.0 · build 38**. The [release notes](docs/releases/v1.33.9.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.9.0 · build 38.** See the [build notes](docs/releases/build38.md) for the adversarial production hardening pass: SMB2 directory offset upper-bound validation (`INV-821`), non-blocking locked `NearbyServer` responses, dual-screen cinema `KEYCODE_BUTTON_Y` voice-hijack protection, single-dispatch `CompanionActivity` key forwarding (`INV-179`/`INV-321`), `PublicBbsFileRoute` thread-start rollback, `SystemDefaultPickerDialog` gamepad focus restoration, and persistence cancellation/slot-cleanup hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.9.1 · build 39.** See the [build notes](docs/releases/build39.md) for the Polished Neon-Gold arcade presentation (with Classic minimal toggle and optional local button sprites), 10-cue UI Haptics and Arcade Rumble, edge-to-edge full-screen handheld display, unified five-tab dual-screen Command Center decks, Classic CRT BBS cabinet redesign, Help & Resources overhaul, movable non-platform sidebar buttons, PS3 `.ps3folder` handoffs for ARMSX3 and aPS3e, and pre-release hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 
@@ -49,7 +49,8 @@ them. Compatible emulators handle gameplay.
   remember it for the device.
 - **Optional Android Home app.** Choose GoldenAge Retro as the device's launcher through Android's Home-app chooser,
   or use it as an ordinary app.
-- **Controller and touch navigation.** Browse with a controller, use touch, and enter text with Android's keyboard.
+- **Controller and touch navigation.** Browse with a controller, use touch, and enter text with Android's keyboard. On controller-equipped handhelds, GoldenAge hides Android's status and navigation bars edge-to-edge (swipe down to reveal them temporarily).
+- **Tactile UI Haptics and Arcade Rumble.** Consistent 10-cue tactile feedback across D-pad navigation, button clicks, platform switching, game launches, favorites, Back/Cancel, errors, and Slot Machine reels. Configure **UI Haptics** (`Off`, `Light`, `Medium`, `Strong`) and **Arcade Rumble** (`On`/`Off`) independently under **Settings › Theming**; TVs and motorless devices fall back silently, and pending UI pulses cancel before emulator launch so emulator-controlled rumble stays untouched.
 - **Contextual button hints.** See the controls that apply to the current page, selection or dialog.
 - **Android apps page.** Browse installed launchable apps with their icons, open them, and reach Android's app
   management actions. The list responds to installations and removals.
@@ -103,7 +104,7 @@ Playable choices use the installed emulator and its supported launch route.
 ## Browsing, favorites and collections
 
 - **List, grid and carousel views.** Choose a view per platform and keep those choices with the look.
-- **Platform organization.** Arrange platforms in the order you prefer.
+- **Platform and sidebar organization.** Arrange console platforms and scrolling sidebar shortcuts (All platforms, Hidden, Random game, Collections, Discover, Android, Native Ports, PC & Steam) up, down, or to the top in the order you prefer.
 - **Favorites.** Mark individual games or add a selected group in one operation.
 - **Personal collections.** Organize games into collections without moving or copying the game files.
 - **Hide and reveal.** Keep unwanted entries out of ordinary browsing while retaining the games themselves.
@@ -198,7 +199,7 @@ Screen placement and controller focus are different. See [Screen arrangement and
 - **Remembered screen roles.** Keep the physical arrangement separate from the content selected for each screen.
 - **Main and companion views.** Browse a shared Library while the companion shows details or supporting information.
   GoldenAge remembers the roles when reopened from either display on compatible devices.
-- **Second-screen game details.** Put a selected game's information and actions on the companion display.
+- **Second-screen Command Center decks and game details.** Drive Library, BBS Modem, Apps, Manual, Settings, Random Game, Collections, Discover, and Broadcast controls from unified lower-screen Command Center decks, or put a selected game's information and actions on the companion display.
 - **Companion panels.** Show now playing, recently played, clock, battery and game details.
 - **Game wall.** Use an artwork-focused companion view.
 - **Independent backgrounds.** Give Main and Second their own pictures or inherit a shared background.
@@ -250,6 +251,7 @@ Customize a few details or build a substantially different presentation while ke
 | Library presentation | List, grid and carousel choices, including platform-specific selections |
 | Game presentation | Local covers, logos, fan art, screenshots and cartridge/case overlays |
 | App icons | Installed app icons, compatible icon packs and supported personal icon choices |
+| Button style & haptics | Polished Neon-Gold metallic bezels (with optional local button sprites in `<externalFilesDir>/platform-buttons/`) or Classic minimal text, plus independent UI Haptics (`Off`/`Light`/`Medium`/`Strong`), Arcade Rumble, and 120 ms tactile button motion |
 | Motion and sound | Optional launch animations, cover/disc spin, local platform intro videos, background music and UI sounds |
 
 - **Basic and detailed editing.** Start with straightforward controls and open more detail when you want it.
@@ -416,7 +418,7 @@ information.
 - **Chat and message boards.** Exchange bounded text messages and keep board conversations.
 - **File areas.** Publish selected files and choose where approved friends may upload. See the [BBS file guide](docs/BBS.md).
 - **Receiving folders.** Choose compatible app-owned or explicitly authorized shared storage inside GoldenAge before a call. The chooser offers receiving locations for both direct and relay transfers. App-owned files are removed on uninstall; shared storage files remain.
-- **Responsive terminal.** Use the side navigation or compact Menu to reach Chat, Files, Connect and More. Management tasks have separate screens, and saved contacts scroll with the dial form.
+- **Classic CRT terminal cabinet.** Double-line CRT bezel, uniform side navigation rail (or compact Menu on narrow displays), unified Modem power bar, aligned `[1]–[7]` quick-action grid, and live dual-screen Modem Command Deck. Management tasks have separate screens, and saved contacts scroll with the dial form.
 - **Transfer feedback.** Sending and downloading use progress bars, short confirmed-success notices and concise failures. Detailed connection and resume guidance is in the Manual.
 - **Encrypted connections and files.** Protect friend traffic, including encrypted file delivery through the available
   direct or relay route.
@@ -463,8 +465,8 @@ information.
 - **Bundled Instructions.** Read setup, library, Random Game, controllers, screen arrangement, theming, transfer,
   backup and troubleshooting help inside the app.
 - **Offline help search.** Search topic text and task-oriented phrases without opening a website.
-- **Help & Resources.** Search a bundled catalogue of selected device guides, emulator documentation, videos and
-  other resources. Browse the catalogue offline and open external content through the available browser, video
+- **Help & Resources.** Search a bundled catalog of selected device guides (`Retro / Android Handhelds` and `Phone & TV guides`), emulator documentation, videos and
+  other resources presented as self-contained brushed-gold cards with clear Reading vs Actions separation and centered dual-screen header search. Browse the catalog offline and open external content through the available browser, video
   app or PDF viewer. Internet access may be required for the content.
 - **Companion resource viewing.** When the display and viewer support it, open web guides, videos or PDFs on the
   smaller display while using the main screen. If the companion becomes unavailable, use **Open resource** on

@@ -208,6 +208,9 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         resetOnExit = RandomGameViewModel::resetForExit,
     )
     val ui by vm.state.collectAsState()
+    DisposableEffect(Unit) {
+        onDispose { HapticFeedbackEngine.cancelPending() }
+    }
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) state.retirePlay()
@@ -296,6 +299,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         val landed = state.landed() ?: return
         val game = landed.game
         if (state.playWith != null) return
+        HapticFeedbackEngine.emit(hostView, context, HapticCue.LAUNCH_GAME)
         val turnAtPress = state.playTurn
         val owns = stickyOwnership {
             state.owns(landed, turnAtPress) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -541,10 +545,15 @@ internal fun CapButton(label: String, theme: Theme, @DrawableRes cap: Int, text:
     var focused by remember { mutableStateOf(false) }
     val presses = remember { MutableInteractionSource() }
     val pressed by presses.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
     val type = theme.typography(TypeRole.TITLE).copy(weight = 700)
     val ink = theme.ink(text)
     Box(touch.onFocusChanged { focused = it.isFocused }
-        .clickable(interactionSource = presses, indication = null, role = Role.Button, onClick = action),
+        .clickable(interactionSource = presses, indication = null, role = Role.Button) {
+            HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+            action()
+        },
         contentAlignment = Alignment.BottomCenter) {
         Box(modifier.graphicsLayer { val s = if (pressed) 0.95f else 1f; scaleX = s; scaleY = s }
             .then(if (focused) Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS),

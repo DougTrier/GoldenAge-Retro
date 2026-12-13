@@ -149,8 +149,9 @@ internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = M
         else -> ColorRole.TEXT
     }
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    Box(modifier.defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp)
+    Box(modifier.defaultMinSize(minHeight = maxOf(48.dp, theme.metric(MetricRole.ACTION).dp))
         .onFocusChanged { focused = it.isFocused }
+        .semantics { this.selected = selected }
         .clip(shape).background(bg, shape)
         .border(if (focused) 2.dp else 1.dp, edge, shape)
         .clickable(role = Role.Button, onClick = onClick)

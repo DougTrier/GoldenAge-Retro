@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -115,7 +114,7 @@ internal fun HeaderTab(
             .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .semantics {
                 selected = current
-                if (sprite != null || shown != label) contentDescription = shown
+                if (sprite != null || shown != label) contentDescription = label
             }
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Tab) {
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)

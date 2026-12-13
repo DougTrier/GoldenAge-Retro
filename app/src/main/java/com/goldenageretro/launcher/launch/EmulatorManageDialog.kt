@@ -847,8 +847,12 @@ private fun startEmulatorUpdate(
     if (playManaged || cached == null || cached.downloadUrl.isBlank()) {
         val url = if (playManaged) "https://play.google.com/store/apps/details?id=${entry.packageName}"
         else entry.officialPageUrl
-        val opened = tryOpenUpdateLink {
-            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val opened = url.startsWith("https://") && tryOpenUpdateLink {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, url.toUri())
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }
         val message = if (opened) R.string.emulator_catalog_page_opened else R.string.emulator_catalog_page_failed
         onStatus(context.getString(message, entry.label))

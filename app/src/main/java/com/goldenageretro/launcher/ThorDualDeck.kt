@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,11 +92,12 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         .padding(horizontal = 10.dp, vertical = 6.dp)) {
         val deckBg = theme.ink(ColorRole.SURFACE).copy(alpha = (style.opacity ?: 0.44f).coerceAtMost(0.75f))
-        val polished = rememberPolishedButtons()
+        val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.PANEL)
         val deckFrame = if (polished) {
             Modifier.goldDialogFrame(shape, deckBg, borderWidth = 1.8.dp)
         } else {
-            Modifier.background(deckBg, shape).border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f), shape)
+            val edge = style.border?.let { Color(it) } ?: theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f)
+            Modifier.background(deckBg, shape).border(1.dp, edge, shape)
         }
         Column(Modifier.fillMaxSize().clip(shape).then(deckFrame)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -230,15 +232,18 @@ internal fun DeckChip(
             borderWidth = if (focused) 2.dp else 1.5.dp,
         )
     } else {
+        val btnStyle = theme.element(ThemeElement.BUTTON)
+        val customFill = btnStyle.fill?.let { Color(it) }
+        val customEdge = btnStyle.border?.let { Color(it) }
         val bg = when {
             focused || selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
             accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.20f)
-            else -> theme.ink(ColorRole.INSET).copy(alpha = 0.80f)
+            else -> (customFill ?: theme.ink(ColorRole.INSET)).copy(alpha = btnStyle.opacity ?: 0.80f)
         }
         val edge = when {
             focused || selected -> theme.ink(ColorRole.FOCUS)
             accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.75f)
-            else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.30f)
+            else -> customEdge ?: theme.ink(ColorRole.MUTED).copy(alpha = 0.30f)
         }
         Modifier.clip(shape).background(bg, shape).border(if (focused) 2.dp else 1.dp, edge, shape)
     }
@@ -368,15 +373,18 @@ internal fun DeckTile(
             borderWidth = if (focused) 2.dp else 1.6.dp,
         )
     } else {
+        val btnStyle = theme.element(ThemeElement.BUTTON)
+        val customFill = btnStyle.fill?.let { Color(it) }
+        val customEdge = btnStyle.border?.let { Color(it) }
         val bg = when {
             focused || selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
             accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.18f)
-            else -> theme.ink(ColorRole.INSET).copy(alpha = 0.82f)
+            else -> (customFill ?: theme.ink(ColorRole.INSET)).copy(alpha = btnStyle.opacity ?: 0.82f)
         }
         val edge = when {
             focused || selected -> theme.ink(ColorRole.FOCUS)
             accent -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.8f)
-            else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
+            else -> customEdge ?: theme.ink(ColorRole.MUTED).copy(alpha = 0.28f)
         }
         Modifier.clip(shape).background(bg, shape).border(if (focused) 2.dp else 1.dp, edge, shape)
     }
@@ -711,28 +719,27 @@ private fun PlatformChipStrip(
     numbers: NumberFormat = rememberLibraryDeckNumbers(),
 ) {
     val polished = rememberPolishedButtons()
-    val scroll = rememberScrollState()
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (index in 0 until minOf(24, platforms.size)) {
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(count = platforms.size, key = { idx -> "${idx}_${platforms[idx].id}" }) { index ->
             val p = platforms[index]
-            // Replacing this slot cancels a held click. Counts and selection changes retain focus and the press.
             val id = p.id
-            key(index, id) {
-                if (polished) {
-                    PlatformRow(
-                        theme = theme,
-                        name = p.name,
-                        games = p.count,
-                        selected = p.selected,
-                        modifier = Modifier.width(156.dp),
-                        accentKey = id,
-                    ) { bus.selectDisplayedPlatform(index, id) }
-                } else {
-                    val label = remember(p.name, p.count, numbers) {
-                        p.count?.let { "${p.name} (${numbers.format(it)})" } ?: p.name
-                    }
-                    DeckChip(theme, label, selected = p.selected) { bus.selectDisplayedPlatform(index, id) }
+            if (polished) {
+                PlatformRow(
+                    theme = theme,
+                    name = p.name,
+                    games = p.count,
+                    selected = p.selected,
+                    modifier = Modifier.width(156.dp),
+                    accentKey = id,
+                ) { bus.selectDisplayedPlatform(index, id) }
+            } else {
+                val label = remember(p.name, p.count, numbers) {
+                    p.count?.let { "${p.name} (${numbers.format(it)})" } ?: p.name
                 }
+                DeckChip(theme, label, selected = p.selected) { bus.selectDisplayedPlatform(index, id) }
             }
         }
     }
@@ -741,13 +748,15 @@ private fun PlatformChipStrip(
 @Composable
 private fun HighlightBar(theme: Theme, highlight: ThorDeckHighlight, bus: ThorDeckBus) {
     val deck = LocalCompanionEntry.current
-    val shape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
-    val polished = rememberPolishedButtons()
+    val panelStyle = theme.element(ThemeElement.PANEL)
+    val shape = elementShape(theme, panelStyle.round)
+    val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.PANEL)
     val barFrame = if (polished) {
         Modifier.goldDialogFrame(shape, theme.ink(ColorRole.INSET).copy(alpha = 0.88f), borderWidth = 1.6.dp)
     } else {
+        val edge = panelStyle.border?.let { Color(it) } ?: theme.ink(ColorRole.ACCENT).copy(alpha = 0.65f)
         Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), shape)
-            .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.65f), shape)
+            .border(1.dp, edge, shape)
     }
     // Keep the changing title and actions in their own display list, separate from the static command shelf.
     Row(Modifier.fillMaxWidth().graphicsLayer()
@@ -777,7 +786,7 @@ private fun HighlightBar(theme: Theme, highlight: ThorDeckHighlight, bus: ThorDe
 
 @Composable
 private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState, bus: ThorDeckBus) {
-    val numbers = remember { NumberFormat.getIntegerInstance() }
+    val numbers = rememberLibraryDeckNumbers()
     val cardShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
     val artShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     DeckHeader(theme, stringResource(R.string.deck_random_badge), stringResource(R.string.reel_title)) {
@@ -877,7 +886,10 @@ private fun ColumnScope.CollectionsLowerDeck(theme: Theme, state: ThorCollection
     }
     Copy(stringResource(R.string.deck_collections_templates), theme, MetricRole.CAPTION, ColorRole.MUTED,
         weight = 600, maxLines = 1)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DeckTile(theme, "★", classics, Modifier.weight(1f),
                 subtitle = stringResource(R.string.collection_tpl_classics_sub),
@@ -903,7 +915,6 @@ private fun ColumnScope.CollectionsLowerDeck(theme: Theme, state: ThorCollection
             }
         }
     }
-    Spacer(Modifier.weight(1f))
     DeckChip(theme, stringResource(R.string.deck_collections_close), modifier = Modifier.fillMaxWidth(),
         spriteKey = "ui-close") {
         bus.collectionsSlot.act { it.onClose() }

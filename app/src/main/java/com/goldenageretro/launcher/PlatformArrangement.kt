@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -73,10 +74,31 @@ internal object PlatformArrangement {
         return list
     }
 
+    /**
+     * Merges a reordered [shown] slice back into [existing], preserving the relative slots of temporarily absent or
+     * hidden keys so they return to their saved positions when re-enabled.
+     */
+    internal fun mergeOrder(existing: List<String>, reorderedShown: List<String>): List<String> {
+        if (existing.isEmpty()) return reorderedShown
+        val shownSet = reorderedShown.toSet()
+        val merged = ArrayList<String>(existing.size + reorderedShown.size)
+        val queue = ArrayDeque(reorderedShown)
+        for (item in existing) {
+            if (item in shownSet) {
+                if (queue.isNotEmpty()) merged.add(queue.removeFirst())
+            } else {
+                merged.add(item)
+            }
+        }
+        while (queue.isNotEmpty()) merged.add(queue.removeFirst())
+        return merged.distinct()
+    }
+
     /** Moves [key]; false when it could not be kept, and then nothing changed. */
     fun move(context: Context, shown: List<String>, key: String, move: Move): Boolean {
         val current = read(context)
-        return write(context, current.copy(order = moved(shown, key, move)))
+        val nextShown = moved(shown, key, move)
+        return write(context, current.copy(order = mergeOrder(current.order, nextShown)))
     }
 
     /** Takes [key] off the list, or puts it back. */
@@ -87,10 +109,12 @@ internal object PlatformArrangement {
 
     private fun write(context: Context, next: State): Boolean {
         if (next.order.size > MAX || next.hidden.size > MAX || (next.order + next.hidden).any { it.isEmpty() || '\n' in it }) return false
-        val kept = prefs(context).edit().putString(ORDER, next.order.joinToString("\n"))
-            .putString(HIDDEN, next.hidden.sorted().joinToString("\n")).commit()
-        if (kept) state = next
-        return kept
+        prefs(context).edit {
+            putString(ORDER, next.order.joinToString("\n"))
+            putString(HIDDEN, next.hidden.sorted().joinToString("\n"))
+        }
+        state = next
+        return true
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

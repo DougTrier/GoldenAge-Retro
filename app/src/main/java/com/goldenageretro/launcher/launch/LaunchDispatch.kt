@@ -46,8 +46,9 @@ internal fun startWithPath(
     val sourceLaunch = (context as? MainActivity)
         ?.let(CompanionEntries::prepareSourceLaunch)
     fun dispatch() {
-        // A game starting never shares its storage with background hashing (INV-541).
+        // A game starting never shares its storage with background hashing (INV-541) or queued UI haptics.
         ContentHashWork.stop()
+        com.goldenageretro.launcher.HapticFeedbackEngine.cancelPending()
         try {
             startOnScreenThatRemains(context, intent, display, send)
         } catch (refused: RuntimeException) {

@@ -14,7 +14,7 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Published download: Version 1.33.9.0 · build 38** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
 
-**Current source: Version 1.33.9.0 · build 38.** The [build notes](docs/releases/build38.md) detail the adversarial production hardening pass: SMB2 directory offset upper-bound validation (closing 32-bit signed-truncation backward jumps, INV-821), non-blocking locked `NearbyServer` responses outside `synchronized(lock)`, blocking hidden `KEYCODE_BUTTON_Y` Voice Search while dual-screen cinema is open, single-dispatch `CompanionActivity` key forwarding with full controller policy parity (`INV-179`/`INV-321`), `PublicBbsFileRoute` thread-start rollback, `SystemDefaultPickerDialog` controller focus fix, and persistence cancellation/slot-cleanup hardening. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
+**Current source: Version 1.33.9.1 · build 39.** The [build notes](docs/releases/build39.md) detail the Polished Neon-Gold arcade presentation (with Classic minimal toggle and optional local button sprites), 10-cue UI Haptics and Arcade Rumble, edge-to-edge full-screen handheld display, unified five-tab dual-screen Command Center decks, Classic CRT BBS cabinet redesign, Help & Resources overhaul, movable non-platform sidebar buttons, PS3 `.ps3folder` direct handoffs for ARMSX3 and aPS3e, and pre-release security/stability/accessibility hardening. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
@@ -62,8 +62,8 @@ Install the signed update over your existing copy to keep your library, settings
 | --- | --- |
 | Find tonight’s game | Search by the title on the card or the original filename. Browse by system, filter, or jump through the alphabet with a controller. Mark favorites, hide entries, build collections, or let the random-game spinner choose. |
 | Launch with the right emulator | Press Play to use the one compatible emulator installed for a system. When several are available, choose your default. You can override it for an individual game. |
-| Use a second display | Choose where to show the Library, game details and supported apps. The available routes depend on Android and the app you launch. [Screen arrangement and controller focus](docs/SCREENS.md). |
-| Make the library yours | Change colors, fonts, backgrounds and icons on the handheld or pair a desktop browser with Theme studio. Changes save as you work, and Undo lets you try another look. |
+| Use a second display | Command Library, BBS Modem, Apps, Manual and Settings from unified touchable lower-screen Command Center decks, or display game details and supported apps on the second screen. [Screen arrangement and controller focus](docs/SCREENS.md). |
+| Make the library yours | Switch between Polished Neon-Gold arcade bezels (with optional local button sprites) and Classic minimal text, tune independent UI Haptics and Arcade Rumble, or customize colors, fonts, backgrounds and icons on the handheld or via desktop Theme studio. Changes save as you work, and Undo lets you try another look. |
 | Add artwork and game details | Use local art offline, fetch box art from libretro, or connect ScreenScraper, SteamGridDB, TheGamesDB or IGDB with the credentials each service requires. Storage settings show downloaded box art, other images and game details separately. |
 | Bring a collection across | Pair a computer’s browser with the code on your handheld for encrypted file transfers over your own Wi-Fi. Export settings, collections and themes to a backup you keep. |
 
@@ -81,7 +81,7 @@ Your library, play history and settings stay on your device. The launcher has no
 
 ## Known limitations
 
-- **Library ordering and formats.** A–Z ordering uses original filenames. PS3 games stored as folder dumps are not automatically indexed as games.
+- **Library ordering and formats.** A–Z ordering uses original filenames. Unpacked PS3 folder dumps are indexed via `.ps3folder` stub files (which resolve automatically to `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN` for ARMSX3 and to the sibling title directory for aPS3e) while raw inner asset trees stay pruned out of the Library.
 - **Background work.** Android can interrupt a long scan or transfer in the background. GoldenAge reports the interruption and preserves eligible completed work; reopen the app to continue.
 - **Sharing from other Android apps.** Android 11–14 asks you to choose the shared file again so GoldenAge can verify access. Android 15 and later support direct sharing after the sender's access is checked.
 - **Android TV storage.** TVs that cannot browse internal storage need a game folder on a USB drive. Select it in **Settings › Game folders**. The tested Sansui Google TV required this setup.

@@ -34,14 +34,21 @@ class Ps3TitleDirectoryTest {
                 parentFile?.mkdirs()
                 writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))
             }
-            assertEquals(discEboot.path, EmulatorRoutes.resolvePs3EbootInTitleDir(discTitle))
+            assertEquals(discEboot.canonicalPath, EmulatorRoutes.resolvePs3EbootInTitleDir(discTitle))
 
             val psnTitle = java.io.File(root, "After Burner Climax (USA)")
             val psnEboot = java.io.File(psnTitle, "USRDIR/EBOOT.BIN").apply {
                 parentFile?.mkdirs()
                 writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))
             }
-            assertEquals(psnEboot.path, EmulatorRoutes.resolvePs3EbootInTitleDir(psnTitle))
+            assertEquals(psnEboot.canonicalPath, EmulatorRoutes.resolvePs3EbootInTitleDir(psnTitle))
+
+            val lowercaseTitle = java.io.File(root, "LowercaseTitle")
+            val lowerEboot = java.io.File(lowercaseTitle, "ps3_game/usrdir/eboot.bin").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))
+            }
+            assertEquals(lowerEboot.canonicalPath, EmulatorRoutes.resolvePs3EbootInTitleDir(lowercaseTitle))
 
             val emptyTitle = java.io.File(root, "EmptyTitle").apply { mkdirs() }
             assertNull(EmulatorRoutes.resolvePs3EbootInTitleDir(emptyTitle))
@@ -60,6 +67,9 @@ class Ps3TitleDirectoryTest {
             "primary:Games" to "primary:Games/First/USRDIR/Other.bin",
             "primary:Games" to "primary:Games/First/EBOOT.BIN",
             "primary:" to "primary:USRDIR/EBOOT.BIN",
+            "primary:Games/ps3" to "primary:Games/ps3/...ps3folder",
+            "primary:Games/ps3" to "primary:Games/ps3/..ps3folder",
+            "primary:Games/ps3" to "primary:Games/ps3/.ps3folder",
         )) assertNull("$tree -> $doc", EmulatorRoutes.ps3DirectoryId(tree, doc))
     }
 }

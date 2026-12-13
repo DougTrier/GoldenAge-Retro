@@ -66,52 +66,56 @@ internal fun ColumnScope.AppsLowerDeck(theme: Theme, state: ThorAppsDeckState, b
             bus.appsSlot.act { it.onRefresh() }
         }
     }
-    val catScroll = rememberScrollState()
-    Row(Modifier.fillMaxWidth().horizontalScroll(catScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.categories.forEach { cat ->
-            DeckChip(
-                theme, cat, selected = cat == state.activeCategory,
-                spriteKey = "deck-apps-${cat.lowercase().replace(' ', '-')}",
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val catScroll = rememberScrollState()
+        Row(Modifier.fillMaxWidth().horizontalScroll(catScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.categories.forEach { cat ->
+                DeckChip(
+                    theme, cat, selected = cat == state.activeCategory,
+                    spriteKey = "deck-apps-${cat.lowercase().replace(' ', '-')}",
+                ) {
+                    bus.appsSlot.act { it.onSelectCategory(cat) }
+                }
+            }
+        }
+        if (state.focusedAppName != null) {
+            val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.PANEL)
+            val selectedCardFrame = if (polished) {
+                Modifier.goldDialogFrame(cardShape, theme.ink(ColorRole.INSET).copy(alpha = 0.88f), borderWidth = 1.6.dp)
+            } else {
+                Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
+                    .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.7f), cardShape)
+            }
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(selectedCardFrame)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                bus.appsSlot.act { it.onSelectCategory(cat) }
-            }
-        }
-    }
-    if (state.focusedAppName != null) {
-        val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.PANEL)
-        val selectedCardFrame = if (polished) {
-            Modifier.goldDialogFrame(cardShape, theme.ink(ColorRole.INSET).copy(alpha = 0.88f), borderWidth = 1.6.dp)
-        } else {
-            Modifier.background(theme.ink(ColorRole.INSET).copy(alpha = 0.88f), cardShape)
-                .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.7f), cardShape)
-        }
-        Row(
-            Modifier.fillMaxWidth()
-                .then(selectedCardFrame)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Copy(
-                    stringResource(R.string.deck_apps_selected), theme, MetricRole.CAPTION, ColorRole.FOCUS,
-                    weight = 700, maxLines = 1, scale = 0.80f,
-                )
-                Copy(state.focusedAppName, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
-            }
-            if (state.onOpenFocused != null) {
-                DeckChip(theme, stringResource(R.string.deck_open_short), accent = true, spriteKey = "deck-apps-open") {
-                    bus.appsSlot.act { it.onOpenFocused?.invoke() }
+                Column(Modifier.weight(1f)) {
+                    Copy(
+                        stringResource(R.string.deck_apps_selected), theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                        weight = 700, maxLines = 1, scale = 0.80f,
+                    )
+                    Copy(state.focusedAppName, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
                 }
-            }
-            if (state.onInfoFocused != null) {
-                DeckChip(theme, stringResource(R.string.deck_app_info), spriteKey = "deck-apps-info") {
-                    bus.appsSlot.act { it.onInfoFocused?.invoke() }
+                if (state.onOpenFocused != null) {
+                    DeckChip(theme, stringResource(R.string.deck_open_short), accent = true, spriteKey = "deck-apps-open") {
+                        bus.appsSlot.act { it.onOpenFocused?.invoke() }
+                    }
+                }
+                if (state.onInfoFocused != null) {
+                    DeckChip(theme, stringResource(R.string.deck_app_info), spriteKey = "deck-apps-info") {
+                        bus.appsSlot.act { it.onInfoFocused?.invoke() }
+                    }
                 }
             }
         }
     }
-    Spacer(Modifier.weight(1f))
     DeckTile(
         theme, "↓", stringResource(R.string.deck_apps_sources), Modifier.fillMaxWidth(),
         subtitle = stringResource(R.string.deck_apps_sources_sub),
@@ -123,7 +127,7 @@ internal fun ColumnScope.AppsLowerDeck(theme: Theme, state: ThorAppsDeckState, b
 }
 
 @Composable
-internal fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, bus: ThorDeckBus) {
+internal fun ColumnScope.ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, bus: ThorDeckBus) {
     val statusColor = if (state.online) ColorRole.TERMINAL_GREEN else ColorRole.MUTED
     val statusShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     DeckHeader(theme, stringResource(R.string.deck_modem_badge), state.boardName) {
@@ -164,8 +168,8 @@ internal fun ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, bus: ThorDeck
         }
     }
     Column(
-        Modifier.fillMaxWidth().padding(top = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DeckTile(
@@ -405,33 +409,37 @@ internal fun ColumnScope.BroadcastLowerDeck(theme: Theme, state: ThorBroadcastDe
             bus.broadcastSlot.act { it.onClose() }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (state.recording) {
-            DeckTile(
-                theme, "■", stringResource(R.string.deck_broadcast_stop), Modifier.weight(1f),
-                subtitle = stringResource(R.string.deck_broadcast_stop_sub), accent = true,
-                spriteKey = "ui-stop",
-            ) {
-                bus.broadcastSlot.act { it.onStop() }
-            }
-        } else {
-            DeckTile(
-                theme, "●", stringResource(R.string.capture_record), Modifier.weight(1f),
-                subtitle = stringResource(R.string.deck_broadcast_record_sub), accent = true,
-                spriteKey = "ui-rec",
-            ) {
-                bus.broadcastSlot.act { it.onRecord() }
-            }
-            DeckTile(
-                theme, "◉", stringResource(R.string.capture_go_live_short), Modifier.weight(1f),
-                subtitle = stringResource(R.string.deck_broadcast_live_sub),
-                spriteKey = "deck-broadcast-live",
-            ) {
-                bus.broadcastSlot.act { it.onGoLive() }
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (state.recording) {
+                DeckTile(
+                    theme, "■", stringResource(R.string.deck_broadcast_stop), Modifier.weight(1f),
+                    subtitle = stringResource(R.string.deck_broadcast_stop_sub), accent = true,
+                    spriteKey = "ui-stop",
+                ) {
+                    bus.broadcastSlot.act { it.onStop() }
+                }
+            } else {
+                DeckTile(
+                    theme, "●", stringResource(R.string.capture_record), Modifier.weight(1f),
+                    subtitle = stringResource(R.string.deck_broadcast_record_sub), accent = true,
+                    spriteKey = "ui-rec",
+                ) {
+                    bus.broadcastSlot.act { it.onRecord() }
+                }
+                DeckTile(
+                    theme, "◉", stringResource(R.string.capture_go_live_short), Modifier.weight(1f),
+                    subtitle = stringResource(R.string.deck_broadcast_live_sub),
+                    spriteKey = "deck-broadcast-live",
+                ) {
+                    bus.broadcastSlot.act { it.onGoLive() }
+                }
             }
         }
     }
-    Spacer(Modifier.weight(1f))
     DeckTile(
         theme, "⚙", stringResource(R.string.deck_broadcast_settings), Modifier.fillMaxWidth(),
         subtitle = stringResource(R.string.deck_broadcast_settings_sub),

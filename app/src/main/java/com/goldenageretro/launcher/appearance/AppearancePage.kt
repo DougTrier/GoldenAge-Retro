@@ -131,7 +131,7 @@ internal object BackdropMotion {
 @Composable
 internal fun AppearancePage(theme: Theme) {
     val navigation = LocalThemeContextHost.current
-    var computerEditor by remember { mutableStateOf(navigation?.retained == true) }
+    var computerEditor by rememberSaveable { mutableStateOf(navigation?.retained == true) }
     if (computerEditor) ThemeColorScreen(theme) { computerEditor = false }
     else NativeAppearancePage(theme) { computerEditor = true }
 }
@@ -143,7 +143,10 @@ private fun AppearanceStyleAndHapticsBar(theme: Theme, openComputer: () -> Unit)
     val hapticIntensity = rememberUiHapticIntensity()
     val arcadeRumble = rememberArcadeRumbleEnabled()
     val hapticView = LocalView.current
-    val hapticCaps = remember(context) { HapticFeedbackEngine.probeCapabilities(context) }
+    var hapticCaps by remember(context) { mutableStateOf<com.goldenageretro.launcher.HapticCapabilities?>(null) }
+    LaunchedEffect(context) {
+        hapticCaps = withContext(Dispatchers.IO) { HapticFeedbackEngine.probeCapabilities(context) }
+    }
     AppearanceButtons872(theme) {
         Action(stringResource(R.string.theme_color_title), theme, compact = true, action = openComputer)
         Action(
@@ -188,16 +191,19 @@ private fun AppearanceStyleAndHapticsBar(theme: Theme, openComputer: () -> Unit)
             }
         }
     }
-    Copy(
-        when {
-            !hapticCaps.canPulse -> stringResource(R.string.haptics_hw_tv_fallback)
-            hapticCaps.rumbleControllers > 0 -> pluralStringResource(
-                R.plurals.haptics_hw_device_and_controller, hapticCaps.rumbleControllers, hapticCaps.rumbleControllers,
-            )
-            else -> stringResource(R.string.haptics_hw_device_only)
-        },
-        theme, MetricRole.CAPTION, ColorRole.MUTED,
-    )
+    val caps = hapticCaps
+    if (caps != null) {
+        Copy(
+            when {
+                !caps.canPulse -> stringResource(R.string.haptics_hw_tv_fallback)
+                caps.rumbleControllers > 0 -> pluralStringResource(
+                    R.plurals.haptics_hw_device_and_controller, caps.rumbleControllers, caps.rumbleControllers,
+                )
+                else -> stringResource(R.string.haptics_hw_device_only)
+            },
+            theme, MetricRole.CAPTION, ColorRole.MUTED,
+        )
+    }
 }
 
 @Composable
@@ -211,10 +217,10 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
     LaunchedEffect(trying) {
         status = status.takeUnless { it == R.string.look_named_kept }
     }
-    var pictureScope by remember { mutableStateOf(ScreenScope.BOTH) }
-    var lookName by remember { mutableStateOf("") }
-    var author by remember { mutableStateOf("") }
-    var credits by remember { mutableStateOf("") }
+    var pictureScope by rememberSaveable { mutableStateOf(ScreenScope.BOTH) }
+    var lookName by rememberSaveable { mutableStateOf("") }
+    var author by rememberSaveable { mutableStateOf("") }
+    var credits by rememberSaveable { mutableStateOf("") }
     var preview by remember { mutableStateOf<PackageRead?>(null) }
     var exportSelection by remember { mutableStateOf<LookScope955?>(null) }
     var importSelection by remember(preview) { mutableStateOf((preview as? PackageRead.Ready)?.selection) }

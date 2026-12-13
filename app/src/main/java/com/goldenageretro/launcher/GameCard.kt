@@ -82,7 +82,7 @@ internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: B
     val card = loaded?.takeIf { it.first === artOwner }?.second
     val name = stringResource(R.string.voice_hold)
     val play = stringResource(R.string.card_play_game, game.title)
-    val polished = rememberPolishedButtons()
+    val polished = rememberPolishedButtons() && !theme.hasElementOverride(com.goldenageretro.theme.ThemeElement.GAME_CARD)
     val cardShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
     val goldBorder = remember {
         Brush.linearGradient(

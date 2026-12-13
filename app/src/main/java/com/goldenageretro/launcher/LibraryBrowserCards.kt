@@ -276,7 +276,8 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         theme, modifier, primary, active, ticked, selectionOccurrence,
         stringResource(R.string.browser_open_game, selectionName), onOptions, onOpen,
     ) {
-        val polishedArtMat = rememberPolishedButtons()
+        val polishedArtMat = rememberPolishedButtons() &&
+            !theme.hasElementOverride(com.goldenageretro.theme.ThemeElement.GAME_CARD)
         Box(Modifier.weight(1f).fillMaxWidth().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f),
             RoundedCornerShape(9.dp))
             .then(if (polishedArtMat) Modifier.border(0.8.dp, Color(0x4DE6B44C), RoundedCornerShape(9.dp)) else Modifier)

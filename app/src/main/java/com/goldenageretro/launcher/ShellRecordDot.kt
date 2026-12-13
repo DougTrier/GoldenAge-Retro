@@ -130,6 +130,9 @@ internal fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
                 }
             }
         }
+        androidx.compose.runtime.LaunchedEffect(stopping) {
+            if (stopping) choosing = false
+        }
         DisposableEffect(choosing, stopping, deckBus) {
             if (choosing && deckBus != null) {
                 deckBus.broadcast = ThorBroadcastDeckState(

@@ -25,8 +25,14 @@ internal class EmulatorInstallHelp private constructor(
 ) {
     /** True means Android accepted the website request only; a missing or refusing browser returns false. */
     fun open(context: Context): Boolean = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
+        if (!address.startsWith("https://")) false else {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, address.toUri())
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            true
+        }
     } catch (_: ActivityNotFoundException) {
         false
     } catch (_: SecurityException) {

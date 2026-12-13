@@ -121,6 +121,8 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     val scanRunning by ScanSession.running.collectAsState()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        com.goldenageretro.launcher.RegisterLocalCompanionInput()
+        com.goldenageretro.launcher.LibraryDialogInput()
         MenuCard(theme, onDismiss) {
             MenuHeader(theme, name, games, withoutArt, numbers)
             // 1. Rescan this platform (Project Warp Speed): first and fastest everyday action when games change.
@@ -482,10 +484,12 @@ internal fun SidebarArrangeDialog(
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        com.goldenageretro.launcher.RegisterLocalCompanionInput()
+        com.goldenageretro.launcher.LibraryDialogInput()
         MenuCard(theme, onDismiss) {
             Copy(name, theme, MetricRole.TITLE, weight = 700)
-            Column(Modifier.focusRequester(first), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ArrangeRows(theme, arrange)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArrangeRows(theme, arrange, firstFocus = first)
             }
             Copy(stringResource(R.string.batch_menu_keys), theme, MetricRole.CAPTION, ColorRole.MUTED)
         }
@@ -494,12 +498,21 @@ internal fun SidebarArrangeDialog(
 
 /** Move up, Move down, Move to the top, and Hide from the list or Show in the list; a move that changes nothing is not offered. */
 @Composable
-private fun ArrangeRows(theme: Theme, arrange: PlatformArrange) {
-    @Composable fun row(mark: String, title: Int, line: Int?, action: () -> Unit) = InsetRow(theme, onClick = action) {
-        Copy(mark, theme, color = ColorRole.ACCENT, maxLines = 1)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Copy(stringResource(title), theme, weight = 600)
-            line?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+private fun ArrangeRows(theme: Theme, arrange: PlatformArrange, firstFocus: FocusRequester? = null) {
+    var assignedFirst = false
+    @Composable fun row(mark: String, title: Int, line: Int?, action: () -> Unit) {
+        val mod = if (firstFocus != null && !assignedFirst) {
+            assignedFirst = true
+            Modifier.focusRequester(firstFocus)
+        } else Modifier
+        Box(mod) {
+            InsetRow(theme, onClick = action) {
+                Copy(mark, theme, color = ColorRole.ACCENT, maxLines = 1)
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Copy(stringResource(title), theme, weight = 600)
+                    line?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.MUTED) }
+                }
+            }
         }
     }
     if (!arrange.hidden) {
@@ -529,13 +542,20 @@ internal fun BatchProgressPanel(theme: Theme, run: BatchProgress, choices: Strin
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val running = run.state == BatchState.RUNNING
     Dialog(onDismissRequest = onKeepBrowsing, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        com.goldenageretro.launcher.RegisterLocalCompanionInput()
+        com.goldenageretro.launcher.LibraryDialogInput()
         val progressShape = RoundedCornerShape(16.dp)
-        val polished = rememberPolishedButtons()
+        val polished = rememberPolishedButtons() &&
+            theme.elementValue(com.goldenageretro.theme.ThemeElement.DIALOG,
+                com.goldenageretro.theme.ElementProperty.BORDER) == null
         val progressFrame = if (polished) {
             Modifier.goldDialogFrame(progressShape, theme.ink(ColorRole.SURFACE))
         } else {
+            val edge = theme.element(com.goldenageretro.theme.ThemeElement.DIALOG).border?.let {
+                androidx.compose.ui.graphics.Color(it)
+            } ?: theme.ink(ColorRole.MUTED).copy(alpha = 0.25f)
             Modifier.background(theme.ink(ColorRole.SURFACE), progressShape)
-                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), progressShape)
+                .border(1.dp, edge, progressShape)
         }
         Column(Modifier.fillMaxWidth(PANEL_WIDTH).then(progressFrame)
             .padding(16.dp),

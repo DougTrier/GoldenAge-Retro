@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +84,10 @@ internal fun ManualWorkspace(
         val dualScreen = LocalCompanionSurface.current?.display != null
         val deckBus = LocalThorDeckBus.current
         var dualSettingsOpen by rememberSaveable { mutableStateOf(false) }
+        BackHandler(enabled = state.active == WorkspacePane.SETTINGS && state.settingsRoute.isEmpty()) {
+            state.active = WorkspacePane.MANUAL
+            if (dualScreen) dualSettingsOpen = false
+        }
         var deckChapterRequest by remember { mutableStateOf<ManualTopicRequest?>(null) }
         var openTopicTitle by remember { mutableStateOf<String?>(null) }
         var resourceCategories by remember { mutableStateOf<List<ManualDeckEntry>>(emptyList()) }
@@ -281,7 +286,9 @@ private fun ManualWorkspaceBody(
                                 categoryRequest = deckCategoryRequest, onCategoriesLoaded = onCategoriesLoaded,
                                 onActiveCategoryChanged = onActiveCategoryChanged,
                                 inlineHeaderSearch = dualScreen,
-                                onHeaderSearchChanged = { resourceHeaderSearch = it },
+                                onHeaderSearchChanged = { next ->
+                                    if (resourceHeaderSearch !== next) resourceHeaderSearch = next
+                                },
                             ) {
                                 val horizPad = if (dualScreen) 24.dp else 18.dp
                                 Column(
@@ -355,7 +362,9 @@ private fun ManualDualScreenHeader(
     ) {
         ManualGlassBadge(theme, badgeLabel, accent = resources)
         if (resourceSearch != null) {
-            Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+            Box(Modifier.widthIn(max = 180.dp)) {
+                Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+            }
             SearchBand(
                 theme = theme,
                 query = resourceSearch.query,

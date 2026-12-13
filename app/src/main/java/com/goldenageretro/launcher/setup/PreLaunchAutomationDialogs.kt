@@ -385,8 +385,10 @@ internal fun PreLaunchAutomationPromptHost(
                 } else {
                     d.entry.officialPageUrl
                 }
-                val view = Intent(Intent.ACTION_VIEW, targetUrl.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (tryOpenUpdateLink { context.startActivity(view) }) {
+                val view = Intent(Intent.ACTION_VIEW, targetUrl.toUri())
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (targetUrl.startsWith("https://") && tryOpenUpdateLink { context.startActivity(view) }) {
                     onFinish(false)
                 } else {
                     val msg = resources.getString(R.string.emulator_catalog_page_failed, d.entry.label)

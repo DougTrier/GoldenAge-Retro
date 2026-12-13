@@ -89,7 +89,8 @@ private fun HelpResourceSelectableCard(
         onPress(token)
     }
     val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.BUTTON)
-    val shape = RoundedCornerShape(12.dp)
+    val btnStyle = theme.element(ThemeElement.BUTTON)
+    val shape = elementShape(theme, btnStyle.round)
     val surface = if (polished) {
         Modifier.clip(shape).goldDeckButtonFrame(
             shape = shape,
@@ -99,10 +100,12 @@ private fun HelpResourceSelectableCard(
             borderWidth = if (focused) 2.2.dp else 1.5.dp,
         )
     } else {
+        val customFill = btnStyle.fill?.let { androidx.compose.ui.graphics.Color(it) }
+        val customEdge = btnStyle.border?.let { androidx.compose.ui.graphics.Color(it) }
         val bg = if (focused) theme.ink(ColorRole.FOCUS).copy(alpha = 0.18f)
-        else theme.ink(ColorRole.INSET).copy(alpha = 0.84f)
+        else (customFill ?: theme.ink(ColorRole.INSET)).copy(alpha = btnStyle.opacity ?: 0.84f)
         val edge = if (focused) theme.ink(ColorRole.FOCUS)
-        else theme.ink(ColorRole.ACCENT).copy(alpha = 0.45f)
+        else customEdge ?: theme.ink(ColorRole.ACCENT).copy(alpha = 0.45f)
         Modifier.clip(shape).background(bg, shape).border(if (focused) 2.dp else 1.dp, edge, shape)
     }
     Column(
@@ -267,45 +270,49 @@ internal fun HelpResourceDeviceRows(theme: Theme, catalog: HelpResourcesCatalog,
     val phonesAndTvs = catalog.devices
         .filter { it.group == "phone-tv" }
         .sortedBy { it.title.lowercase() }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(
-            R.string.help_resources_testbed to handhelds,
-            R.string.help_resources_phone_tv to phonesAndTvs,
-        ).forEach { (title, groupDevices) ->
-            if (groupDevices.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Copy(stringResource(title), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
-                    groupDevices.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEach { device ->
-                                HelpResourceSelectableCard(
-                                    theme = theme,
-                                    occurrence = frame,
-                                    focusRequester = focusers.getValue(device.navigationId),
-                                    modifier = Modifier.weight(1f)
-                                        .onGloballyPositioned { anchors.row(device.navigationId, it) },
-                                    onPress = { onPress(it, device) },
-                                ) { focused ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(Modifier.weight(1f).padding(end = 8.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fontScale = LocalConfiguration.current.fontScale.coerceAtLeast(1f)
+        val columns = if (maxWidth / fontScale >= 480.dp) 2 else 1
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(
+                R.string.help_resources_testbed to handhelds,
+                R.string.help_resources_phone_tv to phonesAndTvs,
+            ).forEach { (title, groupDevices) ->
+                if (groupDevices.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Copy(stringResource(title), theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700)
+                        groupDevices.chunked(columns).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { device ->
+                                    HelpResourceSelectableCard(
+                                        theme = theme,
+                                        occurrence = frame,
+                                        focusRequester = focusers.getValue(device.navigationId),
+                                        modifier = Modifier.weight(1f)
+                                            .onGloballyPositioned { anchors.row(device.navigationId, it) },
+                                        onPress = { onPress(it, device) },
+                                    ) { focused ->
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Copy(
+                                                    device.title, theme, MetricRole.BODY,
+                                                    if (focused) ColorRole.FOCUS else ColorRole.TEXT, weight = 700,
+                                                )
+                                            }
                                             Copy(
-                                                device.title, theme, MetricRole.BODY,
-                                                if (focused) ColorRole.FOCUS else ColorRole.TEXT, weight = 700,
+                                                stringResource(R.string.help_resources_open_item_hint), theme,
+                                                MetricRole.CAPTION, if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
+                                                weight = 700, maxLines = 1,
                                             )
                                         }
-                                        Copy(
-                                            stringResource(R.string.help_resources_open_item_hint), theme,
-                                            MetricRole.CAPTION, if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
-                                            weight = 700, maxLines = 1,
-                                        )
                                     }
                                 }
+                                if (columns == 2 && pair.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -417,10 +424,13 @@ private fun HelpResourceTagsAndVerified(theme: Theme, resource: HelpResource) {
 
 @Composable
 internal fun HelpResourceReviewed(theme: Theme, resource: HelpResource) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locales = LocalConfiguration.current.locales
+    val fallback = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+    val locale = if (locales.isEmpty) fallback else locales[0]
+    val host = remember(resource.url) { runCatching { java.net.URI(resource.url).host }.getOrNull().orEmpty() }
     resource.lastVerified?.let { checked ->
         Copy(stringResource(R.string.help_resources_verified,
             DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).format(checked),
-            java.net.URI(resource.url).host), theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f)
+            host), theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.86f)
     }
 }

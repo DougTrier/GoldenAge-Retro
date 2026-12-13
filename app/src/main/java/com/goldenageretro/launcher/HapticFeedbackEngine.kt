@@ -12,12 +12,13 @@ package com.goldenageretro.launcher
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import androidx.core.content.edit
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.View
@@ -26,15 +27,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** User-selectable UI haptic intensity. Persisted immediately with no Save button. */
 internal enum class HapticIntensity(val storageKey: String) {
@@ -77,7 +80,8 @@ internal data class HapticCapabilities(
     val isTelevision: Boolean,
     val rumbleControllers: Int,
 ) {
-    val canPulse: Boolean get() = !isTelevision && (hasDeviceMotor || rumbleControllers > 0)
+    /** True when the device has an addressable built-in haptic motor (non-TV). */
+    val canPulse: Boolean get() = !isTelevision && hasDeviceMotor
 }
 
 /**
@@ -97,47 +101,71 @@ internal object HapticFeedbackEngine {
     private const val DPAD_MIN_INTERVAL_MS = 35L
     private const val SPIN_TICK_MIN_INTERVAL_MS = 75L
 
-    private var cachedUiIntensity by mutableStateOf<HapticIntensity?>(null)
-    private var cachedArcadeRumble by mutableStateOf<Boolean?>(null)
-    private var lastDpadAtMs = 0L
-    private var lastSpinTickAtMs = 0L
+    @Volatile private var uiInitialized = false
+    @Volatile private var arcadeInitialized = false
+    private var uiState by mutableStateOf(HapticIntensity.MEDIUM)
+    private var arcadeState by mutableStateOf(true)
+    @Volatile private var cachedCaps: HapticCapabilities? = null
+    private val throttleLock = Any()
+    private var lastDpadAtMs = -DPAD_MIN_INTERVAL_MS
+    private var lastSpinTickAtMs = -SPIN_TICK_MIN_INTERVAL_MS
     private val pendingRunnables = ArrayList<Runnable>(4)
-    private var mainHandler: Handler? = null
+    @Volatile private var mainHandler: Handler? = null
 
     fun uiIntensity(context: Context): HapticIntensity {
-        cachedUiIntensity?.let { return it }
-        val loaded = HapticIntensity.fromStorage(
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_UI_INTENSITY, HapticIntensity.MEDIUM.storageKey),
-        )
-        cachedUiIntensity = loaded
-        return loaded
+        if (!uiInitialized) {
+            val loaded = HapticIntensity.fromStorage(
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_UI_INTENSITY, HapticIntensity.MEDIUM.storageKey),
+            )
+            uiInitialized = true
+            if (uiState != loaded) uiState = loaded
+        }
+        return uiState
+    }
+
+    fun warm(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val loadedUi = HapticIntensity.fromStorage(prefs.getString(KEY_UI_INTENSITY, HapticIntensity.MEDIUM.storageKey))
+        val loadedArcade = prefs.getBoolean(KEY_ARCADE_RUMBLE, true)
+        uiInitialized = true
+        arcadeInitialized = true
+        if (uiState != loadedUi) uiState = loadedUi
+        if (arcadeState != loadedArcade) arcadeState = loadedArcade
+        if (cachedCaps == null) cachedCaps = probeCapabilities(context)
     }
 
     fun setUiIntensity(context: Context, intensity: HapticIntensity): Boolean {
-        val kept = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_UI_INTENSITY, intensity.storageKey)
-            .commit()
-        if (kept) cachedUiIntensity = intensity
-        return kept
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_UI_INTENSITY, intensity.storageKey)
+        }
+        uiInitialized = true
+        uiState = intensity
+        return true
     }
 
     fun arcadeRumbleEnabled(context: Context): Boolean {
-        cachedArcadeRumble?.let { return it }
-        val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ARCADE_RUMBLE, true)
-        cachedArcadeRumble = loaded
-        return loaded
+        if (!arcadeInitialized) {
+            val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ARCADE_RUMBLE, true)
+            arcadeInitialized = true
+            if (arcadeState != loaded) arcadeState = loaded
+        }
+        return arcadeState
     }
 
     fun setArcadeRumbleEnabled(context: Context, enabled: Boolean): Boolean {
-        val kept = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_ARCADE_RUMBLE, enabled)
-            .commit()
-        if (kept) cachedArcadeRumble = enabled
-        return kept
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_ARCADE_RUMBLE, enabled)
+        }
+        arcadeInitialized = true
+        arcadeState = enabled
+        return true
+    }
+
+    /** Clears cached hardware probe (called on controller connect/disconnect and Activity start). */
+    fun invalidateCapabilities() {
+        cachedCaps = null
     }
 
     /** Probes local vibration hardware and connected rumble-capable controllers safely. */
@@ -152,7 +180,9 @@ internal object HapticFeedbackEngine {
                 val vm = app.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vm?.defaultVibrator?.hasVibrator() == true
             } else {
-                !isTv
+                @Suppress("DEPRECATION")
+                val vibrator = app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                vibrator?.hasVibrator() == true
             }
         }.getOrDefault(false)
         val controllerCount = runCatching {
@@ -168,9 +198,10 @@ internal object HapticFeedbackEngine {
             } else 0
         }.getOrDefault(0)
         return HapticCapabilities(hasDeviceMotor = hasMotor, isTelevision = isTv, rumbleControllers = controllerCount)
+            .also { cachedCaps = it }
     }
 
-    /** Pure policy check: determines whether [cue] should fire given preferences, hardware, and rate limits. */
+    /** Policy check: determines whether [cue] should fire given preferences, hardware, and rate limits. */
     internal fun shouldFire(
         cue: HapticCue,
         uiIntensity: HapticIntensity,
@@ -184,22 +215,24 @@ internal object HapticFeedbackEngine {
         } else if (uiIntensity == HapticIntensity.OFF) {
             return false
         }
-        return when (cue) {
-            HapticCue.DPAD_NAV -> {
-                if (nowMs - lastDpadAtMs < DPAD_MIN_INTERVAL_MS) false
-                else {
-                    lastDpadAtMs = nowMs
-                    true
+        return synchronized(throttleLock) {
+            when (cue) {
+                HapticCue.DPAD_NAV -> {
+                    if (nowMs - lastDpadAtMs < DPAD_MIN_INTERVAL_MS) false
+                    else {
+                        lastDpadAtMs = nowMs
+                        true
+                    }
                 }
-            }
-            HapticCue.SLOT_SPIN_TICK -> {
-                if (nowMs - lastSpinTickAtMs < SPIN_TICK_MIN_INTERVAL_MS) false
-                else {
-                    lastSpinTickAtMs = nowMs
-                    true
+                HapticCue.SLOT_SPIN_TICK -> {
+                    if (nowMs - lastSpinTickAtMs < SPIN_TICK_MIN_INTERVAL_MS) false
+                    else {
+                        lastSpinTickAtMs = nowMs
+                        true
+                    }
                 }
+                else -> true
             }
-            else -> true
         }
     }
 
@@ -214,19 +247,21 @@ internal object HapticFeedbackEngine {
 
     /** Fires a non-blocking tactile response for [cue] on [view]. Safe to call on TVs and headless devices. */
     fun emit(view: View?, context: Context, cue: HapticCue) {
+        if (cue == HapticCue.LAUNCH_GAME) {
+            cancelPending()
+        }
         if (view == null || !view.isAttachedToWindow) return
         val intensity = uiIntensity(context)
         val arcade = arcadeRumbleEnabled(context)
-        val caps = probeCapabilities(context)
+        if (cue.isArcadeRumble && !arcade) return
+        if (!cue.isArcadeRumble && intensity == HapticIntensity.OFF) return
+        val caps = cachedCaps ?: probeCapabilities(context)
         val now = SystemClock.uptimeMillis()
         if (!shouldFire(cue, intensity, arcade, caps, now)) return
         val effective = if (cue.isArcadeRumble && intensity == HapticIntensity.OFF) {
             HapticIntensity.MEDIUM
         } else {
             intensity
-        }
-        if (cue == HapticCue.LAUNCH_GAME) {
-            cancelPending()
         }
         val steps = patternFor(cue, effective)
         if (steps.isEmpty()) return
@@ -288,27 +323,38 @@ internal object HapticFeedbackEngine {
 
     internal fun resetForTest() {
         cancelPending()
-        cachedUiIntensity = null
-        cachedArcadeRumble = null
-        lastDpadAtMs = 0L
-        lastSpinTickAtMs = 0L
+        uiInitialized = false
+        arcadeInitialized = false
+        uiState = HapticIntensity.MEDIUM
+        arcadeState = true
+        cachedCaps = null
+        synchronized(throttleLock) {
+            lastDpadAtMs = -DPAD_MIN_INTERVAL_MS
+            lastSpinTickAtMs = -SPIN_TICK_MIN_INTERVAL_MS
+        }
     }
 }
 
 @Composable
-internal fun rememberUiHapticIntensity(): HapticIntensity =
-    HapticFeedbackEngine.uiIntensity(LocalContext.current)
+internal fun rememberUiHapticIntensity(): HapticIntensity {
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(context) { withContext(Dispatchers.IO) { HapticFeedbackEngine.warm(context) } }
+    return HapticFeedbackEngine.uiIntensity(context)
+}
 
 @Composable
-internal fun rememberArcadeRumbleEnabled(): Boolean =
-    HapticFeedbackEngine.arcadeRumbleEnabled(LocalContext.current)
+internal fun rememberArcadeRumbleEnabled(): Boolean {
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(context) { withContext(Dispatchers.IO) { HapticFeedbackEngine.warm(context) } }
+    return HapticFeedbackEngine.arcadeRumbleEnabled(context)
+}
 
 /**
  * Smooth 120 ms GPU-accelerated tactile button motion:
  * - Pressed: subtle inward depression (0.965x scale + 1 dp press offset + softer brightness).
  * - Focused (Polished mode): subtle 1.015x elevation.
  * - Disabled: subdued 0.48 alpha.
- * Automatically honors Android's Reduce Motion (`ANIMATOR_DURATION_SCALE == 0`).
+ * Automatically honors Android's Reduce Motion via [LocalReducedMotion].
  */
 @Composable
 internal fun Modifier.tactileButtonMotion(
@@ -317,13 +363,8 @@ internal fun Modifier.tactileButtonMotion(
     enabled: Boolean = true,
     polished: Boolean = true,
 ): Modifier {
-    val context = LocalContext.current
     val density = LocalDensity.current
-    val reduceMotion = remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
-    }
+    val reduceMotion = LocalReducedMotion.current
     val spec = if (reduceMotion) snap<Float>() else tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
     val targetScale = when {
         !enabled -> 1f

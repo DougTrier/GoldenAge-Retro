@@ -78,15 +78,21 @@ class HapticFeedbackEngineTest {
         assertFalse(tvNoMotorCaps.canPulse)
         assertFalse(tvWithControllerCaps.canPulse)
         assertTrue(handheldCaps.canPulse)
-        assertTrue(externalPadCaps.canPulse)
+        assertFalse(externalPadCaps.canPulse)
         assertFalse(
             HapticFeedbackEngine.shouldFire(
                 HapticCue.LAUNCH_GAME, HapticIntensity.STRONG, arcadeRumble = true, tvNoMotorCaps, nowMs = 200L,
             ),
         )
-        assertTrue(
+        assertFalse(
             HapticFeedbackEngine.shouldFire(
                 HapticCue.BUTTON_CLICK, HapticIntensity.MEDIUM, arcadeRumble = true, externalPadCaps, nowMs = 200L,
+            ),
+        )
+        // First cue at boot uptime 0ms is never dropped by throttle initialization.
+        assertTrue(
+            HapticFeedbackEngine.shouldFire(
+                HapticCue.DPAD_NAV, HapticIntensity.MEDIUM, arcadeRumble = true, handheldCaps, nowMs = 0L,
             ),
         )
     }

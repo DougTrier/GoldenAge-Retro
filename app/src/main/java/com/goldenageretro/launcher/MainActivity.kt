@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         controllerProbe?.cancel()
         controllerProbe = lifecycleScope.launch {
             hasGamepadButtons = withContext(Dispatchers.IO) {
+                HapticFeedbackEngine.probeCapabilities(applicationContext)
                 try {
                     AndroidControllerProbe.detectRealControllers().any { it.hasFaceButtons }
                 } catch (_: SecurityException) {
@@ -315,7 +316,9 @@ class MainActivity : ComponentActivity() {
                 }
                 KeyEvent.KEYCODE_BUTTON_B,
                 KeyEvent.KEYCODE_ESCAPE -> {
-                    HapticFeedbackEngine.emit(window?.decorView, this, HapticCue.BACK_CANCEL)
+                    if (event.repeatCount == 0 && !event.isCanceled) {
+                        HapticFeedbackEngine.emit(window?.decorView, this, HapticCue.BACK_CANCEL)
+                    }
                 }
             }
         }
@@ -560,6 +563,11 @@ class MainActivity : ComponentActivity() {
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         initialMainPlacement.retire()
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        PlatformButtonSprites.trimMemory(level)
+        super.onTrimMemory(level)
     }
 
     override fun onStop() {

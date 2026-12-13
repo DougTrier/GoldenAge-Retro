@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -280,7 +282,11 @@ internal fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Bool
                 horizontalAlignment = if (besideTitle) Alignment.Start else Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Term(view.name, theme, size = MetricRole.HEAD, bold = true, centred = !besideTitle)
+                Term(
+                    view.name, theme,
+                    modifier = Modifier.semantics { heading() },
+                    size = MetricRole.HEAD, bold = true, centred = !besideTitle,
+                )
                 Term(stringResource(R.string.bbs_private), theme, size = MetricRole.CAPTION, centred = !besideTitle)
             }
         }
@@ -334,8 +340,8 @@ internal fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Bool
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val scaledWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
             val columns = when {
-                scaledWidth >= 560.dp -> 3
-                scaledWidth >= 380.dp -> 2
+                scaledWidth >= 660.dp -> 3
+                scaledWidth >= 460.dp -> 2
                 else -> 1
             }
             val actions = listOf(
@@ -390,8 +396,10 @@ internal fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Bool
                     theme, size = MetricRole.CAPTION,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
+                val stampFormatter = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+                val stamp = remember(view.on, view.friendsOn, view.missed.size) { stampFormatter.format(Date()) }
                 Term(
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()),
+                    stamp,
                     theme, size = MetricRole.CAPTION,
                     modifier = Modifier.align(Alignment.CenterVertically),
                 )
@@ -742,7 +750,7 @@ internal fun ColumnScope.Chat(theme: Theme, view: AndroidBbs.View, onSend: (Stri
 @Composable
 internal fun ColumnScope.CallerBoards(theme: Theme, call: BbsDialer.View, onHangUp: () -> Unit) {
     val gap = theme.metric(MetricRole.GAP).dp
-    var board by remember { mutableStateOf<String?>(null) }
+    var board by rememberSaveable { mutableStateOf<String?>(null) }
     val open = board?.let { id -> call.boards.firstOrNull { it.id == id } }
     if (open == null) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap / 2)) { TermButton(stringResource(R.string.bbs_hang_up),

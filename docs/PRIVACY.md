@@ -13,7 +13,7 @@ contact that service again without asking you to sign in each time.
 
 ## What stays on your device
 
-- **Your library**: the folders you chose, games, favourites, hidden games, collections and play history in the
+- **Your library**: the folders you chose, games, favorites, hidden games, collections and play history in the
   app's own storage. Database-backed state and file-backed settings/edit owners retain their separate durability.
 - **Your keys and passwords** for optional services, in an encrypted vault protected by Android's keystore. They are
   never written to backups, logs or exports.
@@ -21,10 +21,10 @@ contact that service again without asking you to sign in each time.
   and retained local copies.
 - **Diagnostics**: kept on the device; nothing is uploaded.
 
-Goldenage reads selected game folders through Android's folder picker, explicitly enabled direct access or supported
+GoldenAge reads selected game folders through Android's folder picker, explicitly enabled direct access or supported
 network routes. Scanning and art lookup preserve originals; art requests do not upload ROM bytes. Explicit File
 Transfer and BBS file-sharing actions transfer the content you choose through their own receiving/sharing controls.
-Goldenage never silently rewrites emulator settings; optional controller profiles are applied only after an explicit
+GoldenAge never silently rewrites emulator settings; optional controller profiles are applied only after an explicit
 folder grant and user confirmation, with a backup kept for rollback.
 
 ## Network features and automatic checks
@@ -63,7 +63,7 @@ own consent each time you start one.
 
 Others are granted at install because Android needs them declared, and each is used for one thing: internet and
 network state (the features above), foreground services (scans, the BBS, recording), installing an update you
-confirmed, uninstalling an app you chose through Android's own confirmation, and bringing Goldenage's own Library
+confirmed, uninstalling an app you chose through Android's own confirmation, and bringing GoldenAge's own Library
 back to the front when you press Play. The full reviewed list, with the reason for each, is in
 `config/manifest-surface.json`.
 

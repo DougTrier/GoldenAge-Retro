@@ -65,7 +65,7 @@ responsibility. The [versioned emulator record](EMULATOR-VERSIONS.md) and releas
 | Wii U | Cemu Android, Cemu debug edition and Cidemu |
 | PlayStation 2 | ARMSX2 current, legacy and nightly; Play!; EmuCoreX (`com.sbro.emucorex` and `v064`); the shared AetherSX2/NetherSX2 boot interface with the version and initialization limits below |
 | PlayStation | DuckStation; ARMSX1; EmuCoreR (`com.sbro.emucorer` and `parallel022`); EmuBox PlayStation activity; Phobos; Omnidroid |
-| PlayStation 3 | ARMSX3 with a local EBOOT path; aPS3e with its complete unpacked title directory |
+| PlayStation 3 | ARMSX3 with a local EBOOT path (resolves `.ps3folder` stubs to sibling `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN`); aPS3e with its complete unpacked title directory or `.ps3folder` stub |
 | PSP | PPSSPP standard, Gold and Legacy; EmuCoreA (`com.sbro.emucorea` and `parallel023`); Phobos |
 | Dreamcast | Redream; Flycast with the reviewed read-granted document and task-replacement handoff |
 | Saturn | Yaba Sanshiro 2 Pro / Z Pro; Yaba Sanshiro 2 free; Saturn.emu |
@@ -143,12 +143,11 @@ Installing RetroArch is not a workaround requirement for an unavailable standalo
   data-file path, URI or configuration section is not a substitute. GoldenAge reads a bounded descriptor and sends the
   target to ScummVM. It does not inspect private ScummVM settings, create native targets or guess from `sky.dsk`.
 - **aPS3e / ARMSX3, unpacked PS3 games:** complete native firmware and storage setup first. Keep the complete title
-  directory intact. An EBOOT inside a game-data directory is normally hidden by the Library's non-game rule; in
-  **Settings → Library and files → Ignored files**, choose that boot file's **This is a game** action and assign PlayStation 3.
-  This explicit file classification leaves the other game-data files hidden. ARMSX3 receives that local EBOOT path.
-  aPS3e receives its containing title folder only for `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN`, and only when
-  the complete title stays inside the selected source tree. No original file is renamed, extracted or modified.
-  The aPS3e route does not establish ISO or PKG support.
+  directory intact. Place a `.ps3folder` stub file beside the unpacked title directory (for example, `Game (USA).ps3folder`
+  beside `Game (USA)/`), or in **Settings → Library and files → Ignored files** explicitly mark `EBOOT.BIN` with **This is a game**
+  and assign PlayStation 3. Raw inner asset files remain hidden. ARMSX3 resolves the stub to `PS3_GAME/USRDIR/EBOOT.BIN` or
+  `USRDIR/EBOOT.BIN` inside the sibling folder. aPS3e receives the containing title directory when the complete title stays
+  inside the selected source tree. No original file is renamed, extracted or modified. The aPS3e route does not establish ISO or PKG support.
 - **ClassicBoy free / Lite:** the NES route hands over the local ROM and then ClassicBoy asks for **NES/FDS**. Choose
   that core there. Save and exit the native game before another selection. Other ClassicBoy cores are not qualified.
 

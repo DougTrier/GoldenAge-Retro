@@ -348,6 +348,7 @@ internal class GameLauncher(
                 withContext(Dispatchers.Main) {
                     installed = ownsInput() && matchesInstallation(route, dispatchProof)
                     if (installed && !copyWithdrawn && LaunchOwnership.startIfCurrent(ticket, caller, repeat = false) {
+                            com.goldenageretro.launcher.HapticFeedbackEngine.cancelPending()
                             if (screen != null) startOn(intent, screen) else start(intent)
                         }) accepted = true
                 }
@@ -573,10 +574,13 @@ internal class GameLauncher(
         val namedDocument = if ((route.handoff as? Handoff.ViewData)?.namedDocument == true) {
             NamedGameDocuments.wrap(context.packageName, document)
         } else null
+        val ps3Eboot = if (route.id == "armsx3.eboot" && RouteFormats.extension(handDocument) == "ps3folder") {
+            bounded(deadline) { EmulatorRoutes.resolvePs3EbootPath(context, handTree, handDocument) }
+        } else null
         val intent = EmulatorRoutes.intent(route, handTree, handDocument, document, inspected.corePath, storeId,
             gameCode, retroArchDocument = RetroArchVersion.playDocumentLaunch(version), nativeTarget = nativeTarget,
             namedDocument = namedDocument, convertedJava = convertedJava, nativeGameName = ready.title,
-            system = system)
+            system = system, ps3EbootPath = ps3Eboot)
             ?: return stop(LaunchOutcome.Refused(
                 when {
                     (route.handoff as? Handoff.ViewData)?.titleDirectory == true ->

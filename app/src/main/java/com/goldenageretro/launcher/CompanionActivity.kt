@@ -380,6 +380,7 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        HapticFeedbackEngine.cancelPending()
         companionVisible = false
         firstRestingFocus?.let { it.refused = true; finish() }
         firstRestingFocus = null

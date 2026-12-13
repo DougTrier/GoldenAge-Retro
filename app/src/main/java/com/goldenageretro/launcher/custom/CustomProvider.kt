@@ -349,9 +349,12 @@ internal object CustomProviders {
         if (answer.status != 200 || answer.body.size > source.definition.maxMediaBytes) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(answer.body, 0, answer.body.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0 || width > MAX_PREVIEW_SOURCE_SIDE || height > MAX_PREVIEW_SOURCE_SIDE ||
+            width.toLong() * height.toLong() > MAX_PREVIEW_SOURCE_PIXELS) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PREVIEW_PX) sample *= 2
+        while (maxOf(width, height) / sample > PREVIEW_PX) sample *= 2
         return BitmapFactory.decodeByteArray(answer.body, 0, answer.body.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
@@ -375,6 +378,8 @@ internal object CustomProviders {
     }
 
     private const val PREVIEW_PX = 512
+    private const val MAX_PREVIEW_SOURCE_SIDE = 8_192
+    private const val MAX_PREVIEW_SOURCE_PIXELS = 40_000_000L
     /** The most a saved definition file holds; staging refuses a larger one, which restore could not write. */
     const val MAX_DEFINITION = 1 shl 20
     // The name and origin a vault entry is reached by when no saved or checked definition names them; the entry is

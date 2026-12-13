@@ -516,8 +516,11 @@ private fun LibraryDeckBridge(
     fun canActivate() = inlineShelf.active == null && !vm.current.selecting &&
         s.letter == displayedLetter && s.matchSort.titleOrder == cards.matchSorted &&
         renderedAuthority.matches(liveAuthority())
+    val arrangedDeckPlatforms = remember(meta.platformsRead.last, s.arrangement) {
+        PlatformArrangement.arrange(meta.platformsRead.last?.second.orEmpty(), { it.platformId }, s.arrangement).shown
+    }
     PublishLibraryDeckState(
-        deckBus = deckBus, resources = s.resources, platformsList = meta.platformsRead.last?.second.orEmpty(),
+        deckBus = deckBus, resources = s.resources, platformsList = arrangedDeckPlatforms,
         platformsKnown = meta.platforms != null, choiceView = s.choiceView,
         activeCards = if (!ui.started || inlineShelf.active != null || cards.localOnly || cards.talk.asking() ||
             cards.previewPicture != null) emptyList() else games,

@@ -200,6 +200,16 @@ internal fun BbsPageContent(theme: Theme) {
             Term(stringResource(R.string.bbs_write_pending), theme, bold = true)
         }
         fun act(block: () -> Unit) = scope.launch { performStateAction(block); refresh++ }
+        val connectedCall = AndroidBbs.call?.view?.status == BbsDialer.Status.CONNECTED
+        val navEnabled = !(section == Section.HOME && shown.on && shown.waiting.isNotEmpty())
+        fun navigateBbs(destination: Section) {
+            if (!navEnabled) return
+            // Navigation never hangs up or grants access. A caller's Chat/Files stay on that exact call.
+            if (connectedCall && destination in setOf(Section.CHAT, Section.FILES)) {
+                callerTab.value = if (destination == Section.FILES) CallTab.FILES else CallTab.CHAT
+                section = Section.CONNECT
+            } else section = destination
+        }
         androidx.compose.runtime.SideEffect {
             onDeckState?.invoke(
                 BbsDeckBridge(
@@ -215,26 +225,17 @@ internal fun BbsPageContent(theme: Theme) {
                         else withLocalAccess { refused = !BbsService.turnOn(context); refresh++ }
                     },
                     onOpenSection = { key ->
-                        Section.entries.firstOrNull { it.name == key }?.let { section = it }
+                        Section.entries.firstOrNull { it.name == key }?.let(::navigateBbs)
                     },
                 )
             )
         }
-        val connectedCall = AndroidBbs.call?.view?.status == BbsDialer.Status.CONNECTED
         val navSection = if (section == Section.CONNECT && connectedCall) when (callerTab.value) {
             CallTab.CHAT -> Section.CHAT
             CallTab.FILES -> Section.FILES
             CallTab.BOARDS -> Section.MORE
         } else section
-        BbsNavigation(theme, navSection,
-            enabled = !(section == Section.HOME && shown.on && shown.waiting.isNotEmpty()),
-                onNavigate = { destination ->
-            // Navigation never hangs up or grants access. A caller's Chat/Files stay on that exact call.
-            if (connectedCall && destination in setOf(Section.CHAT, Section.FILES)) {
-                callerTab.value = if (destination == Section.FILES) CallTab.FILES else CallTab.CHAT
-                section = Section.CONNECT
-            } else section = destination
-        }) {
+        BbsNavigation(theme, navSection, enabled = navEnabled, onNavigate = ::navigateBbs) {
         when {
             section == Section.MORE -> More(theme, onBack = { section = Section.HOME }, onOpen = { section = it })
             section == Section.HOTLINE -> HotlineSection(theme) { section = Section.HOME; refresh++ }
@@ -396,7 +397,7 @@ internal fun PageHeading(title: String, theme: Theme, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
         TermButton(stringResource(R.string.bbs_back), theme, primary = true, onClick = onBack)
-        Term(title, theme, Modifier.weight(1f), size = MetricRole.HEAD, bold = true)
+        Term(title, theme, Modifier.weight(1f).semantics { heading() }, size = MetricRole.HEAD, bold = true)
     }
 }
 

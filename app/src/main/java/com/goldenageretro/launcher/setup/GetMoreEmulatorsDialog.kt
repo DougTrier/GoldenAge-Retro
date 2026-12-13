@@ -458,7 +458,13 @@ private suspend fun runDirectInstallOrPage(
             }
         }
     }
-    val view = Intent(Intent.ACTION_VIEW, entry.officialPageUrl.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val pageUrl = entry.officialPageUrl
+    if (!pageUrl.startsWith("https://")) {
+        return resources().getString(R.string.emulator_catalog_page_failed, entry.label)
+    }
+    val view = Intent(Intent.ACTION_VIEW, pageUrl.toUri())
+        .addCategory(Intent.CATEGORY_BROWSABLE)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return try {
         CompanionLaunches.start(context, view)
         resources().getString(R.string.emulator_catalog_page_opened, entry.label)
