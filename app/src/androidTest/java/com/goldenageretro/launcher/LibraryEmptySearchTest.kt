@@ -47,7 +47,9 @@ class LibraryEmptySearchTest {
 
     private fun emptyLibraryShown() {
         await("prerequisite: the Library shows a library never built (clear the app's data first)") {
-            drawn(text(R.string.browser_empty))
+            drawn(text(R.string.quick_scan_title)) &&
+                ui.onAllNodes(hasText(text(R.string.quick_scan_manual)) and hasClickAction())
+                    .fetchSemanticsNodes().size == 1
         }
     }
 

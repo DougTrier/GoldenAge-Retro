@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.appearance
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Process
 import android.system.Os
 import androidx.compose.ui.semantics.Role
@@ -27,7 +28,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.launcher.MainActivity
+import com.goldenageretro.launcher.setup.DeviceStorageProbe
 import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.launcher.R
 import com.goldenageretro.theme.MetricRole
@@ -43,6 +44,9 @@ import com.goldenageretro.theme.ThemeResolver
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -148,11 +152,13 @@ class MaximumTextMainQaTest {
     }
 
     @Test fun maximumTextKeepsRealLibraryControlsReadable() {
-        val add = context.getString(R.string.browser_add_folders)
+        val both = DeviceStorageProbe.gameHints(context).size == 2
+        val scanId = if (both) R.string.quick_scan_both else R.string.quick_scan_drive
+        val add = if (both) "Scan both drives" else "Scan internal storage"
         try {
             ui.waitUntil(STARTUP_MS) { ui.onAllNodesWithText(add).fetchSemanticsNodes().isNotEmpty() }
         } catch (error: ComposeTimeoutException) {
-            throw AssertionError("prerequisite: fresh empty Library must offer Add game folders", error)
+            throw AssertionError("prerequisite: fresh empty Library must offer $add", error)
         }
         capture("default-library")
         val maxima = mapOf(MetricRole.BODY to 32f, MetricRole.TITLE to 64f, MetricRole.BRAND to 72f,
@@ -172,10 +178,13 @@ class MaximumTextMainQaTest {
             } else {
                 BodyTargetMaximumQa(R.string.voice_hold, "Hold to talk", "body-talk", 0xFFF1CF8D.toInt())
             },
-            BodyTargetMaximumQa(R.string.browser_add_folders, "Add game folders", "body-add-folders", 0xFF071327.toInt()),
+            BodyTargetMaximumQa(scanId, add, "body-add-folders", 0xFF071327.toInt()),
         )
         for (target in targets) {
-            assertEquals(target.label, context.getString(target.id))
+            val resolved = if (target.id == R.string.quick_scan_drive) {
+                context.getString(target.id, context.getString(R.string.quick_scan_internal))
+            } else context.getString(target.id)
+            assertEquals(target.label, resolved)
             revealBodyMaximumQa(bodyLabelMaximumQa(target.label))
             ui.waitForIdle()
             val ready = bodyFrameMaximumQa(target)
@@ -196,9 +205,16 @@ class MaximumTextMainQaTest {
         }
     }
 
-    private fun bodyLabelMaximumQa(label: String) = ui.onNode(hasText(label) and
-        SemanticsMatcher("actual body text layout") { it.config.contains(SemanticsActions.GetTextLayoutResult) },
-        useUnmergedTree = true)
+    private fun bodyLabelMaximumQa(label: String): SemanticsNodeInteraction {
+        // The companion deck has its own A–Z button. Capture the label on the same display as the Library tab.
+        val primary = generateSequence(labelNodeMaximumQa(R.string.library).fetchSemanticsNode()) { it.parent }
+            .last().id
+        val mainText = SemanticsMatcher("body text on the Library display") { node ->
+            node.config.contains(SemanticsActions.GetTextLayoutResult) &&
+                generateSequence(node) { it.parent }.last().id == primary
+        }
+        return ui.onNode(hasText(label) and mainText, useUnmergedTree = true)
+    }
 
     private fun bodyLayoutMaximumQa(node: SemanticsNode): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
@@ -210,6 +226,11 @@ class MaximumTextMainQaTest {
     private fun revealBodyMaximumQa(target: SemanticsNodeInteraction): SemanticsNodeInteraction {
         val ancestors = generateSequence(target.fetchSemanticsNode().parent) { it.parent }
             .filter { it.config.contains(SemanticsActions.ScrollBy) }.toList()
+        // The pinned search header has no scrolling parent. Its controls must already fit in full.
+        if (ancestors.isEmpty()) {
+            requireBodyNodeWholeMaximumQa(target.assertIsDisplayed().fetchSemanticsNode(), "pinned control")
+            return target
+        }
         check(ancestors.size in 1..8) { "prerequisite: bounded scrolling ancestors" }
         for (ancestor in ancestors.dropLast(1).asReversed()) {
             ui.onNode(SemanticsMatcher("body scrolling viewport") { it.id == ancestor.id },
@@ -223,7 +244,8 @@ class MaximumTextMainQaTest {
 
     private fun requireBodyNodeWholeMaximumQa(node: SemanticsNode, label: String) {
         val visible = node.boundsInRoot
-        val rootBounds = ui.onRoot().fetchSemanticsNode().boundsInRoot
+        // The Command Deck has a second root. Measure this control against its own display.
+        val rootBounds = generateSequence(node) { it.parent }.last().boundsInRoot
         assertTrue("whole body node: $label; visible=$visible size=" + node.size,
             visible.left >= rootBounds.left && visible.right <= rootBounds.right && visible.top >= rootBounds.top &&
                 visible.bottom <= rootBounds.bottom && abs(visible.width - node.size.width) <= 1f &&
@@ -252,8 +274,9 @@ class MaximumTextMainQaTest {
                 val right = (bounds.right.toInt() + at[0]).coerceIn(left, frame.width)
                 val top = (bounds.top.toInt() + at[1]).coerceIn(0, frame.height)
                 val bottom = (bounds.bottom.toInt() + at[1]).coerceIn(top, frame.height)
+                val expected = capturedInk(frame, target.ink)
                 for (y in top until bottom) for (x in left until right) {
-                    if (frame.getPixel(x, y) == target.ink) ink++
+                    if (expected(x, y)) ink++
                 }
                 ready = ink >= 30
                 ready
@@ -317,10 +340,10 @@ class MaximumTextMainQaTest {
     }
 
     private fun requireTabs() {
-        val viewport = ui.onRoot().fetchSemanticsNode().boundsInRoot
         for (id in listOf(R.string.bbs_tab, R.string.library, R.string.apps, R.string.manual, R.string.settings)) {
             val node = revealedTabMaximumQa(id).assertIsDisplayed().fetchSemanticsNode()
             val bounds = node.boundsInRoot
+            val viewport = generateSequence(node) { it.parent }.last().boundsInRoot
             assertTrue("whole tab visible: $id", bounds.left >= viewport.left && bounds.top >= viewport.top &&
                 bounds.right <= viewport.right && bounds.bottom <= viewport.bottom &&
                 abs(bounds.width - node.size.width) <= 1f && abs(bounds.height - node.size.height) <= 1f)
@@ -424,11 +447,30 @@ class MaximumTextMainQaTest {
         val right = bounds.right.toInt() + offset[0]
         val bottom = bounds.bottom.toInt() + offset[1]
         check(left >= 0 && top >= 0 && right <= bitmap.width && bottom <= bitmap.height)
+        val expected = capturedInk(bitmap, 0xFF6AF5EB.toInt())
         var ink = 0
         for (y in top until bottom) for (x in left until right) {
-            if (bitmap.getPixel(x, y) == 0xFF6AF5EB.toInt() && ++ink >= 30) return true
+            if (expected(x, y) && ++ink >= 30) return true
         }
         return false
+    }
+
+    // Compare in the native screenshot space. A P3 conversion can land between two 8-bit
+    // codes and the GPU and Bitmap.setPixel can round in opposite directions. Android's
+    // getPixel converts back to sRGB, losing that information. Keep exact sRGB comparisons.
+    private fun capturedInk(frame: Bitmap, srgb: Int): (Int, Int) -> Boolean {
+        val space = frame.colorSpace
+        if (space == null || space.isSrgb) return { x, y -> frame.getPixel(x, y) == srgb }
+        val reference = Color.valueOf(srgb).convert(space)
+        fun codes(channel: Float) = floor(channel * 255).toInt()..ceil(channel * 255).toInt()
+        val red = codes(reference.red())
+        val green = codes(reference.green())
+        val blue = codes(reference.blue())
+        return { x, y ->
+            val pixel = frame.getColor(x, y)
+            pixel.alpha() == 1f && (pixel.red() * 255).roundToInt() in red &&
+                (pixel.green() * 255).roundToInt() in green && (pixel.blue() * 255).roundToInt() in blue
+        }
     }
 
     private fun tabDiagnosticsMaximumQa(): JSONArray {

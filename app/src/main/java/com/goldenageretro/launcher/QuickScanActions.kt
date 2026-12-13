@@ -22,8 +22,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
 import com.goldenageretro.theme.ColorRole
@@ -53,8 +55,13 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
     val owner = scan.owner
     // Keep permission actions out of the focus order until their drive and screen positions are known.
     if (hints == null && owner == null && retry == null && plan.pick == null) return
+    // Leave room for the entire first row under the pinned search header at large text sizes.
+    val largeText = with(LocalDensity.current) { theme.metric(MetricRole.CAPTION).sp.toDp() >= 20.dp }
+    val padding = if (largeText) 5.dp else 12.dp
+    val spacing = if (largeText) 4.dp else 8.dp
     ManualGlassCard(theme, Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = padding),
+            verticalArrangement = Arrangement.spacedBy(spacing)) {
             val label = when {
                 owner != null -> R.string.library_head_scanning
                 plan.pick != null -> R.string.quick_scan_wait

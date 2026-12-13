@@ -117,7 +117,7 @@ class QuickMenuNavigation811Test {
 
     @Test fun bControllerReleaseNavigatesToTheActualMainDestinations() {
         val destinations811 = listOf(R.string.apps to R.string.apps_title, R.string.manual to R.string.manual_title,
-            R.string.settings to R.string.folders_tile_line, R.string.library to R.string.browser_empty)
+            R.string.settings to R.string.folders_tile_line, R.string.library to R.string.quick_scan_title)
         for ((index811, destination811) in destinations811.withIndex()) {
             open811(if (index811 % 2 == 0) KeyEvent.KEYCODE_BUTTON_START else KeyEvent.KEYCODE_MENU)
             val target811 = actions811.indexOf(destination811.first)

@@ -34,6 +34,13 @@ androidComponents.onVariants { variant ->
     variant.deviceTests.values.forEach { test -> test.sources.assets?.addStaticSourceDirectory("schemas") }
 }
 ksp { arg("room.schemaLocation", file("schemas").path) }
+
+// Lint can read generated Room sources from the other variant while KSP rewrites them.
+// Order tasks only when both variants are requested. A debug-only check stays debug-only.
+tasks.configureEach {
+    if (name.startsWith("lintAnalyzeDebug")) mustRunAfter("kspReleaseKotlin")
+    if (name.startsWith("lintVitalAnalyzeRelease")) mustRunAfter("kspDebugKotlin")
+}
 // ScanSourceReadOnlyBoundaryTest reads the app's and this module's shipping source as text (INV-01). A change to the app's
 // source alone changes no compiled input of these tests, so the guard could stay up to date over a new writer; the
 // sources are declared so it always runs again (found October 14 with a test reading an asset).

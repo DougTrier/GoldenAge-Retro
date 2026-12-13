@@ -48,4 +48,11 @@ androidComponents.onVariants { variant ->
     variant.deviceTests.values.forEach { test -> test.sources.assets?.addStaticSourceDirectory("schemas") }
 }
 ksp { arg("room.schemaLocation", file("schemas").path) }
+
+// Lint can read generated Room sources from the other variant while KSP rewrites them.
+// Order tasks only when both variants are requested. A debug-only check stays debug-only.
+tasks.configureEach {
+    if (name.startsWith("lintAnalyzeDebug")) mustRunAfter("kspReleaseKotlin")
+    if (name.startsWith("lintVitalAnalyzeRelease")) mustRunAfter("kspDebugKotlin")
+}
 kotlin { compilerOptions { allWarningsAsErrors.set(true) } }
