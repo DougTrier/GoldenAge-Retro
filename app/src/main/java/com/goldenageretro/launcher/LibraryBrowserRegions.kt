@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -29,11 +30,13 @@ import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.appearance.LibraryThemeViewPrivacy
 import com.goldenageretro.launcher.appearance.ThemeLibraryContent
 import com.goldenageretro.launcher.apps.AndroidGameList
+import com.goldenageretro.launcher.apps.InstalledNativePort
 import com.goldenageretro.launcher.apps.NativePortsCatalog
 import com.goldenageretro.launcher.apps.NativePortsInlinePane
 import com.goldenageretro.launcher.apps.NativePortsStore
 import com.goldenageretro.launcher.apps.ObservePackageChanges
 import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.launcher.shortcuts.PcSteamCardItem
 import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
 import com.goldenageretro.launcher.shortcuts.PcSteamInlinePane
 import kotlinx.coroutines.Dispatchers
@@ -44,8 +47,10 @@ import com.goldenageretro.persistence.LibraryBrowseView
 import com.goldenageretro.persistence.LibraryChangeStamp
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.LibraryPageSession
+import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.LibraryPlatformFilter
 import com.goldenageretro.persistence.ShelfChange
+import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.Theme
 
 /** Groups all non-visual side effects for [LibraryBrowser] so the top-level composable stays focused on layout. */
@@ -89,7 +94,7 @@ internal fun LibraryBrowserEffectsHost(
     liveAuthority: () -> PlayWithAuthority,
     liveProofFocusScope: () -> ProofSearchFocus.Scope,
     liveJumpActive: () -> Boolean,
-    poolKey: (PlatformLibraryView) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    poolKey: LibrarySearchKey,
     poolRead: (PlatformLibraryView, String, Long) -> suspend () -> ShelfSearch,
     accept: (LibraryBrowseView, BrowseView) -> Unit,
     onLibraryChanged: () -> Unit,
@@ -100,15 +105,17 @@ internal fun LibraryBrowserEffectsHost(
     LibraryRescanAndNoticeEffects(
         resources = s.resources, scanFinished = scanFinished, scanRunning = scanRunning,
         rescanWatch = ui.rescanWatch, transientNotice = ui.transientNotice,
-        getMessage = { vm.current.message }, onClearRescanWatch = { vm.setRescanWatch(null) },
-        onShowTransient = vm::showTransientMessage, onClearMessage = { vm.setMessage(null) },
+        onFinishRescan = vm::finishRescanIfCurrent,
         onClearTransient = vm::clearTransientIfCurrent,
     )
     LibraryCatalogPagingEffects(
         context = s.context, catalog = catalog, browseView = browseView, pages = s.pages, grid = s.grid,
         localOnly = s.localOnly, liveLocalOnly = s::liveLocalOnly, accept = accept,
+        deferFirstPage = query is LibraryQuery.Loading && s.searchWords.hasTypedQuery &&
+            browseView.exclusions != null && browseView.letter == null &&
+            browseView.choice.localPlatformForPublication() != null,
     )
-    LibraryPoolLifecycleEffect(s.pools, poolKey(s.choiceView))
+    LibraryPoolLifecycleEffect(s.pools, poolKey)
     val genreRefreshDeferred = GenreRefreshPolicy.shouldDeferObserverInvalidation(
         genreInputOwned, query, retryRequested = ui.genreRetryPending,
     )
@@ -130,10 +137,10 @@ internal fun LibraryBrowserEffectsHost(
                 "view_invalidation reason=genre-authority-refresh " +
                     "reload=${vm.current.reload} genres=${vm.current.genreReload}"
             }
-            s.pools.retire(poolKey(s.liveChoice()))
+            s.pools.retire(s.searchKey(vm.current))
             vm.onGenreRefreshApplied()
         },
-        pools = s.pools, warmKey = poolKey(s.choiceView), canWarmSearch = canWarmSearch, poolKey = poolKey,
+        pools = s.pools, warmKey = poolKey, canWarmSearch = canWarmSearch, livePoolKey = { s.searchKey(vm.current) },
         poolRead = { at, op, req -> poolRead(at, op, req) }, holdsBrowseView = { s.pages.holds(browseView) },
         lettersShown = { s.matchSort.lettersShown }, collectionFence = collectionFence,
         onLibraryChanged = onLibraryChanged,
@@ -209,6 +216,20 @@ internal fun LibraryBrowserEffectsHost(
         onClearProofPreview = { vm.clearProofPreviewIfCurrent(it, clearFocus = false) },
         onKeyDismissPreview = { vm.clearProofPreviewIfCurrent(it, clearFocus = true) },
     )
+}
+
+/** The IME changes the available height every frame. Only the width breakpoint changes the Library's structure. */
+@Composable
+internal fun LibraryWidthClass(content: @Composable (Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LibraryWidthContent(maxWidth < NARROW, content)
+    }
+}
+
+/** Keep a skippable composition boundary while passing every height through to the actual viewport measurement. */
+@Composable
+private fun LibraryWidthContent(narrow: Boolean, content: @Composable (Boolean) -> Unit) {
+    content(narrow)
 }
 
 /** Viewport shell + Thor deck publication + top/footer chrome + all Library modal hosts. */
@@ -287,13 +308,15 @@ internal fun LibraryBrowserViewportAndModals(
         LibraryInlineShelf.PC_STEAM -> stringResource(R.string.shortcuts_title)
         null -> null
     }
-    val activeInlineCount = when (inlineShelf.active) {
-        LibraryInlineShelf.NATIVE_PORTS -> inlineShelf.nativePortsCount
-        LibraryInlineShelf.PC_STEAM -> inlineShelf.pcSteamCount
+    val ports = inlineShelf.filteredPorts(s.words)
+    val pc = inlineShelf.filteredPc(s.words)
+    val activeResults = when (inlineShelf.active) {
+        LibraryInlineShelf.NATIVE_PORTS -> ports
+        LibraryInlineShelf.PC_STEAM -> pc
         null -> null
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val narrow = maxWidth < NARROW
+    val activeInlineCount = activeResults?.shown?.toLong()
+    LibraryWidthClass { narrow ->
         val cardFooterHeights = remember { HeaderUnits() }
         val sidebarPinnedHeights = remember { HeaderUnits() }
         val sidebarRowHeights = remember { HeaderUnits() }
@@ -303,13 +326,16 @@ internal fun LibraryBrowserViewportAndModals(
         val platformPanelData = LibraryPlatformPanelData(
             s.view, s.choiceView, ordinary, meta.favorites, meta.hiddenCount, meta.unifiedAll,
             meta.platformsRead.last?.second, meta.platformsRead is LibraryRead.Unavailable, meta.platforms != null,
-            meta.providerRows, s.arrangement, s.hiddenPlatformsOpen, matched?.size, s.searching, shownGames.size,
-            viewCount(), s.numbers, sidebarPinnedHeights, sidebarRowHeights, sidebarCountHeights, ui.pickerEpoch,
+            meta.providerRows, s.arrangement, s.hiddenPlatformsOpen,
+            if (activeResults != null) activeResults.matched else matched?.size,
+            if (activeResults != null) activeResults.shown == null else s.searching,
+            activeResults?.shown ?: shownGames.size, if (activeResults != null) activeInlineCount else viewCount(),
+            s.numbers, sidebarPinnedHeights, sidebarRowHeights, sidebarCountHeights, ui.pickerEpoch,
             { vm.current.picking }, { vm.current.pickerEpoch }, { vm.current.started }, s.lifecycle,
             nativePortsSelected = inlineShelf.active == LibraryInlineShelf.NATIVE_PORTS,
-            nativePortsCount = inlineShelf.nativePortsCount,
+            nativePortsCount = ports.total?.toLong(),
             pcSteamSelected = inlineShelf.active == LibraryInlineShelf.PC_STEAM,
-            pcSteamCount = inlineShelf.pcSteamCount,
+            pcSteamCount = pc.total?.toLong(),
         )
         val platformPanelActions = LibraryPlatformPanelActions(
             onPick = onPickAndLeaveInline,
@@ -338,6 +364,7 @@ internal fun LibraryBrowserViewportAndModals(
             onDiscover = onDiscover, onShortcuts = onShortcuts,
             onOpenNativePorts = { openInlineShelf(LibraryInlineShelf.NATIVE_PORTS) },
             onOpenPcSteam = { openInlineShelf(LibraryInlineShelf.PC_STEAM) },
+            onDeviceSetup = androidSetupLink(s, vm, ui, meta, changes, ordinary),
         )
         val cardsData = LibraryCardsData(
             s.art, s.coverStyle, talk, voice, ui.message, status.partlyFailed, status.gridFailed, status.gridLoading,
@@ -350,11 +377,11 @@ internal fun LibraryBrowserViewportAndModals(
             ui.proofSearchFocus?.gameKey, renderedAuthority, s.viewing, cardFooterHeights, s.hostView,
         )
         val cardsActions = rememberLibraryCardsActions(
-            s, vm, sel, playWithController, shelfActions, renderedAuthority, liveAuthority, liveSelection, currentGames,
+            s, vm, sel, playWithController, shelfActions, renderedAuthority, liveAuthority, liveSelection, inlineShelf,
         )
         LibraryDeckBridge(
             deckBus = deckBus, s = s, vm = vm, ui = ui, meta = meta, playWithController = playWithController,
-            renderedAuthority = renderedAuthority, query = query, matched = matched, shownGames = shownGames,
+            renderedAuthority = renderedAuthority, liveAuthority = liveAuthority, cards = cardsData, sel = sel,
             viewCount = viewCount, inlineShelf = inlineShelf, activeInlineLabel = activeInlineLabel,
             activeInlineCount = activeInlineCount, onPickAndLeaveInline = onPickAndLeaveInline,
             onOpenInlineShelf = openInlineShelf, onSetWords = onSetWords, onPreparePool = onPreparePool,
@@ -365,7 +392,8 @@ internal fun LibraryBrowserViewportAndModals(
             theme = theme, s = s, vm = vm, ui = ui, meta = meta, sel = sel, shelfActions = shelfActions,
             voice = voice, talk = talk, localNav = localNav, order = order, orderedMatches = orderedMatches,
             lettersWithGames = lettersWithGames, query = query, queryOccurrence = queryOccurrence, matched = matched,
-            shownGames = shownGames, status = status, renderedAuthority = renderedAuthority, narrow = narrow,
+            status = status.forShelf(activeResults), renderedAuthority = renderedAuthority,
+            narrow = narrow,
             gap = gap, chromeGap = chromeGap, keyboardShown = keyboardShown, offered = offered,
             onOfferedHeight = { offered = it }, platformTall = platformTall, onPlatformHeight = { platformTall = it },
             cardFooterHeights = cardFooterHeights, sidebarPinnedHeights = sidebarPinnedHeights,
@@ -381,10 +409,10 @@ internal fun LibraryBrowserViewportAndModals(
             inlineShelfCount = activeInlineCount,
             nativePortsContent = {
                 when (inlineShelf.active) {
-                    LibraryInlineShelf.NATIVE_PORTS ->
-                        NativePortsInlinePane(theme, narrow, gap, s.words) { inlineShelf.nativePortsCount = it }
-                    LibraryInlineShelf.PC_STEAM ->
-                        PcSteamInlinePane(theme, narrow, gap, s.words) { inlineShelf.pcSteamCount = it }
+                    LibraryInlineShelf.NATIVE_PORTS -> NativePortsInlinePane(theme, narrow, gap, ports) {
+                        inlineShelf.portsTick++
+                    }
+                    LibraryInlineShelf.PC_STEAM -> PcSteamInlinePane(theme, narrow, gap, pc) { inlineShelf.pcTick++ }
                     null -> Unit
                 }
             },
@@ -402,6 +430,35 @@ internal fun LibraryBrowserViewportAndModals(
 
 private enum class LibraryInlineShelf { NATIVE_PORTS, PC_STEAM }
 
+private fun LibraryBrowserUiState.blocksLibraryDeck(narrow: Boolean) =
+    !started || (narrow && picking) || options != null || intro != null ||
+        favoriteOpening != null || captureOpening != null
+
+/** Only suspend the resting deck. Shell navigation would also dismiss the game dossier. */
+@Composable
+internal fun BindLibraryDeckDialogs(
+    deckBus: ThorDeckBus,
+    vm: LibraryBrowserViewModel,
+    ui: LibraryBrowserUiState,
+    narrow: Boolean,
+    localDialog: () -> Boolean,
+) {
+    // The collected snapshot drives redraws. The live state rejects taps queued before that redraw.
+    val drawnDialog by rememberUpdatedState(ui.blocksLibraryDeck(narrow))
+    val compact by rememberUpdatedState(narrow)
+    val ownsInput by rememberUpdatedState(localDialog)
+    DisposableEffect(deckBus, vm) {
+        val blocked = { drawnDialog || vm.current.blocksLibraryDeck(compact) || ownsInput() }
+        deckBus.libraryDialog = blocked
+        onDispose {
+            if (deckBus.libraryDialog === blocked) {
+                deckBus.libraryDialog = null
+                deckBus.library = null
+            }
+        }
+    }
+}
+
 @Composable
 private fun LibraryDeckBridge(
     deckBus: ThorDeckBus?,
@@ -411,9 +468,9 @@ private fun LibraryDeckBridge(
     meta: LibraryMetadataSnapshot,
     playWithController: LibraryPlayWithController,
     renderedAuthority: PlayWithAuthority,
-    query: LibraryQuery?,
-    matched: List<LibraryGamePreview>?,
-    shownGames: List<LibraryGamePreview>,
+    liveAuthority: () -> PlayWithAuthority,
+    cards: LibraryCardsData,
+    sel: LibrarySelectionSession,
     viewCount: () -> Long?,
     inlineShelf: LibraryInlineShelfState,
     activeInlineLabel: String?,
@@ -427,31 +484,68 @@ private fun LibraryDeckBridge(
     onDiscover: (() -> Unit)?,
     onAndroidGames: (() -> Unit)?,
 ) {
+    if (deckBus == null) return
+    val games = cards.displayedGames()
+    val batch = sel.batch
+    val progress = sel.run != null
+    val scraperReady = sel.screenScraperReady
+    BindLibraryDeckDialogs(deckBus, vm, ui, cards.narrow) {
+        // A restored ID without a matching card has no dossier. Hidden platforms expand inline.
+        val details = s.viewing
+        s.playWithSlot.sheet != null || s.playWithSlot.coreAccess != null ||
+            playWithController.pendingPreLaunch != null || s.platformMenu != null ||
+            (details != null && games.any { it.gameId.toString() == details }) ||
+            (batch.offered != null && scraperReady) ||
+            batch.captured?.let { it.freeArt || scraperReady } == true ||
+            (batch.progressShown && progress)
+    }
+    val androidKey = LibraryPages.providerKey(GameProviderKind.ANDROID)
+    val androidView = PlatformLibraryView(
+        LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(androidKey), s.choiceView.collection,
+    )
+    val hasAndroidCards = meta.providerRows.any { (key, count) -> key == androidKey && count > 0 }
+    val query = cards.query
+    // A filter tap can retire the displayed game before the next layout and deck publication.
+    val displayedLetter = s.letter
+    fun canActivate() = inlineShelf.active == null && !vm.current.selecting &&
+        s.letter == displayedLetter && s.matchSort.titleOrder == cards.matchSorted &&
+        renderedAuthority.matches(liveAuthority())
     PublishLibraryDeckState(
         deckBus = deckBus, resources = s.resources, platformsList = meta.platformsRead.last?.second.orEmpty(),
         platformsKnown = meta.platforms != null, choiceView = s.choiceView,
-        activeCards = when {
-            inlineShelf.active != null -> emptyList()
-            query != null -> matched.orEmpty()
-            else -> shownGames
-        },
-        focusedGameKey = if (inlineShelf.active != null) null else ui.focusedGameKey,
+        activeCards = if (!ui.started || inlineShelf.active != null || cards.localOnly || cards.talk.asking() ||
+            cards.previewPicture != null) emptyList() else games,
+        grid = s.grid, selecting = ui.selecting,
+        cardsLead = if (query != null && cards.localShown) cards.section.entries.size + 1 else 0,
+        focusAnchor = s.anchor,
         deckViewName = activeInlineLabel ?: platformViewName(s.view),
+        selectedView = when {
+            inlineShelf.active == LibraryInlineShelf.NATIVE_PORTS -> DeckLibraryView.NATIVE_PORTS
+            inlineShelf.active == LibraryInlineShelf.PC_STEAM -> DeckLibraryView.PC_STEAM
+            s.view == null -> DeckLibraryView.ALL
+            s.choiceView == androidView -> DeckLibraryView.ANDROID
+            s.favoritesOnly -> DeckLibraryView.FAVORITES
+            else -> DeckLibraryView.OTHER
+        },
+        libraryCount = meta.unifiedAll,
+        searchStatus = if (inlineShelf.active == null) deckSearchStatus(query) else null,
         deckTotal = when {
             inlineShelf.active != null -> activeInlineCount
-            query != null -> matched?.size?.toLong()
+            query != null -> cards.matched?.size?.toLong()
             else -> viewCount()
         },
         words = s.words, favoritesCount = meta.favorites,
         lettersMode = s.matchSort.lettersShown && inlineShelf.active == null,
         platformViewName = { platformViewName(it) },
         onOpenGame = { g ->
-            if (s.playWithSlot.sheet == null && !vm.current.selecting) {
+            if (s.playWithSlot.sheet == null && canActivate()) {
                 s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
                 s.viewing = g.gameId.toString()
             }
         },
-        onPlayGame = { g -> playWithController.play(g, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
+        onPlayGame = { g ->
+            if (canActivate()) playWithController.play(g, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView)
+        },
         onSelectAll = { onPickAndLeaveInline(null) },
         onSelectFavorites = {
             onPickAndLeaveInline(
@@ -476,7 +570,8 @@ private fun LibraryDeckBridge(
             }
         },
         onOpenRandom = onRandomGame, onOpenCollections = onCollections, onOpenDiscover = onDiscover,
-        onOpenAndroidGames = onAndroidGames,
+        onOpenAndroidGames = if (hasAndroidCards) { { onPickAndLeaveInline(androidView) } } else onAndroidGames,
+        onOpenNativePorts = { onOpenInlineShelf(LibraryInlineShelf.NATIVE_PORTS) },
         onOpenShortcuts = { onOpenInlineShelf(LibraryInlineShelf.PC_STEAM) },
     )
 }
@@ -492,8 +587,24 @@ private class LibraryInlineShelfState(
             activeState = value
             onActiveChanged(value?.name)
         }
-    var nativePortsCount by mutableStateOf<Long?>(null)
-    var pcSteamCount by mutableStateOf<Long?>(null)
+    var portsTick by mutableIntStateOf(0)
+    var pcTick by mutableIntStateOf(0)
+    var nativePorts by mutableStateOf(InlineShelfResult<InstalledNativePort>())
+    var pcSteam by mutableStateOf(InlineShelfResult<PcSteamCardItem>())
+
+    @Composable
+    fun filteredPorts(words: String) = remember(nativePorts, active, words) {
+        if (active != LibraryInlineShelf.NATIVE_PORTS) nativePorts else nativePorts.search(words) { port, term ->
+            port.label.contains(term, ignoreCase = true) || port.packageName.contains(term, ignoreCase = true)
+        }
+    }
+
+    @Composable
+    fun filteredPc(words: String) = remember(pcSteam, active, words) {
+        if (active != LibraryInlineShelf.PC_STEAM) pcSteam else pcSteam.search(words) { item, term ->
+            item.title.contains(term, ignoreCase = true) || item.subtitle.contains(term, ignoreCase = true)
+        }
+    }
 }
 
 @Composable
@@ -509,17 +620,21 @@ private fun rememberLibraryInlineShelfState(
     }
     val store = remember(context) { NativePortsStore(context) }
     var pkgTick by remember { mutableIntStateOf(0) }
-    ObservePackageChanges {
+    ObservePackageChanges { packageChanged ->
         pkgTick++
-        AndroidGameList.refreshUnified(context.applicationContext)
+        AndroidGameList.refreshUnified(
+            context.applicationContext, discover = packageChanged, checkCurrent = !packageChanged,
+        )
     }
-    LaunchedEffect(context, reload, pkgTick) {
-        val (np, pc) = withContext(Dispatchers.IO) {
-            NativePortsCatalog.listInstalledPorts(context, store).size.toLong() to
-                PcSteamCatalog.listItems(context).size.toLong()
+    LaunchedEffect(context, reload, pkgTick, state.portsTick) {
+        state.nativePorts = withContext(Dispatchers.IO) {
+            InlineShelfResult.read { NativePortsCatalog.listInstalledPorts(context, store) }
         }
-        state.nativePortsCount = np
-        state.pcSteamCount = pc
+    }
+    LaunchedEffect(context, reload, pkgTick, state.pcTick) {
+        state.pcSteam = withContext(Dispatchers.IO) {
+            InlineShelfResult.read { PcSteamCatalog.listItems(context) }
+        }
     }
     BackHandler(enabled = backEnabled && state.active != null) { state.active = null }
     return state
@@ -543,7 +658,6 @@ private fun LibraryBrowserViewportBody(
     query: LibraryQuery?,
     queryOccurrence: QueryOccurrence,
     matched: List<LibraryGamePreview>?,
-    shownGames: List<LibraryGamePreview>,
     status: LibraryBrowserStatus,
     renderedAuthority: PlayWithAuthority,
     narrow: Boolean,
@@ -621,7 +735,7 @@ private fun LibraryBrowserViewportBody(
                         if (query == null) onSetWords(""); s.matchSort.showLetters()
                     }
                 },
-                onSubmitSearch = localNav.onSubmit,
+                onSubmitSearch = { if (!nativePortsSelected) localNav.onSubmit() },
                 onEditWords = { onSetWords(it); if (it.isNotBlank()) s.letter = null },
                 onRestoreRanking = { s.matchSort.ranking(); s.jumpOwner.pause() },
                 onPlatformHeight = onPlatformHeight,
@@ -644,9 +758,9 @@ private fun LibraryBrowserViewportBody(
                 renderedAuthority = renderedAuthority, selectionAllCount = selectionAllCount, numbers = s.numbers,
                 narrow = narrow, screenScraperReady = sel.screenScraperReady, run = sel.run,
                 showProgress = sel.batch.progressShown, selectedFreeArt = sel.selectedFreeArt,
-                selectedFreeArtLabel = sel.selectedFreeArtLabel, matchedCount = matched?.size,
-                searching = s.searching, shownGamesCount = shownGames.size, viewTotal = viewCount(),
-                inlineShelfCount = inlineShelfCount,
+                selectedFreeArtLabel = sel.selectedFreeArtLabel, matchedCount = platformPanelData.matchedCount,
+                searching = platformPanelData.searching, shownGamesCount = platformPanelData.shownGamesCount,
+                viewTotal = platformPanelData.viewTotal, inlineShelfActive = nativePortsSelected,
                 keyboardShown = keyboardShown, liveSelection = liveSelection,
                 canOpenFavoriteJobs = { at ->
                     at === renderedAuthority && vm.current.started && s.hostView.hasWindowFocus() &&
@@ -717,7 +831,7 @@ private fun LibraryBrowserModalsRegion(
             platformsList = meta.platformsRead.last?.second.orEmpty(), arrangement = s.arrangement, batch = sel.batch,
             screenScraperReady = sel.screenScraperReady, shelf = s.shelf, changes = changes, onOwnChange = onOwnChange,
             onMessage = vm::setMessage, onTransientMessage = vm::showTransientMessage, onReload = vm::bumpReload,
-            onRescanStarted = vm::setRescanWatch, onDismiss = { s.platformMenu = null },
+            onRescanStarted = vm::startRescanWatch, onDismiss = { s.platformMenu = null },
         )
     }
     LibraryBatchModalsHost(
@@ -754,6 +868,19 @@ private fun LibraryBrowserModalsRegion(
     )
 }
 
+/** Back can retire a draft before the next frame removes its press handler. A loading draft also has a token. */
+internal fun acceptsLibraryCardAction(
+    renderedToken: Any?,
+    selecting: Boolean,
+    currentToken: Any?,
+    renderedAuthority: PlayWithAuthority,
+    liveAuthority: PlayWithAuthority,
+): Boolean = if (selecting) {
+    renderedToken != null && renderedToken === currentToken && renderedAuthority.matches(liveAuthority)
+} else {
+    renderedToken == null && renderedAuthority.matches(liveAuthority)
+}
+
 @Composable
 private fun rememberLibraryCardsActions(
     s: LibraryBrowserSession,
@@ -764,46 +891,53 @@ private fun rememberLibraryCardsActions(
     renderedAuthority: PlayWithAuthority,
     liveAuthority: () -> PlayWithAuthority,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
-    currentGames: List<LibraryGamePreview>,
+    inlineShelf: LibraryInlineShelfState,
 ): LibraryCardsActions {
     val latestAuthority by rememberUpdatedState(liveAuthority)
     val latestSelection by rememberUpdatedState(liveSelection)
+    val letter = s.letter
     return remember(
-        s, vm, sel, playWithController, shelfActions, renderedAuthority, currentGames,
+        s, vm, sel, playWithController, shelfActions, renderedAuthority, inlineShelf, letter,
     ) {
+        fun admits(game: LibraryGamePreview, token: Any?): Boolean {
+            if (inlineShelf.active != null || s.letter != letter || s.playWithSlot.dialogOpen ||
+                s.playWithSlot.coreAccess != null
+            ) return false
+            val selecting = vm.current.selecting
+            val currentToken = if (selecting) sel.currentSelection()?.token else null
+            return acceptsLibraryCardAction(token, selecting, currentToken, renderedAuthority, latestAuthority()) &&
+                shelfActions.host.currentGames().any { it === game }
+        }
         LibraryCardsActions(
             onCardFocus = { gameKey, isFocused, hasFocus ->
-                s.anchor.cardFocus(gameKey, isFocused)
-                if (isFocused) vm.setFocusedGameKey(gameKey)
+                s.anchor.cardFocus(gameKey, isFocused, hasFocus)
                 if (!hasFocus && vm.current.anchorSettled && vm.current.anchorFocusKey == gameKey &&
                     vm.current.proofSearchFocus?.gameKey != gameKey
                 ) vm.setAnchorFocusKey(null)
             },
-            onCardOptions = { game, selectionSnapshot ->
+            onCardOptions = options@{ game, token, selectionSnapshot ->
+                if (!admits(game, token)) return@options
                 val owner = sel.selection
-                if (vm.current.selecting && owner != null && selectionSnapshot != null &&
-                    owner.snapshot == selectionSnapshot && latestSelection(owner, renderedAuthority) &&
-                    currentGames.any { it === game }
+                if (token != null && owner != null && selectionSnapshot != null &&
+                    owner.snapshot == selectionSnapshot && latestSelection(owner, renderedAuthority)
                 ) {
                     owner.stop(); s.platformOwner.abandonOpening(); s.jumpOwner.pause()
                     s.viewing = game.gameId.toString()
-                } else if (!vm.current.selecting && s.playWithSlot.sheet == null &&
-                    renderedAuthority.matches(latestAuthority()) && currentGames.any { it === game }
-                ) {
+                } else if (token == null) {
                     s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
                     vm.setOptions(OptionsOpening(game, renderedAuthority))
                 }
             },
-            onCardOpen = { game, selectionSnapshot ->
-                if (s.playWithSlot.sheet != null) Unit
-                else if (vm.current.selecting) shelfActions.toggleSelection(game, renderedAuthority, selectionSnapshot)
+            onCardOpen = open@{ game, token, selectionSnapshot ->
+                if (!admits(game, token)) return@open
+                if (token != null) shelfActions.toggleSelection(game, renderedAuthority, selectionSnapshot)
                 else {
                     s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.onOpenGameCard()
                     s.viewing = game.gameId.toString()
                 }
             },
             onPlay = { game -> playWithController.play(game, renderedAuthority, PlayWithOrigin.OPTIONS, s.hostView) },
-            onFavorite = shelfActions::favorite,
+            onFavorite = { game -> if (admits(game, null)) shelfActions.favorite(game) },
         )
     }
 }

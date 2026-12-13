@@ -38,6 +38,8 @@ internal object ManualSearchTopics {
     ) + ManualAdditionalTopics.ALL.map { topic -> Triple(topic.id, topic.title, topic.body) }
 
     /** The index over [resources]' current text, or the reason the catalog was refused. */
-    fun catalog(resources: Resources): ManualCatalog = ManualSearch.build(
+    fun catalog(resources: Resources): ManualCatalog = snapshot(resources).catalog()
+
+    fun snapshot(resources: Resources): ManualSearch.Snapshot = ManualSearch.Snapshot(
         SOURCES.map { (id, title, body) -> ManualTopic(id, resources.getString(title), resources.getString(body)) })
 }

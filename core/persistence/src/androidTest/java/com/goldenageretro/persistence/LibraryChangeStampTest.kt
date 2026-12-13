@@ -15,7 +15,14 @@ import androidx.room.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +68,72 @@ class LibraryChangeStampTest {
         assertNotEquals(base.copy(membership = 31L).against(base), base.copy(storeRevision = 61L).against(base))
         val empty = LibraryChangeStamp("generation-a", null, 0L, 0L, 0L, 0L)
         assertEquals(LibraryChangeStamp("generation-a", null, 0L, 0L, 0L, 0L, 0L, 0L, 0L), empty)
+    }
+
+    @Test fun supersededStampLeavesTheQueueBeforeTheWriterIsReleased() = runBlocking {
+        store { s ->
+            val shelf = LibraryShelf(s)
+            val expected = LibraryChangeRead.Current(stamp(s))
+            val starts = AtomicInteger()
+            val previous = TransactionProbe.onStep
+            TransactionProbe.onStep = { step, _ -> if (step == TransactionStep.BeforeBegin) starts.incrementAndGet() }
+            try {
+                s.holdWriterForTesting()
+                val live = try {
+                    // Same dispatcher as the store, so each read suspends at the held admission mutex.
+                    val obsolete = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { shelf.changeStamp() }
+                    assertTrue(obsolete.isActive)
+                    withTimeout(5_000) { obsolete.cancelAndJoin() }
+                    assertTrue(obsolete.isCancelled)
+                    assertTrue(s.writerHeldForTesting)
+                    assertEquals(0, starts.get())
+                    async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { shelf.changeStamp() }
+                        .also { assertTrue(it.isActive) }
+                } finally {
+                    s.releaseWriterForTesting()
+                }
+                assertEquals(expected, withTimeout(5_000) { live.await() })
+                assertEquals("only the replacement reached the writer", 1, starts.get())
+            } finally {
+                TransactionProbe.onStep = previous
+            }
+        }
+    }
+
+    @Test fun cancellationAfterStampAdmissionStillFinishesTheQualifiedTransaction() = runBlocking {
+        store { s ->
+            val shelf = LibraryShelf(s)
+            val expected = LibraryChangeRead.Current(stamp(s))
+            // The writer attempts INSERT OR IGNORE on its singleton at transaction start. Count only commits
+            // in a temporary table on this disposable connection, without changing any durable metadata.
+            s.assetTransaction {
+                execSQL("CREATE TEMP TABLE stamp_commits (marker INTEGER)")
+                execSQL("CREATE TEMP TRIGGER stamp_probe BEFORE INSERT ON main.store_meta " +
+                    "BEGIN INSERT INTO stamp_commits VALUES (1); END")
+            }
+            val admitted = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { shelf.changeStamp() }
+            val previous = TransactionProbe.onStep
+            TransactionProbe.onStep = { step, policy ->
+                if (step == TransactionStep.BeforeBegin) {
+                    assertTrue(s.writerHeldForTesting)
+                    assertEquals(2L, checkNotNull(policy).synchronous)
+                    assertEquals("wal", policy.journal)
+                    assertEquals(1L, policy.foreignKeys)
+                    admitted.cancel()
+                }
+            }
+            try {
+                withTimeout(5_000) { admitted.join() }
+                assertTrue(admitted.isCancelled)
+            } finally {
+                TransactionProbe.onStep = previous
+            }
+            s.assetTransaction {
+                execSQL("DROP TRIGGER stamp_probe")
+                assertEquals("the admitted read and this inspection", 2L, number("SELECT COUNT(*) FROM stamp_commits"))
+            }
+            assertEquals(expected, shelf.changeStamp())
+        }
     }
 
     @Test fun aFreshStoreReadsABoundedCurrentStampWithNoHeadAndWritesNothing() = runBlocking {

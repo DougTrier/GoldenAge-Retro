@@ -141,9 +141,9 @@ x86_64/libandroidx.graphics.path.so — androidx.graphics:graphics-path:1.0.1
 x86_64/libsqliteJni.so — :core:sqlite
 
 Source-derived SQLite and AndroidX
-SQLite 3.53.4 is dedicated to the public domain by its authors.
+SQLite 3.55.0 is dedicated to the public domain by its authors.
 https://www.sqlite.org/copyright.html
-Source: https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip
+Source: https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
 
 The original SQLite source notice states:
 2001-09-15

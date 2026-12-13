@@ -18,9 +18,11 @@ import android.content.pm.PackageManager
 import android.os.Process
 import android.os.UserManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -31,9 +33,16 @@ import com.goldenageretro.launcher.R
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Where an app stands with the Library: tagged as a game by its maker, added by hand, or neither. */
 internal enum class AppLibraryState { GameTagged, AddedByHand, NotInLibrary }
+
+/** Preserve game display routing for a tagged app while offering Add again after a removal. */
+internal fun AppLibraryState.forActions(excluded: Boolean): AppLibraryState =
+    if (this == AppLibraryState.GameTagged && excluded) AppLibraryState.NotInLibrary else this
 
 /**
  * The apps that open on the Library's own screen, never the companion (INV-620): games, as their maker tagged them or
@@ -101,25 +110,32 @@ internal object AppLibrary {
 @Composable
 internal fun AppLibraryActions(theme: Theme, entry: AppEntry) {
     val context = LocalContext.current.applicationContext
-    var state by remember(entry) { mutableStateOf(AppLibrary.state(context, entry)) }
+    val scope = rememberCoroutineScope()
+    val pkg = entry.component.packageName
+    var state by remember(entry) { mutableStateOf<AppLibraryState?>(null) }
     var status by remember(entry) { mutableStateOf<Int?>(null) }
-    val serial = remember(entry) { AppLibrary.serial(context, entry) }
-    if (serial != null && entry.user == Process.myUserHandle()) when (state) {
-        AppLibraryState.NotInLibrary -> Action(stringResource(R.string.apps_add_to_library), theme, compact = true) {
-            status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = true)) {
-                NativePortsStore(context).unhide(entry.component.packageName)
-                AndroidGameList.refreshUnified(context)
-                state = AppLibraryState.AddedByHand; R.string.apps_added_to_library
-            } else R.string.apps_library_not_saved
+    var saving by remember(entry) { mutableStateOf(false) }
+    LaunchedEffect(entry) {
+        if (entry.user == Process.myUserHandle()) state = withContext(Dispatchers.IO) {
+            AppLibrary.state(context, entry).forActions(pkg in AndroidGameList.excludedPackages(context))
         }
-        AppLibraryState.AddedByHand -> Action(stringResource(R.string.apps_remove_from_library), theme, compact = true) {
-            status = if (AndroidGameChoices(context).set(entry.component.packageName, serial, add = false)) {
-                NativePortsStore(context).hide(entry.component.packageName)
-                AndroidGameList.refreshUnified(context)
-                state = AppLibraryState.NotInLibrary; R.string.apps_removed_from_library
-            } else R.string.apps_library_not_saved
+    }
+    if (state == AppLibraryState.NotInLibrary || state == AppLibraryState.AddedByHand) {
+        val add = state == AppLibraryState.NotInLibrary
+        val label = if (add) R.string.apps_add_to_library else R.string.apps_remove_from_library
+        Action(stringResource(label), theme, compact = true) {
+            if (saving) return@Action
+            saving = true
+            status = R.string.native_ports_saving
+            scope.launch {
+                val choice = if (add) LibraryAppChoice.ADD else LibraryAppChoice.REMOVE
+                status = if (choice.save(context, pkg)) {
+                    state = if (add) AppLibraryState.AddedByHand else AppLibraryState.NotInLibrary
+                    if (add) R.string.apps_added_to_library else R.string.apps_removed_from_library
+                } else R.string.apps_library_not_saved
+                saving = false
+            }
         }
-        AppLibraryState.GameTagged -> Unit
     }
     Action(stringResource(R.string.apps_uninstall), theme, compact = true) {
         status = if (AppLibrary.uninstall(context, entry)) null else R.string.apps_manage_unsupported

@@ -30,6 +30,19 @@ internal object LibraryIndexedSearch {
     private val owner = Mutex()
     private const val MAX_GENRE_ROWS = 250_000
     private const val MAX_WITNESS_BYTES = 16 * 1024 * 1024
+    // A larger visible view can use the existing paged WAL reader without growing the key buffer or either cache.
+    private const val MAX_SNAPSHOT_GAMES = 100_000L
+
+    internal enum class Route { INDEX, PAGED_SNAPSHOT, STRICT }
+
+    internal fun route(games: Long, cacheLimit: Int = LibrarySearchIndex.MAX_ENTRIES): Route {
+        require(cacheLimit in 0..LibrarySearchIndex.MAX_ENTRIES)
+        return when {
+            games !in 1..MAX_SNAPSHOT_GAMES -> Route.STRICT
+            games > cacheLimit -> Route.PAGED_SNAPSHOT
+            else -> Route.INDEX
+        }
+    }
 
     internal data class SeedOptions(
         val shareSource: Boolean = true,
@@ -58,7 +71,8 @@ internal object LibraryIndexedSearch {
         context.applicationContext.getDatabasePath("goldenage-retro.db").absolutePath
     }
 
-    suspend fun read(context: Context, strict: suspend () -> LibraryEffectiveGenreSearchInput.UnifiedReady?):
+    suspend fun read(context: Context, cacheLimit: Int = LibrarySearchIndex.MAX_ENTRIES,
+        strict: suspend () -> LibraryEffectiveGenreSearchInput.UnifiedReady?):
         LibraryEffectiveGenreSearchInput.UnifiedReady? = OdinSearchProfile.run("search-input") { withContext(Dispatchers.IO) {
         owner.withLock {
             val store = optional { DurableStore.open(context.applicationContext, "goldenage-retro.db") }
@@ -66,6 +80,20 @@ internal object LibraryIndexedSearch {
             val dbPath = canonicalDbPath(context)
             val before = OdinSearchProfile.time("index.admission.before") { admission(store) }
                 ?: return@withLock strict()
+            if (route(before.summary.totals.games, cacheLimit) == Route.PAGED_SNAPSHOT) {
+                // At 100k, the separate first/next transactions would each validate all rows 2,084 times.
+                // Stream 48 cards at a time under one pin. Discard the entire result if any witness changed.
+                val snapshot = OdinSearchProfile.time("index.paged-snapshot") {
+                    optional {
+                        seed(store, before, shareSource = true, setBased = false,
+                            proveNoTargets = !before.hasProviders)
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                if (snapshot == null || !sameAdmission(before, admission(store))) return@withLock strict()
+                currentCoroutineContext().ensureActive()
+                return@withLock ready(before, snapshot)
+            }
             val cached = ramCache.get()
             if (cached != null && cached.dbPath == dbPath && cached.key == before.key &&
                 sameAdmission(before, admission(store))
@@ -175,7 +203,7 @@ internal object LibraryIndexedSearch {
             val totals = OdinSearchProfile.time("admission.global-totals") {
                 UnifiedLibraryBrowseReader.searchIndexTotals(this, pin, live)
             } ?: return@librarySearchRead null
-            if (totals.games !in 1..LibrarySearchIndex.MAX_ENTRIES.toLong()) return@librarySearchRead null
+            if (route(totals.games) == Route.STRICT) return@librarySearchRead null
             val digest = MessageDigest.getInstance("SHA-256")
             val prefix = "$pin\n$stamp\n$totals\n$evidence\n${GenreWords.VERSION}\n$hasTargets\n"
             digest.update(prefix.toByteArray(Charsets.UTF_8))
@@ -188,7 +216,7 @@ internal object LibraryIndexedSearch {
             Admission(
                 summary = summary,
                 stamp = stamp,
-                key = digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) },
+                key = digest.digest().toHexString(),
                 hasProviders = hasTargets,
             )
         }

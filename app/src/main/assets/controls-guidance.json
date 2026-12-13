@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 3,
   "emulators": [
     {
       "packages": ["com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32"],
@@ -13,14 +13,35 @@
       "source": "https://docs.libretro.com/guides/overrides/"
     },
     {
-      "packages": ["org.ppsspp.ppsspp", "org.ppsspp.ppssppgold"],
+      "packages": ["org.ppsspp.ppsspp", "org.ppsspp.ppssppgold", "org.ppsspp.ppsspplegacy"],
       "name": "PPSSPP",
       "checkedVersion": null,
-      "game": "On the game's icon choose Game settings, then Create game config; its Controls then apply to this game only.",
-      "system": "Settings, Controls, Control mapping sets the controls for every game.",
+      "game": "On the game icon, choose Game settings, then Create game config. Changes there apply to this game only.",
+      "system": "Check Settings → System → Memory Stick folder before choosing a shared folder. If this edition uses private storage, set the buttons in Settings → Controls → Control mapping.",
       "everything": "",
-      "importNote": "PPSSPP keeps one mapping file, PSP/SYSTEM/controls.ini. Importing a kit means replacing that file, so keep a copy of your own first.",
+      "importNote": "Back up the active controls.ini before importing a kit. A different PSP folder can contain a separate copy.",
       "source": "https://www.ppsspp.org/docs/settings/controls/"
+    },
+    {
+      "packages": ["com.flycast.emulator"],
+      "name": "Flycast",
+      "checkedVersion": null,
+      "game": "Check for a game-specific mapping in Flycast if only this game uses different buttons.",
+      "system": "Check the controller mapping in Flycast. For NAOMI and Atomiswave, use the arcade controls. A device-specific mapping can override the shared layout.",
+      "setupNote": "For Dreamcast setup, choose the Flycast data folder containing mappings.",
+      "everything": "",
+      "importNote": "",
+      "source": "https://github.com/flyinghead/flycast/blob/44e4c7b50/core/input/gamepad_device.cpp#L555-L616"
+    },
+    {
+      "packages": ["info.cemu.cemu"],
+      "name": "Cemu Android",
+      "checkedVersion": null,
+      "game": "",
+      "system": "GoldenAge sets up the first Wii U GamePad. Connect one compatible controller with two clickable sticks. For other controllers, use the input settings in Cemu.",
+      "everything": "",
+      "importNote": "",
+      "source": "https://github.com/SSimco/Cemu/blob/0.5/src/android/app/src/main/java/info/cemu/cemu/settings/input/controller/InputMapper.kt#L184-L320"
     },
     {
       "packages": ["com.github.stenzek.duckstation"],
@@ -33,14 +54,25 @@
       "source": "https://www.duckstation.org/"
     },
     {
-      "packages": ["org.dolphinemu.dolphinemu", "org.dolphinemu.handheld"],
+      "packages": ["org.dolphinemu.dolphinemu"],
       "name": "Dolphin",
       "checkedVersion": null,
       "game": "Long-press the game, open Game Settings, and choose a controller profile for this game.",
-      "system": "Settings, GameCube Input or Wii Input sets the controls for every game; save them there as a profile.",
+      "system": "In Dolphin, open Settings and choose GameCube Input or Wii Input. Save your changes as a profile.",
+      "setupNote": "GoldenAge setup covers GameCube controller 1 only.",
       "everything": "",
       "importNote": "Dolphin loads controller profiles from its Config/Profiles folder with its own Load button.",
       "source": "https://wiki.dolphin-emu.org/index.php?title=Controller_Profiles"
+    },
+    {
+      "packages": ["org.dolphinemu.handheld"],
+      "name": "Dolphin for Handheld",
+      "checkedVersion": null,
+      "game": "",
+      "system": "Open the controller settings in Dolphin for Handheld. Check the input for your system, then test the buttons in the game.",
+      "everything": "",
+      "importNote": "",
+      "source": "docs/QUALIFIED-EMULATORS.md"
     }
   ]
 }

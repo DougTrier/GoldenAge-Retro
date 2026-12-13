@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goldenageretro.launcher.MainActivity
+import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.launcher.R
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.ThemeResolver
@@ -166,7 +167,11 @@ class MaximumTextMainQaTest {
         val targets = listOf(
             BodyTargetMaximumQa(R.string.browser_search, "Search your games…", "body-search", 0xFFBCCFE3.toInt()),
             BodyTargetMaximumQa(R.string.browser_letters, "A–Z", "body-letters", 0xFFEEF4FF.toInt()),
-            BodyTargetMaximumQa(R.string.browser_hold_y, "Hold Y to talk", "body-talk", 0xFFF1CF8D.toInt()),
+            if (AndroidControllerProbe.detectRealControllers().any { it.hasFaceButtons }) {
+                BodyTargetMaximumQa(R.string.browser_hold_y, "Hold Y to talk", "body-talk", 0xFFF1CF8D.toInt())
+            } else {
+                BodyTargetMaximumQa(R.string.voice_hold, "Hold to talk", "body-talk", 0xFFF1CF8D.toInt())
+            },
             BodyTargetMaximumQa(R.string.browser_add_folders, "Add game folders", "body-add-folders", 0xFF071327.toInt()),
         )
         for (target in targets) {

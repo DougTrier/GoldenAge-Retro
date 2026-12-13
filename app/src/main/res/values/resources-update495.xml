@@ -24,15 +24,17 @@ SPDX-License-Identifier: Apache-2.0
     <string name="update495_up_to_date">You have the newest version, %1$s.</string>
     <!-- %1$s: the new version name; %2$s: the installed version name. -->
     <string name="update495_available">Version %1$s is available. You have %2$s.</string>
+    <string name="update495_feed_available">Version %1$s (build %2$d) is available. You have %3$s.</string>
     <!-- %1$s: the download size, such as 42 MB. -->
     <string name="update495_size">%1$s to download</string>
     <string name="update495_download">Download update</string>
     <!-- %1$s: the new version name; %2$d: whole percent received. -->
     <string name="update495_downloading">Downloading version %1$s… %2$d%%</string>
     <string name="update495_verifying">Checking the download\'s fingerprint and signature…</string>
-    <!-- %1$s: the new version name. -->
-    <string name="update495_ready">Version %1$s is downloaded and checked. Android will ask you to confirm the installation.</string>
+    <!-- %1$s: the new version name. %2$d: the checked build. -->
+    <string name="update495_ready">Version %1$s (build %2$d) is downloaded and checked. Android will ask you to confirm the installation.</string>
     <string name="update495_install">Install</string>
+    <string name="update495_discard_and_check">Discard download and check again</string>
     <string name="update495_confirming">Waiting for your answer in Android\'s installer.</string>
     <!-- %1$s: the new version name. -->
     <string name="update495_installed">Version %1$s is installed.</string>

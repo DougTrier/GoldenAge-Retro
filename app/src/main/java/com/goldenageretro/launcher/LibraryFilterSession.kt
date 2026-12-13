@@ -33,6 +33,7 @@ import com.goldenageretro.persistence.LibraryChangeStamp
 import com.goldenageretro.persistence.LibraryScanStatus
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.ShelfChange
+import com.goldenageretro.persistence.UnifiedLibraryStamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -103,6 +104,37 @@ internal data class FilterCheckpoint(val process: String, val scanSeen: Long, va
     }
 }
 
+/** A targeted rescan may replace a browse head, but cannot explain an edit or a different store. */
+private fun FilterCheckpoint.permitsPlatformRefresh(now: LibraryChangeStamp?): Boolean {
+    if (pendingWrite != null || malformed) return false
+    val before = stamp ?: return true
+    return now == null || (before.generation == now.generation && before.roots == now.roots &&
+        before.folderChoices == now.folderChoices && before.gameState == now.gameState)
+}
+
+internal fun FilterCheckpoint.platformRefresh(done: ScanSession.Finished): String? =
+    done.platformId?.takeIf {
+        done.sequence > scanSeen && (done.status is LibraryScanStatus.Published ||
+            done.status is LibraryScanStatus.UpToDate) && permitsPlatformRefresh(done.resetCheckpoint)
+    }
+
+/** A Room read can win the race with either publication of Finished or its delivery to Compose. */
+internal fun FilterCheckpoint.platformPublication(
+    now: LibraryChangeStamp,
+    activePlatform: String?,
+    finished: ScanSession.Finished?,
+): String? {
+    val before = stamp ?: return null
+    if (!permitsPlatformRefresh(now) || now.browseId == null ||
+        (before.browseId == now.browseId && before.browseHeadRevision == now.browseHeadRevision)
+    ) return null
+    val published = finished?.resetCheckpoint
+    if (finished != null && finished.sequence > scanSeen && published != null && published.browseId == now.browseId &&
+        published.browseHeadRevision == now.browseHeadRevision
+    ) return platformRefresh(finished)
+    return activePlatform
+}
+
 /** Saves [FilterCheckpoint] as a short list of scalars; anything else restores as malformed (baseline 250). */
 internal val FilterCheckpointSaver: Saver<FilterCheckpoint, Any> = Saver(
     save = { point ->
@@ -158,6 +190,7 @@ internal class LibraryChangeWatch(saved: MutableState<FilterCheckpoint>) {
     /** The membership value last seen moving by itself while a filter was in force; null when nothing is uncertain. */
     var uncertain by mutableStateOf<Long?>(null)
         private set
+    private var refreshedPlatform: PlatformLibraryView? = null
     internal var asks by mutableIntStateOf(0)
     internal var observeTurn by mutableIntStateOf(0)
     internal var started by mutableStateOf(true)
@@ -165,6 +198,17 @@ internal class LibraryChangeWatch(saved: MutableState<FilterCheckpoint>) {
         private set
 
     val unavailable: Boolean get() = readFailed || observeFailed
+
+    /** Local half of the proof. The displayed provider selection must also match the same read. */
+    internal fun unchangedPlatform(done: ScanSession.Finished, view: PlatformLibraryView): Boolean {
+        val seen = checkpoint
+        val before = seen.stamp ?: return false
+        val target = done.platformId ?: return false
+        return started && !unavailable && uncertain == null && before.browseId != null &&
+            done.sequence == seen.scanSeen + 1 && done.status is LibraryScanStatus.UpToDate &&
+            seen.platformRefresh(done) == target && view.localPlatformForPublication() == target &&
+            done.resetCheckpoint == before
+    }
 
     /** Observes again, which reads again once registered; a retry alone never resets the filter. */
     fun retry() { observeTurn++ }
@@ -242,12 +286,42 @@ internal class LibraryChangeWatch(saved: MutableState<FilterCheckpoint>) {
     }
 
     internal fun markUncertain(membership: Long) { uncertain = membership }
+
+    /** Remember the selected view occurrence only for a targeted publication consumed by this open Library. */
+    internal fun notePlatformRefresh(target: String?, view: PlatformLibraryView) {
+        refreshedPlatform = view.takeIf { target != null && it.localPlatformForPublication() == target }
+    }
+
+    /**
+     * Retiring old scan generations after publication also advances membership. A verified read of the same
+     * published head with every other clock intact still describes the refreshed platform. Keep warnings for
+     * other views, later scans, unverified edits and any movement outside that single clock.
+     */
+    internal fun observeMembership(
+        now: LibraryChangeStamp,
+        view: PlatformLibraryView,
+        finished: ScanSession.Finished?,
+        scanning: Boolean,
+    ) {
+        val base = checkpoint.stamp
+        val published = finished?.resetCheckpoint
+        val verified = !scanning && !unavailable && uncertain == null && checkpoint.pendingWrite == null &&
+            view === refreshedPlatform && finished != null && finished.sequence == checkpoint.scanSeen &&
+            finished.status is LibraryScanStatus.Published &&
+            finished.platformId == view.localPlatformForPublication() &&
+            published != null && published.browseId != null && base != null &&
+            base.membership >= published.membership && now.membership > base.membership &&
+            base.copy(membership = published.membership) == published &&
+            now.copy(membership = published.membership) == published
+        if (verified) adopt(now) else markUncertain(now.membership)
+    }
 }
 
 /**
  * Watches [shelf] for committed library changes while this page is started and [active] (a scope with games; a Pages,
  * Settings or Help search reads nothing, baseline 248) and calls [onChanged] once per actual change: a successful scan
- * finish of this process (also UpToDate), or a validated stamp that differs from the one saved with the session.
+ * finish of this process or a validated stamp that differs from the one saved with the session. A targeted
+ * UpToDate may keep a live title search only after verifying the local and combined views together.
  * Every new observation first registers Room's observer, whose first hint asks the verification read; later hints,
  * resume and Retry ask again. [liveActive] and [filtered] are read live after every suspension. Nothing polls, and the
  * shared store is never closed here. A malformed restored checkpoint is a cold start: [onChanged] resets to All games.
@@ -258,6 +332,8 @@ internal class LibraryChangeWatch(saved: MutableState<FilterCheckpoint>) {
 internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, liveActive: () -> Boolean,
     scopeOwner: GameScopeToken, liveScopeOwner: () -> GameScopeToken, filtered: () -> Boolean,
     includeCollections: Boolean = false, includeGenres: Boolean = false, onProofChanged: (() -> Unit)? = null,
+    liveChoice: () -> PlatformLibraryView, onPlatformRefresh: (String) -> Unit,
+    keepTitleSearch: (UnifiedLibraryStamp) -> Boolean,
     onChanged: () -> Unit): LibraryChangeWatch {
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
     val saved = rememberSaveable(stateSaver = FilterCheckpointSaver) { mutableStateOf(FilterCheckpoint.fresh()) }
@@ -265,6 +341,9 @@ internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, li
         LibraryChangeWatch(saved).also { it.started = lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) ?: true }
     }
     val changed by rememberUpdatedState(onChanged)
+    val platformChanged by rememberUpdatedState(onPlatformRefresh)
+    val currentChoice by rememberUpdatedState(liveChoice)
+    val keepSearch by rememberUpdatedState(keepTitleSearch)
     val proofChanged by rememberUpdatedState(onProofChanged)
     val live by rememberUpdatedState(liveActive)
     val liveScope by rememberUpdatedState(liveScopeOwner)
@@ -285,7 +364,18 @@ internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, li
         val done = finished ?: return@LaunchedEffect
         val seen = watch.checkpoint
         if (seen.malformed || seen.process != ScanSession.process || done.sequence <= seen.scanSeen) return@LaunchedEffect
+        val sameSearch = done.unified?.let { proof ->
+            live() && watch.unchangedPlatform(done, currentChoice()) && keepSearch(proof)
+        } == true
         watch.checkpoint = seen.copy(scanSeen = done.sequence)
+        if (sameSearch) {
+            // Keep the Room observer and any in-flight verification alive. An edit after this finish
+            // must still reach the view even though no new scope will register a replacement observer.
+            watch.notePlatformRefresh(null, currentChoice())
+            watch.asks++
+            SearchStabilityTrace.record { "scan_unchanged kept_title_search sequence=${done.sequence}" }
+            return@LaunchedEffect
+        }
         if (done.status is LibraryScanStatus.Published || done.status is LibraryScanStatus.UpToDate) {
             // If a different generation was observed after the producer snapshot, retain it and verify afresh.
             val reset = done.resetCheckpoint
@@ -294,7 +384,9 @@ internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, li
                 watch.retire(); watch.asks++
             } else watch.resetCheckpoint(reset)
             SearchStabilityTrace.record { "source_invalidation operation=scan-finish sequence=${done.sequence} alias=${reset?.aliasClock}" }
-            changed()
+            val target = seen.platformRefresh(done)
+            watch.notePlatformRefresh(target, currentChoice())
+            if (target != null) platformChanged(target) else changed()
         }
     }
     DisposableEffect(lifecycle) {
@@ -361,11 +453,21 @@ internal fun rememberLibraryChangeWatch(shelf: LibraryShelf, active: Boolean, li
                     val onProof = proofChanged
                     val proofs = proofOnly(read.stamp, stamp)
                     SearchStabilityTrace.record { "source_invalidation operation=room-watch proofs_only=$proofs alias_before=${stamp.aliasClock} alias_after=${read.stamp.aliasClock} browse_before=${stamp.browseId} browse_after=${read.stamp.browseId}" }
-                    if (onProof != null && proofs) onProof() else changed()
+                    val target = base.platformPublication(
+                        read.stamp, ScanSession.activePlatform, ScanSession.finished.value,
+                    )
+                    when {
+                        onProof != null && proofs -> onProof()
+                        target != null -> platformChanged(target)
+                        else -> changed()
+                    }
                 }
                 // Broader membership-only movement never resets; committed folder ticks already compare as Changed.
-                LibraryChange.MembershipOnly -> if (narrowed()) watch.markUncertain(read.stamp.membership)
-                    else watch.adopt(read.stamp)
+                LibraryChange.MembershipOnly -> if (narrowed()) {
+                    watch.observeMembership(
+                        read.stamp, currentChoice(), ScanSession.finished.value, ScanSession.running.value,
+                    )
+                } else watch.adopt(read.stamp)
                 LibraryChange.Unchanged -> Unit
             }
         }

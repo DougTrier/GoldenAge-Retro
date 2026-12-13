@@ -41,9 +41,15 @@ class RemoteJsonReaderGuard1095Test {
     private companion object {
         val SOURCES = listOf("app/src/main/java", "bbs/android/src/main/kotlin")
         /** A file that does any of these talks to a network. */
-        val NETWORK = listOf("BoundedHttps", "HttpsRequest", "ServerSocket", "SSLSocket", "DatagramSocket", "WebSocket")
+        val NETWORK = listOf(
+            "BoundedHttps", "HttpsRequest", "ServerSocket", "SSLSocket", "DatagramSocket", "WebSocket",
+            ".openConnection(",
+        )
         /** A JSON object or array made from text: a string, a body, an answer, a line. */
-        val PARSE = Regex("(?<![A-Za-z])(JSONTokener\\(|JSON(Object|Array)\\((String\\(|body|text|it\\)|json|raw|answer|response|line|bytes|s\\)))")
+        val PARSE = Regex(
+            "(?<![A-Za-z])(JSONTokener\\(|JSON(Object|Array)\\(" +
+                "(String\\(|body|text|trimmed|it\\)|json|raw|answer|response|line|bytes|s\\)))",
+        )
         /** The app's own private files, written by the app itself; each one reviewed (baseline 1095). */
         val OWN_FILES = setOf(
             // The same reviewed read, through KeptAtomicFile (Codex release re-audit 14).

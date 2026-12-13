@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.View
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -68,19 +69,73 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Null is the unchanged local behavior. The shell supplies one decision to its child game window. */
-internal class CompanionOccupation {
+internal class CompanionOccupation(private val onConfirmed: (Arrangement) -> Unit = {}) {
+    var choiceRevision = 0
+        private set
+    fun confirmed(arrangement: Arrangement) {
+        choiceRevision++
+        onConfirmed(arrangement)
+    }
     var details by mutableIntStateOf(0)
     var restingShown by mutableStateOf(false)
+    var restingEntry: CompanionEntry? = null
+    var onGameReturned: (() -> Unit)? = null
     //402: a local fallback dialog owns input even while its Activity decor does not.
     val localInputs = mutableSetOf<View>()
     var focusRevision by mutableIntStateOf(0)
     fun ownsLocalInput() = localInputs.any { it.isAttachedToWindow && it.hasWindowFocus() }
 }
 internal data class CompanionSurface(val display: Display?, val resolved: Boolean = true,
-    val occupation: CompanionOccupation = CompanionOccupation(), val reservedForGames: Boolean = false)
+    val occupation: CompanionOccupation = CompanionOccupation(), val reservedForGames: Boolean = false,
+    val needsArrangement: Boolean = false)
 
-private data class CompanionPermission(val allowed: Boolean, val reservedForGames: Boolean)
 internal val LocalCompanionSurface = compositionLocalOf<CompanionSurface?> { null }
+
+private data class CompanionPermission(val display: Display? = null, val reservedForGames: Boolean = false,
+    val needsArrangement: Boolean = false)
+
+internal enum class CompanionUse { Local, Deck, Games }
+
+/** A returning screen may be the Library's own. Never give it to the deck while Main is still on the fallback. */
+internal fun companionUse(observation: CapabilityObservation, primary: Int, other: Int,
+    saved: Arrangement?): CompanionUse {
+    if (saved == null) return CompanionUse.Deck
+    if (saved.layout is PhysicalLayout.Single) return CompanionUse.Local
+    val applied = ArrangementResolver.resolve(observation, listOf(saved), gameplayActive = false) as? Resolution.Apply
+        ?: return CompanionUse.Local
+    if (applied.assignment[saved.roles.libraryOn] != primary) return CompanionUse.Local
+    return if (applied.assignment[saved.roles.gamesOn] == other) CompanionUse.Games else CompanionUse.Deck
+}
+
+private class CompanionPair(val observation: CapabilityObservation, val primary: Int, val other: Display,
+    val configuration: String) {
+    fun permission(saved: Arrangement?): CompanionPermission {
+        if (!other.isValid || other.state == Display.STATE_OFF) return CompanionPermission()
+        return when (companionUse(observation, primary, other.displayId, saved)) {
+            CompanionUse.Local -> CompanionPermission()
+            CompanionUse.Games -> CompanionPermission(other, reservedForGames = true)
+            CompanionUse.Deck -> CompanionPermission(other,
+                needsArrangement = saved == null && setupScreenPair(observation) != null)
+        }
+    }
+}
+
+private fun liveCompanionPair(context: Context, host: View, manager: DisplayManager?): CompanionPair? {
+    val primary = host.display?.displayId ?: return null
+    val observation = try {
+        AndroidCapabilityObserver(context).observe()
+    } catch (_: RuntimeException) {
+        return null
+    }
+    val usable = UsableSurfaces.usable(observation)
+    if (usable.size != 2 || usable.none { it.sessionId == primary }) return null
+    val other = usable.singleOrNull { it.sessionId != primary } ?: return null
+    val display = manager?.getDisplay(other.sessionId) ?: return null
+    // Android omits the presentation-category flag on the built-in default when Main is on the larger display.
+    if (!display.isValid || (display.displayId != Display.DEFAULT_DISPLAY &&
+            display.flags and Display.FLAG_PRESENTATION == 0)) return null
+    return CompanionPair(observation, primary, display, Arrangement.configurationKey(usable.map(DisplaySignature::of)))
+}
 
 /**
  * Registers a local [Dialog] window as foreground input for [LocalCompanionSurface] so a resting Lower Deck
@@ -89,8 +144,9 @@ internal val LocalCompanionSurface = compositionLocalOf<CompanionSurface?> { nul
 @Composable
 internal fun RegisterLocalCompanionInput() {
     val entry = LocalCompanionEntry.current
-    val occupation = LocalCompanionSurface.current?.occupation
-    if (entry != null || occupation == null) return
+    if (entry != null) return
+    BindSettingsDeckDialog()
+    val occupation = LocalCompanionSurface.current?.occupation ?: return
     val input = LocalView.current
     val hostActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
     DisposableEffect(input, occupation, hostActivity) {
@@ -166,19 +222,33 @@ internal fun CompanionDialog(onDismissRequest: () -> Unit, dismissOnClickOutside
 @Composable
 internal fun rememberCompanionSurface(): CompanionSurface {
     val context = LocalContext.current
-    var reservedForGames by remember { mutableStateOf(false) }
     val host = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val manager = remember(context) { context.getSystemService(DisplayManager::class.java) }
     var revision by remember { mutableIntStateOf(0) }
-    var destination by remember { mutableStateOf<Display?>(null) }
+    var permission by remember { mutableStateOf(CompanionPermission()) }
     var resolved by remember { mutableStateOf(false) }
-    val occupation = remember { CompanionOccupation() }
+    val occupation = remember(context, host, manager) {
+        CompanionOccupation { saved ->
+            // The exact Keep receipt supersedes any older in-flight read, even without a window focus change.
+            val pair = liveCompanionPair(context, host, manager)
+            if (pair != null && pair.configuration == saved.configurationKey) {
+                permission = pair.permission(saved)
+                resolved = true
+            } else {
+                permission = CompanionPermission()
+                resolved = false
+                revision++
+            }
+        }
+    }
     fun foreground() = CompanionEntries.foreground(host) || occupation.ownsLocalInput()
     DisposableEffect(manager, host, lifecycle) {
         fun refresh() {
-            val current = destination
-            if (current != null && (!current.isValid || current.state == Display.STATE_OFF)) destination = null
+            val current = permission.display
+            if (current != null && (!current.isValid || current.state == Display.STATE_OFF)) {
+                permission = CompanionPermission()
+            }
             if (foreground() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) revision++
         }
         val listener = object : DisplayManager.DisplayListener {
@@ -201,55 +271,46 @@ internal fun rememberCompanionSurface(): CompanionSurface {
             lifecycle.removeObserver(observer)
         }
     }
-    LaunchedEffect(revision, occupation.focusRevision, host) {
-        if (!foreground() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
-        val observation = AndroidCapabilityObserver(context).observe()
-        val usable = UsableSurfaces.usable(observation)
-        val primary = host.display?.displayId
-        val other = usable.singleOrNull { it.sessionId != primary }
-        if (usable.size != 2 || usable.none { it.sessionId == primary } || other == null) {
-            destination = null
+    CompanionRefreshEffect(host, occupation, { revision }) { requested ->
+        if (!foreground() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@CompanionRefreshEffect
+        val choice = occupation.choiceRevision
+        val pair = liveCompanionPair(context, host, manager)
+        if (pair == null) {
+            permission = CompanionPermission()
             resolved = true
-            return@LaunchedEffect
+            return@CompanionRefreshEffect
         }
-        val display = manager?.getDisplay(other.sessionId)
-        //406: the smaller built-in default can be Secondary after cold Main moves to a larger public display.
-        // Android omits the presentation-category flag on that default; native show/launch still decides access.
-        if (display == null || !display.isValid ||
-            (display.displayId != Display.DEFAULT_DISPLAY && display.flags and Display.FLAG_PRESENTATION == 0)) {
-            destination = null
-            resolved = true
-            return@LaunchedEffect
-        }
-        val digest = DisplayArrangements.configurationDigest(Arrangement.configurationKey(usable.map(DisplaySignature::of)))
-        val permission = try {
-            withContext(Dispatchers.IO) {
+        val digest = DisplayArrangements.configurationDigest(pair.configuration)
+        val next = try {
+            val saved = withContext(Dispatchers.IO) {
                 val saved = DisplayArrangements.open(context).read(digest)
-                val arrangement = saved?.let { ArrangementCodec.decode(it.encoded) }
-                val allowed = saved == null || arrangement?.let { it.layout !is PhysicalLayout.Single } == true
-                val applied = arrangement?.let {
-                    ArrangementResolver.resolve(observation, listOf(it), gameplayActive = false) as? Resolution.Apply
-                }
-                val reserved = applied?.let {
-                    it.assignment[it.arrangement.roles.libraryOn] == primary &&
-                        it.assignment[it.arrangement.roles.gamesOn] == other.sessionId
-                } == true
-                CompanionPermission(allowed, reserved)
+                saved?.let { requireNotNull(ArrangementCodec.decode(it.encoded)) }
             }
+            pair.permission(saved)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            CompanionPermission(false, false) // Read failure is never an empty saved choice.
+            CompanionPermission() // Read failure is never an empty saved choice.
+        }
+        if (requested != revision || choice != occupation.choiceRevision || host.display?.displayId != pair.primary) {
+            return@CompanionRefreshEffect
         }
         if (foreground() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            destination = if (permission.allowed && display.isValid && display.state != Display.STATE_OFF) {
-                destination?.takeIf { it.displayId == display.displayId && it.isValid } ?: display
-            } else null
-            reservedForGames = permission.reservedForGames && destination != null
+            val same = permission.display?.takeIf { it.displayId == next.display?.displayId && it.isValid }
+            permission = if (same == null) next else next.copy(display = same)
             resolved = true
         }
     }
-    return CompanionSurface(destination, resolved, occupation, reservedForGames)
+    return CompanionSurface(permission.display, resolved, occupation, permission.reservedForGames,
+        permission.needsArrangement)
+}
+
+/** Recheck every focus return in its own restart scope. Only a changed surface should invalidate the shell. */
+@Composable
+private fun CompanionRefreshEffect(host: View, occupation: CompanionOccupation, revision: () -> Int,
+    resolve: suspend (Int) -> Unit) {
+    val requested = revision()
+    LaunchedEffect(requested, occupation.focusRevision, host) { resolve(requested) }
 }
 
 /** Display-specific UI resources/window service, with all app data and launch operations still owned by the caller. */
@@ -265,7 +326,8 @@ internal class CompanionContext(base: Context, private val windowContext: Contex
 private fun companionActivity(display: Display, content: @Composable () -> Unit,
     interactive: Boolean = true, onPresence: (Boolean) -> Unit = {}, onTransition: (Boolean) -> Unit = {},
     canOpen: () -> Boolean = { true }, send: ((android.content.Intent, Int?) -> Unit)? = null,
-    touchable: Boolean = false, ownsLocalInput: () -> Boolean = { false }, focusRevision: Int = 0): Boolean {
+    touchable: Boolean = false, ownsLocalInput: () -> Boolean = { false }, focusRevision: Int = 0,
+    deckOwner: CompanionOccupation? = null): Boolean {
     val source = LocalView.current
     val base = LocalContext.current
     val parent = rememberCompositionContext()
@@ -281,6 +343,7 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
     LaunchedEffect(focusRevision, recheckOpen) { recheckOpen?.invoke() }
     DisposableEffect(entry) {
         var requested = false
+        if (!interactive) deckOwner?.restingEntry = entry
         fun isForeground() = CompanionEntries.foreground(source) || latestOwnsLocalInput()
         fun openWhenForeground() {
             if (!interactive && entry.rendered && entry.restingReturnRequested && isForeground()) {
@@ -297,15 +360,42 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
             catch (error: IllegalArgumentException) { refused = true; CompanionEntries.remove(entry) }
         }
         recheckOpen = ::openWhenForeground
-        //402: withdraw the local dialog, then wait for genuine source focus; no historical admission or polling.
+        val lifecycle = source.findViewTreeLifecycleOwner()?.lifecycle
+        var restoreOnFocus = false
+        fun restoreLostDeck() {
+            if (!restoreOnFocus || !source.hasWindowFocus()) return
+            restoreOnFocus = false
+            val library = source.display
+            if (entry.sourceAlive() && lifecycle?.currentState == Lifecycle.State.RESUMED &&
+                entry.activity.get() == null && !entry.rendered && !entry.refused &&
+                display.isValid && display.state == Display.STATE_ON &&
+                library != null && library.isValid && library.displayId != entry.displayId &&
+                canOpen() && deckOwner?.localInputs?.isEmpty() == true) {
+                entry.restingReturnRequested = false
+                requested = false
+                openWhenForeground()
+            }
+        }
+        if (touchable && !interactive && deckOwner != null) {
+            // The journal claim can arrive before or after window focus. Never raise an intact deck.
+            deckOwner.onGameReturned = {
+                restoreOnFocus = entry.deckLostWhileStopped && lifecycle?.currentState == Lifecycle.State.RESUMED
+                entry.deckLostWhileStopped = false
+                restoreLostDeck()
+            }
+        }
         val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
             if (it) {
+                restoreLostDeck()
                 openWhenForeground()
                 CompanionActivity.restoreInputFromSource(entry)
             }
         }
-        val lifecycle = source.findViewTreeLifecycleOwner()?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                restoreOnFocus = false
+                entry.deckLostWhileStopped = false
+            }
             if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) && entry.sourceLaunchPending) {
                 entry.sourceLaunchPending = false
                 entry.sourceLaunchDeparted = true
@@ -317,6 +407,10 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
         openWhenForeground()
         onDispose {
             recheckOpen = null
+            if (deckOwner != null && deckOwner.restingEntry === entry) {
+                deckOwner.restingEntry = null
+                deckOwner.onGameReturned = null
+            }
             if (source.viewTreeObserver.isAlive) source.viewTreeObserver.removeOnWindowFocusChangeListener(focus)
             lifecycle?.removeObserver(observer)
             val activity = entry.activity.get()
@@ -324,9 +418,10 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
             CompanionEntries.remove(entry)
             val last = activity?.detach(entry) != false
             if (last) activity?.finish()
-            if (last && returnFocus) try { CompanionActivity.returnToSource(entry) }
+            if (last && returnFocus) try { CompanionActivity.returnToSource(entry, entry.setupReturn) }
                 catch (_: android.content.ActivityNotFoundException) { }
                 catch (_: SecurityException) { }
+                catch (_: IllegalArgumentException) { }
             entry.inputViews.clear()
             onPresence(false)
             onTransition(false)
@@ -347,8 +442,12 @@ internal fun CompanionGameDetails(
     if (!surface.resolved) return
     val display = surface.display
     val occupation = surface.occupation
-    DisposableEffect(occupation, display?.displayId) {
-        if (display != null) occupation.details++
+    val main = LocalActivity.current as? MainActivity
+    DisposableEffect(occupation, display?.displayId, main) {
+        if (display != null) {
+            if (main != null) CompanionEntries.prepareDeckDetails(main, occupation, display.displayId)
+            occupation.details++
+        }
         onDispose { if (display != null) occupation.details-- }
     }
     var admitted by remember(occupation, display) { mutableStateOf(display == null) }
@@ -364,8 +463,13 @@ internal fun CompanionGameDetails(
 /** Explicit setup is independent of saved Single/role permissions; its question must not share screen Two's number. */
 @Composable
 internal fun ScreenSetupHost(theme: Theme, observe: (() -> CapabilityObservation)?, onBack: () -> Unit,
-    content: @Composable () -> Unit) {
+    setup: Boolean = false, content: @Composable () -> Unit) {
     val source = LocalView.current
+    val back = stringResource(if (setup) R.string.setup_screen_skip else R.string.screen1230_back)
+    if (setup && source.display?.isValid != true) {
+        Action(back, theme, action = onBack)
+        return
+    }
     // Preserve ordinary/default setup without an extra capability/store read.
     if (source.display == null || source.display?.displayId == Display.DEFAULT_DISPLAY) { content(); return }
     val context = LocalContext.current
@@ -390,6 +494,11 @@ internal fun ScreenSetupHost(theme: Theme, observe: (() -> CapabilityObservation
     val first = usable.firstOrNull { it.isDefault } ?: usable.firstOrNull()
     val second = usable.firstOrNull { it != first }
     val sourceId = source.display?.displayId
+    if (setup && (sourceId == null || observation == null ||
+            setupScreenPair(observation)?.containsKey(sourceId) != true)) {
+        Action(back, theme, action = onBack)
+        return
+    }
     val needsHost = second != null && second.sessionId == sourceId
     if (needsHost) androidx.compose.runtime.SideEffect { routed = true }
     if (observation != null && !needsHost && !routed) { content(); return }
@@ -400,7 +509,7 @@ internal fun ScreenSetupHost(theme: Theme, observe: (() -> CapabilityObservation
     // A refused attempt survives ordinary display callbacks. Only actual target availability or explicit retry renews it.
     key(target?.displayId, target?.state, target?.flags, retry) {
         if (target == null) {
-            ScreenSetupUnavailable(theme, onBack) { retry++ }
+            ScreenSetupUnavailable(theme, back, onBack) { retry++ }
         } else {
             val occupation = LocalCompanionSurface.current?.occupation ?: remember { CompanionOccupation() }
             DisposableEffect(occupation, target.displayId) {
@@ -408,37 +517,41 @@ internal fun ScreenSetupHost(theme: Theme, observe: (() -> CapabilityObservation
                 onDispose { occupation.details-- }
             }
             var admitted by remember { mutableStateOf(false) }
+            var hosted by remember { mutableStateOf(false) }
             LaunchedEffect(occupation.details, occupation.restingShown) {
                 if (!occupation.restingShown) admitted = true
             }
-            if (!admitted) {
-                Copy(stringResource(R.string.screen1230_opening), theme)
-                Action(stringResource(R.string.screen1230_back), theme, action = onBack)
-            } else if (!companionActivity(target, content = {
+            if (admitted && !companionActivity(target, onPresence = { hosted = it }, content = {
                 // Native refusal must never run the setup owner on the original, self-covered screen.
                 if (LocalView.current.display?.displayId == target.displayId && LocalCompanionEntry.current != null) {
-                    ScreenSetupQuestion(theme, onBack, content)
+                    ScreenSetupQuestion(theme, setup, onBack, content)
                 }
-            })) ScreenSetupUnavailable(theme, onBack) { retry++ }
+            })) {
+                ScreenSetupUnavailable(theme, back, onBack) { retry++ }
+            } else if (!hosted) {
+                // Android may accept the request without delivering a usable interactive window.
+                Copy(stringResource(R.string.screen1230_opening), theme)
+                Action(back, theme, action = onBack)
+            }
         }
     }
 }
 
 @Composable
-private fun ScreenSetupUnavailable(theme: Theme, onBack: () -> Unit, onRetry: () -> Unit) {
+private fun ScreenSetupUnavailable(theme: Theme, back: String, onBack: () -> Unit, onRetry: () -> Unit) {
     Copy(stringResource(R.string.screen1230_unavailable), theme, color = ColorRole.ACCENT)
     Action(stringResource(R.string.arrange_try_again), theme, action = onRetry)
-    Action(stringResource(R.string.screen1230_back), theme, action = onBack)
+    Action(back, theme, action = onBack)
 }
 
 /** Reuse the owned native dialog input stack; dismissal goes to the source Settings dispatcher. */
 @Composable
-private fun ScreenSetupQuestion(theme: Theme, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun ScreenSetupQuestion(theme: Theme, setup: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
     CompanionDialog(onDismissRequest = onBack, dismissOnClickOutside = false) {
         LibraryDialogInput()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Panel(theme) {
-                Action(stringResource(R.string.screen1230_back), theme, action = onBack)
+                if (!setup) Action(stringResource(R.string.screen1230_back), theme, action = onBack)
                 content()
             }
         }
@@ -456,7 +569,16 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
     // onCreate would strand Main behind the just-launched default-display task. No historical focus is used.
     // On another screen the resting entry leaves at once, as the window did: kept under the details mid-transition,
     // its activity stopped and finished there and the logo never came back (CompanionGameDetailsTest, Oct 25).
-    if (surface.occupation.details > 0 && (!isDefault || !completing)) return
+    if (surface.occupation.details > 0 && (!isDefault || !completing)) {
+        // The default Android display can be the lower screen. Finishing a touched deck before the Library
+        // actually regains focus leaves Home in front and makes the new details window ineligible to open.
+        // Observe live focus, including transitions through NO_WINDOW. Never keep a lost or refused deck.
+        val deck = surface.occupation.restingEntry
+        val awaitingFocus = deck != null && deck.displayId == surface.display?.displayId &&
+            deck.touchable && deck.restingReturnRequested && !deck.refused && deck.returnActivity() != null &&
+            !CompanionEntries.foreground(deck.source)
+        if (!awaitingFocus) return
+    }
     val wall = CompanionWall.rememberOn()
     val deckBus = LocalThorDeckBus.current
     surface.display?.let { display ->
@@ -493,6 +615,6 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
             onTransition = { completing = it }, canOpen = { surface.occupation.details == 0 },
             touchable = !wall && deckBus != null,
             ownsLocalInput = surface.occupation::ownsLocalInput,
-            focusRevision = surface.occupation.focusRevision)
+            focusRevision = surface.occupation.focusRevision, deckOwner = surface.occupation)
     }
 }

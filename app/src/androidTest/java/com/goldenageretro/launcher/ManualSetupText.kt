@@ -35,12 +35,14 @@ internal object ManualSetupText {
         "choose Change system."
     const val CONTROLLER_TITLE = "Teaching Goldenage your controller"
     const val CONTROLLER =
-        "Controllers don’t all name their X and Y buttons the same way. The first time a " +
-        "controller Goldenage hasn’t met presses X or Y, it asks Which button is Y? Press the " +
-        "button marked Y: Goldenage uses your answer at once, swapping X and Y when needed, " +
-        "and tries to remember it for that controller. If it couldn’t be remembered, the " +
-        "question comes back next time. Not now uses the buttons as Android names them for " +
-        "now, and asks again next time."
+        "When you press X or Y on a new controller, GoldenAge may ask “Which button is Y?” Press the button " +
+        "marked Y. GoldenAge swaps X and Y if needed and tries to remember your answer for that controller. " +
+        "If it cannot save the answer, it asks again next time. Choose Not now to use Android’s button names " +
+        "for this session. GoldenAge will ask again next time.\n\n" +
+        "This question teaches GoldenAge how to use your controller. To set up buttons in an emulator, close the " +
+        "emulator and open Set up my device. For each supported emulator, choose the folder shown and review the " +
+        "controller and layout. Apply controls changes the emulator’s settings. Save extra profile leaves the " +
+        "current controls in place. Reopen the emulator and test the buttons in a game."
     const val VOICE_TITLE = "Voice search and your privacy"
     const val VOICE =
         "Hold Y and say a game or a system, then let go to search. Voice only listens while " +
@@ -57,8 +59,9 @@ internal object ManualSetupText {
         "out asks for the login to be removed from this device. If ScreenScraper doesn’t " +
         "accept the login, check the user name and password and sign in again. If the " +
         "protected login can’t be read or updated, your library is safe: try again, or sign " +
-        "out and enter the account again. Art is only fetched when you choose Get from " +
-        "ScreenScraper on a game, or choose Scrape all titles on a platform, review the choices and choose Get."
+        "out and enter the account again. After sign-in, look for ScreenScraper in a game’s Settings or the " +
+        "Library platform menu. Choose the media and details you want, then choose Get. Free box art from " +
+        "Libretro is available without an account."
     const val APPEARANCE_TITLE = "How Goldenage looks"
     const val APPEARANCE =
         "Goldenage’s main pages use its built-in Goldenage theme: its colors, spacing and " +

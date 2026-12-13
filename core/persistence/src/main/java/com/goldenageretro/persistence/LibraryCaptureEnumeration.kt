@@ -123,16 +123,18 @@ internal object LibraryCaptureEnumeration {
         val totals = UnifiedLibraryBrowseCounts.read(db, pin, scope, selector, command.query.collection, live)
         if (UnifiedLibraryPresentation.totals(totals) != shown.totals) changed()
         val expectedVisited = if (command.mode == LibraryCaptureMode.Selected) command.expected.selectedCount else totals.games
+        val previews = LibraryUnifiedCapture.pinnedPreviews(db, meta, pin)
         var after: UUID? = null
         var visited = 0L
         while (true) {
             live()
             val claims = LibraryUnifiedCapture.claims(db, command, pin, after)
             if (claims.isEmpty()) break
+            previews.prepare(claims.map { it.first })
             val candidates = claims.map { (id, link) ->
                 live()
                 val preview = if (LibraryUnifiedCapture.member(db, command.query.collection, id, link))
-                    LibraryUnifiedCapture.preview(db, meta, pin, id, link) else null
+                    previews.read(id, link) else null
                 if (command.mode == LibraryCaptureMode.AllMatches && preview == null) invalid()
                 Candidate(LibraryCapturedTarget(id, link, preview != null, preview?.favorite,
                     preview?.favoriteRevision ?: 0), preview?.title, preview?.platformId, preview?.hidden == true)
@@ -150,6 +152,7 @@ internal object LibraryCaptureEnumeration {
             send(Frame(targets, visited, after, complete = false))
         }
         if (visited != expectedVisited) invalid()
+        previews.verify()
         live(); send(Frame(emptyList(), visited, after, complete = true))
     }
 
@@ -169,7 +172,9 @@ internal object LibraryCaptureEnumeration {
                 val link = displayed[target.gameId]
                 val matchesSearch = target.eligibleAtCapture && command.query.matchesPreview(
                     target.gameId, candidate.title, candidate.platform, candidate.hidden)
-                if (command.query.effectiveGenres == null && matchesSearch != (link != null)) changed()
+                if ((command.query.effectiveGenres == null || command.query.categoryTitleFallback) &&
+                    matchesSearch != (link != null)
+                ) changed()
                 if (link == null) {
                     if (command.mode == LibraryCaptureMode.Selected) changed()
                     continue
@@ -421,6 +426,38 @@ internal object LibraryUnifiedCapture {
         }
     }
 
+    /** One independent check for each fixed reader or seal transaction. No reusable launch authority. */
+    suspend fun pinnedPreviews(db: PooledConnection, meta: StoreMeta, pin: UnifiedLibraryViewPin): PinnedPreviews {
+        val changes = LibraryProjectionQueries.totalChanges(db)
+        return PinnedPreviews(db, meta, pin, changes)
+    }
+
+    internal class PinnedPreviews(
+        private val db: PooledConnection,
+        private val meta: StoreMeta,
+        private val pin: UnifiedLibraryViewPin,
+        private val changes: Long,
+    ) {
+        private val titles = LibraryBrowseTitles(pin.build.localeTag)
+        private val index = UUID.fromString(pin.head.indexId)
+        private val admission = UnifiedLibraryGameAdmission.Batch(db, meta, pin.currentSource)
+
+        suspend fun prepare(ids: List<UUID>) = admission.prepareCapturePage(pin, ids)
+
+        suspend fun read(id: UUID, link: Long): LibraryGamePreview? {
+            // A selected game can have disappeared or been relinked. Preserve its exact ineligible result.
+            if (UnifiedLibraryGameAdmission.canonicalLink(db, id) != link) return null
+            val admitted = admission.browse(index, id, titles) { it.identityLinkRevision == link } ?: return null
+            return decodePreview(db, pin, id, link, admitted.entry, admitted.kinds,
+                admission.capturePresence(index, id))
+        }
+
+        suspend fun verify() {
+            UnifiedLibraryViewAuthority.verify(db, meta, titles, pin)
+            if (LibraryProjectionQueries.totalChanges(db) != changes) changed()
+        }
+    }
+
     suspend fun preview(db: PooledConnection, meta: StoreMeta, pin: UnifiedLibraryViewPin, id: UUID,
         link: Long): LibraryGamePreview? {
         if (UnifiedLibraryGameAdmission.canonicalLink(db, id) != link ||
@@ -430,6 +467,12 @@ internal object LibraryUnifiedCapture {
         if (entry.identityLinkRevision != link) return null
         val kinds = UnifiedLibraryQueries.kinds(db, UUID.fromString(pin.head.indexId), id)
         check(kinds.size.toLong() == entry.providerKindCount)
+        return decodePreview(db, pin, id, link, entry, kinds)
+    }
+
+    private suspend fun decodePreview(db: PooledConnection, pin: UnifiedLibraryViewPin, id: UUID,
+        link: Long, entry: UnifiedLibraryEntryRow, kinds: List<String>,
+        cached: UnifiedLibraryGameAdmission.CapturePresence? = null): LibraryGamePreview {
         val rows = ObservedOutcomeRows(db, kotlinx.coroutines.currentCoroutineContext()).read("library_game_state",
             listOf(ObservedOutcomeRows.number("favorite", true), ObservedOutcomeRows.number("hidden", true),
                 ObservedOutcomeRows.number("identityLinkRevision"), ObservedOutcomeRows.number("favoriteRevision"),
@@ -439,8 +482,11 @@ internal object LibraryUnifiedCapture {
         fun choice(index: Int): Boolean? = state?.optionalNumber(index)?.let { check(it in 0..1); it == 1L }
         if (state != null) check(state.number(2) == link && state.number(5) > 0 &&
             state.number(3) in 0..state.number(5) && state.number(4) in 0..state.number(5))
-        val presence = db.usePrepared("SELECT CASE WHEN (${UnifiedLibraryBrowseSql.localShown}) THEN 1 ELSE 0 END," +
-            "${LibraryAliasAvailability.effective}${UnifiedLibraryBrowseSql.from} WHERE e.indexId=? AND e.gameId=? LIMIT 2") {
+        val presence = cached?.let { it.shown to it.unavailable } ?: db.usePrepared(
+            "SELECT CASE WHEN (${UnifiedLibraryBrowseSql.localShown}) THEN 1 ELSE 0 END," +
+                "${LibraryAliasAvailability.effective}${UnifiedLibraryBrowseSql.from} " +
+                "WHERE e.indexId=? AND e.gameId=? LIMIT 2",
+        ) {
             it.bindText(1, pin.head.indexId); it.bindText(2, id.toString()); check(it.step())
             val shown = it.getLong(0) == 1L
             val unavailable = if (it.isNull(1)) null else {

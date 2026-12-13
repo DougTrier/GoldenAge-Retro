@@ -163,6 +163,7 @@ internal fun StorageFolderSheet(theme: Theme, browser: StorageFolderBrowser, rea
 /** Same owned-window controller translation/release policy as existing app dialogs (INV-19/321). */
 @Composable
 internal fun StorageDialogInput() {
+    BindSettingsDeckDialog()
     val activity = LocalActivity.current as? MainActivity
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     DisposableEffect(activity, window) {

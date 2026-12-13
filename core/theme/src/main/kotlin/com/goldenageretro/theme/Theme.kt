@@ -10,7 +10,9 @@
 package com.goldenageretro.theme
 
 import java.io.InputStream
+import java.util.Collections
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
 /** These foundation roles are deliberately smaller than the later production import schema. */
@@ -115,6 +117,8 @@ class Theme internal constructor(
     private val labels = labels.toMap()
     private val views = views.toMap()
     private val overlays = overlays.toMap()
+    // At most one resolved style per element. Each immutable Theme owns its own lazy cache.
+    private val styles = ConcurrentHashMap<ThemeElement, ElementStyle>()
 
     /** The managed picture drawn over [platform]'s covers, by its SHA-256; null for none (IMP-32.09, INV-695). */
     fun overlay(platform: String?): String? = platform?.let { overlays[it] }
@@ -141,7 +145,10 @@ class Theme internal constructor(
      * else the theme's role. Its text is kept readable on what it sits on (4.5:1), and a focus ring visible (3:1), by the
      * smallest change; an adjusted property is named, with the colour the person asked for.
      */
-    fun element(element: ThemeElement): ElementStyle {
+    fun element(element: ThemeElement): ElementStyle =
+        styles[element] ?: styles.computeIfAbsent(element, ::resolveElement)
+
+    private fun resolveElement(element: ThemeElement): ElementStyle {
         fun colour(property: ElementProperty, role: ColorRole?): Long? {
             if (!element.applies(property)) return null
             val set = elementValue(element, property) ?: return role?.let(::color)
@@ -170,7 +177,8 @@ class Theme internal constructor(
             if (focusRing != wanted) { adjusted += ElementProperty.BORDER; requested[ElementProperty.BORDER] = ThemeColor.hex(wanted) }
         }
         return ElementStyle(element, fill, content, border, number(ElementProperty.ROUND), number(ElementProperty.HEIGHT),
-            number(ElementProperty.WIDTH), number(ElementProperty.OPACITY), adjusted, requested)
+            number(ElementProperty.WIDTH), number(ElementProperty.OPACITY),
+            Collections.unmodifiableSet(adjusted), Collections.unmodifiableMap(requested))
     }
 
     /**

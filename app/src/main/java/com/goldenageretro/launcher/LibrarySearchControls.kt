@@ -19,6 +19,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -62,9 +63,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -108,7 +111,7 @@ internal fun SearchBox(
     talk: TalkState,
     voice: TalkHold,
     onFocus: () -> Unit,
-    onLetters: () -> Unit,
+    onLetters: (() -> Unit)?,
     onSubmit: () -> Unit,
     primary: Boolean,
     onWords: (String) -> Unit,
@@ -136,19 +139,20 @@ internal fun SearchBox(
             fontWeight = FontWeight(body.weight),
         ),
     ).size.width
+    val talkLabel = searchTalkLabel()
     FitOrStack(
         Modifier.fillMaxWidth().heightIn(min = minimumBand).background(boxFill, shape)
             .border(theme.metric(MetricRole.OUTLINE).dp, if (focused) theme.ink(ColorRole.FOCUS) else restEdge, shape)
             .padding(horizontal = 14.dp),
         gap = 10.dp,
-        firstWants = if (listening || words.isEmpty()) null else with(LocalDensity.current) { hint.toDp() },
-        secondSetsHeight = searchActionTextNeedsHeight(theme, minimumBand, searchMeasurer),
+        firstWants = if (words.isEmpty()) null else with(LocalDensity.current) { hint.toDp() },
+        secondSetsHeight = searchActionTextNeedsHeight(theme, minimumBand, searchMeasurer, talkLabel),
         first = { SearchField(theme, words, listening, onFocus, onSubmit, primary, onWords) { focused = it } },
-        second = { SearchActions(theme, words, voice, onFocus, onLetters, onWords) },
+        second = { SearchActions(theme, words, voice, onFocus, onLetters, onWords, talkLabel) },
     )
 }
 
-/** The search box's field: its hint while empty or listening, over the typed words in one line. */
+/** The empty field can show a hint. A live query keeps its editor and gets a separate listening status. */
 @Composable
 internal fun SearchField(
     theme: Theme,
@@ -180,7 +184,7 @@ internal fun SearchField(
             fontWeight = FontWeight(body.weight),
             fontStyle = FontStyle.Normal,
         )
-        if (listening) {
+        if (listening && words.isEmpty()) {
             Copy(stringResource(R.string.browser_listening), theme, color = ColorRole.FOCUS, scale = SEARCH_TEXT)
         } else if (words.isEmpty()) {
             Copy(
@@ -189,18 +193,25 @@ internal fun SearchField(
             )
         }
         val searchLabel = stringResource(R.string.a11y510_search_field)
-        BasicTextField(
-            words,
-            onWords,
-            Modifier.fillMaxWidth().keyboardField(entry)
-                .onFocusChanged { onFocused(it.isFocused); if (it.isFocused) onFocus() }
-                .semantics { contentDescription = searchLabel },
-            singleLine = true,
-            textStyle = style,
-            cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
-        )
+        Column {
+            BasicTextField(
+                words,
+                onWords,
+                Modifier.fillMaxWidth().keyboardField(entry)
+                    .onFocusChanged { onFocused(it.isFocused); if (it.isFocused) onFocus() }
+                    .semantics { contentDescription = searchLabel },
+                singleLine = true,
+                textStyle = style,
+                cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
+            )
+            if (listening && words.isNotEmpty()) {
+                Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                    Copy(stringResource(R.string.voice_listening), theme, MetricRole.CAPTION, ColorRole.FOCUS)
+                }
+            }
+        }
     }
 }
 
@@ -211,16 +222,19 @@ internal fun SearchActions(
     words: String,
     voice: TalkHold,
     onFocus: () -> Unit,
-    onLetters: () -> Unit,
+    onLetters: (() -> Unit)?,
     onWords: (String) -> Unit,
+    talkLabel: String,
 ) {
     WrapRow(gap = 10.dp, lineGap = STACK_GAP) {
         if (words.isNotEmpty()) {
             Action(
                 stringResource(R.string.browser_clear), theme, compact = true,
-                description = stringResource(R.string.browser_clear), action = { onWords("") },
+                action = { onWords("") },
             )
         }
+        // The inline app shelves support text filtering. Letter jumps and voice act on the underlying game grid.
+        if (onLetters == null) return@WrapRow
         Action(
             stringResource(R.string.browser_letters), theme, compact = true,
             description = stringResource(R.string.browser_letters_name), action = onLetters,
@@ -277,7 +291,7 @@ internal fun SearchActions(
         ) {
             Box(Modifier.clearAndSetSemantics {}) {
                 Copy(
-                    stringResource(R.string.browser_hold_y), theme, MetricRole.CAPTION,
+                    talkLabel, theme, MetricRole.CAPTION,
                     if (talkFocused) ColorRole.FOCUS else ColorRole.ACCENT,
                 )
             }

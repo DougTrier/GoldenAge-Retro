@@ -15,6 +15,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.goldenageretro.persistence.LibraryEffectiveGenreSearchInput
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -103,7 +104,9 @@ internal sealed interface LibraryQuery {
             com.goldenageretro.persistence.GenreSearchCoverage.Coverage.NotAsked,
         val genreAuthority: com.goldenageretro.persistence.LibraryEffectiveGenreAuthority? = null,
         val unified: com.goldenageretro.persistence.UnifiedLibrarySummary? = null,
-        val matches: com.goldenageretro.persistence.LibraryEffectiveGenreSearchInput.UnifiedMatches? = null) : LibraryQuery
+        val matches: LibraryEffectiveGenreSearchInput.UnifiedMatches? = null) : LibraryQuery {
+        val dependsOnGenres: Boolean get() = matches?.dependsOnGenres ?: (parsed?.genreIds?.isNotEmpty() == true)
+    }
 
     /** The library could not be read for this search: never "Nothing matches". */
     data class Unavailable(override val occurrence: QueryOccurrence) : LibraryQuery
@@ -220,7 +223,7 @@ internal class ProofRefreshKeyGate {
 
 /**
  * Policy for genre-authority refreshes (GA-FA-01, GA-FA-02):
- * - A Ready search whose parsed query contains no genre words must not be torn down or replaced with "Searching…"
+ * - A Ready search that did not depend on genres must not be torn down or replaced with "Searching…"
  *   when only genre authority moves; defer the pool refresh until the query ends or becomes a genre query.
  * - Consecutive authority-change retries on the same logical query are strictly bounded so continuous churn settles
  *   to [LibraryQuery.Unavailable] (offering Retry) instead of looping forever.
@@ -229,7 +232,7 @@ internal object GenreRefreshPolicy {
     const val MAX_CONSECUTIVE_RETRIES = 3
 
     fun shouldDeferInvalidation(genreInputOwned: Boolean, query: LibraryQuery?): Boolean =
-        genreInputOwned || (query is LibraryQuery.Ready && query.parsed?.genreIds.isNullOrEmpty())
+        genreInputOwned || (query is LibraryQuery.Ready && !query.dependsOnGenres)
 
     /**
      * Background genre-authority hints (e.g. from concurrent ScreenScraper genre imports) must never cancel an

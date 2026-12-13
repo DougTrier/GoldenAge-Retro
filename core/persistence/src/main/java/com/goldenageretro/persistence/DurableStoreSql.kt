@@ -9,13 +9,17 @@
 
 package com.goldenageretro.persistence
 
+import android.util.Log
 import androidx.room.PooledConnection
 import androidx.room.Transactor
 import androidx.room.execSQL
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import java.util.UUID
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Low-level SQLite writer qualification, metadata initialization, bulk scan pragma fencing, and undo-history
@@ -60,59 +64,69 @@ internal object DurableStoreSql {
         connection.usePrepared(sql) { it.bind(); it.step() }
     }
 
-    /**
-     * Runs a single atomic bulk scan transaction with `PRAGMA synchronous = NORMAL`, restoring
-     * `PRAGMA synchronous = FULL`, verifying pragma state, and enforcing a full WAL durability barrier.
-     */
+    /** Time the entire admission, excluding queued time and logging. Never log library or device information. */
+    suspend fun <T> withBulkAdmission(admission: Mutex, block: suspend () -> T): T {
+        var heldNanos = 0L
+        var completed = false
+        try {
+            return admission.withLock {
+                val start = System.nanoTime()
+                try {
+                    block().also { completed = true }
+                } finally {
+                    heldNanos = System.nanoTime() - start
+                }
+            }
+        } finally {
+            try {
+                Log.i("GoldenageScan", "warp=writer writerHoldNs=$heldNanos completed=$completed")
+            } catch (_: RuntimeException) {
+                // Diagnostics must never change the result of a committed scan.
+            }
+        }
+    }
+
+    /** One FULL WAL commit. A pinned reader may defer checkpoint progress without delaying durability. */
     suspend fun <T> runBulkScan(
         writer: Transactor,
+        caller: CoroutineContext,
+        largeInitialScan: Boolean,
         block: suspend PooledConnection.(StoreMeta) -> T,
     ): T {
-        check(!writer.inTransaction())
-        writer.execSQL("PRAGMA foreign_keys = ON")
-        writer.execSQL("PRAGMA busy_timeout = 250")
-        writer.execSQL("PRAGMA wal_autocheckpoint = 1000")
-        val walMode = writer.usePrepared("PRAGMA journal_mode") {
-            it.step() && it.getText(0).equals("wal", ignoreCase = true)
+        qualifyWriter(writer)
+        if (!largeInitialScan) return publishAndCheckpoint(writer, caller, block)
+        // Allow up to 16 MiB of SQLite's on-demand page cache on just this connection. Preserve
+        // explicit page-count settings and larger caches. Keep spill and checkpoint policy intact.
+        val original = writer.usePrepared("PRAGMA main.cache_size") { check(it.step()); it.getLong(0) }
+        if (original !in -16_383L..-1L) return publishAndCheckpoint(writer, caller, block)
+        return try {
+            writer.execSQL("PRAGMA main.cache_size = -16384")
+            publishAndCheckpoint(writer, caller, block)
+        } finally {
+            writer.execSQL("PRAGMA main.cache_size = $original")
         }
-        val fkOn = writer.usePrepared("PRAGMA foreign_keys") { it.step() && it.getLong(0) == 1L }
-        check(walMode) { "Bulk scan requires WAL journal mode" }
-        check(fkOn) { "Bulk scan requires foreign_keys = ON" }
-        writer.execSQL("PRAGMA synchronous = NORMAL")
+    }
+
+    private suspend fun <T> publishAndCheckpoint(
+        writer: Transactor,
+        caller: CoroutineContext,
+        block: suspend PooledConnection.(StoreMeta) -> T,
+    ): T {
+        caller.ensureActive()
+        val result = writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
+            initializeMeta(this)
+            block(this, readMeta(this))
+        }
+        check(writer.usePrepared("PRAGMA synchronous") { it.step() && it.getLong(0) == 2L }) {
+            "Bulk scan requires PRAGMA synchronous = FULL after publication"
+        }
+        // Preserve the post-commit PASSIVE checkpoint. Never wait for readers or manufacture a no-op WAL write.
         try {
-            val result = writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
-                initializeMeta(this)
-                block(this, readMeta(this))
-            }
-            writer.execSQL("PRAGMA synchronous = FULL")
-            val fullSync = writer.usePrepared("PRAGMA synchronous") { it.step() && it.getLong(0) == 2L }
-            check(fullSync) { "Failed to restore PRAGMA synchronous = FULL after bulk scan" }
-            val passiveUnfinished = writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { st ->
-                !st.step() || st.getLong(0) != 0L || st.getLong(1) < 0L || st.getLong(1) > st.getLong(2)
-            }
-            if (passiveUnfinished) {
-                val fullUnfinished = writer.usePrepared("PRAGMA wal_checkpoint(FULL)") { st ->
-                    !st.step() || st.getLong(0) != 0L || st.getLong(1) < 0L || st.getLong(1) > st.getLong(2)
-                }
-                if (fullUnfinished) {
-                    // An active reader held a WAL read-mark past busy_timeout. Committing a no-op write under
-                    // PRAGMA synchronous = FULL forces SQLite to fsync the WAL descriptor before returning.
-                    writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
-                        execSQL("UPDATE store_meta SET revision = revision WHERE id = 1")
-                    }
-                }
-            }
-            return result
-        } catch (t: Throwable) {
-            withContext(NonCancellable) {
-                try {
-                    writer.execSQL("PRAGMA synchronous = FULL")
-                } catch (_: Throwable) {
-                    // Best-effort pragma restore on transaction failure.
-                }
-            }
-            throw t
+            writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { it.step() }
+        } catch (_: SQLiteException) {
+            // FULL already synchronized this commit. Let automatic checkpointing retry the remaining work.
         }
+        return result
     }
 
     suspend fun readUndoHistory(connection: PooledConnection): List<UndoEntry> {

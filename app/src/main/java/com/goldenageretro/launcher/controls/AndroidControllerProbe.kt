@@ -27,6 +27,19 @@ import org.json.JSONObject
 internal object AndroidControllerProbe {
     private const val ASSET_NAME = "goldenage-controller-db.json"
 
+    private val faceButtons = intArrayOf(
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
+    )
+    private val gamepadKeys = faceButtons + intArrayOf(
+        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
+        KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT,
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+    )
+    private val triggerAxes = setOf(
+        MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS,
+    )
+
     @Volatile
     private var cachedCatalog: List<ControllerDbEntry>? = null
 
@@ -38,16 +51,20 @@ internal object AndroidControllerProbe {
             val sources = dev.sources
             val isGamepad = (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
                 (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-            val hasAnalog = dev.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null ||
-                dev.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null
-            val hasStick = dev.getMotionRange(MotionEvent.AXIS_X) != null &&
-                dev.getMotionRange(MotionEvent.AXIS_Y) != null
-            val keys = dev.hasKeys(
-                KeyEvent.KEYCODE_BUTTON_A,
-                KeyEvent.KEYCODE_BUTTON_B,
-                KeyEvent.KEYCODE_BUTTON_X,
-                KeyEvent.KEYCODE_BUTTON_Y,
-            )
+            if (!isGamepad) continue
+            // Touch and sensor ranges on a composite device are not controller sticks. Prefer the
+            // joystick source if the same axis also appears on the D-pad or gamepad source.
+            val axisSources = mutableMapOf<Int, Int>()
+            for (range in dev.motionRanges) {
+                if (range.source != InputDevice.SOURCE_JOYSTICK && range.source != InputDevice.SOURCE_GAMEPAD &&
+                    range.source != InputDevice.SOURCE_DPAD) continue
+                if (range.max <= 0f || (range.min >= 0f && range.axis !in triggerAxes)) continue
+                if (range.axis !in axisSources || range.source == InputDevice.SOURCE_JOYSTICK) {
+                    axisSources[range.axis] = range.source
+                }
+            }
+            val keys = dev.hasKeys(*gamepadKeys)
+            val supported = gamepadKeys.filterIndexed { index, _ -> keys.getOrNull(index) == true }.toSet()
             raw += DetectedController(
                 id = id,
                 name = dev.name ?: "Generic Gamepad",
@@ -56,9 +73,13 @@ internal object AndroidControllerProbe {
                 descriptor = dev.descriptor ?: "",
                 isGamepad = isGamepad,
                 isExternal = dev.isExternal,
-                hasAnalogTriggers = hasAnalog,
-                hasFaceButtons = keys.all { it },
-                hasStickAxes = hasStick,
+                hasAnalogTriggers = axisSources.keys.any { it in triggerAxes },
+                hasFaceButtons = faceButtons.all { it in supported },
+                hasStickAxes = MotionEvent.AXIS_X in axisSources && MotionEvent.AXIS_Y in axisSources,
+                controllerNumber = dev.controllerNumber,
+                motionAxes = axisSources.keys.toSet(),
+                supportedKeys = supported,
+                motionAxisSources = axisSources.toMap(),
             )
         }
         return ControllerClassifier.filterRealGamepads(raw)

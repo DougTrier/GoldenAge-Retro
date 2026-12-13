@@ -39,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.hardware.TalkState
@@ -115,12 +117,19 @@ internal data class LibraryCardsData(
     val hostView: View,
 )
 
+/** Both displays must index the same order, including the A–Z view of a ranked search. */
+internal fun LibraryCardsData.displayedGames(): List<LibraryGamePreview> = when {
+    query != null && matchSorted && orderedMatches != null -> orderedMatches.games
+    query != null -> matched.orEmpty()
+    else -> shownGames
+}
+
 /** Callbacks triggered by card focus, selection, options, details, play, and favorite interactions. */
 @Stable
 internal data class LibraryCardsActions(
     val onCardFocus: (gameKey: String, isFocused: Boolean, hasFocus: Boolean) -> Unit,
-    val onCardOptions: (LibraryGamePreview, LibrarySelectionSnapshot?) -> Unit,
-    val onCardOpen: (LibraryGamePreview, LibrarySelectionSnapshot?) -> Unit,
+    val onCardOptions: (LibraryGamePreview, Any?, LibrarySelectionSnapshot?) -> Unit,
+    val onCardOpen: (LibraryGamePreview, Any?, LibrarySelectionSnapshot?) -> Unit,
     val onPlay: (LibraryGamePreview) -> Unit,
     val onFavorite: (LibraryGamePreview) -> Unit,
 )
@@ -136,6 +145,7 @@ internal fun ColumnScope.LibraryCardsArea(
     theme: Theme,
     data: LibraryCardsData,
     actions: LibraryCardsActions,
+    openInstalled: @Composable () -> Unit = {},
 ) {
     val freshGenreCoverage = data.genreSearch?.genres as? GenreSearchCoverage.Coverage.Counted
     val genreCoverage = freshGenreCoverage ?: data.lastCount?.takeIf {
@@ -145,13 +155,11 @@ internal fun ColumnScope.LibraryCardsArea(
         freshGenreCoverage.missing == freshGenreCoverage.eligible && data.matched?.isEmpty() == true
     LibraryCardsStatusBanners(theme, data, freshGenreCoverage, genreCoverage, genreUnknown)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val cardHeight = if (data.narrow) NARROW_CARD else maxHeight
         val layout = theme.view(data.view?.filter?.platformId)
-        val cards = when {
-            data.query != null && data.matchSorted && data.orderedMatches != null -> data.orderedMatches.games
-            data.query != null -> data.matched.orEmpty()
-            else -> data.shownGames
-        }
+        val cardHeight = if (data.narrow && layout == LibraryView.LIST) {
+            LocalDensity.current.compactLibraryCardHeight(theme, maxHeight, data.cardFooterHeights.tallest)
+        } else maxHeight
+        val cards = data.displayedGames()
         val gameStatus = when {
             data.query is LibraryQuery.Loading -> stringResource(R.string.browser_searching)
             data.query is LibraryQuery.Unavailable -> stringResource(R.string.browser_unavailable)
@@ -210,8 +218,13 @@ internal fun ColumnScope.LibraryCardsArea(
                 LibraryPlaceholder(theme, stringResource(R.string.browser_loading))
             data.offer == Offer.OPEN_HIDDEN ->
                 LibraryPlaceholder(theme, stringResource(R.string.browser_all_hidden), ColorRole.TEXT)
-            data.offer == Offer.ADD_FOLDERS ->
-                LibraryPlaceholder(theme, stringResource(data.emptyLibraryCopy), ColorRole.TEXT)
+            data.offer == Offer.ADD_FOLDERS -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(data.gap),
+            ) {
+                openInstalled()
+                Copy(stringResource(data.emptyLibraryCopy), theme, color = ColorRole.TEXT)
+            }
             data.query == null && !data.pageLoading && data.shownGames.isEmpty() -> LibraryPlaceholder(
                 theme,
                 stringResource(
@@ -248,6 +261,18 @@ internal fun ColumnScope.LibraryCardsArea(
             }
         }
     }
+}
+
+/**
+ * The grid gets the space left after notices. Fit a whole list card there by shrinking only its weighted picture.
+ * With an IME or oversized footer the list can still scroll. Keep room for the title and full-size actions.
+ */
+internal fun Density.compactLibraryCardHeight(theme: Theme, viewport: Dp, footerPx: Int): Dp {
+    val inset = (theme.tight() / 1.5f).roundToPx()
+    val footer = maxOf(footerPx, CARD_BUTTON.roundToPx())
+    val title = theme.metric(MetricRole.ACTION).dp.roundToPx()
+    val minimum = (title + footer + inset * 3).toDp()
+    return maxOf(minimum, minOf(NARROW_CARD, viewport))
 }
 
 @Composable
@@ -298,6 +323,33 @@ private fun LibraryCardsStatusBanners(
     if (data.words.isNotBlank() && !data.selecting) DeviceGameMatches(theme, data.words)
 }
 
+/** A newer rendering for the same key must survive removal of the older result. */
+@Composable
+internal fun rememberCardProof(
+    occurrence: QueryOccurrence,
+    gameKey: String,
+    renders: MutableMap<String, ProofCardRender>,
+): ProofCardRender {
+    val render = remember(occurrence, gameKey) { ProofCardRender(occurrence) }
+    DisposableEffect(render, renders) {
+        renders[gameKey] = render
+        onDispose { if (renders[gameKey] === render) renders.remove(gameKey) }
+    }
+    return render
+}
+
+/** A departing lazy item can briefly share a game ID with its replacement in the same selection. */
+@Composable
+internal fun RegisterSelectionCard(owner: LibrarySelectionOwner?, id: UUID, counts: MutableMap<UUID, Int>) {
+    DisposableEffect(owner, id, counts) {
+        counts[id] = (counts[id] ?: 0) + 1
+        onDispose {
+            val count = (counts[id] ?: 1) - 1
+            if (count <= 0) counts.remove(id) else counts[id] = count
+        }
+    }
+}
+
 private fun LazyGridScope.libraryGameCards(
     theme: Theme,
     data: LibraryCardsData,
@@ -308,22 +360,9 @@ private fun LazyGridScope.libraryGameCards(
 ) = itemsIndexed(shown, key = { _, g -> g.gameId.toString() }) { index, game ->
     val gameKey = game.gameId.toString()
     val renderOccurrence = (data.query as? LibraryQuery.Ready)?.occurrence
-    val proofRender = remember(renderOccurrence, gameKey) { renderOccurrence?.let(::ProofCardRender) }
-    DisposableEffect(proofRender, gameKey) {
-        if (proofRender != null) data.proofCardRenders[gameKey] = proofRender
-        onDispose { if (data.proofCardRenders[gameKey] === proofRender) data.proofCardRenders.remove(gameKey) }
-    }
-    val selectionSnapshot = data.selection?.snapshot
-    DisposableEffect(data.selection, game.gameId, data.selecting) {
-        if (data.selecting) data.composedSelections[game.gameId] = (data.composedSelections[game.gameId] ?: 0) + 1
-        onDispose {
-            if (data.selecting) {
-                val count = (data.composedSelections[game.gameId] ?: 1) - 1
-                if (count <= 0) data.composedSelections.remove(game.gameId)
-                else data.composedSelections[game.gameId] = count
-            }
-        }
-    }
+    val proofRender = renderOccurrence?.let { rememberCardProof(it, gameKey, data.proofCardRenders) }
+    if (data.selecting) RegisterSelectionCard(data.selection, game.gameId, data.composedSelections)
+    val selectionSnapshot = if (data.selecting) data.selection?.snapshot else null
     val focusChain = Modifier
         .then(if (gameKey == data.cardReturnGameKey) Modifier.focusRequester(data.cardFocus) else Modifier)
         .then(if (gameKey == data.anchorFocusKey) Modifier.focusRequester(data.anchorCardFocus) else Modifier)
@@ -333,8 +372,8 @@ private fun LazyGridScope.libraryGameCards(
     val cardTicked = if (data.selecting && game.gameId in data.selection?.knownIds.orEmpty()) {
         game.gameId in data.selection?.visible.orEmpty()
     } else null
-    val cardOptions: () -> Unit = { actions.onCardOptions(game, selectionSnapshot) }
-    val cardOpen: () -> Unit = { actions.onCardOpen(game, selectionSnapshot) }
+    val cardOptions: () -> Unit = { actions.onCardOptions(game, cardSelection, selectionSnapshot) }
+    val cardOpen: () -> Unit = { actions.onCardOpen(game, cardSelection, selectionSnapshot) }
     val isViewingThis = gameKey == data.viewing
     if (layout == LibraryView.LIST) {
         ShelfCard(

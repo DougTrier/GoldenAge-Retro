@@ -37,8 +37,9 @@ local-only/** export-ignore
 core/peer/src/test/resources/vectors/** -text
 # These exact SHA-256-pinned third-party inputs retain the publisher's whitespace; never format them.
 core/sqlite/upstream/androidx/LICENSE.txt -whitespace
-core/sqlite/upstream/sqlite/sqlite3.c -whitespace
-core/sqlite/upstream/sqlite/sqlite3ext.h -whitespace
+core/sqlite/upstream/sqlite/sqlite3.c text eol=lf -whitespace
+core/sqlite/upstream/sqlite/sqlite3.h text eol=lf
+core/sqlite/upstream/sqlite/sqlite3ext.h text eol=lf -whitespace
 
 # Canonical packaged legal texts retain their reviewed LF bytes and publisher whitespace.
 app/src/main/assets/licenses/Apache-2.0.txt text eol=lf

@@ -1,10 +1,15 @@
 # Privacy
 
-Goldenage Retro has no account, no analytics, no advertising and no mandatory remote server. The core library,
-Settings and built-in Manual work offline; optional network features and external apps have their own requirements.
-Nothing leaves your device unless you use a feature that needs the network. Each network feature names the service
-it talks to. Services that need your credentials use the account or key you configure; account-free routes such as
-the default box-art lookup do not require you to create an account.
+GoldenAge Retro requires no launcher account and has no analytics or advertising. You can scan local games,
+browse your library, change settings and read the built-in manual offline.
+
+**Automatic update checks are on by default in builds with a release feed.** When the app opens, it checks
+GitHub for a newer release. It can check again once an hour while in the foreground. To stop automatic checks,
+choose **Settings → Updates → Disable update notices**. You can still check manually.
+
+Online features use the services listed below. Some need your account or key. The free Libretro artwork
+lookup works without an account. Once you configure a network folder or an online panel, opening it can
+contact that service again without asking you to sign in each time.
 
 ## What stays on your device
 
@@ -22,15 +27,15 @@ Transfer and BBS file-sharing actions transfer the content you choose through th
 Goldenage never silently rewrites emulator settings; optional controller profiles are applied only after an explicit
 folder grant and user confirmation, with a backup kept for rollback.
 
-## What is sent, only when you use it
+## Network features and automatic checks
 
 | Feature | Talks to | What it sends |
 | --- | --- | --- |
-| Free box art and game names | `thumbnails.libretro.com`, `raw.githubusercontent.com` (the libretro database) | The system and game name being looked up |
+| Free box art and game names | `thumbnails.libretro.com`, `raw.githubusercontent.com`, `api.github.com` (Libretro thumbnails and indexes) | The system or index requested and, for individual image requests, the game name being looked up |
 | ScreenScraper art and details | `api.screenscraper.fr` | Your ScreenScraper login, and the game file's name, system and checksums (CRC, MD5, SHA-1), never the file itself |
 | SteamGridDB, TheGamesDB, IGDB art | `www.steamgriddb.com`, `api.thegamesdb.net`, `api.igdb.com` / `id.twitch.tv` / `images.igdb.com` | Your own key for that service, and the game being looked up |
 | Steam library | `api.steampowered.com`, `shared.steamstatic.com` | Your Steam Web API key and Steam ID |
-| RetroAchievements | `retroachievements.org` | Your RetroAchievements username and key |
+| RetroAchievements | `retroachievements.org` | Your RetroAchievements username and key. When signed in, displaying the optional Achievements panel can refresh your recent games. |
 | Discover | `www.wikidata.org` | The search you made |
 | Voice search | Android's selected speech-recognition service | Microphone input for recognition. On-device recognition depends on availability; a network recognizer follows that service's policy. |
 | Computer theme editor | The browser you explicitly pair on your local network | Permitted launcher previews, which may show your library, and theme values; selected pictures and edit commands travel back to the device. Protected contexts withdraw their preview. |
@@ -40,7 +45,7 @@ folder grant and user confirmation, with a backup kept for rollback.
 | Streaming | The service you choose (YouTube, Twitch, Facebook, Kick, or your own RTMPS address) | Your video and audio, with your own stream key |
 | Private BBS | Public Nostr relays (`relay.nostr.net`, `relay.snort.social`, `nos.lol`, `relay.primal.net`) to find each other; Syncthing's public relays (`relays.syncthing.net`) for files when a direct connection fails; Google's and Cloudflare's public STUN servers (`stun.l.google.com`, `stun.cloudflare.com`) to learn this device's public address for a direct connection | Encrypted traffic between you and the friends you approved. Relays can see that your BBS's public key is reaching another, and when; not what is said or sent. A STUN server sees your public IP address and when a BBS connection is tried, nothing else |
 | File Transfer | Your own local network only | Nothing leaves it; a computer on your Wi-Fi sends files to the handheld after pairing with a code |
-| Update availability (when the build has a configured feed) | The configured GitHub release feed | Metadata only on launch and hourly while GoldenAge is resumed and focused; overdue checks wait for your return. Disable notices to stop automatic checks. Manual checks remain available. APK downloads require an explicit choice; installation requires Android confirmation. |
+| Update availability (when the build has a configured feed) | `api.github.com` | A request for the latest release that includes the launcher version. GitHub can see the connection's IP address. The check sends no library, game names or account credentials. Overdue checks wait until the app regains focus. Downloading the APK requires your choice and installing it requires Android confirmation. |
 | Emulator & native-port companion updates & installs (when the user checks or installs) | Official HTTPS GitHub Releases (`api.github.com`, `github.com`, `*.githubusercontent.com`) | ETag-cached release metadata only on explicit user checks (disable pre-launch prompts per emulator anytime). Direct downloads require explicit user choice, enforce HTTPS-only hosts and pinned official release signing certificates (failing closed to official websites or Google Play for unpinned or store-signed builds), and every installation requires Android's own user confirmation. |
 | Emulator download links | The emulator's own website or Google Play Store, opened in your browser or Play Store | Only when you choose to open it (such as Play-signed or store-only emulators) |
 

@@ -13,6 +13,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Result of exporting GoldenAge Retro's verified emulator sources as an Obtainium import pack. */
 internal data class ObtainiumPackExportResult(
@@ -85,43 +87,71 @@ internal object ObtainiumPackExporter {
         if (count == 0) {
             return ObtainiumPackExportResult(FILE_NAME, 0, saved = false, error = "No Obtainium sources available.")
         }
-        var insertedUri: android.net.Uri? = null
-        return try {
-            val resolver = context.contentResolver
-            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-            runCatching {
-                resolver.delete(
-                    collection,
-                    "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                    arrayOf(FILE_NAME),
-                )
-            }
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, FILE_NAME)
-                put(MediaStore.Downloads.MIME_TYPE, "application/json")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(collection, values)
-                ?: return ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = "Could not create Downloads file.")
-            insertedUri = uri
-            val stream = resolver.openOutputStream(uri)
-                ?: run {
-                    runCatching { resolver.delete(uri, null, null) }
-                    return ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = "Could not write Downloads file.")
-                }
-            stream.use { out ->
-                out.write(json.toByteArray(Charsets.UTF_8))
-                out.flush()
-            }
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            ObtainiumPackExportResult(FILE_NAME, count, saved = true)
-        } catch (e: Exception) {
-            insertedUri?.let { orphan -> runCatching { context.contentResolver.delete(orphan, null, null) } }
-            ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = e.message ?: "Export failed")
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, FILE_NAME)
+            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
         }
+        return publishNewPack(
+            count,
+            insert = { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) },
+            write = { uri ->
+                val stream = resolver.openOutputStream(uri) ?: throw IOException("Could not write Downloads file.")
+                stream.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+            },
+            publishedName = { uri ->
+                // MediaStore can allocate the duplicate suffix only when IS_PENDING changes to zero.
+                val columns = arrayOf(MediaStore.Downloads.DISPLAY_NAME)
+                resolver.query(uri, columns, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            },
+            publish = { uri ->
+                val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                resolver.update(uri, ready, null, null)
+            },
+            discard = { uri ->
+                // A provider can publish and then lose the reply. Never remove an already visible export.
+                resolver.delete(uri, "${MediaStore.Downloads.IS_PENDING} = ?", arrayOf("1"))
+            },
+        )
+    }
+
+    /** Only the newly inserted pending row can be discarded. Previously published exports are never removed. */
+    internal fun <T : Any> publishNewPack(
+        count: Int,
+        insert: () -> T?,
+        write: (T) -> Unit,
+        publish: (T) -> Int,
+        publishedName: (T) -> String?,
+        discard: (T) -> Unit,
+    ): ObtainiumPackExportResult = try {
+        val row = insert() ?: throw IOException("Could not create Downloads file.")
+        try {
+            write(row)
+            if (publish(row) != 1) throw IOException("Could not publish Downloads file.")
+        } catch (failure: Exception) {
+            runCatching { discard(row) }
+            throw failure
+        }
+        // A provider can disappear after publication. Never discard a visible file or invent its name.
+        val name = try {
+            publishedName(row)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        ObtainiumPackExportResult(name.orEmpty(), count, saved = true)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        ObtainiumPackExportResult(FILE_NAME, count, saved = false, error = failure.message ?: "Export failed")
     }
 
     internal fun extractGithubOwner(url: String): String? {

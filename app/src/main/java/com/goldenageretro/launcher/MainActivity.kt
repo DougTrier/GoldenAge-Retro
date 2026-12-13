@@ -10,6 +10,8 @@
 package com.goldenageretro.launcher
 
 import com.goldenageretro.bbs.android.AndroidBbs
+import com.goldenageretro.hardware.Arrangement
+import com.goldenageretro.launcher.controls.AndroidControllerProbe
 
 
 import kotlinx.coroutines.withContext
@@ -64,11 +66,31 @@ class MainActivity : ComponentActivity() {
     private lateinit var controllers: ControllerLearning
     private var restoredControllerState1203: Bundle? = null
     private var controllerInputs: InputManager? = null
+    internal var hasGamepadButtons by mutableStateOf(false)
+        private set
+    private var controllerProbe: Job? = null
     private var controllerQuestionBoundary: Any = Any()
     private val controllerInputListener = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) = Unit
-        override fun onInputDeviceChanged(deviceId: Int) { retireControllerQuestion(deviceId) }
-        override fun onInputDeviceRemoved(deviceId: Int) { retireControllerQuestion(deviceId) }
+        override fun onInputDeviceAdded(deviceId: Int) = refreshGamepadHints()
+        override fun onInputDeviceChanged(deviceId: Int) {
+            refreshGamepadHints()
+            retireControllerQuestion(deviceId)
+        }
+        override fun onInputDeviceRemoved(deviceId: Int) = onInputDeviceChanged(deviceId)
+    }
+
+    /** Use one observer for the search label and controller footer, including hot-plug changes. */
+    private fun refreshGamepadHints() {
+        controllerProbe?.cancel()
+        controllerProbe = lifecycleScope.launch {
+            hasGamepadButtons = withContext(Dispatchers.IO) {
+                try {
+                    AndroidControllerProbe.detectRealControllers().any { it.hasFaceButtons }
+                } catch (_: SecurityException) {
+                    false
+                }
+            }
+        }
     }
 
     /** A prompt owns one device's press; OS identity changes invalidate it without touching admitted writes. */
@@ -81,6 +103,7 @@ class MainActivity : ComponentActivity() {
         val input = getSystemService(InputManager::class.java) ?: return
         input.registerInputDeviceListener(controllerInputListener, Handler(Looper.getMainLooper()))
         controllerInputs = input
+        refreshGamepadHints()
     }
     private var startup by mutableStateOf<PreparedStartup?>(null)
     private var holdsHome by mutableStateOf(false)
@@ -154,11 +177,11 @@ class MainActivity : ComponentActivity() {
                         com.goldenageretro.launcher.appearance.Appearance.theme(current.theme, look)
                     }
                     ControllerQuestionLayer(shownTheme, controllers.questionToken,
+                        questionScroll = controllers.questionScroll,
                         onShown = { controllers.shown(it) }, onNotNow = { controllers.notNow(it) },
                         feedback = controllers.feedback, onRetry = { controllers.retryPersistence() },
                         retryAvailable = controllers.canRetryPersistence,
-                        foreground = { hasWindowFocus() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
-                            !isFinishing && !isDestroyed }) {
+                        foreground = ownsControllerQuestion) {
                         FoundationShell(
                             shownTheme,
                             folders = current.folders,
@@ -174,8 +197,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val backQuestion = controllers.questionToken
                     BackHandler(enabled = backQuestion != null) {
-                        if (backQuestion != null && hasWindowFocus() &&
-                            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !isFinishing && !isDestroyed) {
+                        if (backQuestion != null && ownsControllerQuestion()) {
                             controllers.notNow(backQuestion)
                         }
                     }
@@ -280,7 +302,7 @@ class MainActivity : ComponentActivity() {
         if (!::controllers.isInitialized) return presses.dispatch(event, send)
         if (controllers.questionToken != null) return dispatchQuestionInput(event, send)
         val boundary = controllerQuestionBoundary
-        val translated = controllers.translate(event)
+        val translated = controllers.translate(event, canAsk = ownsControllerQuestion)
         if (controllers.questionToken != null) {
             controllerQuestionBoundary = Any()
             // An explicit foreground question ends behind-page holds, never already admitted writes.
@@ -302,8 +324,7 @@ class MainActivity : ComponentActivity() {
             }
             return send(event)
         }
-        if (!hasWindowFocus() || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
-            isFinishing || isDestroyed) { retireControllerQuestion(); return true }
+        if (!ownsControllerQuestion()) { retireControllerQuestion(); return true }
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_X || event.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
             controllers.translate(event)
         } else controllers.dismiss(event)
@@ -325,6 +346,12 @@ class MainActivity : ComponentActivity() {
 
     /** Count of currently attached local dialogs registered with [RegisterLocalCompanionInput]. */
     internal var localDialogCount: Int = 0
+
+    // A dialog or the other display may forward input to Main while Main cannot show or own a question.
+    private val ownsControllerQuestion = {
+        startup is PreparedStartup.Ready && hasWindowFocus() && localDialogCount == 0 &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) && !isFinishing && !isDestroyed
+    }
 
     /** Live local modal dialog root views so companion-display key forwarding reaches the active dialog. */
     internal val activeLocalDialogViews = mutableListOf<View>()
@@ -479,6 +506,11 @@ class MainActivity : ComponentActivity() {
         retryJob?.cancel()
         retryJob = null
         retryPending = false
+    }
+
+    /** The setup owner already has the exact acknowledged choice. */
+    internal fun applySetupScreens(saved: Arrangement) {
+        if (startup is PreparedStartup.Ready) initialMainPlacement.applyConfirmed(saved)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="emu_install_prompt">Android did not provide an installation prompt for %1$s. Try again.</string>
+    <string name="emu_install_cancelled">Installation of %1$s was cancelled.</string>
+    <string name="emu_install_incomplete">Android could not finish installing %1$s.</string>
+    <string name="emu_install_pending">Finish or cancel the Android installation for %1$s first.</string>
+    <string name="emu_install_busy">Another download is in progress. Wait for it to finish.</string>
+    <string name="emu_install_confirming">Another installation is waiting for confirmation.</string>
+    <string name="emu_install_temp">Could not create a temporary download file. Check free space and try again.</string>
+    <string name="emu_install_storage">Free up space on this device and try again.</string>
+    <string name="emu_install_limit">The installer accepts files up to %1$d MiB.</string>
+    <string name="emu_install_missing">Could not read the downloaded app. Download it again.</string>
+    <string name="emu_install_verify">Could not verify the app signature. Installation stopped.</string>
+    <string name="emu_install_invalid">The download is not a valid Android app.</string>
+    <string name="emu_install_mismatch">The downloaded app does not match %1$s. Installation stopped.</string>
+    <string name="emu_install_debug">Only release builds can be installed here.</string>
+    <string name="emu_install_old">The download is the same version or older than the installed app.</string>
+    <string name="emu_install_current_signer">Could not verify the signature of the installed app.</string>
+    <string name="emu_install_abi">This release does not support your device.</string>
+    <string name="emu_install_store">Use Google Play to update this app.</string>
+    <string name="emu_install_session">Could not start the Android installer. Try again.</string>
+    <string name="emu_install_denied">Android denied permission to install the app.</string>
+    <string name="emu_install_changed">The file changed during installation. Download it again.</string>
+    <string name="emu_install_write">Could not copy the app to the Android installer. Check free space and try again.</string>
+    <string name="emu_install_official">No verified signature is available for %1$s. Use its official page.</string>
+    <string name="emu_install_source">The download link for %1$s is not from an approved source.</string>
+    <string name="emu_install_link">Could not reach an approved download location. Check your connection or try the official page.</string>
+    <string name="emu_install_http">Download failed (HTTP %1$d). Try again later.</string>
+    <string name="emu_install_ready">%1$s verified. Confirm the installation in Android.</string>
+    <string name="emu_install_checking">Checking for the latest %1$s release…</string>
+    <string name="emu_install_connecting">Connecting to %1$s…</string>
+    <string name="emu_install_downloading">Downloading %1$s…</string>
+    <string name="emu_install_verifying">Verifying %1$s…</string>
+    <string name="emu_install_size">%1$s %2$.1f MiB</string>
+    <string name="emu_install_progress">%1$s %2$.1f of %3$.1f MiB (%4$d%%)</string>
+    <string name="emulator_catalog_available">Not installed (%1$d)</string>
+    <string name="emulator_catalog_direct">Direct install (%1$d)</string>
+    <string name="emulator_catalog_all">All (%1$d)</string>
+    <string name="emulator_catalog_obtainium">Obtainium (%1$d)</string>
+    <string name="emulator_catalog_empty">No emulators match this filter. Choose All to see the full catalog.</string>
+    <string name="emulator_catalog_installed">✓ Installed</string>
+    <string name="emulator_catalog_help">Install checks the app signature before Android asks for confirmation. Google Play and Official site open external pages.</string>
+    <string name="emulator_catalog_play">Google Play</string>
+    <string name="emulator_catalog_site">Official site</string>
+    <string name="emulator_catalog_action">%1$s · %2$s</string>
+    <string name="emulator_catalog_get_obtainium">Get Obtainium</string>
+    <string name="emulator_catalog_export">Export pack</string>
+    <string name="emulator_catalog_exporting">Saving pack…</string>
+    <string name="emulator_catalog_import_help">Export a pack to Downloads for manual import, or send one app to Obtainium for review.</string>
+    <string name="emulator_catalog_get_help">Obtainium is a separate app for tracking updates. Install it from the official website and return here.</string>
+    <string name="emulator_catalog_send">+ Obtainium</string>
+    <plurals name="emulator_catalog_saved">
+        <item quantity="one">Saved %1$d source to Downloads/%2$s. In Obtainium, open Settings › Import/Export › Obtainium Import and select this file.</item>
+        <item quantity="other">Saved %1$d sources to Downloads/%2$s. In Obtainium, open Settings › Import/Export › Obtainium Import and select this file.</item>
+    </plurals>
+    <string name="emulator_catalog_export_failed">Could not save the pack in Downloads. Check free space and try again.</string>
+    <string name="emulator_catalog_saved_no_name">Saved the pack in Downloads. Look for the newest GoldenAge JSON file.</string>
+    <string name="emulator_catalog_checking">Checking %1$s…</string>
+    <string name="emulator_catalog_working">Working…</string>
+    <string name="emulator_catalog_prompt_failed">Android could not open the install prompt for %1$s.</string>
+    <string name="emulator_catalog_installed_app">Installed %1$s.</string>
+    <string name="emulator_catalog_permission">To continue, allow GoldenAge Retro to install apps in Android settings. Return here and select Install again.</string>
+    <string name="emulator_catalog_permission_failed">Android could not open the app installation settings for GoldenAge Retro.</string>
+    <string name="emulator_catalog_rate_limited">GitHub is limiting requests for %1$s. Try again later.</string>
+    <string name="emulator_catalog_page_opened">Android accepted the request to open the official page for %1$s.</string>
+    <string name="emulator_catalog_page_failed">No app could open the official page for %1$s.</string>
+    <string name="emulator_catalog_request_failed">Could not complete the request for %1$s. Please try again.</string>
+</resources>

@@ -19,6 +19,10 @@ import android.provider.DocumentsContract
 import androidx.room.PooledConnection
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Durable, non-path status for the foreground Library's selected game folders. */
 sealed interface LibraryFolderReadiness {
@@ -46,6 +50,9 @@ sealed interface LibraryFolderSelectionResult {
 
     /** Android did not provide the required persistable read grant. */
     data object GrantRejected : LibraryFolderSelectionResult
+
+    /** The picker returned an emulator's core or controller configuration tree. */
+    data object EmulatorData : LibraryFolderSelectionResult
 
     /** The grant could not be represented durably and any new grant was released. */
     data object NotRetained : LibraryFolderSelectionResult
@@ -87,6 +94,7 @@ class LibraryFolderSelection private constructor(
     private val roots: LibraryFolderRoots,
     private val currentProfile: () -> String,
     private val scopes: LibraryFolderScopes? = null,
+    private val otherReadOwner: (Uri) -> Boolean = { false },
 ) {
     /** Creates the system-owned read-only tree-picker request. */
     fun requestIntent(): Intent = SafTreeGrantRequest.requestIntent()
@@ -104,13 +112,18 @@ class LibraryFolderSelection private constructor(
      * Accepts exactly one system picker result. A cancelled, denied, malformed, or unretainable
      * selection creates no root and never starts a scan.
      */
-    suspend fun accept(result: Intent?): LibraryFolderSelectionResult {
+    suspend fun accept(result: Intent?): LibraryFolderSelectionResult = withContext(Dispatchers.IO) {
+        edits.withLock { admit(result) }
+    }
+
+    private suspend fun admit(result: Intent?): LibraryFolderSelectionResult {
         val grant = SafTreeGrantRequest.resultFrom(result) ?: return LibraryFolderSelectionResult.Cancelled
         val candidate = candidate(grant.uri) ?: return LibraryFolderSelectionResult.GrantRejected
-        val alreadyPersisted = grants.hasPersistedRead(grant.uri)
-        if (!grants.takePersistedRead(grant.uri, grant.activityResultFlags)) {
-            return LibraryFolderSelectionResult.GrantRejected
-        }
+        if (EmulatorDataTrees.contains(grant.uri)) return LibraryFolderSelectionResult.EmulatorData
+        val alreadyPersisted = TreeGrantChanges.change(grant.uri) {
+            val held = grants.hasPersistedRead(grant.uri)
+            if (grants.takePersistedRead(grant.uri, grant.activityResultFlags)) held else null
+        } ?: return LibraryFolderSelectionResult.GrantRejected
         // Choosing a folder that is already in the list, and available, changes nothing; say so rather than "ready".
         val same = try { scopes?.let { s ->
             s.roots().firstOrNull { it.availability == LibraryFolderScopes.AVAILABLE && it.profile == candidate.androidProfile &&
@@ -129,7 +142,7 @@ class LibraryFolderSelection private constructor(
                 candidate.providerAuthority, candidate.treeDocumentId, null, emptyList()), current)?.let { it to s }
         } } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
         if (container != null) {
-            if (!alreadyPersisted) grants.releasePersistedRead(grant.uri)
+            if (!alreadyPersisted) releaseLibraryRead(grant.uri)
             return LibraryFolderSelectionResult.AlreadyIncluded(container.second.name(container.first))
         }
         val registered = try {
@@ -140,7 +153,7 @@ class LibraryFolderSelection private constructor(
             null
         }
         if (registered == null) {
-            if (!alreadyPersisted) grants.releasePersistedRead(grant.uri)
+            if (!alreadyPersisted) releaseLibraryRead(grant.uri)
             return LibraryFolderSelectionResult.NotRetained
         }
         refresh()
@@ -184,12 +197,25 @@ class LibraryFolderSelection private constructor(
     }
 
     /** Stops using a folder. No file is touched; its games leave the shown library at once and return when it is added again (INV-181). */
-    suspend fun remove(folderId: String): Boolean = guarded(false) {
+    suspend fun remove(folderId: String): Boolean = withContext(Dispatchers.IO) {
+        edits.withLock { removeRoot(folderId) }
+    }
+
+    private suspend fun removeRoot(folderId: String): Boolean = guarded(false) {
         val s = scopes ?: return@guarded false
         val listed = s.roots().any { it.rootId == folderId && it.availability != LibraryFolderScopeQueries.REMOVED }
         if (!listed) return@guarded false
-        s.remove(folderId)?.let { grant -> grants.releasePersistedRead(Uri.parse(grant)) }
+        s.remove(folderId)?.let { grant -> releaseLibraryRead(Uri.parse(grant)) }
         true
+    }
+
+    // Android shares each exact URI grant across features. Legacy core grants can be read-only.
+    // A writable tree (for example a PSP memory stick) also has another owner since we only take read.
+    private fun releaseLibraryRead(uri: Uri) {
+        if (EmulatorDataTrees.contains(uri) || OwnedGameStorage.isOwn(uri)) return
+        TreeGrantChanges.change(uri) {
+            if (!grants.hasPersistedWrite(uri) && !otherReadOwner(uri)) grants.releasePersistedRead(uri)
+        }
     }
 
     private suspend fun <T> guarded(fallback: T, block: suspend () -> T): T = try { block() }
@@ -208,16 +234,19 @@ class LibraryFolderSelection private constructor(
     }
 
     companion object {
+        // A failed registration or a removal must finish releasing before a new admission can reuse that grant.
+        private val edits = Mutex()
         private const val STORE_NAME = "goldenage-retro.db"
         private const val MAX_DOCUMENT_ID_LENGTH = 4_096
 
         /** Opens the app-private root-selection boundary for the current Android user profile. */
-        fun open(context: Context): LibraryFolderSelection {
-            return open(context, DurableStore.open(context.applicationContext, STORE_NAME))
+        fun open(context: Context, otherReadOwner: (Uri) -> Boolean = { false }): LibraryFolderSelection {
+            return open(context, DurableStore.open(context.applicationContext, STORE_NAME), otherReadOwner)
         }
 
         /** Shares the caller-owned store, including isolated regression stores; does not assume a SAF grant. */
-        internal fun open(context: Context, store: DurableStore): LibraryFolderSelection {
+        internal fun open(context: Context, store: DurableStore,
+            otherReadOwner: (Uri) -> Boolean = { false }): LibraryFolderSelection {
             val appContext = context.applicationContext
             return LibraryFolderSelection(
                 AndroidLibraryFolderGrants(appContext.contentResolver),
@@ -226,6 +255,7 @@ class LibraryFolderSelection private constructor(
                 LibraryFolderScopes(store, AndroidLibraryFolderProvider(appContext.contentResolver)) {
                     rootReadAccess(appContext.contentResolver, it)
                 },
+                otherReadOwner,
             )
         }
 
@@ -237,14 +267,45 @@ class LibraryFolderSelection private constructor(
         }
 
         internal fun forTesting(grants: LibraryFolderGrants, roots: LibraryFolderRoots,
-            scopes: LibraryFolderScopes? = null, currentProfile: () -> String): LibraryFolderSelection =
-            LibraryFolderSelection(grants, roots, currentProfile, scopes)
+            scopes: LibraryFolderScopes? = null, otherReadOwner: (Uri) -> Boolean = { false },
+            currentProfile: () -> String): LibraryFolderSelection =
+            LibraryFolderSelection(grants, roots, currentProfile, scopes, otherReadOwner)
+    }
+}
+
+/**
+ * Android combines all features' permissions for an exact tree. Serialize the grant and its ownership
+ * record with any competing cleanup. Use only on IO, outside provider walks and database transactions.
+ */
+object TreeGrantChanges {
+    private val locks = Array(32) { Any() }
+
+    fun <T> change(tree: Uri, block: () -> T): T =
+        synchronized(locks[tree.hashCode() and (locks.size - 1)], block)
+}
+
+/** Reject only known provider document IDs. A game folder named "cores" elsewhere is valid. */
+object EmulatorDataTrees {
+    private val retroData = Regex(
+        """/(?:data/data|data/user/[0-9]+|mnt/expand/[^/]+/user/[0-9]+)/""" +
+            """com\.retroarch\.(?:aarch64|ra32)(?:/(?:cores|autoconfig)(?:/.*)?)?""",
+    )
+
+    /** Whether the selected tree is reserved for emulator configuration or core verification. */
+    fun contains(uri: Uri): Boolean {
+        val tree = uri.pathSegments.getOrNull(1)?.trimEnd('/') ?: return false
+        return when (uri.authority?.substringAfterLast('@')) {
+            "com.retroarch.aarch64.documents", "com.retroarch.ra32.documents" -> retroData.matches(tree)
+            "org.dolphinemu.dolphinemu.user", "info.cemu.cemu.provider" -> tree == "root"
+            else -> false
+        }
     }
 }
 
 /** Testable grant lifecycle; the production implementation is read-only and releases failed saves. */
 internal interface LibraryFolderGrants {
     fun hasPersistedRead(uri: Uri): Boolean
+    fun hasPersistedWrite(uri: Uri): Boolean = false
     fun takePersistedRead(uri: Uri, activityResultFlags: Int): Boolean
     fun releasePersistedRead(uri: Uri)
 }
@@ -253,6 +314,14 @@ private class AndroidLibraryFolderGrants(private val resolver: ContentResolver) 
     private val grants = AndroidPersistedSafGrants(resolver)
 
     override fun hasPersistedRead(uri: Uri): Boolean = grants.hasPersistedRead(uri)
+
+    override fun hasPersistedWrite(uri: Uri): Boolean = try {
+        resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        true // Keep the grant if Android cannot establish exclusive read ownership.
+    }
 
     override fun takePersistedRead(uri: Uri, activityResultFlags: Int): Boolean =
         grants.takePersistedRead(uri, activityResultFlags)

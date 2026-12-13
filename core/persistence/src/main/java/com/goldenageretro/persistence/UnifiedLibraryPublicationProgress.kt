@@ -13,6 +13,7 @@ import androidx.room.PooledConnection
 import com.goldenageretro.persistence.providers.AndroidGameLocator
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,20 +22,81 @@ import kotlinx.coroutines.yield
 
 /**
  * One-shot, bounded-page unified Library publication (baseline 299). Each source page is read in its own pinned store
- * transaction and written in a separate one that rechecks the page's complete source stamp before and after its
- * writes. Only output rows are written: canonical, source, choice, birth, user-state and store_meta rows are never
- * touched. An incomplete, interrupted or stale candidate never replaces the last complete head, and an active
+ * transaction. A separate writer rechecks each page's complete stamp before and after its writes. A scan may
+ * commit two intermediate local pages together. Only output rows change. Canonical, source, choice, birth, user-state
+ * and store_meta rows are untouched. An incomplete, interrupted or stale candidate never replaces the head. An active
  * candidate is only abandoned by an explicit exact restart.
  */
 internal class UnifiedLibraryPublicationProgress private constructor(private val store: DurableStore,
     private val titles: LibraryBrowseTitles, private val beforeCommit: suspend (Int) -> Unit,
-    private val leftOut: UnifiedLibraryLeftOut = UnifiedLibraryLeftOut.NONE) {
+    private val leftOut: UnifiedLibraryLeftOut = UnifiedLibraryLeftOut.NONE,
+    private val scan: UnifiedScanPages? = null) {
     private class Rejected(val result: UnifiedLibraryPublication) : RuntimeException()
     private val lifecycle = Any()
     private var started = false
+    // One publisher owns the gate until completion. Once empty, there are no older outputs to look for.
+    private var checkHistory = true
+
+    /**
+     * Startup and resume. An unchanged inventory can still have different exclusions, removed packages,
+     * or a previously interrupted publication. Prove the complete provider set against one head.
+     * Never call PackageManager while holding a database lease. This grants no read or launch rights.
+     */
+    suspend fun currentForInventory(): Boolean {
+        val (pin, providers) = store.libraryPublicationRead { meta, live ->
+            val pin = UnifiedLibraryViewAuthority.read(this, meta, titles) ?: return@libraryPublicationRead null
+            val build = pin.build
+            if (pin.updatePending || pin.outputClock != build.outputRevision ||
+                UnifiedLibraryQueries.active(this) != null)
+                return@libraryPublicationRead null
+            val games = UnifiedLibrarySourceQueries.providerGames(this, meta, titles, pin.currentSource, live)
+                ?: return@libraryPublicationRead null
+            val index = UUID.fromString(pin.head.indexId)
+            totals(this, index, build.gameCount, build.localCount, build.providerOnlyCount, build.providerKindCount)
+            var providerOnly = 0L
+            var kinds = 0L
+            val rows = games.map { game ->
+                live()
+                val row = UnifiedLibraryQueries.entry(this, index, game.gameId, titles)
+                if (row != null) {
+                    val draft = draft(game)
+                    verifyEntry(row, expected(index, draft))
+                    if (UnifiedLibraryQueries.kinds(this, index, game.gameId) != draft.providerKinds)
+                        return@libraryPublicationRead null
+                    if (game.local == null) providerOnly++
+                    kinds += draft.providerKinds.size
+                }
+                game to (row != null)
+            }
+            if (providerOnly != build.providerOnlyCount || kinds != build.providerKindCount)
+                return@libraryPublicationRead null
+            live()
+            pin to rows
+        } ?: return false
+        for ((game, included) in providers) {
+            currentCoroutineContext().ensureActive()
+            if (included == passedOver(game)) return false
+        }
+        return store.libraryPublicationRead { meta, live ->
+            UnifiedLibraryViewAuthority.verify(this, meta, titles, pin)
+            live()
+            UnifiedLibraryQueries.active(this) == null
+        }
+    }
 
     suspend fun publish(restart: UnifiedLibraryRestart? = null): UnifiedLibraryPublication {
         synchronized(lifecycle) { if (started) return UnifiedLibraryPublication.Closed; started = true }
+        // The durable candidate alone cannot distinguish a live inventory refresh from an interrupted one.
+        // Never queue a restart behind a live publisher or take over its next page.
+        if (!store.unifiedPublicationGate.tryLock()) return UnifiedLibraryPublication.Changed
+        return try {
+            publishOwned(restart)
+        } finally {
+            store.unifiedPublicationGate.unlock()
+        }
+    }
+
+    private suspend fun publishOwned(restart: UnifiedLibraryRestart?): UnifiedLibraryPublication {
         // The caller's own job: the store transaction runs NonCancellable, so this is the only cancellation signal.
         val caller = currentCoroutineContext()
         val id = UUID.randomUUID()
@@ -48,14 +110,40 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
                 val cursor = after
                 val read = store.assetTransaction { meta -> sourcePage(this, meta, cursor) }
                 if (read !is UnifiedLibrarySourceRead.Page) return UnifiedLibraryPublication.SourceChanged
-                val drafts = drafts(read, cursor)
+                val prepared = drafts(read, cursor)
                 beforeCommit(pageNumber)
                 // Cancellation observed here is genuine and certain: nothing of this page has been attempted.
                 caller.ensureActive()
+                if (scan != null && scan.canStartPair(previous != null, checkHistory, read.next != null,
+                        prepared.count { it.local != null && it.providerKinds.isEmpty() })) {
+                    val second = store.assetTransaction { meta ->
+                        sourcePage(this, meta, read.next, localContinuationOnly = true)
+                    }
+                    if (second is UnifiedLibrarySourceRead.Page && second.next != null &&
+                        second.games.all { it.local != null && it.providerTargets.isEmpty() }) {
+                        val following = drafts(second, read.next)
+                        beforeCommit(Math.addExact(pageNumber, 1))
+                        previous = ScanTrace.time("unified.paired_txn") {
+                            scan.commitPair(store,
+                                { meta -> commit(meta, caller, id, read, prepared, previous, cursor, null) },
+                                { meta, prior -> commit(meta, caller, id, second, following, prior, read.next, null) })
+                        }
+                        after = second.next
+                        pageNumber = Math.addExact(pageNumber, 2)
+                        yield()
+                        continue
+                    }
+                    // Ineligible lookahead is discarded. Read it normally after this page commits.
+                    caller.ensureActive()
+                    scan.checkRunning()
+                }
                 val terminal = read.next == null
                 if (terminal) finalAttempted = true
                 val next = ScanTrace.time(if (terminal) "unified.final_txn" else "unified.page_txn") {
-                    commit(caller, id, read, drafts, previous, cursor, if (pageNumber == 0) restart else null)
+                    store.assetTransaction { meta ->
+                        commit(meta, caller, id, read, prepared, previous, cursor,
+                            if (pageNumber == 0) restart else null)
+                    }
                 }
                 previous = next
                 if (terminal) return UnifiedLibraryPublication.Published(id, read.stamp, next.gameCount)
@@ -77,8 +165,8 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
 
     /** Structural source corruption and refused collation are an invalid snapshot; cancellation stays cancellation. */
     private suspend fun sourcePage(db: PooledConnection, meta: StoreMeta,
-        after: UnifiedLibrarySourceCursor?): UnifiedLibrarySourceRead = try {
-        UnifiedLibrarySourceQueries.page(db, meta, titles, after)
+        after: UnifiedLibrarySourceCursor?, localContinuationOnly: Boolean = false): UnifiedLibrarySourceRead? = try {
+        UnifiedLibrarySourceQueries.readPage(db, meta, titles, after, localContinuationOnly)
     } catch (failure: CancellationException) { throw failure }
     catch (_: IllegalStateException) { reject(UnifiedLibraryPublication.InvalidSnapshot) }
     catch (_: IllegalArgumentException) { reject(UnifiedLibraryPublication.InvalidSnapshot) }
@@ -130,16 +218,21 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
         return draft
     }
 
-    private suspend fun commit(caller: CoroutineContext, id: UUID, page: UnifiedLibrarySourceRead.Page,
+    private suspend fun PooledConnection.commit(meta: StoreMeta, caller: CoroutineContext, id: UUID,
+        page: UnifiedLibrarySourceRead.Page,
         drafts: List<UnifiedLibrarySourceDraft>, previous: UnifiedLibraryBuildRow?, after: UnifiedLibrarySourceCursor?,
-        restart: UnifiedLibraryRestart?): UnifiedLibraryBuildRow = store.assetTransaction { meta ->
+        restart: UnifiedLibraryRestart?): UnifiedLibraryBuildRow {
         caller.ensureActive()
         val stamp = page.stamp
         source(this, meta, stamp)
         if (previous != null && UnifiedLibraryQueries.source(previous) != stamp)
             reject(UnifiedLibraryPublication.SourceChanged)
         val prior = candidate(this, id, stamp, previous, restart)
-        if (UnifiedLibraryQueries.source(prior) != stamp || prior.afterGameId != after?.afterGameId?.toString())
+        // The live source cursor advances even across a wholly excluded prefix. The durable output must
+        // keep a null cursor until it has an entry. Only this operation can continue its exact prior build.
+        val expectedAfter = if (prior.gameCount == 0L) null else after?.afterGameId?.toString()
+        if ((previous == null) != (after == null) || UnifiedLibraryQueries.source(prior) != stamp ||
+            prior.afterGameId != expectedAfter)
             reject(UnifiedLibraryPublication.InvalidSnapshot)
         val start = UnifiedLibraryEpoch.current(this) ?: reject(UnifiedLibraryPublication.InvalidSnapshot)
         if (start != prior.outputRevision) reject(UnifiedLibraryPublication.Changed)
@@ -151,14 +244,26 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
         for (draft in drafts) kindRows = plus(kindRows, draft.providerKinds.size.toLong())
         val kinds = plus(prior.providerKindCount, kindRows)
         if (plus(local, providerOnly) != games) reject(UnifiedLibraryPublication.InvalidSnapshot)
-        // The page's own last game, written or passed over, so the next page continues after it.
-        val last = page.games.lastOrNull()?.gameId?.toString() ?: prior.afterGameId
+        // Once there is output, retain the source page's own last ID, including a passed-over suffix.
+        val last = if (games == 0L) null else {
+            page.games.lastOrNull()?.gameId?.toString() ?: reject(UnifiedLibraryPublication.InvalidSnapshot)
+        }
         for (draft in drafts) if (draft.origin == UnifiedLibrarySourceOrigin.PROVIDER) birth(this, draft)
         caller.ensureActive()
-        for (draft in drafts) insert(this, id, draft)
-        // Every entry and kind insert advances the guarded output clock by exactly one.
+        val retired = if (checkHistory) UnifiedOutputRetirement.step(this, prior) else 0L
+        if (retired == 0L) checkHistory = false
+        caller.ensureActive()
+        // Never batch a page with skipped games, provider targets or shared identities.
+        // At 48 rows this uses 864 parameters. Larger pages fall back to individual statements.
+        // Group statements only inside the existing transaction. Epoch and readback checks still cover every row.
+        val localPage = drafts.size in 2..(999 / ENTRY_COLUMNS) && drafts.size == page.games.size &&
+            kindRows == 0L && drafts.all { it.origin == UnifiedLibrarySourceOrigin.LOCAL && it.local != null }
+        if (localPage) insert(this, id, drafts)
+        else for (draft in drafts) insert(this, id, listOf(draft))
+        // Every entry and kind insert or deletion advances the guarded output clock by exactly one.
         val clock = UnifiedLibraryEpoch.current(this) ?: reject(UnifiedLibraryPublication.InvalidSnapshot)
-        if (clock != plus(start, plus(drafts.size.toLong(), kindRows))) reject(UnifiedLibraryPublication.InvalidSnapshot)
+        val inserted = plus(drafts.size.toLong(), kindRows)
+        if (clock != plus(plus(start, retired), inserted)) reject(UnifiedLibraryPublication.InvalidSnapshot)
         readback(this, id, prior.afterGameId, drafts)
         val terminal = page.next == null
         if (terminal) ScanTrace.time("unified.final_totals") { totals(this, id, games, local, providerOnly, kinds) }
@@ -188,7 +293,7 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
             reject(UnifiedLibraryPublication.InvalidSnapshot)
         if (UnifiedLibraryEpoch.current(this) != expected) reject(UnifiedLibraryPublication.InvalidSnapshot)
         source(this, meta, stamp)
-        expectedRow
+        return expectedRow
     }
 
     /** The page's complete source stamp must still be current; a corrupt authority is never a matching stamp. */
@@ -291,28 +396,36 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
     }
 
     /** Plain inserts only: an existing row is a conflict that aborts, never something to replace or ignore. */
-    private suspend fun insert(db: PooledConnection, id: UUID, draft: UnifiedLibrarySourceDraft) {
-        val row = expected(id, draft)
+    private suspend fun insert(db: PooledConnection, id: UUID, drafts: List<UnifiedLibrarySourceDraft>) {
+        val values = if (drafts.size == 1) ENTRY_VALUES else drafts.joinToString(",") { ENTRY_VALUES }
         db.usePrepared("INSERT INTO unified_library_entry(indexId,gameId,identityLinkRevision,origin,originBuildId," +
             "sourceGenerationId,sourceDocumentId,firstSeenMillis,providerKindCount,platformId,classification," +
             "unavailable,displayTitle,titleOrigin,normalizedTitle,alphaGroup,unknownOrder,sortKey) " +
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)") {
-            fun text(index: Int, value: String?) { if (value == null) it.bindNull(index) else it.bindText(index, value) }
-            fun long(index: Int, value: Long?) { if (value == null) it.bindNull(index) else it.bindLong(index, value) }
-            text(1, row.indexId); text(2, row.gameId); it.bindLong(3, row.identityLinkRevision); text(4, row.origin)
-            text(5, row.originBuildId); text(6, row.sourceGenerationId); text(7, row.sourceDocumentId)
-            long(8, row.firstSeenMillis); it.bindLong(9, row.providerKindCount); text(10, row.platformId)
-            text(11, row.classification); long(12, row.unavailable); text(13, row.displayTitle)
-            text(14, row.titleOrigin); text(15, row.normalizedTitle); text(16, row.alphaGroup)
-            it.bindLong(17, row.unknownOrder)
-            val key = row.sortKey
-            if (key == null) it.bindNull(18) else it.bindBlob(18, key)
-            it.step()
+            "VALUES $values") { statement ->
+            for ((index, draft) in drafts.withIndex()) {
+                val row = expected(id, draft)
+                val base = index * ENTRY_COLUMNS
+                fun text(column: Int, value: String?) {
+                    if (value == null) statement.bindNull(base + column) else statement.bindText(base + column, value)
+                }
+                fun long(column: Int, value: Long?) {
+                    if (value == null) statement.bindNull(base + column) else statement.bindLong(base + column, value)
+                }
+                text(1, row.indexId); text(2, row.gameId); long(3, row.identityLinkRevision); text(4, row.origin)
+                text(5, row.originBuildId); text(6, row.sourceGenerationId); text(7, row.sourceDocumentId)
+                long(8, row.firstSeenMillis); long(9, row.providerKindCount); text(10, row.platformId)
+                text(11, row.classification); long(12, row.unavailable); text(13, row.displayTitle)
+                text(14, row.titleOrigin); text(15, row.normalizedTitle); text(16, row.alphaGroup)
+                long(17, row.unknownOrder)
+                val key = row.sortKey
+                if (key == null) statement.bindNull(base + 18) else statement.bindBlob(base + 18, key)
+            }
+            statement.step()
         }
-        one(db)
-        for (kind in draft.providerKinds) {
+        changes(db, drafts.size.toLong())
+        for (draft in drafts) for (kind in draft.providerKinds) {
             db.usePrepared("INSERT INTO unified_library_kind(indexId,gameId,kind) VALUES (?,?,?)") {
-                it.bindText(1, id.toString()); it.bindText(2, row.gameId); it.bindText(3, kind); it.step()
+                it.bindText(1, id.toString()); it.bindText(2, draft.gameId.toString()); it.bindText(3, kind); it.step()
             }
             one(db)
         }
@@ -328,16 +441,24 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
             draft.normalizedTitle, draft.alphaGroup, draft.unknownOrder, draft.sortKey)
     }
 
+    private fun verifyEntry(row: UnifiedLibraryEntryRow, wanted: UnifiedLibraryEntryRow) {
+        val key = row.sortKey; val wantedKey = wanted.sortKey
+        val sameKey = if (wantedKey == null) key == null else key != null && key.contentEquals(wantedKey)
+        if (row.copy(sortKey = null) != wanted.copy(sortKey = null) || !sameKey)
+            reject(UnifiedLibraryPublication.InvalidSnapshot)
+    }
+
     /** Exactly the rows just written, in source order, with content-equal sort keys and kind lists. */
     private suspend fun readback(db: PooledConnection, id: UUID, after: String?, drafts: List<UnifiedLibrarySourceDraft>) {
         val rows = UnifiedLibraryQueries.entries(db, id, after?.let(UUID::fromString), titles)
         if (rows.size != drafts.size) reject(UnifiedLibraryPublication.InvalidSnapshot)
         for ((row, draft) in rows.zip(drafts)) {
-            val wanted = expected(id, draft)
-            val key = row.sortKey; val wantedKey = wanted.sortKey
-            val sameKey = if (wantedKey == null) key == null else key != null && key.contentEquals(wantedKey)
-            if (row.copy(sortKey = null) != wanted.copy(sortKey = null) || !sameKey)
+            verifyEntry(row, expected(id, draft))
+        }
+        if (scan != null && drafts.all { it.providerKinds.isEmpty() }) {
+            if (UnifiedLibraryQueries.hasAnyKinds(db, id, drafts.map { it.gameId }))
                 reject(UnifiedLibraryPublication.InvalidSnapshot)
+            return
         }
         for (draft in drafts) {
             if (UnifiedLibraryQueries.kinds(db, id, draft.gameId) != draft.providerKinds)
@@ -393,8 +514,10 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
             reject(UnifiedLibraryPublication.InvalidSnapshot)
     }
 
-    private suspend fun one(db: PooledConnection) {
-        if (!db.usePrepared("SELECT changes()") { it.step() && it.getLong(0) == 1L && !it.step() })
+    private suspend fun one(db: PooledConnection) = changes(db, 1L)
+
+    private suspend fun changes(db: PooledConnection, expected: Long) {
+        if (!db.usePrepared("SELECT changes()") { it.step() && it.getLong(0) == expected && !it.step() })
             reject(UnifiedLibraryPublication.InvalidSnapshot)
     }
 
@@ -404,13 +527,26 @@ internal class UnifiedLibraryPublicationProgress private constructor(private val
 
     companion object {
         private const val SCOPE = "unified_library"
+        private const val ENTRY_COLUMNS = 18
+        private const val ENTRY_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 
         fun forStore(store: DurableStore, localeTag: String, beforeCommit: suspend (Int) -> Unit = {}) =
             UnifiedLibraryPublicationProgress(store, LibraryBrowseTitles(localeTag), beforeCommit)
 
+        /** No external hooks. Stop is checked again under writer admission between the two pages. */
+        fun forScan(store: DurableStore, localeTag: String, leftOut: UnifiedLibraryLeftOut,
+            stopped: AtomicBoolean): UnifiedLibraryPublicationProgress {
+            val scan = UnifiedScanPages(stopped)
+            return UnifiedLibraryPublicationProgress(
+                store, LibraryBrowseTitles.forScan(localeTag), { scan.checkRunning() }, leftOut.forPublication(), scan,
+            )
+        }
+
         /** As [forStore], passing over the provider games [leftOut] names (INV-540). */
         fun leavingOut(store: DurableStore, localeTag: String, leftOut: UnifiedLibraryLeftOut,
             beforeCommit: suspend (Int) -> Unit = {}) =
-            UnifiedLibraryPublicationProgress(store, LibraryBrowseTitles(localeTag), beforeCommit, leftOut)
+            UnifiedLibraryPublicationProgress(
+                store, LibraryBrowseTitles(localeTag), beforeCommit, leftOut.forPublication(),
+            )
     }
 }

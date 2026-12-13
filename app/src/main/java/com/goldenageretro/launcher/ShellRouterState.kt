@@ -62,11 +62,16 @@ internal class ShellRouterState(
     initialSettingsTile: String? = null,
     initialSettingsGroup: String? = null,
     initialReturnToDeviceSetup: Boolean = false,
+    initialOfferedSetupScreens: Boolean = false,
 ) {
     var pageName by mutableStateOf(initialPageName)
     var section by mutableStateOf(initialSection)
     var manualResources by mutableStateOf(initialManualResources)
     var returnToDeviceSetup by mutableStateOf(initialReturnToDeviceSetup)
+    // Returning via Back skips the optional screen question for this setup session.
+    var offeredSetupScreens by mutableStateOf(
+        initialOfferedSetupScreens || (initialReturnToDeviceSetup && initialSection == "arrange"),
+    )
 
     // Back returns to the screen it came from (INV-639): the Settings tile last opened and the group last chosen.
     var settingsTile by mutableStateOf(initialSettingsTile)
@@ -165,6 +170,7 @@ internal class ShellRouterState(
 
     /** Opens a Settings sub-section from the Device Setup wizard so Back returns directly to the wizard. */
     fun openFromDeviceSetup(targetSection: String) {
+        if (targetSection == "arrange") offeredSetupScreens = true
         returnToDeviceSetup = targetSection in DEVICE_SETUP_SUBSECTIONS
         pageName = Page.SETTINGS.name
         section = targetSection
@@ -333,13 +339,14 @@ internal class ShellRouterState(
     }
 
     companion object {
-        val DEVICE_SETUP_SUBSECTIONS = setOf("folders", "bios", "emulators")
+        val DEVICE_SETUP_SUBSECTIONS = setOf("folders", "bios", "emulators", "arrange")
 
         val Saver: Saver<ShellRouterState, Any> = listSaver(
             save = {
                 listOf(
                     it.pageName, it.section, it.manualResources,
                     it.settingsTile, it.settingsGroup, it.returnToDeviceSetup,
+                    it.offeredSetupScreens,
                 )
             },
             restore = { saved ->
@@ -350,6 +357,7 @@ internal class ShellRouterState(
                     initialSettingsTile = saved[3] as String?,
                     initialSettingsGroup = saved[4] as String?,
                     initialReturnToDeviceSetup = saved.getOrNull(5) as? Boolean ?: false,
+                    initialOfferedSetupScreens = saved.getOrNull(6) as? Boolean ?: false,
                 )
             },
         )

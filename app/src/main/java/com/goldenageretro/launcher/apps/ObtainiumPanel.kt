@@ -250,7 +250,9 @@ internal fun ObtainiumSourcesDialog(theme: Theme, modal: ObtainiumModal, onSend:
                 Copy(stringResource(R.string.obtainium_limit, NumberFormat.getIntegerInstance().format(modal.draft.length),
                     NumberFormat.getIntegerInstance().format(ObtainiumBridge.MAX_URL_LENGTH)), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 SourceReview(theme, modal.draft)
-                statusText(modal.status)?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+                obtainiumStatusText(modal.status)?.let {
+                    Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+                }
                 Copy(stringResource(R.string.obtainium_website_note), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap / 2),
@@ -308,7 +310,7 @@ private fun SourceReview(theme: Theme, draft: String) {
 }
 
 /** The dialog's status line, or none while idle or checking (the action row says "checking"). */
-private fun statusText(status: ObtainiumStatus): Int? = when (status) {
+internal fun obtainiumStatusText(status: ObtainiumStatus): Int? = when (status) {
     ObtainiumStatus.Idle, ObtainiumStatus.Checking -> null
     ObtainiumStatus.Stopped -> R.string.obtainium_stopped
     ObtainiumStatus.TooLong -> R.string.obtainium_too_long

@@ -9,7 +9,6 @@
 
 package com.goldenageretro.launcher.update
 
-import android.content.ActivityNotFoundException
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -18,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.Panel
@@ -42,13 +43,9 @@ internal fun UpdatePage(theme: Theme) {
     val state by UpdateController.state.collectAsState()
     val current = state
     if (current is UpdateState.Confirming && current.prompt != null) {
-        LaunchedEffect(current.prompt) {
-            try {
-                context.startActivity(current.prompt)
-                UpdateController.promptShown(current.prompt)
-            } catch (_: ActivityNotFoundException) {
-                UpdateController.promptFailed()
-            }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, context, current) {
+            UpdateController.showPrompt(lifecycle, current) { context.startActivity(it) }
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -57,32 +54,45 @@ internal fun UpdatePage(theme: Theme) {
             Copy(stringResource(R.string.update495_intro), theme, MetricRole.CAPTION, ColorRole.MUTED)
             UpdateNoticePreference(theme)
             when (current) {
-                UpdateState.Idle -> Action(stringResource(R.string.update495_check), theme, primary = true) { UpdateController.check(context) }
+                UpdateState.Idle -> Action(stringResource(R.string.update495_check), theme, primary = true) {
+                    UpdateController.check(context, current)
+                }
                 UpdateState.Checking -> Copy(stringResource(R.string.update495_checking), theme, color = ColorRole.ACCENT)
                 is UpdateState.UpToDate -> {
                     Copy(stringResource(R.string.update495_up_to_date, current.installed), theme)
-                    CheckAgain(theme)
+                    CheckAgain(theme, current)
                 }
                 is UpdateState.Available -> {
-                    Copy(stringResource(R.string.update495_available, current.release.version.name, current.installed), theme,
-                        color = ColorRole.ACCENT)
+                    val version = current.release.version
+                    Copy(stringResource(R.string.update495_feed_available, version.name, version.code,
+                        current.installed), theme, color = ColorRole.ACCENT)
                     Copy(stringResource(R.string.update495_size, Formatter.formatShortFileSize(context, current.release.apk.size)),
                         theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    Action(stringResource(R.string.update495_download), theme, primary = true) { UpdateController.download(context) }
+                    UpdateChoiceAction(current, stringResource(R.string.update495_download), theme, primary = true) {
+                        UpdateController.download(context, it)
+                    }
+                    CheckAgain(theme, current)
                 }
                 is UpdateState.Downloading -> Copy(stringResource(R.string.update495_downloading, current.release.version.name,
                     (current.received * 100 / current.release.apk.size).toInt()), theme, color = ColorRole.ACCENT)
                 is UpdateState.Verifying -> Copy(stringResource(R.string.update495_verifying), theme, color = ColorRole.ACCENT)
                 is UpdateState.Ready -> {
-                    Copy(stringResource(R.string.update495_ready, current.release.version.name), theme, color = ColorRole.ACCENT)
-                    Action(stringResource(R.string.update495_install), theme, primary = true) { UpdateController.install(context) }
+                    val version = current.release.version
+                    Copy(stringResource(R.string.update495_ready, version.name, version.code), theme,
+                        color = ColorRole.ACCENT)
+                    UpdateChoiceAction(current, stringResource(R.string.update495_install), theme, primary = true) {
+                        UpdateController.install(context, it)
+                    }
+                    UpdateChoiceAction(current, stringResource(R.string.update495_discard_and_check), theme) {
+                        UpdateController.check(context, it)
+                    }
                 }
                 is UpdateState.Confirming -> Copy(stringResource(R.string.update495_confirming), theme, color = ColorRole.ACCENT)
                 is UpdateState.Installed -> Copy(stringResource(R.string.update495_installed, current.release.version.name), theme)
                 is UpdateState.Failed -> {
                     Copy(stringResource(R.string.update495_failed, stringResource(updateFailureReason(current.reason))), theme, color = ColorRole.ACCENT)
                     Copy(stringResource(R.string.update495_unchanged), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                    CheckAgain(theme)
+                    CheckAgain(theme, current)
                 }
             }
         }
@@ -91,9 +101,19 @@ internal fun UpdatePage(theme: Theme) {
 
 /** A new check is always another press; a failure or an answer never starts one by itself. */
 @Composable
-private fun CheckAgain(theme: Theme) {
+private fun CheckAgain(theme: Theme, shown: UpdateState) {
     val context = LocalContext.current
-    Action(stringResource(R.string.update495_check_again), theme, primary = true) { UpdateController.check(context) }
+    UpdateChoiceAction(shown, stringResource(R.string.update495_check_again), theme,
+        primary = shown !is UpdateState.Available) {
+        UpdateController.check(context, it)
+    }
+}
+
+/** Cancel a held press if its file or version changes mid-gesture, even if the button label stays the same. */
+@Composable
+internal fun <T : Any> UpdateChoiceAction(shown: T, label: String, theme: Theme, primary: Boolean = false,
+    choose: (T) -> Unit) {
+    key(shown) { Action(label, theme, primary = primary) { choose(shown) } }
 }
 
 /** Why an update stopped, in the person's words; also Share Goldenage's Update from a friend (baseline 1071). */

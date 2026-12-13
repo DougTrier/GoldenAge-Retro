@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -89,7 +90,6 @@ import com.goldenageretro.launcher.capture.Capture
 import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
 import com.goldenageretro.launcher.launch.GameLauncher
-import com.goldenageretro.launcher.launch.StillOpenNotice
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.UpdateController
@@ -142,6 +142,7 @@ internal class VoiceShellHooks(
 @Composable
 private fun rememberVoiceReturn(
     hooks: VoiceShellHooks?,
+    occupation: CompanionOccupation,
     showingVoice: () -> Boolean,
     openVoice: () -> Unit,
 ): VoiceReturn? {
@@ -150,6 +151,7 @@ private fun rememberVoiceReturn(
     val journal = remember { GameLauncher.open(context) }
     DisposableEffect(journal) { onDispose { journal.close() } }
     val returnedOnce: suspend () -> LaunchRecord? = hooks?.returns ?: { journal.returned() }
+    val owner by rememberUpdatedState(occupation)
     val showing by rememberUpdatedState(showingVoice)
     val open by rememberUpdatedState(openVoice)
     val lifecycle = (context as? ComponentActivity)?.lifecycle
@@ -158,11 +160,8 @@ private fun rememberVoiceReturn(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) scope.launch {
                 val returned = returnedOnce()
-                // The one claim of this return also offers to close the emulator (INV-770); never a relaunch.
-                returned?.let { back ->
-                    StillOpenNotice.forReturn(context, back.launchId, back.emulatorPackage)
-                        ?.let { StillOpenNotice.showing = it }
-                }
+                // INV-770: A return restores the Library without a prompt. It says nothing about emulator exit.
+                if (returned != null) owner.onGameReturned?.invoke()
                 returned?.takeIf { it.returnSurface == RETURN_VOICE }?.let { back ->
                     voiceReturn = VoiceReturn(back.launchId, back.gameId, back.platformId)
                     if (!showing()) open()
@@ -266,8 +265,9 @@ internal fun FoundationShell(
     BackHandler(enabled = router.isOnLocalReturnLanding()) { router.handleLocalBack() }
     val gap = theme.metric(MetricRole.GAP).dp
     val padding = theme.metric(MetricRole.PADDING).dp
+    val companion = rememberCompanionSurface()
     val voiceReturn = rememberVoiceReturn(
-        voiceHooks,
+        voiceHooks, companion.occupation,
         showingVoice = { router.pageName == Page.SETTINGS.name && router.section == "voice" },
         openVoice = { router.openVoiceReturn() },
     )
@@ -275,8 +275,7 @@ internal fun FoundationShell(
     var steered by remember(page, router.section) { mutableStateOf(false) }
     val input = LocalInputModeManager.current
     val steer = rememberCoroutineScope()
-    val companion = rememberCompanionSurface()
-    val thorDeckBus = remember { ThorDeckBus() }
+    val thorDeckBus = remember(router) { ThorDeckBus(router::deckModal) }
     DisposableEffect(shellActivity, thorDeckBus) {
         val handler: () -> Unit = {
             if (!router.quickOpen && !router.randomOpen && thorDeckBus.cinemaMedia == null) {
@@ -286,16 +285,8 @@ internal fun FoundationShell(
         shellActivity?.unhandledMenu = handler
         onDispose { if (shellActivity?.unhandledMenu === handler) shellActivity.unhandledMenu = null }
     }
-    val activeModal = when {
-        thorDeckBus.broadcast != null -> ThorDeckModal.BROADCAST
-        router.randomOpen -> ThorDeckModal.RANDOM
-        router.collectionsOpen -> ThorDeckModal.COLLECTIONS
-        router.discoverOpen -> ThorDeckModal.DISCOVER
-        else -> ThorDeckModal.NONE
-    }
     SideEffect {
         thorDeckBus.activePage = page
-        thorDeckBus.activeModal = activeModal
         thorDeckBus.settings = ThorSettingsDeckState(
             selectedCategory = router.liveSettingsCategory,
             activeSection = router.section,
@@ -325,11 +316,6 @@ internal fun FoundationShell(
     ) {
         if (router.section != "arrange") CompanionRestingScreen(theme, companion)
     }
-    StillOpenNotice.showing?.let { shown ->
-        CompositionLocalProvider(LocalCompanionSurface provides companion) {
-            EmulatorReturnNotice(theme, shown) { StillOpenNotice.showing = null }
-        }
-    }
     val globalVoice = rememberGlobalSettingsVoice(router.pageName + ":" + router.section)
     val themeContext = themeContextForRoot(page, router.section, libraryPaused, router.overlayFlags())
     val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
@@ -355,6 +341,11 @@ internal fun FoundationShell(
         )
     }
 }
+
+// A focusable shell can strand a D-pad start on the whole viewport before the first game loads.
+// Leave the group itself out of traversal, including while the cinema is closed.
+internal fun Modifier.shellFocusGroup(cinemaOpen: Boolean): Modifier =
+    focusProperties { onEnter = { if (cinemaOpen) cancelFocusChange() } }.focusGroup()
 
 @Composable
 private fun FoundationShellSurface(
@@ -408,8 +399,12 @@ private fun FoundationShellSurface(
         UpdateNoticeObserver(updateForeground)
         val updateNotice by UpdateNotices.state.collectAsState()
         if (!appearanceBackdrop(theme, ScreenScope.MAIN) && theme.image(ImageRole.BACKDROP) == "arcade") {
+            val window = LocalWindowInfo.current.containerSize
+            // A narrow center crop shows the blank aisle. Keep the lit shelves on the right in any locale.
+            val narrow = window.width < window.height * 0.8f
             Image(
                 painterResource(R.drawable.backdrop_arcade), contentDescription = null,
+                alignment = if (narrow) BiasAbsoluteAlignment(0.7f, 0f) else Alignment.Center,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             )
             theme.overlay().let { (shade, strength) ->
@@ -423,10 +418,6 @@ private fun FoundationShellSurface(
         val pageInset = if (page == Page.BBS) padding / 3 else padding
         ShellViewports(
             Modifier.fillMaxSize()
-                .focusProperties {
-                    canFocus = !cinemaOpen
-                    onEnter = { if (cinemaOpen) cancelFocusChange() }
-                }
                 .then(if (cinemaOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
                 .onPreviewKeyEvent {
                     val code = it.nativeKeyEvent.keyCode
@@ -456,7 +447,7 @@ private fun FoundationShellSurface(
                         }
                     }
                 }
-                .focusGroup()
+                .shellFocusGroup(cinemaOpen)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(
                     start = pageInset, end = pageInset,

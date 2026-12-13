@@ -16,6 +16,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** Only an unqualified, single typed word may double as a title after an empty category search. */
+internal inline fun SearchQuery.typedCategoryTitle(empty: Boolean, strongTitle: (String) -> Boolean): SearchQuery? {
+    if (!empty || intent != SearchIntent.Find || title.isNotEmpty() || platformIds.isNotEmpty() ||
+        ' ' in heard
+    ) return null
+    val genre = genreIds.singleOrNull() ?: return null
+    if (GenreWords.WORDS[heard] != genre || !strongTitle(heard)) return null
+    return copy(title = heard, genreIds = emptySet())
+}
+
 /** Exact selected Library preview scope and its effective canonical genres, or a truthful refusal (436). */
 sealed interface LibraryEffectiveGenreSearchRead {
     /**
@@ -87,15 +97,28 @@ object LibraryEffectiveGenreSearchInput {
 
         fun strongTitle(words: String): Boolean = SearchInterpreter.isStrongTitle(words, pool)
 
+        /** A title lookup is separate from genre membership. Never assign genres based on a name. */
+        suspend fun matchTyped(query: SearchQuery): UnifiedMatches {
+            val original = match(query)
+            val title = original.parsed.typedCategoryTitle(original.games.isEmpty()) {
+                currentCoroutineContext().ensureActive()
+                strongTitle(it)
+            } ?: return original
+            currentCoroutineContext().ensureActive()
+            return results(title, categoryTitleFallback = true).takeIf { it.games.isNotEmpty() } ?: original
+        }
+
         /** One result feeds the displayed cards and any later capture. Callers cannot supply a subset. */
-        fun match(query: SearchQuery): UnifiedMatches {
+        fun match(query: SearchQuery): UnifiedMatches = results(query, categoryTitleFallback = false)
+
+        private fun results(query: SearchQuery, categoryTitleFallback: Boolean): UnifiedMatches {
             check(query.genreIds.isEmpty() || offlineEvaluated && (evaluatedQuery == null || evaluatedQuery == query))
             val frozen = query.frozen()
             val coverage = if (evaluatedQuery == null) verifiedCoverage(frozen) else GenreSearchCoverage.Coverage.NotAsked
             check(coverage != GenreSearchCoverage.Coverage.Unavailable)
             val matched = SearchMatcher.all(frozen, pool).map { previews.getValue(it.game.gameId) }
             return UnifiedMatches(summary, authority, frozen, Collections.unmodifiableList(matched), coverage,
-                displayedTitles)
+                displayedTitles, categoryTitleFallback)
         }
 
         fun verifiedCoverage(query: SearchQuery): GenreSearchCoverage.Coverage {
@@ -118,7 +141,25 @@ object LibraryEffectiveGenreSearchInput {
     class UnifiedMatches internal constructor(val summary: UnifiedLibrarySummary,
         val authority: LibraryEffectiveGenreAuthority, val parsed: SearchQuery, val games: List<LibraryGamePreview>,
         val coverage: GenreSearchCoverage.Coverage,
-        val displayedTitles: Map<String, String> = emptyMap())
+        val displayedTitles: Map<String, String> = emptyMap(),
+        val categoryTitleFallback: Boolean = false) {
+        val dependsOnGenres: Boolean get() = categoryTitleFallback || parsed.genreIds.isNotEmpty()
+
+        /** Only a completed, scoped result can issue a title query bound to an empty category check. */
+        fun freezeCategoryTitle(scope: LibraryBrowseScope, filter: LibraryPlatformFilter?, localeTag: String,
+            order: LibraryGameQuery.Order, collection: LibraryCollectionSelector?): LibraryGameQuery? {
+            if (!categoryTitleFallback || games.isEmpty()) return null
+            if (summary.stamp.pin.collection?.collectionId != collection?.collectionId) return null
+            return try {
+                if (summary.scope != LibraryPages.scope(scope) ||
+                    summary.selection != LibraryPages.selection(filter)
+                ) return null
+                LibraryGameQuery.freezeCategoryTitle(scope, filter, localeTag, order, parsed, collection, authority)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+    }
 
     /** Source labels and provider names, with optional displayed card titles attached by the app. */
     suspend fun readUnified(context: Context, scope: LibraryBrowseScope, filter: LibraryPlatformFilter? = null,
@@ -126,7 +167,7 @@ object LibraryEffectiveGenreSearchInput {
         val strict: suspend () -> UnifiedReady? = { readValidatedUnified(context, scope, filter, collection, includeOffline) }
         if (includeOffline || collection != null) return strict()
         if (scope == LibraryBrowseScope.LIBRARY_VISIBLE && filter == null) {
-            return LibraryIndexedSearch.read(context, strict)
+            return LibraryIndexedSearch.read(context, strict = strict)
         }
         val derivesFromVisible = scope == LibraryBrowseScope.LIBRARY_VISIBLE ||
             scope == LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE ||

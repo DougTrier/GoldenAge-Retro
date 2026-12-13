@@ -19,9 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +41,8 @@ internal val LocalPageFloor = compositionLocalOf<(Dp) -> Unit> { {} }
  */
 internal class HeaderUnits {
     private val heights = mutableStateMapOf<Any, Int>()
+    // Equal-height cards enter and leave the lazy grid without changing the viewport's required space.
+    private val maximum = derivedStateOf(structuralEqualityPolicy()) { heights.values.maxOrNull() ?: 0 }
 
     fun report(role: Any, tall: Int) {
         if (heights[role] != tall) heights[role] = tall
@@ -48,8 +52,8 @@ internal class HeaderUnits {
         heights.remove(role)
     }
 
-    /** The tallest active item's height, in pixels; 0 before any has measured. Reading it observes the heights. */
-    val tallest: Int get() = heights.values.maxOrNull() ?: 0
+    /** Observers see the tallest active item's height in pixels, or zero when no items remain. */
+    val tallest: Int get() = maximum.value
 }
 
 /** The header's units of the shell this item is drawn in; an item outside a shell reports to no one. */

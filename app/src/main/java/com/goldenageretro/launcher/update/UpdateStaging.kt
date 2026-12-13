@@ -14,6 +14,20 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** One queue per private staging directory. Each operation owns its files until it returns. */
+internal class UpdateStagingQueue {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    fun launch(work: () -> Unit) = scope.launch { work() }
+
+    /** Opening a page or resetting a result can enqueue cleanup just before another file is selected. */
+    fun clearIfIdle(idle: () -> Boolean, clear: () -> Unit) = launch { if (idle()) clear() }
+}
 
 internal enum class StagingFailure {
     /** The published size is over the cap, or the stream kept going past it. */

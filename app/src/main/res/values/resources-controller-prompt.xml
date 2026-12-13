@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="controller_prompt_title">Set up %1$s controls?</string>
+    <string name="controller_prompt_details">Apply the %1$s layout before playing? Your custom controls stay in place.</string>
+    <string name="controller_prompt_apply">Set up controls &amp; play</string>
+    <string name="controller_prompt_skip">Launch without setup</string>
+    <string name="controller_prompt_stop">Don’t ask again</string>
+    <string name="controller_prompt_cancel">Cancel</string>
+    <string name="controller_prompt_saving">Saving controls for %1$s…</string>
+    <string name="controller_prompt_extra_title">Play with your current controls?</string>
+    <string name="controller_prompt_extra_manage">To use it later, close the emulator. Open %1$s → %2$s → %3$s. Choose %4$s on the emulator’s card, then %5$s.</string>
+    <string name="controller_prompt_return">Return without playing</string>
+    <string name="controller_prompt_play_current">Play with current controls</string>
+    <string name="controller_prompt_policy_saving">Saving your choice…</string>
+    <string name="controller_prompt_policy_failed">Couldn’t save this choice. Return to the game and try again.</string>
+    <string name="controller_prompt_update_title">Update %1$s before playing?</string>
+    <string name="controller_prompt_update_changed">The emulator changed or is unavailable. Choose Play again.</string>
+    <string name="controller_prompt_update_store">Version %1$s is available. You have %2$s. Open Google Play to review the update.</string>
+    <string name="controller_prompt_update_site">Version %1$s is available. You have %2$s. Open the official page to review the update.</string>
+    <string name="controller_prompt_play_store">Open in Google Play</string>
+    <string name="controller_prompt_update_now">Update now</string>
+    <string name="controller_prompt_dont_update">Don’t update</string>
+    <string name="controls_extra_review_needed">Extra profile unchanged. To review it, go to Emulators → Manage → %1$s.</string>
+</resources>

@@ -20,7 +20,7 @@ internal object LibraryDisplayedTitles {
     fun fingerprint(titles: Map<String, String>): String {
         val hash = MessageDigest.getInstance("SHA-256")
         update(hash, titles)
-        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        return hash.digest().toHexString()
     }
 
     /** Sorted, length-framed UTF-8 fields preserve exact identity regardless of map insertion order. */

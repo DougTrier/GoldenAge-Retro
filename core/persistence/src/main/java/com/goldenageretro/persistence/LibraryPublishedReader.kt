@@ -137,9 +137,11 @@ internal class LibraryPublishedReader private constructor(private val store: Dur
         val all=LibraryProjectionCounts.read(db,build.buildId,"all") ?: invalid()
         val review=LibraryProjectionCounts.read(db,build.buildId,"review") ?: invalid()
         if(all.entryCount>build.entryCount || review.reviewObservationCount!=build.reviewCount) invalid()
+        val needsReview = LibraryProjectionCounts.needsReview(db, build.buildId,
+            includeRetained = build.isDirectPartialPublication())
         return Pin(build,LibraryPublishedSnapshot(generation,uuid(build.buildId),head.revision,
             build.projectionVersion,all,review.reviewObservationCount,build.completeScope==1L,
-            LibraryProjectionCounts.needsReview(db,build.buildId)),review)
+            needsReview), review)
     }
 
     private suspend fun exact(db: PooledConnection, pin: Pin) {

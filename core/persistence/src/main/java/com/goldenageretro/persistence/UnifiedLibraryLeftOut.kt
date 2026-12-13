@@ -20,8 +20,21 @@ import com.goldenageretro.persistence.providers.AndroidGameLocator
 fun interface UnifiedLibraryLeftOut {
     fun leftOut(locator: AndroidGameLocator): Boolean
 
+    /** Fixed policies can be reused. A long-lived scanner may need a fresh policy for each one-shot writer. */
+    fun forPublication(): UnifiedLibraryLeftOut = this
+
     companion object {
         val NONE = UnifiedLibraryLeftOut { false }
+
+        /** Defer package and preference reads until a provider-only Android target is checked off the writer. */
+        fun perPublication(load: () -> UnifiedLibraryLeftOut): UnifiedLibraryLeftOut = object : UnifiedLibraryLeftOut {
+            override fun leftOut(locator: AndroidGameLocator) = load().leftOut(locator)
+
+            override fun forPublication(): UnifiedLibraryLeftOut {
+                val policy by lazy(load)
+                return UnifiedLibraryLeftOut { policy.leftOut(it) }
+            }
+        }
 
         /**
          * The Android sync's own rule ([com.goldenageretro.persistence.providers.leavingOut]): a listed package, unless

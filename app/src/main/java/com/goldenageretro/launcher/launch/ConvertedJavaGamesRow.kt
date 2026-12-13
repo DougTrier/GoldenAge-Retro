@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.goldenageretro.launcher.BindSettingsDeckDialog
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.Panel
@@ -72,6 +73,7 @@ internal fun ConvertedJavaGamesRow(theme: Theme) {
     if (installed.isEmpty()) return
     Action(stringResource(R.string.converted_java_title), theme, compact = true) { open = true }
     if (open) Dialog(onDismissRequest = { open = false }) {
+        BindSettingsDeckDialog()
         Panel(theme) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Copy(stringResource(R.string.converted_java_title), theme, MetricRole.HEAD, ColorRole.ACCENT)

@@ -9,8 +9,7 @@
 
 package com.goldenageretro.launcher.update
 
-import org.json.JSONArray
-import org.json.JSONObject
+import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -53,6 +52,25 @@ internal sealed interface GithubReleaseFetchResult {
     data object NotModified : GithubReleaseFetchResult
     data object RateLimited : GithubReleaseFetchResult
     data class Unavailable(val reason: String) : GithubReleaseFetchResult
+}
+
+/** HTTP 304 confirms the cached feed. It says nothing about the version installed on this device. */
+internal fun GithubReleaseFetchResult.confirmedRelease(cached: CachedEmulatorRelease?): CachedEmulatorRelease? =
+    when (this) {
+        is GithubReleaseFetchResult.Found -> release
+        GithubReleaseFetchResult.NotModified -> cached
+        GithubReleaseFetchResult.RateLimited, is GithubReleaseFetchResult.Unavailable -> null
+    }
+
+internal fun CachedEmulatorRelease.isNewerThan(installedVersion: String): Boolean =
+    EmulatorUpdateCatalog.compareVersionStrings(latestVersionName, installedVersion) > 0
+
+/** Report success only after Android actually accepted the external action. */
+internal fun tryOpenUpdateLink(open: () -> Unit): Boolean = try {
+    open()
+    true
+} catch (_: RuntimeException) {
+    false
 }
 
 /** Admission decision before any emulator APK download or PackageInstaller session (INV-916). */
@@ -474,6 +492,7 @@ internal object EmulatorUpdateCatalog {
         return try {
             conn.connectTimeout = CONNECT_TIMEOUT_MS
             conn.readTimeout = READ_TIMEOUT_MS
+            conn.instanceFollowRedirects = false
             conn.requestMethod = "GET"
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             conn.setRequestProperty("User-Agent", "GoldenageRetro-UpdateCheck")
@@ -529,8 +548,8 @@ internal object EmulatorUpdateCatalog {
     ): CachedEmulatorRelease? {
         val trimmed = jsonText.trim()
         val obj = try {
-            if (trimmed.startsWith("[")) JSONArray(trimmed).optJSONObject(0) ?: return null
-            else JSONObject(trimmed)
+            if (trimmed.startsWith("[")) ScreenScraperJson.parseArray(trimmed).optJSONObject(0) ?: return null
+            else ScreenScraperJson.parseObject(trimmed)
         } catch (_: Exception) {
             return null
         }
@@ -572,9 +591,18 @@ internal object EmulatorUpdateCatalog {
             val low = name.lowercase()
             if ("debug" in low) continue
             val hasArm64 = "arm64" in low || "aarch64" in low
-            val hasArm32 = "armeabi" in low || "armv7" in low
-            val hasX86 = "x86" in low
+            val hasArm32 = "armeabi" in low || "armv7" in low || "arm32" in low
+            val hasX64 = "x86_64" in low || "x86-64" in low || "amd64" in low
+            val hasX86Only = "x86" in low.replace("x86_64", "").replace("x86-64", "")
+            val hasX86 = hasX64 || hasX86Only
             val isUniversal = "universal" in low || (!hasArm64 && !hasArm32 && !hasX86)
+            // A preferred release label can never make an explicitly incompatible build installable.
+            if (deviceAbis.isNotEmpty() && !isUniversal &&
+                !(hasArm64 && "arm64-v8a" in deviceAbis) &&
+                !(hasArm32 && "armeabi-v7a" in deviceAbis) &&
+                !(hasX64 && "x86_64" in deviceAbis) &&
+                !(hasX86Only && "x86" in deviceAbis)
+            ) continue
             var score = 0
             if (preferredToken.isNotBlank() && preferredToken.lowercase() in low) score += 50
             if ("vanilla" in low || "coexists" in low) score += 30

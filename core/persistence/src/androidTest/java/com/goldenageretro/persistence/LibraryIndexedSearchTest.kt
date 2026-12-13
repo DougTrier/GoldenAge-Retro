@@ -28,6 +28,30 @@ import org.junit.runner.RunWith
 /** Current ordered membership and fallback against an isolated store, seeded through the normal publishers. */
 @RunWith(AndroidJUnit4::class)
 class LibraryIndexedSearchTest {
+    @Test fun overLimitSnapshotMatchesStrictPagesAndGenresWithoutWritingAnIndex() = runBlocking {
+        library { fixture ->
+            val strict = checkNotNull(LibraryEffectiveGenreSearchInput.readValidatedUnified(
+                fixture.context, LibraryBrowseScope.LIBRARY_VISIBLE, includeOffline = false))
+            val limit = UnifiedLibraryBrowseReader.PAGE_SIZE
+            assertTrue(strict.games.size > limit)
+            val snapshot = checkNotNull(LibraryIndexedSearch.read(fixture.context, cacheLimit = limit) {
+                throw AssertionError("the over-limit search should use one paged snapshot")
+            })
+            assertEquals(strict.games, snapshot.games)
+            assertEquals(strict.genres, snapshot.genres)
+            assertEquals(strict.resolutions, snapshot.resolutions)
+            assertEquals(strict.authority, snapshot.authority)
+            assertEquals(strict.summary.totals, snapshot.summary.totals)
+            assertTrue(strict.summary.stamp.sameView(snapshot.summary.stamp))
+            for ((words, labels) in EXPECTED) {
+                assertEquals(labels.map { fixture.games.getValue(it).gameId }, fixture.hits(snapshot, words))
+            }
+            assertTrue("the snapshot must stay out of the persistent cache", !fixture.indexFile.exists())
+            // If the transient view leaked into the RAM cache, this read would skip building the disk index.
+            assertEquals(strict.games, fixture.fromEmptyIndex().games)
+        }
+    }
+
     @Test fun theSameOrderedMatchesComeFromDiskAfterTheStoreReopens() = runBlocking {
         library { fixture ->
             val strict = checkNotNull(LibraryEffectiveGenreSearchInput.readValidatedUnified(

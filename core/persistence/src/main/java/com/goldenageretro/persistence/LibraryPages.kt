@@ -27,7 +27,7 @@ interface LibraryPageSession {
 
 /** Opens a Library page session on the unified index. */
 object LibraryPages {
-    suspend fun open(context: Context): LibraryPageSession = UnifiedPages(UnifiedLibraryCatalog.open(context))
+    suspend fun open(context: Context): LibraryPageSession = UnifiedPages(UnifiedLibraryCatalog.forLibrary(context))
 
     /** The unified index, its pages drawn as the same cards ([UnifiedLibraryCards]). */
     private class UnifiedPages(private val catalog: UnifiedLibraryCatalog) : LibraryPageSession {

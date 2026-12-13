@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="shortcuts_removed">Removed the shortcut for %1$s.</string>
+    <string name="native_ports_pin">Add</string>
+    <string name="native_ports_saving">Saving…</string>
+    <string name="native_ports_added">Added %1$s to Native Ports.</string>
+    <string name="inline_shelf_unavailable">Couldn’t load this list. Try again.</string>
+    <string name="inline_shelf_no_results">No matches for “%1$s”.</string>
+    <string name="hint_inline_shelf">A Select · D-Pad Browse · B Back</string>
+    <string name="inline_shelf_count">%1$s (%2$s)</string>
+</resources>

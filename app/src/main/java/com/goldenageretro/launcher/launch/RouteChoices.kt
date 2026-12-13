@@ -62,6 +62,17 @@ internal class RouteChoices internal constructor(val preferences: LaunchChoiceSn
     val options: List<RouteOption> = Collections.unmodifiableList(ArrayList(offered))
     val automaticDefault: RouteOption? get() = if (reason == RouteChoiceReason.SingleEmulator) options.firstOrNull() else null
 
+    /** Play, Controls and optional setup use the same installed route, including user-added cores. */
+    val directPlayOption: RouteOption? get() {
+        if (preferences.askEveryTime) return null
+        val candidate = when (reason) {
+            RouteChoiceReason.Current -> options.singleOrNull { it.current }
+            RouteChoiceReason.SingleEmulator -> automaticEmulatorDefault(options)
+            else -> null
+        }
+        return candidate?.takeIf { !it.fingerprint.isNullOrBlank() && it.packageName.isNotBlank() }
+    }
+
     /** A first choice or a replacement for a missing system default applies to the platform. */
     val initialScope: LaunchChoiceScope get() = when {
         preferences.game.routeId != null || preferences.askEveryTime -> LaunchChoiceScope.Game

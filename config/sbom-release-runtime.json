@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:0983f647-3db1-5866-b691-3f3b66a72285",
+  "serialNumber": "urn:uuid:af1a5d6f-797a-5663-9a57-60909096e0e7",
   "version": 1,
   "metadata": {
     "component": {
@@ -95,7 +95,7 @@
       "type": "library",
       "bom-ref": "native:arm64-v8a/libsqliteJni.so",
       "name": "libsqliteJni.so",
-      "version": "3.53.4",
+      "version": "3.55.0",
       "scope": "required",
       "licenses": [
         {
@@ -114,7 +114,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "de39be5329f1a91872193573b90d91e14175542ef45c1cfa48eacffd62657d2a"
+          "content": "d37443ea5d4b7059c72d5af1b4441a6bb79cdd042fc8b4c8deaf0a95f473933d"
         }
       ],
       "properties": [
@@ -128,7 +128,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "1048880"
+          "value": "1080448"
         },
         {
           "name": "goldenage:artifact-role",
@@ -140,15 +140,15 @@
         },
         {
           "name": "goldenage:source-pins-sha256",
-          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+          "value": "51b1ad7530dfeef846aa6ad19ff676c9a30fe4730a77b589b098dfa782bcbb15"
         },
         {
           "name": "goldenage:sqlite-source-id",
-          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+          "value": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
         },
         {
           "name": "goldenage:sqlite-source",
-          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
         },
         {
           "name": "goldenage:androidx-source",
@@ -168,11 +168,11 @@
         },
         {
           "name": "goldenage:build-script-sha256",
-          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+          "value": "93a4cf625591d99fc4c8961c4daf0a0db6a90f8caec3d78ea8a4fcb8a96c343a"
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+          "value": "c68b276af5117ba35180ce0a2c4a8ecd38616eb94ab1ef3e566d54d7310b33e7"
         },
         {
           "name": "goldenage:compile-flags",
@@ -235,7 +235,7 @@
       "type": "library",
       "bom-ref": "native:armeabi-v7a/libsqliteJni.so",
       "name": "libsqliteJni.so",
-      "version": "3.53.4",
+      "version": "3.55.0",
       "scope": "required",
       "licenses": [
         {
@@ -254,7 +254,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d0a2c67c5922bd5403b7ec4a91ba81d18634e4fe43619ce1ec60b5f5580bd432"
+          "content": "9e37e3c9937ff890cdc44eedd5d5160cad3b5f9d2391dae69b53705abd54a150"
         }
       ],
       "properties": [
@@ -268,7 +268,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "1026132"
+          "value": "1059728"
         },
         {
           "name": "goldenage:artifact-role",
@@ -280,15 +280,15 @@
         },
         {
           "name": "goldenage:source-pins-sha256",
-          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+          "value": "51b1ad7530dfeef846aa6ad19ff676c9a30fe4730a77b589b098dfa782bcbb15"
         },
         {
           "name": "goldenage:sqlite-source-id",
-          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+          "value": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
         },
         {
           "name": "goldenage:sqlite-source",
-          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
         },
         {
           "name": "goldenage:androidx-source",
@@ -308,11 +308,11 @@
         },
         {
           "name": "goldenage:build-script-sha256",
-          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+          "value": "93a4cf625591d99fc4c8961c4daf0a0db6a90f8caec3d78ea8a4fcb8a96c343a"
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+          "value": "c68b276af5117ba35180ce0a2c4a8ecd38616eb94ab1ef3e566d54d7310b33e7"
         },
         {
           "name": "goldenage:compile-flags",
@@ -375,7 +375,7 @@
       "type": "library",
       "bom-ref": "native:x86/libsqliteJni.so",
       "name": "libsqliteJni.so",
-      "version": "3.53.4",
+      "version": "3.55.0",
       "scope": "required",
       "licenses": [
         {
@@ -394,7 +394,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2a9b70a7d5e840f7d5da885c6a53f4e0b78809738a60bff0eaa8638e4b3e398"
+          "content": "fb2b3c980f91024614fc1a154926524c7eda054e50d7887d14dbb05bac99eb84"
         }
       ],
       "properties": [
@@ -408,7 +408,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "1037856"
+          "value": "1072640"
         },
         {
           "name": "goldenage:artifact-role",
@@ -420,15 +420,15 @@
         },
         {
           "name": "goldenage:source-pins-sha256",
-          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+          "value": "51b1ad7530dfeef846aa6ad19ff676c9a30fe4730a77b589b098dfa782bcbb15"
         },
         {
           "name": "goldenage:sqlite-source-id",
-          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+          "value": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
         },
         {
           "name": "goldenage:sqlite-source",
-          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
         },
         {
           "name": "goldenage:androidx-source",
@@ -448,11 +448,11 @@
         },
         {
           "name": "goldenage:build-script-sha256",
-          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+          "value": "93a4cf625591d99fc4c8961c4daf0a0db6a90f8caec3d78ea8a4fcb8a96c343a"
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+          "value": "c68b276af5117ba35180ce0a2c4a8ecd38616eb94ab1ef3e566d54d7310b33e7"
         },
         {
           "name": "goldenage:compile-flags",
@@ -515,7 +515,7 @@
       "type": "library",
       "bom-ref": "native:x86_64/libsqliteJni.so",
       "name": "libsqliteJni.so",
-      "version": "3.53.4",
+      "version": "3.55.0",
       "scope": "required",
       "licenses": [
         {
@@ -534,7 +534,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7791af1016eeea27a401e15d5690f7de30bde037ca8e3583f62b706005572b9e"
+          "content": "1011ddce00053e00ecb5da738dd9aa2fc3c9ec3cafe8ffa2e9fd0ee417479a48"
         }
       ],
       "properties": [
@@ -548,7 +548,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "1044120"
+          "value": "1077400"
         },
         {
           "name": "goldenage:artifact-role",
@@ -560,15 +560,15 @@
         },
         {
           "name": "goldenage:source-pins-sha256",
-          "value": "296aacb88a91310e9f2ea3b85dc8f3df103d1df56c1111855b9b83c9feee0a51"
+          "value": "51b1ad7530dfeef846aa6ad19ff676c9a30fe4730a77b589b098dfa782bcbb15"
         },
         {
           "name": "goldenage:sqlite-source-id",
-          "value": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
+          "value": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
         },
         {
           "name": "goldenage:sqlite-source",
-          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip"
+          "value": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
         },
         {
           "name": "goldenage:androidx-source",
@@ -588,11 +588,11 @@
         },
         {
           "name": "goldenage:build-script-sha256",
-          "value": "069bce1a146c9ea3d17810cafb5e3e6070ea46d2ce1e4ff2979786f9cb2b033c"
+          "value": "93a4cf625591d99fc4c8961c4daf0a0db6a90f8caec3d78ea8a4fcb8a96c343a"
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "1dab71b5769f644808e19d7eb51e011087cd3e2386d966ef68da1019099402c0"
+          "value": "c68b276af5117ba35180ce0a2c4a8ecd38616eb94ab1ef3e566d54d7310b33e7"
         },
         {
           "name": "goldenage:compile-flags",

@@ -35,16 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -58,7 +55,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.art.GameArt
-import com.goldenageretro.launcher.art.GameCardArt
 import com.goldenageretro.persistence.CoverStyle
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.theme.ColorRole
@@ -81,12 +77,11 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     view: LibraryView, modifier: Modifier, primary: Boolean, ticked: Boolean? = null, selectionOccurrence: Any? = null,
     active: Boolean = false, onOptions: () -> Unit, onOpen: () -> Unit, proofRender: ProofCardRender? = null) {
     var focused by remember { mutableStateOf(false) }
-    var width by remember { mutableStateOf(0) }
-    val id = game.gameId.toString()
-    val card by produceState<GameCardArt?>(null, id, width, art.version(id), coverStyle) {
-        value = if (width > 0) art.cardOrEmpty(id, width, coverStyle) else null
-    }
-    val label = GameTitles.release(game.title ?: "", card?.media?.title)
+    val width = remember { mutableIntStateOf(0) }
+    val id = remember(game.gameId) { game.gameId.toString() }
+    val card by rememberMeasuredCardArt(id, width, art.version(id), coverStyle, art::cardOrEmpty)
+    val preferred = card?.media?.title
+    val label = remember(game.title, preferred) { GameTitles.release(game.title.orEmpty(), preferred) }
     val selectionName = releaseSelectionName(label, ordinal)
     val system = libraryGameSourceLabel(LocalResources.current, game)
     if (proofRender != null) SideEffect { proofRender.picture = ProofCardPicture(label.title, system, card?.picture) }
@@ -128,14 +123,7 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
             scaleX = sc; scaleY = sc; rotationY = swayState?.value ?: 0f; cameraDistance = 12f * density
         }
         .background(theme.glass(), shape)
-        .drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val stroke = Stroke(width = borderWidth.toPx())
-            onDrawWithContent {
-                drawContent()
-                drawOutline(outline, color = edgeState.value, style = stroke)
-            }
-        }
+        .tileFrame(shape, borderWidth, edgeState)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         .then(if (selectionOccurrence != null) Modifier.ownedPress(selectionPress, Role.Button)
@@ -148,11 +136,11 @@ internal fun CoverCell(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         .semantics { contentDescription = open }
         .padding(theme.tight() / 2f), verticalArrangement = Arrangement.spacedBy(theme.tight() / 2f)) {
         Box(Modifier.weight(1f).fillMaxWidth().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .onSizeChanged { width = it.width }, contentAlignment = Alignment.Center) {
+            .onSizeChanged { width.intValue = it.width }, contentAlignment = Alignment.Center) {
             val picture = card?.picture
             if (picture != null) Image(picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             // The cartridge or case overlay over the picture (IMP-32.09, INV-696).
-            if (picture != null) CoverOverlay(theme, game, art, width)
+            if (picture != null) MeasuredCoverOverlay(theme, game, art, width)
             // No picture: the name in the picture's place, on as many lines as fit, then the system.
             else if (card != null) Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {

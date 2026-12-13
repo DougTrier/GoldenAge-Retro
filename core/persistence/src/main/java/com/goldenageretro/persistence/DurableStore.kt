@@ -60,6 +60,8 @@ internal class DurableStore private constructor(private val context: Context, pr
     internal val writerHeldForTesting: Boolean get() = admission.isLocked
     /** One live foreground scan owner across controllers sharing this store; never persisted. */
     internal val scanForegroundGate = Mutex()
+    /** One live paged publisher, including the gaps between its transactions. Process death releases ownership. */
+    internal val unifiedPublicationGate = Mutex()
     /** One bulk Library capture, shared by both screens/controllers; never restored as a live action. */
     internal val libraryCaptureGate = Mutex()
     internal val libraryCaptureUses = LibraryCaptureUses()
@@ -215,6 +217,10 @@ internal class DurableStore private constructor(private val context: Context, pr
     internal suspend fun <T> assetTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
         transaction(null, block)
 
+    /** An obsolete observer may leave the queue. After admission the store owns the entire guarded read. */
+    internal suspend fun libraryChangeStamp(): LibraryChangeRead =
+        transaction(null, { LibraryChangeStamps.read(this, it) }, cancellableStampWait = true)
+
     internal suspend fun <T> formatRootLookup(block: suspend PooledConnection.(StoreMeta) -> T): T =
         transaction(null, block, traceFormatRoot = true)
 
@@ -274,15 +280,20 @@ internal class DurableStore private constructor(private val context: Context, pr
         error("Library change observation ended with its database")
     }
 
+    private suspend fun <T> withTransactionAdmission(cancellableStampWait: Boolean, admitted: suspend (Long) -> T): T =
+        admission.withLock {
+            val acquiredAt = System.nanoTime()
+            if (cancellableStampWait) withContext(NonCancellable) { admitted(acquiredAt) } else admitted(acquiredAt)
+        }
+
     /** The one store transaction; a [caller] context, when given, is checked as the last step before BEGIN. */
     private suspend fun <T> transaction(caller: CoroutineContext?,
         block: suspend PooledConnection.(StoreMeta) -> T, formatBatch: Boolean = false,
-        traceFormatRoot: Boolean = false): T =
-        withContext(NonCancellable + Dispatchers.IO) {
+        traceFormatRoot: Boolean = false, cancellableStampWait: Boolean = false): T =
+        withContext(if (cancellableStampWait) Dispatchers.IO else NonCancellable + Dispatchers.IO) {
             val requested = ScanTrace.walkStarted()
             val writerRequestedAt = System.nanoTime()
-            admission.withLock {
-                val writerAcquiredAt = System.nanoTime()
+            withTransactionAdmission(cancellableStampWait) { writerAcquiredAt ->
                 try {
                     if (traceFormatRoot) ScanTrace.elapsed("format.root.writer_wait", writerRequestedAt)
                     ScanTrace.elapsed("txn.admission_wait", writerRequestedAt)
@@ -970,24 +981,25 @@ internal class DurableStore private constructor(private val context: Context, pr
         return db ?: DatabaseGenerations.room(context, DatabaseGenerations.prepare(context, name)).also { db = it }
     }
 
-    /**
-     * Single atomic bulk scan transaction (Project Warp Speed).
-     * Runs inside the same serialized writer admission with `PRAGMA synchronous = NORMAL` during the
-     * single `IMMEDIATE` transaction, then restores and asserts `PRAGMA synchronous = FULL`, escalates
-     * `wal_checkpoint(PASSIVE)` -> `FULL` when uncheckpointed frames remain, and forces a synced WAL
-     * commit barrier if an active reader outlives `busy_timeout`.
-     */
-    internal suspend fun <T> bulkScanTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
-        withContext(NonCancellable + Dispatchers.IO) {
-            admission.withLock {
-                check(!closed)
-                if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
-                val database = database()
-                val outcome = database.useWriterConnection { writer ->
-                    DurableStoreSql.runBulkScan(writer, block)
+    /** Queue cancellably. Once BEGIN starts, complete the atomic FULL WAL publication and checkpoint. */
+    internal suspend fun <T> bulkScanTransaction(
+        largeInitialScan: Boolean = false,
+        block: suspend PooledConnection.(StoreMeta) -> T,
+    ): T =
+        withContext(Dispatchers.IO) {
+            val caller = coroutineContext
+            DurableStoreSql.withBulkAdmission(admission) {
+                caller.ensureActive()
+                withContext(NonCancellable) {
+                    check(!closed)
+                    if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
+                    val database = database()
+                    val outcome = database.useWriterConnection { writer ->
+                        DurableStoreSql.runBulkScan(writer, caller, largeInitialScan, block)
+                    }
+                    database.invalidationTracker.refreshAsync()
+                    outcome
                 }
-                database.invalidationTracker.refreshAsync()
-                outcome
             }
         }
 

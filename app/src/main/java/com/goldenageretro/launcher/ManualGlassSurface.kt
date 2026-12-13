@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.goldenageretro.theme.ColorRole
@@ -108,20 +113,20 @@ internal fun ManualGlassStrip(theme: Theme, modifier: Modifier = Modifier,
 
 /** Compact glowing status pill badge matching the Midnight Glass aesthetic. */
 @Composable
-internal fun ManualGlassBadge(theme: Theme, label: String, accent: Boolean = false) {
+internal fun ManualGlassBadge(theme: Theme, label: String, accent: Boolean = false, maxLines: Int = 1) {
     val role = if (accent) ColorRole.ACCENT else ColorRole.FOCUS
     val shape = RoundedCornerShape((theme.metric(MetricRole.CORNER) * 0.65f).dp)
     Box(Modifier.background(theme.ink(role).copy(alpha = 0.16f), shape)
         .border(1.dp, theme.ink(role).copy(alpha = 0.58f), shape)
         .padding(horizontal = 9.dp, vertical = 3.dp)) {
-        Copy(label, theme, MetricRole.CAPTION, role, weight = 700, maxLines = 1, scale = 0.82f)
+        Copy(label, theme, MetricRole.CAPTION, role, weight = 700, maxLines = maxLines, scale = 0.82f)
     }
 }
 
 /** Sleek Midnight Glass interactive chip honoring button roundness with crisp gamepad focus outline. */
 @Composable
 internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = Modifier,
-    selected: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
+    selected: Boolean = false, accent: Boolean = false, maxLines: Int = 1, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val bg by rememberAnimatedColor(
         when {
@@ -152,7 +157,7 @@ internal fun ManualGlassChip(theme: Theme, label: String, modifier: Modifier = M
         .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center) {
         Copy(label, theme, MetricRole.CAPTION, ink, weight = if (selected || accent || focused) 700 else 600,
-            maxLines = 1)
+            maxLines = maxLines)
     }
 }
 
@@ -181,16 +186,18 @@ internal fun ManualGlassSettingsTile(theme: Theme, icon: String, label: String,
         .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Copy(icon, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
-            weight = 700, maxLines = 1)
-        Copy(label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
-            weight = 600, maxLines = 2)
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(icon, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
+                weight = 700, maxLines = 1)
+        }
+        Copy(label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT, weight = 600)
     }
 }
 
 /** Compact, single-line persistent controller hint footer honoring panel fill, opacity, and corner tokens. */
 @Composable
 internal fun GamepadHintBar(theme: Theme, text: String, modifier: Modifier = Modifier) {
+    if ((LocalActivity.current as? MainActivity)?.hasGamepadButtons == false) return
     val style = theme.element(ThemeElement.PANEL)
     val baseFill = Color(style.fill ?: theme.color(ColorRole.SURFACE))
     val alpha = (style.opacity ?: 0.78f).coerceAtMost(0.92f)
@@ -216,22 +223,40 @@ internal fun ManualChaptersDialog(
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose) {
-        ManualGlassCard(theme, Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
+        ManualChaptersContent(theme, chapters, activeTopicId, onSelect, onClose)
+    }
+}
+
+@Composable
+internal fun ManualChaptersContent(
+    theme: Theme,
+    chapters: List<ManualDeckEntry>,
+    activeTopicId: String?,
+    onSelect: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    ManualGlassCard(theme, Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // With large text the heading and Close each need a full row.
+            FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
                     Copy(stringResource(R.string.deck_manual_chapters_sub), theme, MetricRole.HEAD,
-                        ColorRole.ACCENT, weight = 700, maxLines = 1)
-                    Action(stringResource(R.string.view_close), theme, compact = true, action = onClose)
+                        ColorRole.ACCENT, weight = 700)
                 }
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    chapters.forEach { entry ->
-                        ManualGlassChip(theme, "§ ${entry.label}", selected = activeTopicId == entry.id) {
-                            onSelect(entry.id)
-                        }
-                    }
+                Action(stringResource(R.string.view_close), theme, compact = true, action = onClose)
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                chapters.forEach { entry ->
+                    val current = activeTopicId == entry.id
+                    ManualGlassChip(
+                        theme, entry.label,
+                        Modifier.defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
+                            .semantics { selected = current },
+                        selected = current, maxLines = Int.MAX_VALUE,
+                    ) { onSelect(entry.id) }
                 }
             }
         }

@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +40,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.theme.ColorRole
@@ -149,13 +152,23 @@ internal fun ManualWorkspace(
         SideEffect { deckBus?.manual = manualDeckState }
         DisposableEffect(deckBus) { onDispose { deckBus?.manual = null } }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val inlineBookActions = inlinesManualBookActions(theme, maxWidth, maxHeight, density.fontScale)
+            val inlineBookActions = when {
+                maxWidth < MANUAL_SPLIT_WIDTH -> false
+                usesDirectManualToolbar(theme, maxWidth, density.fontScale) -> true
+                else -> {
+                    val safe = WindowInsets.safeDrawing
+                    val height = LocalWindowInfo.current.containerSize.height
+                    val usable = with(density) { (height - safe.getTop(this) - safe.getBottom(this)).toDp() }
+                    val area = manualBookArea(theme, usable, rememberKeyboardShown())
+                    inlinesManualBookActions(theme, maxWidth, area, density.fontScale)
+                }
+            }
             ManualWorkspaceBody(
                 theme = theme, state = state, follow = follow, reading = reading, request = request,
                 onRequestTaken = onRequestTaken, onClose = onClose, resources = resources, onResources = onResources,
                 openHomeSettings = openHomeSettings, openSection = openSection, dualScreen = dualScreen,
                 dualSettingsOpen = dualSettingsOpen, onSetDualSettingsOpen = { dualSettingsOpen = it },
-                inlineBookActions = inlineBookActions, selectBook = selectBook,
+                inlineBookActions = inlineBookActions, selectBook = selectBook, narrow = maxWidth < MANUAL_SPLIT_WIDTH,
                 onWorkspaceBarHeight = { workspaceBarHeight = it },
                 onOpenChaptersDialog = { chaptersDialogOpen = true },
                 linkedSettingLabel = linkedSettingLabel, openLinkedSetting = openLinkedSetting,
@@ -191,6 +204,7 @@ private fun ManualWorkspaceBody(
     onSetDualSettingsOpen: (Boolean) -> Unit,
     inlineBookActions: Boolean,
     selectBook: (Boolean) -> Unit,
+    narrow: Boolean,
     onWorkspaceBarHeight: (Int) -> Unit,
     onOpenChaptersDialog: () -> Unit,
     linkedSettingLabel: String?,
@@ -205,6 +219,11 @@ private fun ManualWorkspaceBody(
     deckChapterRequest: ManualTopicRequest?,
     onConsumeDeckChapter: () -> Unit,
 ) {
+    // On a narrow screen the stacked controls can obscure even the search box. Keep every viewport
+    // and the field mounted. Neither the query nor the height that the controls themselves change gates this.
+    var searchTyping by remember(reading) { mutableStateOf(false) }
+    val compactInput = narrow && !resources && state.active == WorkspacePane.MANUAL &&
+        searchTyping && rememberKeyboardShown()
     ManualViewport945(
         theme, "workspace", state.active,
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -219,6 +238,7 @@ private fun ManualWorkspaceBody(
                 else -> false
             }
         },
+        spaceAfterHeader = !compactInput,
         header = {
             Box(Modifier.onSizeChanged { onWorkspaceBarHeight(it.height) }) {
                 ManualWorkspaceBar(
@@ -232,7 +252,7 @@ private fun ManualWorkspaceBody(
                             )
                         }
                     },
-                    onClose = onClose, dualScreen = dualScreen, glassStrip = !dualScreen,
+                    onClose = onClose, statusOnly = dualScreen || compactInput, glassStrip = !dualScreen,
                 )
             }
         },
@@ -242,7 +262,7 @@ private fun ManualWorkspaceBody(
                 theme,
                 manual = { onInputActive ->
                     ManualGlassCard(theme, Modifier.fillMaxSize()) {
-                        if (dualScreen) {
+                        if (dualScreen && !compactInput) {
                             ManualDualScreenHeader(
                                 theme = theme, resources = resources, resourceBreadcrumb = resourceBreadcrumb,
                                 openTopicTitle = openTopicTitle, linkedSettingLabel = linkedSettingLabel,
@@ -255,6 +275,7 @@ private fun ManualWorkspaceBody(
                                 theme, resources, onResources, state.active == WorkspacePane.MANUAL,
                                 onActive = { state.active = WorkspacePane.MANUAL }, onInputActive = onInputActive,
                                 showHeader = !dualScreen && !inlineBookActions, embedded = true,
+                                compactInput = compactInput,
                                 categoryRequest = deckCategoryRequest, onCategoriesLoaded = onCategoriesLoaded,
                                 onActiveCategoryChanged = onActiveCategoryChanged,
                             ) {
@@ -271,11 +292,12 @@ private fun ManualWorkspaceBody(
                                             else onRequestTaken(taken)
                                         },
                                         embedded = true, onOpenTopicTitle = onOpenTopicTitle,
+                                        onTyping = { searchTyping = it },
                                     ) { state.openTopic = it }
                                 }
                             }
                         }
-                        if (!dualScreen) {
+                        if (!dualScreen && !compactInput) {
                             GamepadHintBar(
                                 theme, stringResource(R.string.hint_manual_bar),
                                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -300,6 +322,7 @@ private fun ManualWorkspaceBody(
                 },
                 active = state.active, onActive = { state.active = it },
                 dualScreen = dualScreen, showSettingsPane = !dualScreen || dualSettingsOpen,
+                hidePaneSwitch = compactInput,
             )
         }
     }

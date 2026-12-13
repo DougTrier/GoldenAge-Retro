@@ -11,11 +11,15 @@ package com.goldenageretro.persistence
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +86,35 @@ class LibraryFolderSelectionTest {
         assertTrue(roots.candidates.isEmpty())
     }
 
+    @Test fun failedRegistrationCannotReleaseTheGrantOfAnOverlappingRetry() = runBlocking {
+        val grants = FakeGrants()
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val failed = object : LibraryFolderRoots by FakeRoots() {
+            override suspend fun register(candidate: LibraryFolderCandidate): LibraryFolderRegistration? {
+                entered.complete(Unit)
+                finish.await()
+                return null
+            }
+        }
+        val first = LibraryFolderSelection.forTesting(grants, failed) { "android-user-42" }
+        val retry = selection(grants)
+        withTimeout(10_000L) {
+            val operation = async { first.accept(result()) }
+            entered.await()
+            val waiting = async { retry.accept(result()) }
+            try {
+                assertEquals(null, kotlinx.coroutines.withTimeoutOrNull(250L) { waiting.await() })
+            } finally {
+                finish.complete(Unit)
+            }
+            assertEquals(LibraryFolderSelectionResult.NotRetained, operation.await())
+            assertEquals(LibraryFolderSelectionResult.Ready(false), waiting.await())
+            assertTrue(grants.hasPersistedRead(TREE))
+            assertEquals(listOf(TREE), grants.released)
+        }
+    }
+
     @Test fun rejectedGrantCreatesNoRoot() = runBlocking {
         val grants = FakeGrants(accept = false)
         val roots = FakeRoots()
@@ -89,6 +122,55 @@ class LibraryFolderSelectionTest {
         assertEquals(LibraryFolderSelectionResult.GrantRejected, selection(grants, roots).accept(result()))
         assertTrue(roots.candidates.isEmpty())
         assertTrue(grants.released.isEmpty())
+    }
+
+    @Test fun androidReusingAnEmulatorTreeNeverTakesOrReleasesAGrantOrRegistersARoot() = runBlocking {
+        val arm = "com.retroarch.aarch64"
+        val legacy = "com.retroarch.ra32"
+        val managed = listOf(
+            "$arm.documents" to "/data/user/0/$arm/cores",
+            "$arm.documents" to "/data/user/10/$arm",
+            "$arm.documents" to "/data/user/10/$arm/autoconfig/android",
+            "$legacy.documents" to "/data/data/$legacy/cores/",
+            "$legacy.documents" to "/mnt/expand/volume/user/10/$legacy",
+            "$legacy.documents" to "/mnt/expand/volume/user/10/$legacy/cores",
+            "$arm.documents" to "/data/user/0/$legacy/cores",
+            "org.dolphinemu.dolphinemu.user" to "root",
+            "info.cemu.cemu.provider" to "root",
+        )
+        for ((authority, id) in managed) {
+            val uri = DocumentsContract.buildTreeDocumentUri(authority, id)
+            for (held in listOf(false, true)) {
+                val persisted = mutableSetOf<Uri>()
+                if (held) persisted += uri
+                val grants = FakeGrants(persisted = persisted)
+                val roots = FakeRoots()
+                val pick = result().setData(uri).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                assertEquals(id, LibraryFolderSelectionResult.EmulatorData, selection(grants, roots).accept(pick))
+                assertFalse(grants.taken)
+                assertTrue(grants.released.isEmpty())
+                assertEquals(held, uri in persisted)
+                assertTrue(roots.candidates.isEmpty())
+            }
+        }
+    }
+
+    @Test fun gameTreesRemainValidEvenWithSimilarNamesOrTheSameProvider() = runBlocking {
+        val arm = "com.retroarch.aarch64"
+        for ((authority, id) in listOf(
+            "com.android.externalstorage.documents" to "primary:Games/cores",
+            "other.documents" to "/data/user/0/$arm/cores",
+            "other.documents" to "root",
+            "$arm.documents" to "/storage/emulated/0/RetroArch/Games",
+            "$arm.documents" to "/data/user/0/$arm/cores2",
+        )) {
+            val uri = DocumentsContract.buildTreeDocumentUri(authority, id)
+            val roots = FakeRoots()
+            val outcome = selection(roots = roots).accept(result().setData(uri))
+            assertEquals(id, LibraryFolderSelectionResult.Ready(false), outcome)
+            assertEquals(LibraryFolderCandidate(uri.toString(), "android-user-42", authority, id),
+                roots.candidates.single())
+        }
     }
 
     @Test fun failedNewRegistrationReleasesOnlyTheNewGrant() = runBlocking {

@@ -76,6 +76,8 @@ internal class VerifiedGenrePack private constructor(val revision: Long, private
         private const val MAX_ROWS = 512
         private const val MAX_CATALOG_CONTENT_BYTES = 2L * 1024 * 1024 * 1024
         private const val MAX_GAME_BYTES = 32 * 1024 * 1024
+        private const val READ_BLOCK_BYTES = 256 * 1024
+        private const val HASH_BLOCK_BYTES = 32 * 1024
         internal const val MAX_VERIFICATION_BYTES = MAX_CATALOG_CONTENT_BYTES
         internal const val MAX_VERIFICATION_ATTEMPTS = MAX_ROWS * 2
         private val HEX = Regex("[0-9a-f]{64}")
@@ -143,6 +145,8 @@ internal class VerifiedGenrePack private constructor(val revision: Long, private
         /** Hash only the bounded content of the candidate, never use a title or size alone as identity. */
         internal suspend fun observedDigest(input: InputStream, format: String, bytes: Int): String? {
             val current = currentCoroutineContext()
+            current.ensureActive()
+            if (bytes !in 1..MAX_GAME_BYTES || (format == "ines" && bytes <= 16)) return null
             val hash = MessageDigest.getInstance("SHA-256")
             var total = 0
             if (format == "ines") {
@@ -156,12 +160,20 @@ internal class VerifiedGenrePack private constructor(val revision: Long, private
                 if (header[0] != 0x4e.toByte() || header[1] != 0x45.toByte() || header[2] != 0x53.toByte() ||
                     header[3] != 0x1a.toByte() || (header[6].toInt() and 4) != 0) return null
             }
-            val buffer = ByteArray(32 * 1024)
+            // Larger sequential requests reduce interleaving between SD card streams. Keep the smaller
+            // cancellation interval while hashing and read no further than the declared payload before EOF.
+            val buffer = ByteArray(minOf(READ_BLOCK_BYTES, bytes - total))
             while (total < bytes) {
                 current.ensureActive()
                 val read = input.read(buffer, 0, minOf(buffer.size, bytes - total))
                 if (read <= 0) return null
-                hash.update(buffer, 0, read)
+                var offset = 0
+                while (offset < read) {
+                    current.ensureActive()
+                    val length = minOf(HASH_BLOCK_BYTES, read - offset)
+                    hash.update(buffer, offset, length)
+                    offset += length
+                }
                 total += read
             }
             current.ensureActive()
@@ -208,7 +220,7 @@ internal class VerifiedGenreRead(private val context: Context) {
                     if (candidates?.isEmpty() != true) put(lookup.gameId, candidates)
                 }
             }
-            val sources = launches.sources(shortlisted.keys.toList())
+            val sources = OdinSearchProfile.time("query.sources-before") { launches.sources(shortlisted.keys.toList()) }
             if (LaunchSource.Unavailable in sources.values) return@withContext null
             val candidates = buildList {
                 for ((id, source) in sources) {
@@ -218,10 +230,10 @@ internal class VerifiedGenreRead(private val context: Context) {
                     add(Candidate(id, source, rows))
                 }
             }
-            val checked = verifyBatch(candidates, parallel)
+            val checked = OdinSearchProfile.time("query.verify-files") { verifyBatch(candidates, parallel) }
             // Both SQL reads are short transactions. Store and live-grant authority are checked again after byte reads.
             if (budget.exhausted) return@withContext null
-            val current = launches.sources(checked.keys.toList())
+            val current = OdinSearchProfile.time("query.sources-after") { launches.sources(checked.keys.toList()) }
             if (LaunchSource.Unavailable in current.values) return@withContext null
             buildMap {
                 for ((id, row) in checked) {

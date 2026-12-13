@@ -73,8 +73,8 @@ internal class SelectedActorsFixture(
     hostGate: CountDownLatch? = null,
     callerGate: CountDownLatch? = null,
     private val publicRoutes: Pair<() -> com.goldenageretro.peer.meet.PublicFileRoute, () -> com.goldenageretro.peer.meet.PublicFileRoute>? = null,
+    val monotonic: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : AutoCloseable {
-    val monotonic = { System.nanoTime()/1_000_000 }
     val authorizationNow = AtomicLong(System.currentTimeMillis())
     val ownedRelays = CopyOnWriteArrayList<TestRelay>()
     private val observedPools = CopyOnWriteArrayList<RelayPool>()

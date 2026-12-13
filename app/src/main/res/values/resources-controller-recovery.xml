@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="controls_manage_heading">Emulator</string>
+    <string name="emulators_hub_manage_title">Manage %1$s</string>
+    <string name="controls_pending">Setup was interrupted. Check the controls in your emulator before reapplying or restoring them.</string>
+    <string name="controls_reselect_folder">Choose the folder this installation uses before saving a profile. Backups stay in the original folder.</string>
+    <string name="controls_restore_original">Restore original</string>
+    <string name="controls_restore_edits">Restore saved edits</string>
+    <string name="controls_edits_restored">Restored your latest edits to the controls file. Test the buttons in the emulator.</string>
+    <string name="controls_apply">Apply controls</string>
+    <string name="controls_cemu_pad">Cemu needs one compatible gamepad with two clickable sticks, a D-pad, face buttons, shoulders, triggers, Start and Select. You can also set up input inside Cemu.</string>
+    <string name="controls_pad_name">This emulator’s profile format cannot store the controller name exactly. Use another controller or set the buttons in the emulator.</string>
+    <string name="controls_dolphin_player_one">Dolphin GameCube player 1</string>
+    <string name="controls_dolphin_scope">GameCube controller 1 only. For Wii games, use Wii Input in Dolphin.</string>
+    <string name="controls_save_extra">Save extra profile</string>
+    <string name="controls_update_extra">Update extra profile</string>
+    <string name="controls_activate_extra">Activate extra profile</string>
+    <string name="controls_confirm_ppsspp">Write controls to the selected PSP folder? Confirm it matches the Memory Stick folder in the emulator’s System settings. Private storage uses a separate file. GoldenAge saves backups in GoldenAge_Backups.</string>
+    <string name="controls_ppsspp_file">Saved controls.ini in the selected folder. Verify the buttons in %1$s → Settings → Controls → Control mapping.</string>
+    <string name="controls_ppsspp_backup">Saved controls.ini in the selected folder. Backup in GoldenAge_Backups. Verify the buttons in %1$s → Settings → Controls → Control mapping.</string>
+    <string name="controls_confirm_activate">Apply the saved GoldenAge layout to active controls? GoldenAge backs up existing active controls in GoldenAge_Backups inside the emulator folder.</string>
+    <string name="controls_extra_changed">Active controls are unchanged. Check the controller and layout, then update the extra profile before applying it.</string>
+    <string name="controls_extra_folder">Choose the same folder used to save the extra profile.</string>
+    <string name="controls_back_up_apply">Back up and apply</string>
+    <string name="controls_confirm_replace">Use the GoldenAge layout for active controls? GoldenAge backs up existing active controls and any edited extra profile in GoldenAge_Backups inside the emulator folder.</string>
+    <string name="controls_confirm_secondary">Update only the extra profile? Active controls stay unchanged. GoldenAge saves any edited extra profile in GoldenAge_Backups inside the emulator folder. Restore buttons affect active controls only.</string>
+    <string name="controls_confirm_original">Replace active controls with the original backup? GoldenAge saves the current file, if present, in GoldenAge_Backups inside the emulator folder.</string>
+    <string name="controls_confirm_edits">Replace active controls with the latest saved edits? GoldenAge saves the current file, if present, in GoldenAge_Backups inside the emulator folder.</string>
+    <string name="controls_bulk_review">Updated %1$d of %2$d. Review changed controls in Emulators → Manage.</string>
+    <string name="controls_check_again">Could not verify these controls. Check the files and folder access before trying again.</string>
+    <string name="controls_review_needed">Your controls need review. Open Emulators → Manage before replacing them.</string>
+    <string name="controls_own_settings">Use the settings inside this emulator.</string>
+    <string name="controls_manual">Automatic setup is off. You can reapply controls here.</string>
+    <string name="controls_unconfigured">Not yet configured</string>
+    <string name="controls_mapped">Profile saved for %1$s</string>
+    <string name="controls_dolphin_older">Use GameCube Input in Dolphin. For folder setup, open official Dolphin 2512 or later once, then close it and try Manage again.</string>
+</resources>

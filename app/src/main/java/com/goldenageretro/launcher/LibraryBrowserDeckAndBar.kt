@@ -10,13 +10,21 @@
 package com.goldenageretro.launcher
 
 import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -79,7 +87,8 @@ internal fun LibrarySelectionBar(
             maxLines = 1,
         )
         if (owner?.busy == true) {
-            Copy(stringResource(R.string.selection266_copying, numbers.format(owner.copied)),
+            Copy(if (owner.capturing) stringResource(R.string.selection266_preparing)
+                else stringResource(R.string.selection266_copying, numbers.format(owner.copied)),
                 theme, MetricRole.CAPTION, ColorRole.MUTED)
             OwnedAction(stringResource(R.string.selection266_stop), theme, token, compact = true) { at ->
                 owned(at) { owner.stop() }
@@ -141,9 +150,35 @@ internal fun LibrarySelectionBar(
     }
 }
 
-/**
- * Publishes the live read-only Library snapshot and callbacks to the dual-screen Lower Command Deck.
- */
+/** Prefer live, visible focus. Otherwise use the card occupying most of the scrollable viewport. */
+internal class LibraryDeckTarget(private val start: Int, private val end: Int, private val focused: String?) {
+    private var best = 0
+    var index: Int? = null
+        private set
+
+    fun consider(at: Int, key: Any, expected: String?, offset: Int, size: Int) {
+        // A new query can be composed while the last grid layout still describes the old order.
+        if (expected == null || key != expected) return
+        val visible = minOf(offset + size, end) - maxOf(offset, start)
+        if (visible <= 0) return
+        val score = if (focused == expected) Int.MAX_VALUE else visible
+        if (score > best || (score == best && at < (index ?: Int.MAX_VALUE))) {
+            best = score
+            index = at
+        }
+    }
+}
+
+/** An empty grid is only a zero-match result after the current search has completed. */
+@StringRes
+internal fun deckSearchStatus(query: LibraryQuery?): Int? = when (query) {
+    is LibraryQuery.Loading -> R.string.browser_searching
+    is LibraryQuery.NoLibrary -> R.string.library_head_empty
+    is LibraryQuery.Unavailable -> R.string.play_with_unavailable
+    is LibraryQuery.Ready, null -> null
+}
+
+/** Publishes the live read-only Library snapshot and callbacks to the dual-screen Lower Command Deck. */
 @Composable
 internal fun PublishLibraryDeckState(
     deckBus: ThorDeckBus?,
@@ -152,8 +187,10 @@ internal fun PublishLibraryDeckState(
     platformsKnown: Boolean,
     choiceView: PlatformLibraryView,
     activeCards: List<LibraryGamePreview>,
-    focusedGameKey: String?,
+    focusAnchor: LibraryGridAnchor,
     deckViewName: String,
+    selectedView: DeckLibraryView,
+    libraryCount: Long?,
     deckTotal: Long?,
     words: String,
     favoritesCount: Long?,
@@ -170,36 +207,59 @@ internal fun PublishLibraryDeckState(
     onOpenCollections: (() -> Unit)?,
     onOpenDiscover: (() -> Unit)?,
     onOpenAndroidGames: (() -> Unit)?,
+    onOpenNativePorts: () -> Unit,
     onOpenShortcuts: (() -> Unit)?,
+    grid: LazyGridState? = null,
+    cardsLead: Int = 0,
+    selecting: Boolean = false,
+    @StringRes searchStatus: Int? = null,
 ) {
     if (deckBus == null) return
-    val deckPlatforms = platformsList.map { entry ->
-        val filter = LibraryPlatformFilter(entry.platformId)
-        val rowView = PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, filter, choiceView.collection)
-        ThorDeckPlatform(
-            id = entry.platformId,
-            name = platformViewName(rowView),
-            count = entry.games.takeIf { platformsKnown },
-            selected = choiceView == rowView,
-        )
+    val rows = platformsList.map { entry ->
+        val rowView = remember(entry.platformId, choiceView.collection) {
+            PlatformLibraryView(
+                LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(entry.platformId), choiceView.collection,
+            )
+        }
+        // Read the live localized name, even when only the resource configuration changed.
+        val name = platformViewName(rowView)
+        val count = entry.games.takeIf { platformsKnown }
+        val selected = !selectedView.inline && choiceView == rowView
+        remember(entry.platformId, name, count, selected) {
+            ThorDeckPlatform(entry.platformId, name, count, selected)
+        }
     }
-    val highlighted = activeCards.firstOrNull { it.gameId.toString() == focusedGameKey }
-        ?: activeCards.firstOrNull()
-    val deckHighlight = highlighted?.let { g ->
-        val clean = GameTitles.release(g.title ?: "", null)
-        ThorDeckHighlight(
-            title = clean.title,
-            system = libraryGameSourceLabel(resources, g),
-            subtitle = clean.qualifiers,
-            favorite = g.favorite == true,
-            onOpen = { onOpenGame(g) },
-            onPlay = { onPlayGame(g) },
-        )
+    // Let the companion skip the whole strip on query-only updates. Never retain the active game or actions.
+    val deckPlatforms = remember(rows) { rows }
+    // Read only laid-out cells, even for very large result sets. Pixel scrolling within one card need not
+    // republish the deck. Recheck on activation to close the gap between layout and the next SideEffect.
+    val highlighted = remember(grid, cardsLead, activeCards, focusAnchor) {
+        derivedStateOf<LibraryGamePreview?>(structuralEqualityPolicy()) {
+            if (activeCards.isEmpty()) return@derivedStateOf null
+            val info = grid?.layoutInfo ?: return@derivedStateOf null
+            val vertical = info.orientation == Orientation.Vertical
+            // Read live focus here so moving between cards invalidates only the target, not the whole browser.
+            val target = LibraryDeckTarget(
+                info.viewportStartOffset, info.viewportEndOffset, focusAnchor.deckFocusedCard,
+            )
+            for (item in info.visibleItemsInfo) {
+                val index = item.index - cardsLead
+                val game = activeCards.getOrNull(index) ?: continue
+                target.consider(
+                    index, item.key, game.gameId.toString(), if (vertical) item.offset.y else item.offset.x,
+                    if (vertical) item.size.height else item.size.width,
+                )
+            }
+            target.index?.let(activeCards::get)
+        }
     }
-    SideEffect {
+    PublishLibraryHighlight(highlighted, resources, selecting, onOpenGame, onPlayGame) { deckHighlight ->
         deckBus.library = ThorLibraryDeckState(
             viewName = deckViewName,
+            selectedView = selectedView,
+            libraryCount = libraryCount,
             searchWords = words,
+            searchStatus = searchStatus,
             shownCount = activeCards.size,
             totalCount = deckTotal,
             favoritesCount = favoritesCount,
@@ -215,7 +275,34 @@ internal fun PublishLibraryDeckState(
             onOpenCollections = onOpenCollections,
             onOpenDiscover = onOpenDiscover,
             onOpenAndroidGames = onOpenAndroidGames,
+            onOpenNativePorts = onOpenNativePorts,
             onOpenShortcuts = onOpenShortcuts,
         )
     }
+}
+
+/** Only this restart scope observes card movement. The platform labels above stay put during D-pad navigation. */
+@Composable
+private fun PublishLibraryHighlight(
+    highlighted: State<LibraryGamePreview?>,
+    resources: Resources,
+    selecting: Boolean,
+    onOpenGame: (LibraryGamePreview) -> Unit,
+    onPlayGame: (LibraryGamePreview) -> Unit,
+    publish: (ThorDeckHighlight?) -> Unit,
+) {
+    val deckHighlight = highlighted.value?.let { g ->
+        val clean = remember(g.title) { GameTitles.release(g.title.orEmpty(), null) }
+        ThorDeckHighlight(
+            gameKey = g.gameId.toString(),
+            title = clean.title,
+            system = remember(g, resources, LocalConfiguration.current) { libraryGameSourceLabel(resources, g) },
+            subtitle = clean.qualifiers,
+            favorite = g.favorite == true,
+            onOpen = { if (highlighted.value === g) onOpenGame(g) },
+            onPlay = { if (highlighted.value === g) onPlayGame(g) },
+            selecting = selecting,
+        )
+    }
+    SideEffect { publish(deckHighlight) }
 }

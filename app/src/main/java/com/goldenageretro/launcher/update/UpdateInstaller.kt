@@ -18,6 +18,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Hands one admitted update to Android's own installer (IMP-17.04, IMPLEMENTATION-BASELINE-495; INV-138).
@@ -39,10 +40,40 @@ internal object UpdateInstaller {
         data class Failed(val reason: UpdateFailure) : Started
     }
 
-    fun start(context: Context, file: File, admitted: Admission.Admitted): Started {
+    /** Publish ownership before commit. A callback may change the state before start returns. */
+    internal class Handoff<S : Any>(
+        private val state: MutableStateFlow<S>,
+        private val preparing: S,
+        private val confirming: (Int) -> S,
+        private val failed: (UpdateFailure) -> S,
+    ) {
+        fun submit(clear: () -> Unit, start: ((Int) -> Boolean) -> Started) {
+            var owned: S? = preparing
+            val result = try {
+                start { id ->
+                    owned = confirming(id).takeIf { state.compareAndSet(preparing, it) }
+                    owned != null
+                }
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (_: SecurityException) {
+                Started.Failed(UpdateFailure.INSTALL_BLOCKED)
+            } catch (_: IllegalStateException) {
+                Started.Failed(UpdateFailure.INSTALL_FAILED)
+            }
+            val expected = owned ?: return
+            if (result is Started.Failed && state.value == expected) {
+                clear()
+                state.compareAndSet(expected, failed(result.reason))
+            }
+        }
+    }
+
+    // Both launcher update paths target this package. Never reap the other's newly created, unopened session.
+    @Synchronized
+    fun start(context: Context, file: File, admitted: Admission.Admitted, claim: (Int) -> Boolean): Started {
         val installer = context.packageManager.packageInstaller
-        // One update at a time: a session an earlier process created but never committed is abandoned, not reused.
-        installer.mySessions.forEach { abandon(installer, it.sessionId) }
+        abandonStaleSessions(installer, context.packageName)
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(admitted.bytes)
@@ -84,6 +115,7 @@ internal object UpdateInstaller {
                     return Started.Failed(UpdateFailure.ALTERED)
                 }
                 val pending = commitSessionSender(context, id)
+                if (!claim(id)) return Started.Failed(UpdateFailure.INSTALL_FAILED)
                 session.commit(pending)
                 committed = true
                 return Started.Committed(id)
@@ -112,6 +144,18 @@ internal object UpdateInstaller {
         )
         return pending.intentSender
     }
+
+    /** The launcher and companion installers share this owner's session list. Keep live and unrelated sessions. */
+    internal fun abandonStaleSessions(installer: PackageInstaller, target: String) {
+        for (session in installer.mySessions) {
+            if (isStaleSession(target, session.appPackageName, session.isActive, session.isCommitted)) {
+                abandon(installer, session.sessionId)
+            }
+        }
+    }
+
+    internal fun isStaleSession(target: String, pkg: String?, active: Boolean, committed: Boolean) =
+        target == pkg && !active && !committed
 
     private fun abandon(installer: PackageInstaller, id: Int) {
         try {

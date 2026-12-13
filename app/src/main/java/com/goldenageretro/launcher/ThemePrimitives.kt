@@ -31,13 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -146,15 +143,7 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
                     minWidth = style.width?.dp ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                     minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                 )
-                .drawWithCache {
-                    val outline = shape.createOutline(size, layoutDirection, this)
-                    val stroke = Stroke(width = outlineWidth.toPx())
-                    onDrawWithContent {
-                        fillState?.let { drawOutline(outline, color = it.value) }
-                        drawContent()
-                        drawOutline(outline, color = edgeState.value, style = stroke)
-                    }
-                }
+                .tileFrame(shape, outlineWidth, edgeState, fillState)
                 .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
             contentAlignment = Alignment.Center,
         ) {

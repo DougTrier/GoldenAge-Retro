@@ -36,6 +36,10 @@ internal class LibraryGridAnchor(key: String? = null, index: Int = 0, offset: In
     var focusedCard by mutableStateOf<String?>(null)
         private set
 
+    /** Live focus including a card's buttons. Only the companion highlight observes this, never the saved anchor. */
+    var deckFocusedCard by mutableStateOf<String?>(null)
+        private set
+
     /** The last card that held focus, kept as the anchor while focus is outside the page (a header tab, a window). */
     private var lastCard by mutableStateOf<String?>(null)
 
@@ -43,7 +47,9 @@ internal class LibraryGridAnchor(key: String? = null, index: Int = 0, offset: In
     var pageFocused by mutableStateOf(false)
 
     /** A card's focus changed: it becomes the focused and last card, or, losing focus, stops being the focused one. */
-    fun cardFocus(gameKey: String, focused: Boolean) {
+    fun cardFocus(gameKey: String, focused: Boolean, hasFocus: Boolean = focused) {
+        if (hasFocus) deckFocusedCard = gameKey
+        else if (deckFocusedCard == gameKey) deckFocusedCard = null
         if (focused) {
             focusedCard = gameKey
             lastCard = gameKey

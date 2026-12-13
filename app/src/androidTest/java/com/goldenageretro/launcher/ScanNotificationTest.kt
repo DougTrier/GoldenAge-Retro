@@ -17,6 +17,7 @@ import com.goldenageretro.persistence.ScanProgress
 import com.goldenageretro.persistence.ScanStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,21 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScanNotificationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun stopIntentsAreStableForOneScanAndDistinctAcrossScans() {
+        fun stop(token: String) = ScanService.notification(context, null, token).actions.single().actionIntent
+        val previous = stop("first")
+        assertEquals(previous, stop("first"))
+        assertNotEquals(previous, stop("second"))
+    }
+
+    @Test fun anUnmeasuredWalkNeverClaimsZeroFilesAfterTheWriterCommits() {
+        val progress = ScanProgress(ScanStep.Walking, 0, 0, 0, null, null, null)
+        val text = ScanService.notification(context, progress).extras.getCharSequence(Notification.EXTRA_TEXT)
+        assertEquals(context.getString(R.string.scan_notification_starting), text.toString())
+        assertFalse(progress.copy(foldersChecked = 1).awaitingObservations())
+        assertFalse(progress.copy(step = ScanStep.BuildingView).awaitingObservations())
+    }
 
     @Test fun theChannelAndNotificationNameGoldenageRetroAndShowCountsAndStopButNoPath() {
         ScanService.channel(context)

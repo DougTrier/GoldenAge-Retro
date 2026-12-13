@@ -51,6 +51,21 @@ internal class ManualSearch private constructor(topics: List<ManualTopic>) {
     /** A topic's whole title word sequence (repeats kept), and every distinct word of its title and text. */
     private class Entry(val topic: ManualTopic, val title: List<String>, val all: Set<String>)
 
+    /** Freeze and validate the localized text now. A caller can build the word index later without Resources. */
+    class Snapshot(source: List<ManualTopic>) {
+        val topics: List<ManualTopic>
+        private val problem: ManualCatalogProblem?
+
+        init {
+            val frozen = if (source.size > MAX_TOPICS) null else ArrayList(source)
+            problem = if (frozen == null) ManualCatalogProblem.TOO_MANY_TOPICS else problemIn(frozen)
+            topics = if (problem == null) Collections.unmodifiableList(checkNotNull(frozen)) else emptyList()
+        }
+
+        fun catalog(): ManualCatalog = if (problem == null) ManualCatalog.Ready(ManualSearch(topics))
+        else ManualCatalog.Invalid(problem)
+    }
+
     fun search(query: String): ManualSearchResult {
         val size = codePoints(query, MAX_QUERY)
         val wanted = if (size == null || size > MAX_QUERY) emptySet() else words(query)
@@ -91,12 +106,7 @@ internal class ManualSearch private constructor(topics: List<ManualTopic>) {
         private val ID = Regex("[a-z][a-z0-9_.-]*")
 
         /** Checks every bound before copying anything, then indexes a snapshot of [topics]. */
-        fun build(topics: List<ManualTopic>): ManualCatalog {
-            val snapshot = if (topics.size > MAX_TOPICS) null else ArrayList(topics)
-            val problem = if (snapshot == null) ManualCatalogProblem.TOO_MANY_TOPICS else problemIn(snapshot)
-            return if (problem == null) ManualCatalog.Ready(ManualSearch(checkNotNull(snapshot)))
-            else ManualCatalog.Invalid(problem)
-        }
+        fun build(topics: List<ManualTopic>): ManualCatalog = Snapshot(topics).catalog()
 
         /** The first topic's problem, in reading order, or null; text is only totalled once a topic is in bounds. */
         private fun problemIn(snapshot: List<ManualTopic>): ManualCatalogProblem? {

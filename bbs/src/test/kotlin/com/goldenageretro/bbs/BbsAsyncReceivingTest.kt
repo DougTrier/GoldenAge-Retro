@@ -13,6 +13,9 @@
 package com.goldenageretro.bbs
 
 import com.goldenageretro.peer.SoftwareIdentity
+import com.goldenageretro.peer.meet.RelayFileCapability
+import com.goldenageretro.peer.meet.Rendezvous
+import com.goldenageretro.peer.net.DirectConnection
 import java.io.Closeable
 import java.io.File
 import java.io.FilterInputStream
@@ -20,6 +23,7 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -100,8 +104,12 @@ class BbsAsyncReceivingTest {
             first?.let { throw it }
         }
     }
+    private val setupOffset = AtomicLong()
+
     private fun fixture(body: (SelectedActorsFixture,MutableList<Folder>) -> Unit) {
-        val f = SelectedActorsFixture(temp.newFolder())
+        val f = SelectedActorsFixture(temp.newFolder(), monotonic = {
+            System.nanoTime() / 1_000_000 + setupOffset.get()
+        })
         val folders = ArrayList<Folder>()
         var primary: Throwable? = null
         try { body(f,folders) } catch (failure: Throwable) { primary = failure; throw failure }
@@ -121,15 +129,51 @@ class BbsAsyncReceivingTest {
     private fun folder(folders: MutableList<Folder>,directory: File,point: Point,holdCreated: Boolean = false): Folder =
         Folder(directory,point,holdCreated).also { folders += it }
 
+    /**
+     * This fixture supplies no direct addresses. Advance only the initial idle UDP wait, after both actual
+     * actors exchanged credentials and negotiated the selected route. The receive, inspection, replacement
+     * meeting and cleanup run on elapsed time. All assertion deadlines use the unmodified system clock.
+     */
+    private fun SelectedActorsFixture.prepareReceiving(owner: BbsDialer = call, who: SoftwareIdentity = friend) {
+        approve(owner, who)
+        fun negotiated(meeting: Rendezvous?): Boolean {
+            if (meeting == null || meeting.state != Rendezvous.State.PUNCHING) return false
+            val capability = selectedField(meeting, "capability") as? RelayFileCapability
+            return capability?.state == RelayFileCapability.State.READY
+        }
+        selectedAwait(5_000, "both actors complete a real capability exchange before direct fallback") {
+            negotiated(rendezvous(owner)) && negotiated(hostRendezvous())
+        }
+        check(setupOffset.compareAndSet(0L, DirectConnection.PUNCH_LIMIT_MS))
+        connected(owner)
+        metadata(owner)
+    }
+
     /** Positive independent ordinary callback, while actual IO remains held; release/join covers every error. */
     private fun held(gate: Gate,ordinary: () -> Unit,during: () -> Unit = {}) {
         gate.await()
+        val ready = CountDownLatch(1)
+        val begin = CountDownLatch(1)
         val done = CountDownLatch(1)
         val failed = AtomicReference<Throwable?>()
-        val observer = Thread({ try { ordinary() } catch (failure: Throwable) { failed.set(failure) } finally { done.countDown() } },"bbs-owned-receiving-observer")
+        val observer = Thread({
+            try {
+                ready.countDown()
+                begin.await()
+                ordinary()
+            } catch (failure: Throwable) {
+                failed.set(failure)
+            } finally {
+                done.countDown()
+            }
+        }, "bbs-owned-receiving-observer")
         var primary: Throwable? = null
         try {
             observer.start()
+            // The latency budget starts at dispatch, once the observer exists and the IO is still held.
+            assertTrue("observation caller started", ready.await(5, TimeUnit.SECONDS))
+            assertEquals("receiving operation held at dispatch", 1L, gate.returned.count)
+            begin.countDown()
             assertTrue("ordinary actor callback completes while receiving IO stays held",done.await(750,TimeUnit.MILLISECONDS))
             failed.get()?.let { throw it }
             assertEquals("actual receiving operation is still held",1L,gate.returned.count)
@@ -137,6 +181,7 @@ class BbsAsyncReceivingTest {
             assertEquals("ordinary work preceded release of actual receiving IO",1L,gate.returned.count)
         } catch (failure: Throwable) { primary = failure; throw failure }
         finally {
+            begin.countDown()
             gate.close()
             try {
                 observer.join(3000); assertFalse("owned observation caller retired",observer.isAlive)
@@ -177,7 +222,7 @@ class BbsAsyncReceivingTest {
         val target = folder(folders,f.guestDirectory,Point.BEGIN)
         val call = f.newCaller(f.friend,receivingFolder = target)
         val entry = smallEntry(f,"caller-begin.bin")
-        f.approve(call,f.friend); f.connected(call); f.metadata(call)
+        f.prepareReceiving(call, f.friend)
         call.download(entry.id)
         held(target.gate,{ inspectCaller(f,call) }) {
             assertFalse("receiving IO is not running on the caller actor",target.ioThread.get() === selectedField(call,"worker"))
@@ -188,7 +233,8 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun ordinaryActorAndChatProgressWhileSelectedWriteIsHeld() = fixture { f,folders ->
         val target = folder(folders,f.hostDirectory,Point.WRITE)
-        f.installReceivingFolder(target); f.approve(); f.connected(); f.metadata()
+        f.installReceivingFolder(target)
+        f.prepareReceiving()
         upload(f,"held-write.bin")
         held(target.gate,{ assertTrue(f.engine.inspect { _,_ -> true }) }) {
             assertFalse(target.ioThread.get() === selectedField(f.engine,"worker"))
@@ -200,7 +246,8 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun ordinaryActorProgressesWhileSelectedHashIsHeld() = fixture { f,folders ->
         val target = folder(folders,f.hostDirectory,Point.HASH)
-        f.installReceivingFolder(target); f.approve(); f.connected(); f.metadata()
+        f.installReceivingFolder(target)
+        f.prepareReceiving()
         upload(f,"held-hash.bin")
         held(target.gate,{ assertTrue(f.engine.inspect { _,_ -> true }) }) {
             assertFalse(target.ioThread.get() === selectedField(f.engine,"worker"))
@@ -212,7 +259,8 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun ordinaryActorProgressesWhileSelectedPublishIsHeld() = fixture { f,folders ->
         val target = folder(folders,f.hostDirectory,Point.PUBLISH)
-        f.installReceivingFolder(target); f.approve(); f.connected(); f.metadata()
+        f.installReceivingFolder(target)
+        f.prepareReceiving()
         upload(f,"held-publish.bin")
         held(target.gate,{ assertTrue(f.engine.inspect { _,_ -> true }) }) {
             assertFalse(target.ioThread.get() === selectedField(f.engine,"worker"))
@@ -225,7 +273,7 @@ class BbsAsyncReceivingTest {
     @Test(timeout = 45_000) fun callerChatProgressesWhileReceivingPreparationIsHeld() = fixture { f,folders ->
         val who = SoftwareIdentity()
         val call = f.newCaller(who,pendingReceiving = true)
-        f.approve(call,who); f.connected(call); f.metadata(call)
+        f.prepareReceiving(call, who)
         val target = folder(folders,File(f.root,"prepared-caller").also { check(it.mkdir()) },Point.NONE)
         val gate = Gate()
         val preparationThread = AtomicReference<Thread?>()
@@ -246,7 +294,8 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun detachedReceivingOwnerCleansWithoutActorPolling() = fixture { f,folders ->
         val target = folder(folders,f.hostDirectory,Point.CLEANUP,holdCreated = true)
-        f.installReceivingFolder(target); f.approve(); f.connected(); f.metadata()
+        f.installReceivingFolder(target)
+        f.prepareReceiving()
         upload(f,"detached.bin")
         target.createdGate.await()
         assertEquals("one actual partial created and retained before detach",1,target.creates.get())
@@ -267,7 +316,7 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun lateOwnedTargetAttachesOnceWithoutRetargeting() = fixture { f,folders ->
         val who = SoftwareIdentity(); val call = f.newCaller(who,pendingReceiving = true)
-        f.approve(call,who); f.connected(call); f.metadata(call)
+        f.prepareReceiving(call, who)
         val chosen = folder(folders,f.guestDirectory,Point.NONE)
         val other = folder(folders,File(f.root,"other-caller").also { check(it.mkdir()) },Point.NONE)
         val sentinel = File(other.directory,"keep.bin").also { it.writeBytes(byteArrayOf(9,8,7)) }
@@ -289,7 +338,8 @@ class BbsAsyncReceivingTest {
 
     @Test(timeout = 45_000) fun staleReceivingCompletionCannotReachReplacementMeeting() = fixture { f,folders ->
         val target = folder(folders,f.hostDirectory,Point.WRITE)
-        f.installReceivingFolder(target); f.approve(); f.connected(); f.metadata()
+        f.installReceivingFolder(target)
+        f.prepareReceiving()
         upload(f,"old-reconnect.bin"); target.gate.await()
         val oldChannel = f.engine.inspect { _,host -> host.connected().single().channel }
         val replacement = f.newCaller(f.friend)

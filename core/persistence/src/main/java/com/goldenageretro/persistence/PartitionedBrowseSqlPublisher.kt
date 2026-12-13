@@ -60,6 +60,8 @@ internal object PartitionedBrowseSqlPublisher {
         unavailableCount: Long,
         unclassifiedCount: Long,
         completeScope: Boolean,
+        prepared: PartitionTitlePreparation?,
+        entries: PartitionedEntries,
     ): PartitionCommitOutcome {
         // 3. Publish live library_browse_build + library_browse_entry + library_browse_choice_count +
         // library_browse_head
@@ -69,7 +71,7 @@ internal object PartitionedBrowseSqlPublisher {
         val userStateEpoch = LibraryGameStateEpoch.current(db) ?: 0L
 
         insertBrowseBuildRow(db, browseId, meta, buildId, nextProjectionHeadRevision, titles, initialBrowseClock)
-        populateBrowseEntries(db, browseId, buildId, priorBrowseHead, titles)
+        populateBrowseEntries(db, browseId, buildId, priorBrowseHead, titles, visibleCount, prepared, entries)
         populateBrowseChoiceCounts(db, browseId, userStateEpoch)
         finalizeBrowseHead(
             db = db,
@@ -83,13 +85,15 @@ internal object PartitionedBrowseSqlPublisher {
             unclassifiedCount = unclassifiedCount,
         )
 
-        // 4. Publish unified_library_* in pure SQL when no external provider targets exist
-        val hasProviderTargets = db.usePrepared("SELECT 1 FROM game_provider_target LIMIT 1") { it.step() }
-        if (!hasProviderTargets) {
+        // 4. Only start a SQL-only publication in a vacant slot. A live or interrupted paged build
+        // requires the same ownership and exact restart checks even if the last provider was removed.
+        val needsPagedPublisher = db.usePrepared("SELECT 1 FROM game_provider_target LIMIT 1") { it.step() } ||
+            UnifiedLibraryQueries.active(db) != null
+        if (!needsPagedPublisher) {
             publishUnifiedSql(db, meta, browseId, nextBrowseHeadRevision, titles)
         }
 
-        val accurateReviewCount = LibraryProjectionCounts.needsReview(db, buildId)
+        val accurateReviewCount = LibraryProjectionCounts.needsReview(db, buildId, includeRetained = !completeScope)
         return PartitionCommitOutcome(
             published = LibraryScanStatus.Published(
                 completeScope = completeScope,
@@ -97,7 +101,7 @@ internal object PartitionedBrowseSqlPublisher {
                 unavailableCount = unavailableCount,
                 reviewCount = accurateReviewCount,
             ),
-            needsProviderUnifiedRebuild = hasProviderTargets,
+            needsProviderUnifiedRebuild = needsPagedPublisher,
         )
     }
 
@@ -135,6 +139,9 @@ internal object PartitionedBrowseSqlPublisher {
         buildId: String,
         priorBrowseHead: PriorBrowseHead?,
         titles: LibraryBrowseTitles,
+        visibleCount: Long,
+        prepared: PartitionTitlePreparation?,
+        entries: PartitionedEntries,
     ) {
         if (priorBrowseHead != null && priorBrowseHead.sameSortConfig) {
             db.usePrepared(
@@ -142,31 +149,35 @@ internal object PartitionedBrowseSqlPublisher {
                     "browseId, gameId, originBuildId, sourceGenerationId, sourceDocumentId, platformId, " +
                     "classification, unavailable, displayTitle, titleOrigin, normalizedTitle, alphaGroup, " +
                     "unknownOrder, sortKey" +
-                    ") SELECT ?, s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, " +
-                    "e.classification, s.unavailable, prev.displayTitle, prev.titleOrigin, prev.normalizedTitle, " +
-                    "prev.alphaGroup, prev.unknownOrder, prev.sortKey " +
-                    "FROM library_projection_selection s " +
-                    "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId " +
+                    ") SELECT ?, e.gameId, e.buildId, e.generationId, e.documentId, e.platformId, " +
+                    "e.classification, ${entries.unavailable}, prev.displayTitle, prev.titleOrigin, " +
+                    "prev.normalizedTitle, prev.alphaGroup, prev.unknownOrder, prev.sortKey " + entries.from +
                     "JOIN scan_observation o ON o.generationId = e.generationId AND o.documentId = e.documentId " +
-                    "JOIN library_browse_entry prev ON prev.browseId = ? AND prev.gameId = s.gameId " +
+                    "JOIN library_browse_entry prev ON prev.browseId = ? AND prev.gameId = e.gameId " +
                     "AND prev.sourceDocumentId = e.documentId AND prev.displayTitle = o.displayName " +
-                    "WHERE s.buildId = ? AND e.disposition NOT IN ('suppressed', 'ignored')"
+                    entries.visible
             ) { st ->
                 st.bindText(1, browseId)
                 st.bindText(2, priorBrowseHead.browseId)
                 st.bindText(3, buildId)
                 st.step()
             }
+            // Read this INSERT's direct row count on the same writer before any other DML. Each copied
+            // game is unique and belongs to the visible selection counted in this transaction. Only the
+            // presentation fields are reused. The current projection supplies the source and availability.
+            val copied = db.usePrepared("SELECT changes()") { st ->
+                check(st.step())
+                st.getLong(0)
+            }
+            if (copied == visibleCount) return
         }
         val pendingBrowseRows = mutableListOf<PendingBrowseRow>()
         db.usePrepared(
-            "SELECT s.gameId, s.originBuildId, e.generationId, e.documentId, e.platformId, e.classification, " +
-                "s.unavailable, o.displayName " +
-                "FROM library_projection_selection s " +
-                "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId " +
+            "SELECT e.gameId, e.buildId, e.generationId, e.documentId, e.platformId, e.classification, " +
+                "${entries.unavailable}, o.displayName " + entries.from +
                 "JOIN scan_observation o ON o.generationId = e.generationId AND o.documentId = e.documentId " +
-                "LEFT JOIN library_browse_entry existing ON existing.browseId = ? AND existing.gameId = s.gameId " +
-                "WHERE s.buildId = ? AND e.disposition NOT IN ('suppressed', 'ignored') AND existing.gameId IS NULL"
+                "LEFT JOIN library_browse_entry existing ON existing.browseId = ? AND existing.gameId = e.gameId " +
+                entries.visible + " AND existing.gameId IS NULL"
         ) { st ->
             st.bindText(1, browseId)
             st.bindText(2, buildId)
@@ -183,8 +194,21 @@ internal object PartitionedBrowseSqlPublisher {
                 )
             }
         }
-        for (chunk in pendingBrowseRows.chunked(150)) {
-            val placeholders = chunk.joinToString(",") { "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)" }
+        insertPendingRows(db, browseId, pendingBrowseRows, titles, prepared)
+    }
+
+    /** Reuse one statement for every full batch and prepare a smaller one only for a partial tail. */
+    suspend fun insertPendingRows(
+        db: PooledConnection,
+        browseId: String,
+        rows: List<PendingBrowseRow>,
+        titles: LibraryBrowseTitles,
+        prepared: PartitionTitlePreparation?,
+    ) {
+        var start = 0
+        while (start < rows.size) {
+            val count = minOf(150, rows.size - start)
+            val placeholders = List(count) { "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)" }.joinToString(",")
             db.usePrepared(
                 "INSERT INTO library_browse_entry(" +
                     "browseId, gameId, originBuildId, sourceGenerationId, sourceDocumentId, platformId, " +
@@ -192,25 +216,32 @@ internal object PartitionedBrowseSqlPublisher {
                     "unknownOrder, sortKey" +
                     ") VALUES $placeholders"
             ) { st ->
-                chunk.forEachIndexed { idx, row ->
-                    val t = titles.source(boundUtf8Title(row.displayName))
-                    val b = idx * 14
-                    st.bindText(b + 1, browseId)
-                    st.bindText(b + 2, row.gameId)
-                    st.bindText(b + 3, row.originBuildId)
-                    st.bindText(b + 4, row.sourceGenerationId)
-                    st.bindText(b + 5, row.sourceDocumentId)
-                    if (row.platformId == null) st.bindNull(b + 6) else st.bindText(b + 6, row.platformId)
-                    st.bindText(b + 7, row.classification)
-                    st.bindLong(b + 8, row.unavailable)
-                    if (t.display == null) st.bindNull(b + 9) else st.bindText(b + 9, t.display)
-                    st.bindText(b + 10, t.origin)
-                    if (t.normalized == null) st.bindNull(b + 11) else st.bindText(b + 11, t.normalized)
-                    if (t.alphaGroup == null) st.bindNull(b + 12) else st.bindText(b + 12, t.alphaGroup)
-                    st.bindLong(b + 13, t.unknownOrder)
-                    if (t.sortKey == null) st.bindNull(b + 14) else st.bindBlob(b + 14, t.sortKey)
+                while (rows.size - start >= count) {
+                    // reset() retains bindings. Replace every field, including all nullable values.
+                    repeat(count) { idx ->
+                        val row = rows[start + idx]
+                        val t = prepared?.lookup(titles, row.displayName)
+                            ?: titles.source(boundUtf8Title(row.displayName))
+                        val b = idx * 14
+                        st.bindText(b + 1, browseId)
+                        st.bindText(b + 2, row.gameId)
+                        st.bindText(b + 3, row.originBuildId)
+                        st.bindText(b + 4, row.sourceGenerationId)
+                        st.bindText(b + 5, row.sourceDocumentId)
+                        if (row.platformId == null) st.bindNull(b + 6) else st.bindText(b + 6, row.platformId)
+                        st.bindText(b + 7, row.classification)
+                        st.bindLong(b + 8, row.unavailable)
+                        if (t.display == null) st.bindNull(b + 9) else st.bindText(b + 9, t.display)
+                        st.bindText(b + 10, t.origin)
+                        if (t.normalized == null) st.bindNull(b + 11) else st.bindText(b + 11, t.normalized)
+                        if (t.alphaGroup == null) st.bindNull(b + 12) else st.bindText(b + 12, t.alphaGroup)
+                        st.bindLong(b + 13, t.unknownOrder)
+                        if (t.sortKey == null) st.bindNull(b + 14) else st.bindBlob(b + 14, t.sortKey)
+                    }
+                    st.step()
+                    st.reset()
+                    start += count
                 }
-                st.step()
             }
         }
     }
@@ -337,15 +368,6 @@ internal object PartitionedBrowseSqlPublisher {
             "SELECT indexId, revision FROM unified_library_head WHERE scopeKind = 'unified_library'"
         ) { st -> if (st.step()) st.getText(0) to st.getLong(1) else null }
 
-        val unifiedClockBeforeAbandon = UnifiedLibraryEpoch.current(db) ?: 0L
-        db.usePrepared(
-            "UPDATE unified_library_build SET phase = 'abandoned', activeSlot = NULL, " +
-                "buildRevision = buildRevision + 1, outputRevision = ? WHERE activeSlot IS NOT NULL"
-        ) { st ->
-            st.bindLong(1, unifiedClockBeforeAbandon + 1L)
-            st.step()
-        }
-
         val indexId = UUID.randomUUID().toString()
         val nextUnifiedHeadRev = (priorUnifiedHead?.second ?: 0L) + 1L
         val initialUnifiedClock = UnifiedLibraryEpoch.current(db) ?: 0L
@@ -442,12 +464,10 @@ internal object PartitionedBrowseSqlPublisher {
         val maxBytes = 4_096
         val bytes = name.toByteArray(Charsets.UTF_8)
         if (bytes.size <= maxBytes) return name
-        var end = name.length
-        while (end > 0 && name.substring(0, end).toByteArray(Charsets.UTF_8).size > maxBytes) {
-            end = (end - 1).coerceAtLeast(0)
-            if (end > 0 && Character.isHighSurrogate(name[end - 1])) end--
-        }
-        return name.substring(0, end)
+        // bytes[maxBytes] is the first excluded byte. Back up only if it splits a code point.
+        var end = maxBytes
+        while ((bytes[end].toInt() and 0xc0) == 0x80) end--
+        return String(bytes, 0, end, Charsets.UTF_8)
     }
 
     suspend fun queryLong(db: PooledConnection, sql: String, arg: String): Long =
@@ -457,5 +477,5 @@ internal object PartitionedBrowseSqlPublisher {
         }
 
     fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 }

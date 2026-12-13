@@ -16,7 +16,7 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="one">%1$s file</item>
         <item quantity="other">%1$s files</item>
     </plurals>
-    <string name="library_line_current_count">%1$s · nothing changed since the last scan</string>
+    <string name="library_line_current_count">%1$s · no changes</string>
     <string name="library_line_updated_counts">%1$s in %2$s · %3$s unavailable</string>
     <string name="library_line_updated_game_count">%1$s · %2$s unavailable</string>
     <string name="scan_status_published_counts">Library updated. Found %1$s in %4$s · Unavailable: %2$s · Review: %3$s.</string>

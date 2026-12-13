@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.goldenageretro.launcher.controls.AndroidControllerProbe
 import com.goldenageretro.persistence.LibraryFolderSelection
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.theme.MetricRole
@@ -408,11 +409,14 @@ internal class LibraryChromeHarness(
         return node
     }
 
-    /** The search's hint, A–Z and Hold Y labels and their controls, all whole and on screen. */
+    val expectedVoiceLabel: String
+        get() = if (AndroidControllerProbe.detectRealControllers().any { it.hasFaceButtons }) HOLD_Y else HOLD_NAME
+
+    /** The search's hint, A–Z and device-specific voice labels and their controls, all whole and on screen. */
     fun assertSearchWhole() {
         assertWhole(SEARCH)
         assertWhole(LETTERS)
-        assertWhole(HOLD_Y)
+        assertWhole(expectedVoiceLabel)
         assertRevealed(lettersButton(), "the A–Z control")
         assertRevealed(talkButton(), "the Hold Y control")
     }

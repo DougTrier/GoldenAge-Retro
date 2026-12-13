@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher
 
+import android.graphics.Rect
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntSize
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
@@ -65,7 +67,7 @@ import org.junit.Assert.assertTrue
  * titles, words and answers are written out (answers worked out by the host reference model, never by this search).
  */
 internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>,
-    MainActivity>) {
+    MainActivity>, private val checkReaderTouches: Boolean = false) {
     val theme = ThemeResolver.bundled().resolve(emptyMap()).theme
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
@@ -248,15 +250,28 @@ internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<Activi
      */
     private fun awaitStillWindow() {
         within(KEYBOARD_MS) { keyboardUp() }
-        var last = ui.onMainRoot().fetchSemanticsNode().size
+        var last = windowBounds()
         var since = android.os.SystemClock.elapsedRealtime()
         await("the window holds its size after typing") {
-            val now = ui.onMainRoot().fetchSemanticsNode().size
+            val now = windowBounds()
             if (now != last) {
                 last = now
                 since = android.os.SystemClock.elapsedRealtime()
             }
             android.os.SystemClock.elapsedRealtime() - since >= STILL_MS
+        }
+    }
+
+    private data class WindowBounds(val root: IntSize, val reader: IntSize? = null, val visible: Rect? = null)
+
+    /** An edge-to-edge root can stay the same size while the keyboard is resizing the actual reader. */
+    private fun windowBounds(): WindowBounds {
+        val root = ui.onMainRoot().fetchSemanticsNode().size
+        if (!checkReaderTouches) return WindowBounds(root)
+        return ui.runOnUiThread {
+            val frame = Rect()
+            ui.activity.window.decorView.getWindowVisibleDisplayFrame(frame)
+            WindowBounds(root, reading?.viewport?.takeIf { it.isAttached }?.size, frame)
         }
     }
 
@@ -275,13 +290,34 @@ internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<Activi
         .mapNotNull { it.config.getOrNull(SemanticsActions.OnClick)?.label?.removePrefix("Open ") }
 
     fun open(title: String) {
-        ui.onNode(opener(title)).performScrollTo().performClick()
-        ui.waitForIdle()
+        pressReaderTarget(opener(title), title)
     }
 
     fun press(label: String) {
-        ui.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            .performScrollTo().performClick()
+        val button = hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        pressReaderTarget(button, label)
+    }
+
+    /** Reveal through every containing stack once. A moving, clipped or replaced node is never tapped. */
+    private fun pressReaderTarget(matcher: SemanticsMatcher, label: String) {
+        if (checkReaderTouches) {
+            val shown = reveal(ui.onNode(matcher).fetchSemanticsNode())
+            val target = ui.onNode(matcher and byId(shown.id))
+            var previous = shown.boundsInWindow
+            await("the same '$label' target has settled in the focused Manual") {
+                val bounds = target.fetchSemanticsNode().boundsInWindow
+                val stable = !bounds.isEmpty && previous == bounds
+                previous = bounds
+                stable && ui.runOnUiThread {
+                    ui.activity.lifecycle.currentState == Lifecycle.State.RESUMED && ui.activity.hasWindowFocus() &&
+                        reading?.let { it.settled && it.revealing == 0 && !it.scroll.isScrollInProgress } == true
+                }
+            }
+            val ready = target.fetchSemanticsNode()
+            assertInView(ready, "before tapping '$label'")
+            assertEquals("the target stayed in place", previous, ready.boundsInWindow)
+            target.performClick()
+        } else ui.onNode(matcher).performScrollTo().performClick()
         ui.waitForIdle()
     }
 
@@ -511,10 +547,7 @@ internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<Activi
     }
 
     companion object {
-        /**
-         * Every bundled topic id in reading order, written out: the original fifteen (baselines 169/174/175), then the
-         * twenty appended since baselines 259 and 284 (baseline 533), so every topic the Manual lists is here.
-         */
+        /** Every bundled topic id in reading order, including the topics added since baseline 175. */
         val IDS = listOf("manual.home", "manual.leaving", "manual.arrange", "manual.keep", "manual.remembering",
             "manual.not_remembered", "manual.unconfirmed", "manual.unavailable", "manual.folders", "manual.scanning",
             "manual.controller", "manual.voice", "manual.scraper", "manual.appearance", "manual.artwork") +
@@ -531,20 +564,18 @@ internal class ManualSearchHarness(private val ui: AndroidComposeTestRule<Activi
         /** The two topics the phrase "talk" finds: Library search says it literally, then voice by its phrase. */
         val TALK = listOf("manual.library_search", "manual.voice")
 
-        /**
-         * The topics the word "screen" finds, as the engine orders them: thirteen (baseline 533), then Recording and
-         * streaming and PC and Steam games, whose texts name a screen (baseline 618), and Changing how Goldenage looks
-         * between them since its launch-animation text (c46ee685: "while Goldenage is on screen"). Kept to the engine by
-         * ManualSearchQueryNativeTest.theWordScreenFindsThePinnedTopicsTheUiTestsWaitFor (QA-01.08, 1154).
-         */
         /** How long typing's keyboard is given to come up, and how long the window must then hold one size. */
         const val KEYBOARD_MS = 3_000L
         const val STILL_MS = 500L
 
+        /**
+         * The full literal rank for "screen", including the BBS transfer screen and two-screen emulator chooser.
+         * ManualSearchQueryNativeTest.theWordScreenFindsThePinnedTopicsTheUiTestsWaitFor verifies it independently.
+         */
         val SCREEN = listOf("manual.unavailable", "manual.home", "manual.leaving", "manual.arrange",
             "manual.library_browse", "manual.library_search", "manual.library_filters", "manual.game_genres",
-            "manual.game_media", "manual.apps", "manual.android_home", "manual.bbs_call", "manual.voice_input",
-            "manual.recordings", "manual.look", "manual.steam")
+            "manual.game_media", "manual.apps", "manual.android_home", "manual.bbs_call", "manual.bbs_content",
+            "manual.emulator_capabilities", "manual.voice_input", "manual.recordings", "manual.look", "manual.steam")
 
         fun title(id: String) = TITLES[IDS.indexOf(id)]
 

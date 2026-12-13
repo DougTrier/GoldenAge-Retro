@@ -16,9 +16,165 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 /** Verifies INV-912, INV-913, INV-916, INV-918, and INV-919 for setup & emulator update lifecycle. */
 class EmulatorUpdateAndSetupPolicyTest {
+
+    @Test fun revokedAccessReopensThePickerThenResumesOnlyTheRequestedRestore() {
+        val record = EmulatorAutomationRecord(
+            "test.emulator", mappedSecondaryOnly = true, lastBackupRelPath = "previous.bak",
+        )
+        fun plan(selected: String?, granted: Boolean) =
+            DeviceSetupDecisions.controlsOperation(record, true, "original", selected, granted)
+        assertEquals(ControlsOperation.PICK_FOLDER, plan(null, false))
+        assertEquals(ControlsOperation.RESTORE, plan("original", false))
+        assertEquals(ControlsOperation.RESTORE, plan(null, true))
+        assertEquals(ControlsOperation.WRONG_FOLDER, plan("different", false))
+        assertEquals(
+            ControlsOperation.NO_BACKUP,
+            DeviceSetupDecisions.controlsOperation(record.copy(lastBackupRelPath = null), true, "a", "a", true),
+        )
+    }
+
+    @Test fun reapplyPreservesSecondaryOnlyModeAcrossGrantChanges() {
+        val record = EmulatorAutomationRecord("test.emulator", mappedSecondaryOnly = true)
+        fun plan(selected: String?, granted: Boolean) =
+            DeviceSetupDecisions.controlsOperation(record, false, "original", selected, granted)
+        assertEquals(ControlsOperation.SECONDARY, plan(null, true))
+        assertEquals(ControlsOperation.PICK_FOLDER, plan(null, false))
+        assertEquals(ControlsOperation.SECONDARY, plan("original", false))
+        val active = record.copy(mappedSecondaryOnly = false)
+        assertEquals(ControlsOperation.APPLY, DeviceSetupDecisions.controlsOperation(active, false, "a", null, true))
+    }
+
+    @Test fun reapplyKeepsOriginalRestorePointAndNeverRebindsItToAnotherTree() {
+        val original = "previous.bak"
+        val newer = "replacement.bak"
+        assertEquals(original, DeviceSetupDecisions.backupForMapping(original, "a", "a", newer))
+        assertEquals(original, DeviceSetupDecisions.backupForMapping(original, "a", "a", null))
+        assertEquals(newer, DeviceSetupDecisions.backupForMapping(original, "a", "b", newer))
+        assertEquals(null, DeviceSetupDecisions.backupForMapping(original, "a", "b", null))
+        val record = EmulatorAutomationRecord("test.emulator", lastBackupRelPath = original)
+        assertEquals(
+            ControlsOperation.WRONG_FOLDER,
+            DeviceSetupDecisions.controlsOperation(record, false, "a", "b", false),
+        )
+    }
+
+    @Test fun unchangedReleaseFeedStillReportsACachedUpgrade() {
+        val cached = CachedEmulatorRelease("test.emulator", "2.0", 2, "https://github.com/", "version-2", 0L)
+        val unchanged = GithubReleaseFetchResult.NotModified
+        assertEquals(cached, unchanged.confirmedRelease(cached))
+        assertTrue(requireNotNull(unchanged.confirmedRelease(cached)).isNewerThan("1.0"))
+        assertFalse(requireNotNull(unchanged.confirmedRelease(cached)).isNewerThan("v2.0.0"))
+        assertEquals(null, unchanged.confirmedRelease(null))
+        assertEquals(null, GithubReleaseFetchResult.RateLimited.confirmedRelease(cached))
+        assertEquals(null, GithubReleaseFetchResult.Unavailable("offline").confirmedRelease(cached))
+        val updated = cached.copy(latestVersionName = "3.0")
+        assertEquals(updated, GithubReleaseFetchResult.Found(updated).confirmedRelease(cached))
+    }
+
+    @Test fun refusedExternalUpdateActionCannotReportSuccess() {
+        var calls = 0
+        assertFalse(tryOpenUpdateLink {
+            calls++
+            throw SecurityException("External activity refused")
+        })
+        assertEquals(1, calls)
+        assertTrue(tryOpenUpdateLink { calls++ })
+        assertEquals(2, calls)
+    }
+
+    @Test fun rejectsMultipleOrDisagreeingSignersEvenWithAKnownCertificate() {
+        val known = ApkSigner("01".repeat(32), SignerKind.ORDINARY)
+        val other = ApkSigner("02".repeat(32), SignerKind.ORDINARY)
+        val verified = listOf(known)
+        val facts = ApkFacts("test.emulator", 2, verified, multipleSigners = false, debuggable = false)
+        assertEquals(known, EmulatorPackageInstaller.candidateSigner(verified, facts))
+        assertEquals(null, EmulatorPackageInstaller.candidateSigner(listOf(known, other), facts))
+        assertEquals(null, EmulatorPackageInstaller.candidateSigner(verified, facts.copy(multipleSigners = true)))
+        assertEquals(null, EmulatorPackageInstaller.candidateSigner(listOf(other), facts))
+        val unsigned = listOf(known.copy(kind = SignerKind.UNREADABLE))
+        assertEquals(null, EmulatorPackageInstaller.candidateSigner(unsigned, facts.copy(signers = unsigned)))
+    }
+
+    @Test fun sessionCleanupPreservesOtherTargetsAndInFlightOrCommittedInstalls() {
+        assertTrue(UpdateInstaller.isStaleSession("emu", "emu", active = false, committed = false))
+        assertFalse(UpdateInstaller.isStaleSession("emu", "launcher", active = false, committed = false))
+        assertFalse(UpdateInstaller.isStaleSession("emu", null, active = false, committed = false))
+        assertFalse(UpdateInstaller.isStaleSession("emu", "emu", active = true, committed = false))
+        assertFalse(UpdateInstaller.isStaleSession("emu", "emu", active = false, committed = true))
+    }
+
+    @Test fun restoringControllerBackupDoesNotLeaveAnActiveMappingForBulkUpdates() {
+        val record = EmulatorAutomationRecord(
+            "test.emulator",
+            mappingStatus = EmulatorMappingStatus.MAPPED,
+            mappedControllerKey = "controller",
+            mappedLayout = ControllerFaceLayout.XBOX.name,
+            lastBackupRelPath = "old.bak",
+            updatePolicy = PreLaunchUpdatePolicy.DONT_ASK_AGAIN,
+        )
+        val restored = DeviceSetupDecisions.afterRestore(record)
+        assertEquals(EmulatorMappingStatus.DONT_ASK_AGAIN, restored.mappingStatus)
+        assertFalse(DeviceSetupDecisions.needsLayoutUpdate(restored, ControllerFaceLayout.NINTENDO, true))
+        assertEquals(null, restored.lastBackupRelPath)
+        assertEquals(record.updatePolicy, restored.updatePolicy)
+    }
+
+    @Test fun unsuccessfulExportDiscardsOnlyItsOwnPendingRow() {
+        for (failure in listOf("insert", "write", "publish")) {
+            val rows = mutableSetOf("previous")
+            val result = ObtainiumPackExporter.publishNewPack(
+                count = 3,
+                insert = { if (failure == "insert") null else "pending".also { rows.add(it) } },
+                write = { if (failure == "write") throw IOException("Storage full") },
+                publish = { if (failure == "publish") 0 else 1 },
+                publishedName = { error("Not published") },
+                discard = { rows.remove(it) },
+            )
+            assertFalse(result.saved)
+            assertEquals(setOf("previous"), rows)
+        }
+    }
+
+    @Test fun successfulExportReportsTheNameAllocatedByDownloads() {
+        var published = false
+        val result = ObtainiumPackExporter.publishNewPack(
+            count = 3,
+            insert = { "pending" },
+            write = {},
+            publish = { published = true; 1 },
+            publishedName = { if (published) "pack (1).json" else "pack.json" },
+            discard = { error("Unexpected discard") },
+        )
+        assertTrue(result.saved)
+        assertEquals("pack (1).json", result.fileName)
+    }
+
+    @Test fun unreadablePublishedNameDoesNotDiscardOrMislabelTheExport() {
+        var discarded = false
+        val result = ObtainiumPackExporter.publishNewPack(
+            count = 3, insert = { "pending" }, write = {}, publish = { 1 },
+            publishedName = { throw IOException("Downloads unavailable") },
+            discard = { discarded = true },
+        )
+        assertTrue(result.saved)
+        assertEquals("", result.fileName)
+        assertFalse(discarded)
+    }
+
+    @Test fun unavailableDeviceAbiDoesNotOfferAnIncompatibleApk() {
+        val arm = "emulator-arm64-v8a.apk" to "https://github.com/example/emulator/releases/download/1/arm.apk"
+        val intel = "emulator-x86_64.apk" to "https://github.com/example/emulator/releases/download/1/intel.apk"
+        assertEquals(null, EmulatorUpdateCatalog.selectBestApkUrl(listOf(arm), deviceAbis = listOf("x86_64")))
+        assertEquals(null, EmulatorUpdateCatalog.selectBestApkUrl(listOf(intel), deviceAbis = listOf("arm64-v8a")))
+        assertEquals(null, EmulatorUpdateCatalog.selectBestApkUrl(listOf(intel), deviceAbis = listOf("x86")))
+        assertEquals(intel.second, EmulatorUpdateCatalog.selectBestApkUrl(
+            listOf(arm, intel), preferredToken = "arm64", deviceAbis = listOf("x86_64"),
+        ))
+    }
 
     @Test fun existingUserWithFoldersNeverSeesFirstRunWizard912() {
         assertFalse(DeviceSetupDecisions.shouldAutoOpenOnboarding(null, hasExistingFoldersOrGames = true))
@@ -301,12 +457,15 @@ class EmulatorUpdateAndSetupPolicyTest {
         val progress = EmulatorDownloadProgress(
             entryId = "joey64",
             label = "Joey64",
-            phase = "Downloading",
+            phase = EmulatorDownloadPhase.DOWNLOADING,
             bytesDownloaded = 5L * 1024L * 1024L,
             totalBytes = 10L * 1024L * 1024L,
         )
         assertEquals(0.5f, progress.fraction ?: -1f, 0.001f)
-        assertTrue(progress.summaryText().contains("50%"))
+        assertEquals(50, progress.percent)
+        assertEquals(null, progress.copy(totalBytes = -1L).percent)
+        assertEquals(100, progress.copy(bytesDownloaded = Long.MAX_VALUE).percent)
+        assertEquals(0, progress.copy(bytesDownloaded = -1L).percent)
     }
 
     @Test fun nativePortsCatalogValidatesHttpsSitesAndKnownPackages() {

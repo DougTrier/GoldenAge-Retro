@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
+import com.goldenageretro.persistence.TreeGrantChanges
 import com.goldenageretro.persistence.rootReadAccess
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
@@ -60,6 +61,23 @@ internal object ConvertedJavaGames {
                 EmulatorRoutes.documentInsideTree(id, "$id/check") }
         }
     } catch (_: IllegalArgumentException) { null }
+
+    /** Check both saved links without probing packages, publishing revisions or touching the provider. */
+    internal fun ownsReadGrant(context: Context, uri: Uri): Boolean {
+        if (rootId(uri) == null) return false
+        return try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            PACKAGES.any { pkg ->
+                val raw = prefs.getString(pkg, null) ?: return@any false
+                val saved = NativeLibraryJson().read(raw).getJSONObject("index").get("tree") as String
+                saved == uri.toString() || rootId(saved.toUri()) == null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true // An unreadable link cannot rule out ownership.
+        }
+    }
 
     private fun immediate(parent: String, child: String): Boolean =
         EmulatorRoutes.documentInsideTree(parent, child) && child.removePrefix("$parent/").let {
@@ -206,12 +224,15 @@ internal object ConvertedJavaGames {
                 if (installation(context, pkg) != before) return null
                 val resolver = context.contentResolver
                 val readFlag = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                val alreadyHeld = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
-                val saved = commitWithReadGrant(alreadyHeld,
-                    acquire = { resolver.takePersistableUriPermission(tree, readFlag) },
-                    release = { resolver.releasePersistableUriPermission(tree, readFlag) }) {
+                val saved = TreeGrantChanges.change(tree) {
                     job.ensureActive()
-                    rootReadAccess(resolver, tree) && save(context, pkg, value, before)
+                    val alreadyHeld = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+                    commitWithReadGrant(alreadyHeld,
+                        acquire = { resolver.takePersistableUriPermission(tree, readFlag) },
+                        release = { resolver.releasePersistableUriPermission(tree, readFlag) }) {
+                        job.ensureActive()
+                        rootReadAccess(resolver, tree) && save(context, pkg, value, before)
+                    }
                 }
                 if (saved) value.entries.size else null
             }

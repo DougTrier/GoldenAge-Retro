@@ -11,10 +11,12 @@ SPDX-License-Identifier: Apache-2.0
     <string name="selection266_loading">Reading saved selection…</string>
     <string name="selection266_unavailable">Selection could not be read. Existing selections are kept.</string>
     <string name="selection266_uncertain">Could not confirm this selection change. Retry checks the same operation.</string>
+    <string name="selection_stopped_pending">Stopped. Retry checks what was saved without restarting.</string>
     <string name="selection266_capture_failed">Could not capture the complete selection. Nothing was applied.</string>
     <string name="selection266_retained">Completed selections are kept. Exit does not clear them.</string>
     <string name="selection266_changed">Selection changed elsewhere. Refresh before making another edit.</string>
     <string name="selection266_not_saved">Selection change was refused. Existing selections are kept.</string>
+    <string name="selection266_preparing">Checking games…</string>
     <string name="selection266_copying">Selecting · %1$s copied</string>
     <string name="selection266_stop">Stop selecting</string>
     <string name="selection266_clear">Clear selection</string>
@@ -28,6 +30,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="folder_status_unavailable">At least one saved game folder is unavailable. The Library stays usable; reconnecting never starts a scan automatically.</string>
     <string name="folder_result_cancelled">No folder was added. Your Library is unchanged.</string>
     <string name="folder_result_rejected">Android did not grant the required read access. No folder was added.</string>
+    <string name="folder_result_emulator_data">This folder holds emulator settings or cores. Choose the folder that holds your games.</string>
     <string name="folder_result_not_retained">The selected folder could not be saved. Your Library is unchanged.</string>
     <string name="folder_result_already_added">%1$s is already in your folders, so nothing changed.</string>
     <string name="folder_result_already_added_unknown">That folder is already in your folders, so nothing changed.</string>
@@ -69,7 +72,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="scan_status_staged_partial">Some folders need attention. Your existing library is unchanged.</string>
     <string name="scan_status_published">Library updated. Games: %1$d · Unavailable: %2$d · Review: %3$d.</string>
     <string name="scan_status_published_partial">Available folders updated. Games: %1$d · Unavailable: %2$d · Review: %3$d. Some folders still need attention.</string>
-    <string name="scan_status_view_pending">Library updated. Its view could not be confirmed yet; reopen the library to check it.</string>
+    <string name="scan_status_view_pending">Game list update pending. Scan again to finish.</string>
+    <string name="scan_status_folder_scope_changed">Rescan all platforms to check your game folders first.</string>
     <string name="scan_status_publication_uncertain">Scan ended before the library update could be confirmed. Reopen the library to check its current contents.</string>
     <string name="scan_status_recovery">Your last scan didn\'t finish. Continue picks up where it left off.</string>
     <!-- Proposed wording for Doug's review (IMPLEMENTATION-BASELINE-32) -->
@@ -78,7 +82,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="scan_channel_name">Goldenage Retro scans</string>
     <string name="scan_channel_description">Shows Goldenage Retro scanning your game folders, with a Stop button.</string>
     <string name="scan_notification_title">Goldenage Retro is scanning your games</string>
-    <string name="scan_notification_starting">Getting your folders ready…</string>
+    <string name="scan_notification_starting">Updating your library…</string>
     <string name="scan_notification_counts">%1$s files checked in %2$s folders</string>
     <string name="advanced">Advanced</string>
     <string name="clear_title">Clear games database</string>
@@ -189,6 +193,9 @@ SPDX-License-Identifier: Apache-2.0
     <string name="arrange_numbers_shown">This is screen 1. The other screen shows a large 2.</string>
     <string name="arrange_numbers_nothing">The numbers only identify your screens; they change nothing.</string>
     <string name="arrange_which_top">Which number is on the top screen?</string>
+    <string name="setup_screen_continue">Continue setup</string>
+    <string name="setup_screen_skip">Skip screen setup</string>
+    <string name="setup_screen_layout">Your library and games will open on top. The Command Deck goes below.</string>
     <string name="arrange_one_top">1 is on top</string>
     <string name="arrange_two_top">2 is on top</string>
     <string name="arrange_side">Side by side</string>
@@ -319,9 +326,15 @@ SPDX-License-Identifier: Apache-2.0
     <string name="library_pane">Your library</string>
     <string name="library_head_up_to_date">Up to date</string>
     <string name="library_head_updated">Library updated</string>
+    <string name="library_head_partial">Some folders unavailable</string>
+    <string name="library_head_platform_updated">%1$s updated</string>
+    <string name="library_head_platform_partial">Partial rescan for %1$s</string>
+    <string name="library_head_platform_unchanged">%1$s unchanged</string>
+    <string name="library_line_all_games">Library total · %1$s · %2$s unavailable</string>
     <string name="library_head_scanning">Scanning your folders</string>
     <string name="library_head_stopped">Scan stopped</string>
     <string name="library_line_stopped_nothing">It stopped before anything was saved. Scan games starts it again.</string>
+    <string name="library_line_stopped_unverified">Could not confirm whether progress was saved. Choose Scan games to try again.</string>
     <string name="library_line_stopped">Everything it checked is kept, and Continue picks up from there. Your library is unchanged until a scan finishes.</string>
     <string name="library_head_ready">Ready to scan</string>
     <plurals name="library_head_stored">
@@ -329,6 +342,8 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="other">%1$s games</item>
     </plurals>
     <string name="library_line_stored">From your last scan. Choose Scan games to look for new or changed games.</string>
+    <string name="library_line_stored_partial">Partial scan · %1$s unavailable. Reconnect folders and rescan.</string>
+    <string name="library_line_stored_unavailable">Last scan · %1$s unavailable. Check folders and scan again.</string>
     <string name="library_line_ready">Choose Scan games to look for new or changed games.</string>
     <string name="library_head_empty">No games yet</string>
     <string name="library_line_empty">After you add a folder, choose Scan games.</string>
@@ -390,10 +405,12 @@ SPDX-License-Identifier: Apache-2.0
     <string name="batch_rescan_running">A scan is already running.</string>
     <string name="batch_rescan_started">Rescanning %1$s…</string>
     <string name="batch_rescan_all_started">Rescanning all platforms…</string>
-    <string name="batch_rescan_up_to_date">%1$s is up to date.</string>
+    <string name="batch_rescan_up_to_date">No changes found for %1$s.</string>
     <string name="batch_rescan_all_up_to_date">Library is up to date.</string>
     <string name="batch_rescan_done">%1$s updated.</string>
     <string name="batch_rescan_all_done">Library updated.</string>
+    <string name="batch_rescan_partial">Rescanned %1$s. Some folders were unavailable.</string>
+    <string name="batch_rescan_all_partial">Updated available folders. Some folders were unavailable.</string>
     <string name="batch_rescan_failed">Couldn’t rescan %1$s.</string>
     <string name="batch_rescan_all_failed">Couldn’t rescan your library.</string>
     <string name="batch_scrape_all">ScreenScraper for all titles</string>
@@ -634,7 +651,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="manual_scanning_title">Scanning and picking up again</string>
     <string name="manual_scanning">Adding a folder never starts a scan by itself: choose Scan games in Settings › Game folders. Stop scan keeps everything checked so far, and Continue picks up from there; Start fresh checks everything again. Your library only changes when a scan finishes, so a stopped or failed scan leaves it as it was. If the last scan didn’t finish, Continue picks up where it left off. Files that need you to choose a system wait in Settings › Needs review: pick a system under a game, test that it starts, then keep it; Other system… has the full list. If a game is under the wrong system, open it and choose Change system.</string>
     <string name="manual_controller_title">Teaching Goldenage your controller</string>
-    <string name="manual_controller">Controllers don’t all name their X and Y buttons the same way. The first time a controller Goldenage hasn’t met presses X or Y, it asks Which button is Y? Press the button marked Y: Goldenage uses your answer at once, swapping X and Y when needed, and tries to remember it for that controller. If it couldn’t be remembered, the question comes back next time. Not now uses the buttons as Android names them for now, and asks again next time.</string>
+    <string name="manual_controller">When you press X or Y on a new controller, GoldenAge may ask “Which button is Y?” Press the button marked Y. GoldenAge swaps X and Y if needed and tries to remember your answer for that controller. If it cannot save the answer, it asks again next time. Choose Not now to use Android’s button names for this session. GoldenAge will ask again next time.\n\nThis question teaches GoldenAge how to use your controller. To set up buttons in an emulator, close the emulator and open Set up my device. For each supported emulator, choose the folder shown and review the controller and layout. Apply controls changes the emulator’s settings. Save extra profile leaves the current controls in place. Reopen the emulator and test the buttons in a game.</string>
     <string name="manual_voice_title">Voice search and your privacy</string>
     <string name="manual_voice">Hold Y and say a game or a system, then let go to search. Voice only listens while you hold Y, and Goldenage doesn’t record or keep what you say. If your device’s speech service needs the internet, Goldenage asks first: that service may send what you say to its provider. Not now keeps voice off. Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words. Voice needs your games scanned and the microphone allowed; Settings › Voice search turns it on or off.</string>
     <string name="manual_scraper_title">Signing in to ScreenScraper</string>

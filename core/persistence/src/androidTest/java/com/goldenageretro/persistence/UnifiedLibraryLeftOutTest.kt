@@ -16,6 +16,8 @@ import com.goldenageretro.persistence.providers.GameProviderKind
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,13 +41,42 @@ class UnifiedLibraryLeftOutTest {
         val store = f.store
         val ids = List(page * 2 + 5) { UUID.randomUUID() }.sortedBy { it.toString() }
         val leftOut = (setOf(page - 1, ids.lastIndex) + (page until page * 2)).map { ids[it] }.toSet()
-        admit(store, ids.map { it to (if (it in leftOut) emulator else "games.sample") })
+        val later = ids[page * 2]
+        admit(store, ids.map { id ->
+            id to when (id) {
+                in leftOut -> emulator
+                later -> "games.later"
+                else -> "games.sample"
+            }
+        })
 
         val published = publish(store, UnifiedLibraryLeftOut.listed(setOf(emulator)) { emptySet() })
         assertEquals(ids.size.toLong() - leftOut.size, published.gameCount)
         assertEquals((ids - leftOut).map { it.toString() }.toSet(), entries(store, published.indexId))
         assertEquals("Every target is retained", ids.size,
             rows(store, "SELECT COUNT(*) FROM game_provider_target").single()[0]!!.toInt())
+        assertFalse("The inventory shortcut must never accept a partial page of retained games",
+            current(store, UnifiedLibraryLeftOut.listed(setOf(emulator)) { emptySet() }))
+
+        // With the same sources, now omit the first two pages and all but the first target of the third.
+        val pages = mutableListOf<Int>()
+        val onlyLater = UnifiedLibraryLeftOut { it.packageName != "games.later" }
+        val result = UnifiedLibraryPublicationProgress.leavingOut(store, "en-US", onlyLater) { number ->
+            pages += number
+            if (number > 0) store.assetTransaction {
+                val active = checkNotNull(UnifiedLibraryQueries.active(this))
+                assertEquals(0L, active.gameCount)
+                assertNull(active.afterGameId)
+                assertEquals(published.indexId.toString(), UnifiedLibraryQueries.head(this)?.indexId)
+            }
+        }.publish()
+        assertEquals(listOf(0, 1, 2), pages)
+        assertTrue("$result", result is UnifiedLibraryPublication.Published)
+        val latest = result as UnifiedLibraryPublication.Published
+        assertEquals(setOf(later.toString()), entries(store, latest.indexId))
+        store.assetTransaction {
+            assertEquals(ids.last().toString(), UnifiedLibraryQueries.read(this, latest.indexId)?.afterGameId)
+        }
     }
 
     @Test fun anAppThePersonAddedAndNoneLeaveNothingOut() = withStore { f ->
@@ -56,15 +87,61 @@ class UnifiedLibraryLeftOutTest {
         assertEquals(ids.map { it.toString() }.toSet(), entries(store, kept.indexId))
         val none = publish(store, UnifiedLibraryLeftOut.NONE)
         assertEquals(ids.map { it.toString() }.toSet(), entries(store, none.indexId))
+        val skipped = publish(store, UnifiedLibraryLeftOut.listed(setOf(emulator)) { emptySet() })
+        assertEquals(0L, skipped.gameCount)
+        assertTrue(entries(store, skipped.indexId).isEmpty())
+        store.assetTransaction {
+            assertEquals(skipped.indexId.toString(), UnifiedLibraryQueries.head(this)?.indexId)
+            assertNull(checkNotNull(UnifiedLibraryQueries.read(this, skipped.indexId)).afterGameId)
+            assertNull(UnifiedLibraryQueries.active(this))
+        }
     }
 
     @Test fun aGameWithAnyOtherTargetStays() = withStore { f ->
         val store = f.store
         val game = UUID.randomUUID()
         admit(store, listOf(game to emulator), extra = "games.sample")
-        val published = publish(store, UnifiedLibraryLeftOut.listed(setOf(emulator)) { emptySet() })
+        val excluded = UnifiedLibraryLeftOut.listed(setOf(emulator)) { emptySet() }
+        val published = publish(store, excluded)
         assertEquals(setOf(game.toString()), entries(store, published.indexId))
+        assertTrue(current(store, excluded))
+
+        // The catalog retains both targets after uninstall. No new import is required to invalidate the head.
+        val uninstalled = UnifiedLibraryLeftOut { excluded.leftOut(it) || it.packageName == "games.sample" }
+        assertFalse(current(store, uninstalled))
+        val newlyExcluded = UnifiedLibraryLeftOut.listed(setOf(emulator, "games.sample")) { emptySet() }
+        assertFalse(current(store, newlyExcluded))
+        assertEquals(0L, publish(store, uninstalled).gameCount)
+        assertTrue(current(store, uninstalled))
+        assertFalse("A reinstalled target must return to the Library", current(store, excluded))
     }
+
+    @Test fun oldProviderOutputRetiresInBoundedPagesWithoutExposingAPartialReplacement() = withStore { f ->
+        val store = f.store
+        val ids = List(97) { UUID.randomUUID() }
+        admit(store, ids.map { it to emulator })
+        val oldest = publish(store, UnifiedLibraryLeftOut.NONE).indexId
+        val visible = publish(store, UnifiedLibraryLeftOut.NONE).indexId
+        val expected = ids.map { it.toString() }.toSet()
+        val remaining = mutableListOf<Int>()
+        val result = UnifiedLibraryPublicationProgress.leavingOut(store, "en-US", UnifiedLibraryLeftOut.NONE) {
+            assertEquals(visible.toString(), store.assetTransaction { UnifiedLibraryQueries.head(this)?.indexId })
+            assertEquals(expected, entries(store, visible))
+            val kinds = rows(store, "SELECT gameId FROM unified_library_kind WHERE indexId=?", oldest.toString())
+            val old = entries(store, oldest)
+            if (kinds.isNotEmpty()) assertEquals(expected, old)
+            remaining += kinds.size + old.size
+        }.publish()
+        // The first page removes 97 dependent kinds then 95 entries. The second removes the final two.
+        assertEquals(listOf(194, 2, 0), remaining)
+        assertTrue("$result", result is UnifiedLibraryPublication.Published)
+        assertEquals(expected, entries(store, (result as UnifiedLibraryPublication.Published).indexId))
+        assertEquals(expected, entries(store, visible))
+        assertTrue(rows(store, "PRAGMA foreign_key_check").isEmpty())
+    }
+
+    private suspend fun current(store: DurableStore, leftOut: UnifiedLibraryLeftOut): Boolean =
+        UnifiedLibraryPublicationProgress.leavingOut(store, "en-US", leftOut).currentForInventory()
 
     private fun withStore(test: suspend (LibraryScanFixture) -> Unit) = runBlocking { withLibraryScanFixture(test) }
 

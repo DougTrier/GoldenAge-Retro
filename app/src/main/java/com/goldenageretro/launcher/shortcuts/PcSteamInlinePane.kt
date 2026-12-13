@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.CompanionLaunches
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.InlineShelfError
+import com.goldenageretro.launcher.InlineShelfResult
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.NARROW_CARD
 import com.goldenageretro.launcher.R
@@ -58,7 +59,7 @@ import com.goldenageretro.launcher.apps.InlineAppShelfCard
 import com.goldenageretro.launcher.apps.InlineDialogFrame
 import com.goldenageretro.launcher.apps.NativePortIcon
 import com.goldenageretro.launcher.apps.NativePortsCatalog
-import com.goldenageretro.launcher.apps.ObservePackageChanges
+import com.goldenageretro.launcher.apps.shelfAppLabel
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
@@ -103,7 +104,7 @@ internal sealed interface PcSteamCardItem {
     data class Shortcut(
         val shortcut: GameShortcut,
     ) : PcSteamCardItem {
-        override val key: String = "shortcut:${shortcut.packageName}:${shortcut.shortcutId}"
+        override val key: String = "shortcut:${shortcut.userSerial}:${shortcut.packageName}:${shortcut.shortcutId}"
         override val title: String = shortcut.label
         override val subtitle: String = "PC Shortcut"
         override val badge: String = "SHORTCUT"
@@ -135,6 +136,8 @@ internal object PcSteamCatalog {
         PcLauncherSpec("app.gamenative.gold", "PC LAUNCHER", "Steam & PC games"),
         PcLauncherSpec("com.limelight", "PC STREAMING", "Sunshine / Moonlight"),
         PcLauncherSpec("com.limelight.root", "PC STREAMING", "Sunshine / Moonlight"),
+        // Launch the Retroid edition as an app only. Host details go to the verified integration packages.
+        PcLauncherSpec("com.limelight.unofficialA", "PC STREAMING", "Moonlight"),
         PcLauncherSpec("com.valvesoftware.steamlink", "PC STREAMING", "Steam Remote Play"),
         PcLauncherSpec("com.microsoft.xboxone.smartglass", "CLOUD & REMOTE", "Xbox Cloud & Remote"),
         PcLauncherSpec("com.winlator", "PC LAUNCHER", "Windows on Android"),
@@ -158,12 +161,14 @@ internal object PcSteamCatalog {
                 result.add(PcSteamCardItem.SunshineGame(host, appId, appName, moonlightPkg))
             }
         }
-        GameShortcuts.kept(context).sortedBy { it.label.lowercase() }.forEach { shortcut ->
-            result.add(PcSteamCardItem.Shortcut(shortcut))
-        }
+        result.addAll(shortcutCards(GameShortcuts.kept(context)))
         result.addAll(resolveInstalledLaunchers(context))
         return result
     }
+
+    /** Pin identity includes the profile. Collapse duplicate records without changing the stored list. */
+    internal fun shortcutCards(kept: List<GameShortcut>): List<PcSteamCardItem.Shortcut> =
+        kept.map { PcSteamCardItem.Shortcut(it) }.distinctBy { it.key }.sortedBy { it.title.lowercase() }
 
     fun launchApp(context: Context, app: PcSteamCardItem.LauncherApp): Boolean {
         val intent = Intent(Intent.ACTION_MAIN)
@@ -215,7 +220,7 @@ internal object PcSteamCatalog {
             }
             PcSteamCardItem.LauncherApp(
                 packageName = spec.packageName,
-                label = label.take(48),
+                label = shelfAppLabel(label),
                 component = ComponentName(spec.packageName, act.name),
                 badge = spec.badge,
                 roleLine = spec.roleLine,
@@ -234,36 +239,21 @@ internal fun PcSteamInlinePane(
     theme: Theme,
     narrow: Boolean,
     gap: Dp,
-    searchQuery: String,
-    onCountChanged: (Long) -> Unit,
+    results: InlineShelfResult<PcSteamCardItem>,
+    onReload: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf<List<PcSteamCardItem>?>(null) }
+    val filtered = results.items
     var status by remember { mutableStateOf("") }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     var managingKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val managing = remember(managingKey, items) {
-        managingKey?.let { key -> items?.firstOrNull { it.key == key } }
+    val managing = remember(managingKey, filtered) {
+        managingKey?.let { key -> filtered?.firstOrNull { it.key == key } }
     }
 
-    ObservePackageChanges { refreshTick++ }
-
-    LaunchedEffect(refreshTick) {
-        val loaded = withContext(Dispatchers.IO) { PcSteamCatalog.listItems(context) }
-        items = loaded
-        onCountChanged(loaded.size.toLong())
-        val activeKey = managingKey
-        if (activeKey != null && loaded.none { it.key == activeKey }) managingKey = null
-    }
-
-    val filtered = remember(items, searchQuery) {
-        val list = items ?: return@remember null
-        val q = searchQuery.trim()
-        if (q.isEmpty()) list else list.filter {
-            it.title.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true)
-        }
+    LaunchedEffect(results) {
+        if (filtered != null && managing == null) managingKey = null
     }
 
     fun playItem(item: PcSteamCardItem) {
@@ -294,7 +284,7 @@ internal fun PcSteamInlinePane(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
         PcSteamShelfBar(
             theme = theme,
-            count = items?.size,
+            count = results.total,
             status = status,
             onSetup = { status = ""; showSetup = true },
         )
@@ -306,10 +296,11 @@ internal fun PcSteamInlinePane(
                 else -> 2
             }
             when {
+                results.failed -> InlineShelfError(theme, onReload)
                 filtered == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Copy(stringResource(R.string.pc_steam_scanning), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
-                items.orEmpty().isEmpty() -> Box(
+                results.total == 0 -> Box(
                     Modifier.fillMaxSize()
                         .background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
                         .padding(24.dp),
@@ -331,7 +322,10 @@ internal fun PcSteamInlinePane(
                     }
                 }
                 filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Copy("No PC & Steam items match \"$searchQuery\".", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                    Copy(
+                        stringResource(R.string.inline_shelf_no_results, results.query),
+                        theme, MetricRole.CAPTION, ColorRole.MUTED,
+                    )
                 }
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
@@ -359,7 +353,7 @@ internal fun PcSteamInlinePane(
     }
 
     if (showSetup) {
-        GameShortcutsPanel(theme = theme, onClose = { showSetup = false; refreshTick++ })
+        GameShortcutsPanel(theme = theme, onClose = { showSetup = false; onReload() })
     }
     managing?.let { item ->
         ManagePcSteamDialog(
@@ -375,9 +369,11 @@ internal fun PcSteamInlinePane(
             onRemoveShortcut = { shortcut ->
                 managingKey = null
                 scope.launch {
-                    withContext(Dispatchers.IO) { GameShortcuts.remove(context, shortcut) }
-                    status = "Removed ${shortcut.label} shortcut."
-                    refreshTick++
+                    val result = withContext(Dispatchers.IO) { GameShortcuts.remove(context, shortcut) }
+                    val failure = shortcutEditFailure(result, R.string.shortcuts_not_removed)
+                    status = if (failure == null) context.getString(R.string.shortcuts_removed, shortcut.label)
+                    else context.getString(failure)
+                    onReload()
                 }
             },
             onUninstall = { pkg ->

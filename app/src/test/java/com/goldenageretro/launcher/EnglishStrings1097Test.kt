@@ -28,7 +28,7 @@ class EnglishStrings1097Test {
 
     private class Text(val file: String, val name: String, val value: String)
 
-    /** Every string and plural item in the shipped English resources, with the file it is in. */
+    /** Every string, text array entry (including navigation aliases) and plural item, with its source file. */
     private fun texts(): List<Text> {
         val top = requireNotNull(root)
         val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
@@ -43,7 +43,16 @@ class EnglishStrings1097Test {
                         (0 until items.length).map { Text(file.name, plural.getAttribute("name") + "/" +
                             (items.item(it) as Element).getAttribute("quantity"), items.item(it).textContent) }
                     }
-                strings + plurals
+                val arrays = doc.getElementsByTagName("string-array").let { list ->
+                    (0 until list.length).flatMap { i ->
+                        val array = list.item(i) as Element
+                        val items = array.getElementsByTagName("item")
+                        (0 until items.length).map { index ->
+                            Text(file.name, array.getAttribute("name") + "[$index]", items.item(index).textContent)
+                        }
+                    }
+                }
+                strings + plurals + arrays
             }
     }
 
@@ -72,11 +81,32 @@ class EnglishStrings1097Test {
         assertEquals("empty or developer text on screen", emptyList<String>(), bad)
     }
 
+    @Test fun noEnglishResourceContainsBrokenUnicode() {
+        assumeTrue("no source tree on this machine", root != null)
+        val all = texts()
+        assertTrue("arrays are included", all.any { it.name.startsWith("navigation_aliases_device_setup[") })
+        val broken = all.filter { BROKEN_TEXT.containsMatchIn(it.value) }.map { "${it.file}: ${it.name}" }
+        assertEquals("replacement characters or misdecoded UTF-8", emptyList<String>(), broken)
+    }
+
+    @Test fun setupActionsUseResourcesAndHaveTheirOwnControllerHint() {
+        val source = SourceRule.structural(
+            "src/main/java/com/goldenageretro/launcher/setup/DeviceSetupPanel.kt",
+            rule = "setup has translatable buttons and the correct controller commands",
+        )
+        assertTrue("no literal button labels", !Regex("\\bAction\\(\\s*\"").containsMatchIn(source))
+        assertTrue("controller hint for setup", "R.string.device_setup_hint" in source)
+        assertTrue("no Manual-only controller shortcuts", "R.string.hint_manual_bar" !in source)
+        assertTrue("no placeholder plural endings", !Regex("""(?i)(?:emulator|folder)\(s\)""").containsMatchIn(source))
+    }
+
     private companion object {
         val RESOURCES = listOf("app/src/main/res/values", "bbs/android/src/main/res/values")
         /** A Java format placeholder, as Android's getString formats it. */
         val PLACEHOLDER = Regex("%(\\d+\\$)?[-#+ 0,(]*\\d*(\\.\\d+)?[a-zA-Z%]")
         val DEVELOPER = Regex("\\b(TODO|FIXME|TBD|lorem ipsum|placeholder text)\\b", RegexOption.IGNORE_CASE)
+        // U+FFFD and common byte pairs from reading UTF-8 as Latin-1 or Windows-1252.
+        val BROKEN_TEXT = Regex("""\uFFFD|[\u00C2\u00C3][\u0080-\u00BF]|\u00E2[\u0080\u20AC]|\u00F0\u0178""")
         const val MIN_STRINGS = 500
     }
 }

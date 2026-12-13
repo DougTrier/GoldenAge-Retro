@@ -10,9 +10,17 @@
 package com.goldenageretro.launcher.bios
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
+
+/** A scan on this page takes precedence over a slower read of the previous inventory. */
+internal data class BiosInventory(val result: BiosScan.Result? = null, val saved: Boolean = true) {
+    fun withStored(previous: BiosScan.Result?): BiosInventory =
+        if (result == null) copy(result = previous) else this
+}
 
 /**
  * Looks through whole storage volumes for BIOS files, read only (baseline 1051, INV-632; Doug, 2026-10-28: "we can scan
@@ -46,20 +54,38 @@ internal object BiosScan {
             (ext in NAMED_EXTENSIONS && (lower.contains("bios") || lower.startsWith("scph") || inBiosFolder))
     }
 
+    fun scanAndSave(
+        roots: List<File>,
+        identity: BiosIdentity,
+        isActive: () -> Boolean,
+        progress: (Int) -> Unit,
+        save: (Result) -> Boolean,
+    ): BiosInventory {
+        if (roots.isEmpty() || identity.sizes.isEmpty()) throw IOException("BIOS scan unavailable")
+        val result = scan(roots, identity, System.currentTimeMillis(), isActive, progress)
+        if (!isActive()) throw CancellationException("BIOS scan cancelled")
+        return BiosInventory(result, saved = result.complete && save(result))
+    }
+
     fun scan(roots: List<File>, identity: BiosIdentity, now: Long, isActive: () -> Boolean,
         progress: (Int) -> Unit = {}): Result {
         val found = ArrayList<Found>()
         var files = 0
         var complete = true
-        for (root in roots) {
-            val base = try { root.canonicalFile } catch (_: Exception) { continue }
+        volumes@ for (root in roots) {
+            val base = try { root.canonicalFile } catch (_: IOException) { complete = false; continue }
             val stack = ArrayDeque<Pair<File, Int>>().apply { add(base to 0) }
             while (stack.isNotEmpty()) {
-                if (!isActive() || files >= MAX_FILES) { complete = false; break }
+                if (!isActive() || files >= MAX_FILES) { complete = false; break@volumes }
                 val (dir, depth) = stack.removeLast()
-                val children = dir.listFiles() ?: continue
+                val children = dir.listFiles()
+                if (children == null) {
+                    if (depth == 0) complete = false
+                    continue
+                }
                 val inBiosFolder = dir.name.equals("bios", ignoreCase = true)
                 for (child in children) {
+                    if (!isActive() || files >= MAX_FILES) { complete = false; break@volumes }
                     if (Files.isSymbolicLink(child.toPath())) continue
                     if (child.isDirectory) {
                         if (depth < MAX_DEPTH && !privateFolder(base, child)) stack.add(child to depth + 1)

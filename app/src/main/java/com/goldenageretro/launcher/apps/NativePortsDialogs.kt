@@ -59,6 +59,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.InlineShelfError
+import com.goldenageretro.launcher.InlineShelfResult
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.elementShape
@@ -81,7 +83,7 @@ import kotlinx.coroutines.withContext
  * ports immediately after an install or uninstall without stale closures or mount double-fires.
  */
 @Composable
-internal fun ObservePackageChanges(onChanged: () -> Unit) {
+internal fun ObservePackageChanges(onChanged: (packageChanged: Boolean) -> Unit) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestOnChanged by rememberUpdatedState(onChanged)
@@ -89,7 +91,7 @@ internal fun ObservePackageChanges(onChanged: () -> Unit) {
         var skippedInitial = false
         val obs = LifecycleEventObserver { _, ev ->
             if (ev == Lifecycle.Event.ON_RESUME) {
-                if (skippedInitial) latestOnChanged() else skippedInitial = true
+                if (skippedInitial) latestOnChanged(false) else skippedInitial = true
             }
         }
         lifecycle.addObserver(obs)
@@ -104,7 +106,7 @@ internal fun ObservePackageChanges(onChanged: () -> Unit) {
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                latestOnChanged()
+                latestOnChanged(true)
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -159,39 +161,33 @@ internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
 
     ObservePackageChanges { refreshTick++ }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            busySiteId?.let { EmulatorPackageInstaller.clearEvent("companion_$it") }
-        }
-    }
-
     LaunchedEffect(refreshTick) {
         romFolders = withContext(Dispatchers.IO) { DeviceStorageProbe.discover(context).romCandidates }
     }
-    LaunchedEffect(installEvent) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(installEvent, lifecycle, activity, context) {
         val ev = installEvent ?: return@LaunchedEffect
         if (ev.entryId !in ownedEntryIds) return@LaunchedEffect
         when (ev) {
             is EmulatorInstallEvent.Confirming -> {
-                val prompt = ev.prompt ?: return@LaunchedEffect
-                EmulatorPackageInstaller.promptShown(prompt)
-                try {
+                if (ev.retryRequired) {
+                    status = context.getString(R.string.emulator_catalog_prompt_failed, ev.label)
+                    busySiteId = null
+                } else EmulatorPackageInstaller.showPrompt(lifecycle, ev) { prompt ->
                     if (activity != null) activity.startActivity(prompt)
                     else context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Exception) {
-                    status = "Unable to open Android's install prompt for ${ev.label}."
                 }
             }
             is EmulatorInstallEvent.Installed -> {
-                status = "Installed ${ev.label}!"
+                status = context.getString(R.string.emulator_catalog_installed_app, ev.label)
                 busySiteId = null
-                EmulatorPackageInstaller.clearEvent(ev.entryId)
+                EmulatorPackageInstaller.clearEvent(ev)
                 refreshTick++
             }
             is EmulatorInstallEvent.Failed -> {
-                status = ev.reason
+                status = context.getString(ev.reason, ev.label)
                 busySiteId = null
-                EmulatorPackageInstaller.clearEvent(ev.entryId)
+                EmulatorPackageInstaller.clearEvent(ev)
             }
         }
     }
@@ -212,10 +208,15 @@ internal fun GetNativePortsDialog(theme: Theme, onDismiss: () -> Unit) {
 
     fun installCompanion(site: NativePortDiscoverySite) {
         busySiteId = site.id
-        status = "Checking latest ${site.name} app release..."
+        status = context.getString(R.string.emu_install_checking, site.name)
         scope.launch {
-            status = withContext(Dispatchers.IO) { NativePortsCatalog.downloadAndInstallCompanionApp(context, site) }
-            busySiteId = null
+            val message = withContext(Dispatchers.IO) {
+                NativePortsCatalog.downloadAndInstallCompanionApp(context, site)
+            }
+            if (busySiteId == site.id) {
+                status = message
+                busySiteId = null
+            }
         }
     }
 
@@ -296,12 +297,16 @@ internal fun AddNativePortAppsDialog(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var refreshTick by remember { mutableIntStateOf(0) }
-    var candidates by remember { mutableStateOf<List<InstalledNativePort>?>(null) }
+    var candidates by remember { mutableStateOf(InlineShelfResult<InstalledNativePort>()) }
     var status by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
 
     ObservePackageChanges { refreshTick++ }
     LaunchedEffect(refreshTick) {
-        candidates = withContext(Dispatchers.IO) { NativePortsCatalog.listPinCandidates(context, store) }
+        candidates = withContext(Dispatchers.IO) {
+            InlineShelfResult.read { NativePortsCatalog.listPinCandidates(context, store) }
+        }
+        editing = false
     }
 
     InlineDialogFrame(theme = theme, onDismiss = onDismiss, maxWidth = 860.dp, heightFraction = 0.88f) { initialFocus ->
@@ -325,8 +330,9 @@ internal fun AddNativePortAppsDialog(
             theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED,
             scale = 0.84f, maxLines = 2,
         )
-        val items = candidates
+        val items = candidates.items
         when {
+            candidates.failed -> InlineShelfError(theme) { refreshTick++ }
             items == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Copy("Reading installed apps...", theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
@@ -340,8 +346,7 @@ internal fun AddNativePortAppsDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     itemsIndexed(items, key = { _, app -> app.packageName }) { index, app ->
-                        val included = app.pinnedByUser ||
-                            (app.autoDetected && app.packageName !in store.hiddenPackages())
+                        val included = app.pinnedByUser || app.autoDetected
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -368,29 +373,23 @@ internal fun AddNativePortAppsDialog(
                                 )
                             }
                             Action(
-                                if (included) "✓ Added" else "+ Add",
+                                stringResource(if (included) R.string.action_remove else R.string.native_ports_pin),
                                 theme, primary = index == 0 && !included, compact = true,
-                                action = {
-                                    if (included) {
-                                        store.unpinOrHide(app.packageName, app.autoDetected)
-                                        scope.launch(Dispatchers.IO) {
-                                            NativePortsCatalog.syncPortToUnifiedLibrary(
-                                                context, app.packageName, include = false,
-                                            )
+                                action = edit@{
+                                    if (editing) return@edit
+                                    editing = true
+                                    status = context.getString(R.string.native_ports_saving)
+                                    scope.launch {
+                                        val choice = if (included) LibraryAppChoice.REMOVE else LibraryAppChoice.PIN
+                                        status = when {
+                                            !choice.save(context, app.packageName) ->
+                                                context.getString(R.string.apps_library_not_saved)
+                                            included -> context.getString(R.string.apps_removed_from_library)
+                                            else -> context.getString(R.string.native_ports_added, app.label)
                                         }
-                                        status = "Removed ${app.label} from Native Ports."
                                         onChanged(status)
-                                    } else {
-                                        store.pin(app.packageName)
-                                        scope.launch(Dispatchers.IO) {
-                                            NativePortsCatalog.syncPortToUnifiedLibrary(
-                                                context, app.packageName, include = true,
-                                            )
-                                        }
-                                        status = "Added ${app.label} to Native Ports!"
-                                        onChanged(status)
+                                        refreshTick++
                                     }
-                                    refreshTick++
                                 },
                             )
                         }

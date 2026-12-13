@@ -11,12 +11,17 @@ package com.goldenageretro.launcher.bios
 
 import com.goldenageretro.launcher.SourceRule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Baseline 1051 (INV-632): BIOS files found anywhere on storage by checksum, whatever their name; other apps' private
@@ -79,6 +84,55 @@ class BiosScanTest {
     @Test fun aStoppedLookSaysSo() {
         file("a/scph5501.bin", ps1)
         assertTrue(!BiosScan.scan(listOf(temp.root), identity, 1L, { false }).complete)
+    }
+
+    @Test fun aFailedSaveKeepsTheNewResultVisibleAcrossLateReadsAndCanBeRetried() {
+        file("bios/scph5501.bin", ps1)
+        val previous = BiosScan.Result(1L, 3, emptyList(), true)
+        assertSame(previous, BiosInventory().withStored(previous).result)
+        val fresh = BiosScan.scanAndSave(listOf(temp.root), identity, { true }, {}) { false }
+        assertFalse(fresh.saved)
+        assertEquals("scph5501.bin", fresh.result?.found?.single()?.name)
+        assertSame(fresh, fresh.withStored(previous))
+        var saved: BiosScan.Result? = null
+        val retried = BiosScan.scanAndSave(listOf(temp.root), identity, { true }, {}) { saved = it; true }
+        assertTrue(retried.saved)
+        assertSame(saved, retried.result)
+        assertSame(retried, retried.withStored(previous))
+    }
+
+    @Test fun cancellationInsideOneDirectoryNeverPublishesAnInventory() {
+        file("first.bin", ps1)
+        file("second.bin", ps2)
+        assertThrows(CancellationException::class.java) {
+            BiosScan.scanAndSave(listOf(temp.root), identity, { identity.read.isEmpty() }, {}) {
+                error("Cancelled scan reached the store")
+            }
+        }
+        assertEquals(1, identity.read.size)
+    }
+
+    @Test fun noReadableVolumesOrMissingCatalogCannotEraseTheLastScan() {
+        val empty = object : BiosIdentity {
+            override val sizes = emptySet<Long>()
+            override fun platforms(size: Long, md5: String) = emptySet<String>()
+        }
+        assertThrows(IOException::class.java) {
+            BiosScan.scanAndSave(emptyList(), identity, { true }, {}) { error("Missing storage saved") }
+        }
+        assertThrows(IOException::class.java) {
+            BiosScan.scanAndSave(listOf(temp.root), empty, { true }, {}) { error("Empty catalog saved") }
+        }
+    }
+
+    @Test fun aDisconnectedVolumeLeavesPartialResultsOnScreenOnly() {
+        file("bios/scph5501.bin", ps1)
+        val roots = listOf(temp.root, File(temp.root, "removed"))
+        val page = BiosScan.scanAndSave(roots, identity, { true }, {}) { error("Partial scan saved") }
+        assertFalse(page.saved)
+        val partial = requireNotNull(page.result)
+        assertFalse(partial.complete)
+        assertEquals("scph5501.bin", partial.found.single().name)
     }
 
     @Test fun eachLibrarySystemWithAKnownBiosGetsARow() {

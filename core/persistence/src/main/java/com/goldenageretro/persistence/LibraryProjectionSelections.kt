@@ -146,6 +146,11 @@ internal object LibraryProjectionSelections {
             val parentEntry=base(db,parent)
             if(parentEntry.candidateGameId==null || parentEntry.reason!=null) refuse()
             "suppressed"
+        } else if(selected.mode=="retained" && selected.reason=="SourceUnavailable" && selected.unavailable==1L &&
+            entry.disposition=="ignored" && build.isDirectPartialPublication()) {
+            // Retaining a folder preserves its notes in Ignored files. The direct publisher excludes them
+            // from both game and unavailable counts, even when the selection references an older build.
+            "ignored"
         } else if(selected.mode!="current" || entry.reason!=null || entry.classification in setOf("MappingConflict","MappingUnavailable","MappingDisputed")) "review"
             else if(entry.classification=="NonGameFile") "ignored" else "visible"
         return Effective(entry,selected,disposition,selected.unavailable)
@@ -156,19 +161,7 @@ internal object LibraryProjectionSelections {
         val selected=read(db,build.buildId,game) ?: return null
         if(selected.pending!=0L || selected.afterNeighborId!=null) refuse()
         val entry=base(db,selected)
-        val incoming=incoming(db,build.buildId,game)
-        val disposition=if(incoming!=null) {
-            val relation=baseEdge(db,incoming)
-            val parent=read(db,build.buildId,incoming.parentGameId) ?: refuse()
-            if(parent.mode=="review" || selected.mode=="review" || parent.originBuildId!=selected.originBuildId ||
-                incoming.originBuildId!=parent.originBuildId || relation.documentId!=entry.documentId ||
-                relation.childCandidateGameId!=entry.candidateGameId || entry.reason!=null) refuse()
-            val parentEntry=base(db,parent)
-            if(parentEntry.candidateGameId==null || parentEntry.reason!=null) refuse()
-            "suppressed"
-        } else if(selected.mode!="current" || entry.reason!=null || entry.classification in setOf("MappingConflict","MappingUnavailable","MappingDisputed")) "review"
-            else if(entry.classification=="NonGameFile") "ignored" else "visible"
-        return Effective(entry,selected,disposition,selected.unavailable)
+        return disposition(db, build, selected, entry, incoming(db, build.buildId, game))
     }
 
     private suspend fun legacy(db: PooledConnection, build: LibraryProjectionBuildRow, game: String): Effective? {

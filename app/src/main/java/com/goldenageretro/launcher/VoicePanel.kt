@@ -205,11 +205,14 @@ internal fun VoiceScreen(
         voiceWords.words.orEmpty(), voiceWords.scope, voiceWords.session, voiceWords.token, settle = false,
     ) { occ ->
         val token = occ.evidence
-        when (val read = snapshotFlow { voiceWords.readFor }.first { it?.token === token }?.read) {
-            is SearchLibraryRead.Ready -> if (resultOrNull { LibraryBackgroundWork.run {
-                    SearchInterpreter.isStrongTitle(occ.text, SearchPool(read.games))
-                } } != false) TitleEvidence.MAYBE_A_TITLE else TitleEvidence.NOT_A_TITLE
-            SearchLibraryRead.NoLibrary -> TitleEvidence.NOT_A_TITLE
+        val stops = run.stops
+        val source = snapshotFlow { voiceWords.readFor }.first { it?.token === token }
+        fun current() = run.visible && run.stops == stops && voiceWords.token === token && voiceWords.readFor === source
+        when (val read = source?.read) {
+            is SearchLibraryRead.Ready -> libraryTitleEvidence(::current) {
+                SearchInterpreter.isStrongTitle(occ.text, SearchPool(read.games))
+            }
+            SearchLibraryRead.NoLibrary -> if (current()) TitleEvidence.NOT_A_TITLE else TitleEvidence.MAYBE_A_TITLE
             else -> TitleEvidence.MAYBE_A_TITLE
         }
     }

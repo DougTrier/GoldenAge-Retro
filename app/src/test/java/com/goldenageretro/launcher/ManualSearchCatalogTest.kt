@@ -43,6 +43,22 @@ class ManualSearchCatalogTest {
 
     private fun text(count: Int, unit: String = "a") = unit.repeat(count)
 
+    @Test fun deferredIndexKeepsOnlyTheCheckedTextAndTheOriginalRefusal() {
+        val source = nine.toMutableList()
+        val checked = ManualSearch.Snapshot(source)
+        source.add(nine.first())
+        val refused = ManualSearch.Snapshot(source)
+        source.clear()
+        assertEquals(nine, checked.topics)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (checked.topics as MutableList<ManualTopic>).clear()
+        }
+        val index = (checked.catalog() as ManualCatalog.Ready).index
+        assertEquals(listOf("manual.leaving"), ids(index, "emulator"))
+        assertTrue(refused.topics.isEmpty())
+        assertEquals(ManualCatalog.Invalid(ManualCatalogProblem.DUPLICATE_ID), refused.catalog())
+    }
+
     // 01
     @Test fun aValidCatalogKeepsItsReadingOrderAndExactText() {
         val index = ready(nine)

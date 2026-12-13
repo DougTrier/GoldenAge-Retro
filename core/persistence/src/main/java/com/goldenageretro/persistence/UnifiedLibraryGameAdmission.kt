@@ -89,6 +89,8 @@ internal object UnifiedLibraryGameAdmission {
             "AND i.canonicalGameId IS NULL AND i.tombstoned=0 LIMIT 1",
     ) { row -> row.bindText(1, meta.generation); row.bindText(2, gameId.toString()); row.step() }
 
+    internal data class CapturePresence(val shown: Boolean, val unavailable: Long?, val retained: Boolean)
+
     internal data class BrowseAdmission(val entry: UnifiedLibraryEntryRow, val link: Long, val kinds: List<String>)
 
     /**
@@ -107,6 +109,45 @@ internal object UnifiedLibraryGameAdmission {
         private val targetFreeSearchHead: String? = null) {
         private var head: Head? = null
         private var source: UnifiedLibrarySourceStamp? = null
+        private var capturePage: Map<UUID, CapturePresence> = emptyMap()
+        private var captureIndex: UUID? = null
+
+        /** Only for a fixed capture or search transaction. A missing row falls back to the addressed reads.
+         * The shared local predicate matches [shownLocal]. A target hit never substitutes for validation. */
+        suspend fun prepareCapturePage(pin: UnifiedLibraryViewPin, ids: List<UUID>) {
+            check(fixedSearchSource != null && fixedSearchSource == pin.currentSource)
+            check(ids.size <= LibraryCaptureEnumeration.PAGE_SIZE)
+            capturePage = emptyMap()
+            captureIndex = UUID.fromString(pin.head.indexId)
+            if (ids.isEmpty()) return
+            val parameters = ids.joinToString(",") { "?" }
+            val sql = "SELECT e.gameId,CASE WHEN (${UnifiedLibraryBrowseSql.localShown}) THEN 1 ELSE 0 END," +
+                "${LibraryAliasAvailability.effective},${UnifiedLibraryBrowseSql.RETAINED},le.browseId" +
+                UnifiedLibraryBrowseSql.from + "WHERE e.indexId=? AND e.gameId IN ($parameters) LIMIT ${ids.size + 1}"
+            val expected = ids.toHashSet()
+            check(expected.size == ids.size)
+            capturePage = db.usePrepared(sql) { row ->
+                row.bindText(1, pin.head.indexId)
+                ids.forEachIndexed { i, id -> row.bindText(i + 2, id.toString()) }
+                val page = HashMap<UUID, CapturePresence>(ids.size)
+                while (row.step()) {
+                    check(page.size < ids.size && row.getColumnType(0) == 3)
+                    val key = row.getText(0)
+                    val id = UUID.fromString(key)
+                    check(id.toString() == key && expected.remove(id))
+                    val unavailable = if (row.isNull(2)) null else {
+                        check(row.getColumnType(2) == 1)
+                        row.getLong(2).also { check(it in 0..1) }
+                    }
+                    if (!row.isNull(4)) check(row.getText(4) == fixedSearchSource.browseId?.toString())
+                    page[id] = CapturePresence(row.getLong(1) == 1L, unavailable, row.getLong(3) == 1L)
+                }
+                page
+            }
+        }
+
+        fun capturePresence(index: UUID, id: UUID): CapturePresence? =
+            if (captureIndex == index) capturePage[id] else null
 
         suspend fun published(gameId: UUID): Boolean {
             currentCoroutineContext().ensureActive()
@@ -147,10 +188,14 @@ internal object UnifiedLibraryGameAdmission {
             check(kinds.size.toLong() == entry.providerKindCount) { "Unified admission kind count mismatch" }
             val before = fixedSearchSource ?: source ?: UnifiedLibrarySourceAuthority.read(db, meta, current.titles).also { source = it }
             // Search proves absence over this exact index on this same pinned SQLite connection.
-            val retained = if (targetFreeSearchHead == current.indexId.toString()) false else {
+            val presence = capturePresence(current.indexId, gameId)
+            val absent = presence?.retained == false || targetFreeSearchHead == current.indexId.toString()
+            val retained = if (absent) false else {
                 OdinSearchProfile.time("card.provider-targets") { UnifiedLibraryGameAdmission.retained(db, meta, gameId, link) }
             }
-            val local = OdinSearchProfile.time("card.local-source") { before.browseId?.let { UnifiedLibraryGameAdmission.shownLocal(db, it, gameId) } ?: false }
+            val local = presence?.shown ?: OdinSearchProfile.time("card.local-source") {
+                before.browseId?.let { UnifiedLibraryGameAdmission.shownLocal(db, it, gameId) } ?: false
+            }
             currentCoroutineContext().ensureActive()
             if (fixedSearchSource == null) {
                 check(OdinSearchProfile.time("card.source-after") { UnifiedLibrarySourceAuthority.read(db, meta, current.titles) } == before) { "Unified admission source changed" }

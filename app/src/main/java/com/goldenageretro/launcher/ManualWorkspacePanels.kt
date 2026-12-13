@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 
+internal val MANUAL_SPLIT_WIDTH = 600.dp
+
 /**
  * The Manual workspace's two panels (baseline 180C3; moved unchanged from MainActivity's `ManualWorkspace`, which
  * stays the floor provider's entry above this). From 600 dp wide the Manual and Settings stand side by side;
@@ -52,7 +54,7 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
     // The pane with the controller (IMP-13.02): wide, it takes focus; compact, it is the one shown. Null keeps the
     // panels' own switch, as before.
     active: WorkspacePane? = null, onActive: (WorkspacePane) -> Unit = {},
-    dualScreen: Boolean = false, showSettingsPane: Boolean = true) {
+    dualScreen: Boolean = false, showSettingsPane: Boolean = true, hidePaneSwitch: Boolean = false) {
     // The pane that already holds the controller's place, kept across recreation and across the narrow and wide
     // layouts (October 14, INV-547): a rotation or recreation that keeps the same active pane asks for no focus. A
     // focus request there focused the search field at the Manual's top, and the page's own bring-into-view scrolled
@@ -66,7 +68,7 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
     }
     BoxWithConstraints {
         // Initial compact fallback for foundation testing; final responsive review remains open.
-        if (maxWidth >= 600.dp) {
+        if (maxWidth >= MANUAL_SPLIT_WIDTH) {
             val manualFocus = remember { FocusRequester() }
             val settingsFocus = remember { FocusRequester() }
             LaunchedEffect(active) {
@@ -99,8 +101,8 @@ internal fun ManualWorkspacePanels(theme: Theme, manual: @Composable (() -> Unit
             val showSettings = active?.let { it == WorkspacePane.SETTINGS } ?: ownSettings
             // Compact, the active pane is the one shown: it already holds the controller's place.
             if (active != null) SideEffect { focusedPane = active }
-            ManualViewport945(theme, "switch", showSettings, header = {
-                Box(Modifier.onSizeChanged(rememberManualFloorListener("switch"))) {
+            ManualViewport945(theme, "switch", showSettings, spaceAfterHeader = !hidePaneSwitch, header = {
+                if (!hidePaneSwitch) Box(Modifier.onSizeChanged(rememberManualFloorListener("switch"))) {
                     Action(stringResource(if (showSettings) R.string.manual else R.string.settings_pane), theme) {
                         if (active == null) ownSettings = !ownSettings
                         else onActive(if (showSettings) WorkspacePane.MANUAL else WorkspacePane.SETTINGS)

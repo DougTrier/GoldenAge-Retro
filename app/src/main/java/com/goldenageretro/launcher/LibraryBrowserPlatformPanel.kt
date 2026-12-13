@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -30,7 +31,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.launcher.update.DeviceSetupStore
+import com.goldenageretro.launcher.update.OnboardingStatus
 import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryChangeStamp
+import com.goldenageretro.persistence.LibraryFolderReadiness
+import com.goldenageretro.persistence.LibraryFolderSelection
 import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.LibraryPlatformFilter
 import com.goldenageretro.persistence.ShelfPlatform
@@ -93,7 +99,56 @@ internal data class LibraryPlatformPanelActions(
     val onShortcuts: (() -> Unit)?,
     val onOpenNativePorts: (() -> Unit)? = null,
     val onOpenPcSteam: (() -> Unit)? = null,
+    val onDeviceSetup: (() -> Unit)? = null,
 )
+
+/** A root insertion advances the registry even if the folder is later removed. */
+internal fun androidOnlySetupCandidate(
+    stamp: LibraryChangeStamp,
+    total: Long?,
+    providers: List<Pair<String, Long>>,
+): Boolean {
+    if (stamp.browseId != null || stamp.roots != 0L || total == null || total <= 0L) return false
+    val (provider, count) = providers.singleOrNull() ?: return false
+    return provider == LibraryPages.providerKey(GameProviderKind.ANDROID) && count == total
+}
+
+internal fun allowAndroidSetupLink(folders: LibraryFolderReadiness, status: OnboardingStatus?): Boolean =
+    folders == LibraryFolderReadiness.NoFolders && (status == null || status == OnboardingStatus.NOT_STARTED)
+
+/** Keep discovered games usable. Offer a regular scrolling destination only after both local checks agree. */
+@Composable
+internal fun androidSetupLink(
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    ui: LibraryBrowserUiState,
+    meta: LibraryMetadataSnapshot,
+    changes: LibraryChangeWatch,
+    ordinary: Boolean,
+): (() -> Unit)? {
+    if (!ordinary || !ui.started || ui.selecting || s.localOnly || meta.readFailed ||
+        meta.platforms?.first != 0L || meta.hiddenCount != 0L || changes.unavailable || changes.uncertain != null
+    ) return null
+    val open = LocalOpenDeviceSetup.current ?: return null
+    val stamp = changes.checkpoint.stamp ?: return null
+    if (!androidOnlySetupCandidate(stamp, meta.unifiedAll, meta.providerRows)) return null
+    val key = stamp.generation to ui.reload
+    val context = s.context
+    val allowed by rememberLibraryRead(key) {
+        allowAndroidSetupLink(LibraryFolderSelection.open(context).readiness(),
+            DeviceSetupStore(context).onboardingStatus())
+    }
+    if (allowed.readyFor(key) != true) return null
+    return {
+        val live = vm.current
+        if (live.started && !live.selecting && live.reload == ui.reload &&
+            !changes.unavailable && changes.checkpoint.stamp == stamp
+        ) {
+            vm.setPicking(false)
+            open()
+        }
+    }
+}
 
 /** Result/shown count caption displayed beneath the sidebar (wide) or in the footer (narrow). */
 @Composable
@@ -206,6 +261,9 @@ internal fun LibraryPlatformPanel(
                         !inlineShelfActive && data.view == null,
                         onMore = actions.onOpenAllMenu,
                     ) { actions.onPick(null) }
+                    actions.onDeviceSetup?.let { open ->
+                        EntryRow(stringResource(R.string.device_setup_title), null, false) { open() }
+                    }
                 }
             }
             item(key = ROW_PLACES) {
@@ -328,21 +386,9 @@ private fun LibrarySidebarCountFooter(theme: Theme, data: LibraryPlatformPanelDa
             .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        val activeInlineCount = when {
-            data.nativePortsSelected -> data.nativePortsCount
-            data.pcSteamSelected -> data.pcSteamCount
-            else -> null
-        }
-        if (activeInlineCount != null) {
-            LibraryResultCount(
-                theme, null, false, activeInlineCount.toInt(), activeInlineCount,
-                data.numbers, data.sidebarCountHeights,
-            )
-        } else {
-            LibraryResultCount(
-                theme, data.matchedCount, data.searching, data.shownGamesCount,
-                data.viewTotal, data.numbers, data.sidebarCountHeights,
-            )
-        }
+        LibraryResultCount(
+            theme, data.matchedCount, data.searching, data.shownGamesCount,
+            data.viewTotal, data.numbers, data.sidebarCountHeights,
+        )
     }
 }

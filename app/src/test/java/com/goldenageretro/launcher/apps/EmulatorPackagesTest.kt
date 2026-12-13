@@ -41,4 +41,18 @@ class EmulatorPackagesTest {
             assertFalse(borrowed, packages.any { it.startsWith(borrowed) })
         }
     }
+
+    @Test fun retroidCitraAndCitronEditionsAreNotAutomaticallyListedAsGames() {
+        for (emulator in listOf("org.gamerytb.citra_emu", "org.citron.citron_emu", "org.citra.citra_emu")) {
+            assertTrue(emulator, emulator in packages)
+        }
+    }
+
+    @Test fun retroidStandaloneEmulatorsDoNotBecomeAndroidGames() {
+        val emulators = listOf(
+            "com.pentawire.Emu2600XL", "com.pentawire.emumdxl", "com.pentawire.emupcexl",
+            "com.pentawire.emusmsxl", "com.sohiso.echoleco.free", "de.joergjahnke.c64.android",
+        )
+        for (emulator in emulators) assertTrue(emulator, emulator in packages)
+    }
 }

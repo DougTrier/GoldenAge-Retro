@@ -317,7 +317,7 @@ private fun CollectionsListSection(
                                     if (tileFocused) ColorRole.FOCUS else ColorRole.TEXT, weight = 700, maxLines = 1,
                                 )
                                 Copy(
-                                    stringResource(R.string.deck_games_count, item.memberCount.toString()),
+                                    libraryGameCountLabel(item.memberCount),
                                     theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1,
                                 )
                             }

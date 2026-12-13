@@ -186,16 +186,13 @@ internal fun LibraryPlatformMenuModal(
         screenScraperReady = screenScraperReady,
         onRescan = {
             onDismiss()
-            val beforeAccepted = ScanSession.accepted.get()
-            val beforeSeq = ScanSession.finished.value?.sequence ?: 0L
             val isAll = viewPlatform == null
             val startedText = if (isAll) resources.getString(R.string.batch_rescan_all_started)
             else resources.getString(R.string.batch_rescan_started, name)
-            if (viewPlatform != null) ScanSession.startPlatform(context, viewPlatform)
+            val token = if (viewPlatform != null) ScanSession.startPlatform(context, viewPlatform)
             else ScanSession.start(context, fresh = false)
-            if (ScanSession.accepted.get() > beforeAccepted) {
-                onMessage(startedText)
-                onRescanStarted(RescanWatch(name, isAll, beforeSeq, startedText))
+            if (token != null) {
+                onRescanStarted(RescanWatch(name, isAll, token, startedText))
             } else {
                 onTransientMessage(resources.getString(R.string.batch_rescan_running))
             }

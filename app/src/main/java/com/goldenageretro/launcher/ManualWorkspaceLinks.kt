@@ -185,7 +185,7 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
 @Composable
 internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, followSaved: (Boolean) -> Boolean,
     showTopicActions: Boolean, bookActions: @Composable () -> Unit = {}, onClose: () -> Unit,
-    dualScreen: Boolean = false, glassStrip: Boolean = false) {
+    statusOnly: Boolean = false, glassStrip: Boolean = false) {
     val context = LocalContext.current
     val selection = remember(context.applicationContext) { ManualFollowSelection.open(context) }
     val view by selection.state.collectAsState()
@@ -194,7 +194,7 @@ internal fun ManualWorkspaceBar(theme: Theme, state: ManualWorkspaceState, follo
     LaunchedEffect(state, view.effective, view.loaded) {
         if (view.loaded) state.followLoaded(view.effective)
     }
-    if (dualScreen) {
+    if (statusOnly) {
         val showStatus = view.failed || view.unreadable || view.clearFailed || view.recovered ||
             view.unretainedFailure || view.pending
         if (showStatus) {

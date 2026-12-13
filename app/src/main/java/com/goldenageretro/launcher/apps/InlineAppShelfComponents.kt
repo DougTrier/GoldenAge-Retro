@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,12 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -54,22 +49,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.goldenageretro.launcher.CARD_LINE
-import com.goldenageretro.launcher.CARD_TITLE
 import com.goldenageretro.launcher.CardButton
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.LibraryCardFooter
 import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.LocalPrimary
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.Panel
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.RegisterLocalCompanionInput
-import com.goldenageretro.launcher.ReleaseTitle
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.rememberAnimatedColor
 import com.goldenageretro.launcher.tight
+import com.goldenageretro.launcher.tileFrame
+import com.goldenageretro.launcher.update.EmulatorDownloadPhase
 import com.goldenageretro.launcher.update.EmulatorDownloadProgress
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.ElementProperty
@@ -118,7 +113,7 @@ internal fun ApkDownloadProgressBanner(theme: Theme, progress: EmulatorDownloadP
     val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
     val trackShape = RoundedCornerShape(999.dp)
     val fraction = progress.fraction
-    val verifying = progress.phase == "Verifying"
+    val verifying = progress.phase == EmulatorDownloadPhase.VERIFYING
     Column(
         Modifier
             .fillMaxWidth()
@@ -127,19 +122,18 @@ internal fun ApkDownloadProgressBanner(theme: Theme, progress: EmulatorDownloadP
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Copy(
-                progress.summaryText(), theme, MetricRole.CAPTION, ColorRole.FOCUS,
-                weight = 700, scale = 0.86f, maxLines = 1,
+        val phase = stringResource(progress.phase.text, progress.label)
+        val mib = 1024.0 * 1024.0
+        val percent = progress.percent
+        val summary = when {
+            progress.bytesDownloaded <= 0L -> phase
+            percent == null -> stringResource(R.string.emu_install_size, phase, progress.bytesDownloaded / mib)
+            else -> stringResource(
+                R.string.emu_install_progress, phase,
+                progress.bytesDownloaded / mib, progress.totalBytes / mib, percent,
             )
-            Spacer(Modifier.weight(1f))
-            val badge = when {
-                verifying -> "VERIFYING"
-                fraction != null -> "${(fraction * 100f).toInt()}%"
-                else -> "WORKING"
-            }
-            ManualGlassBadge(theme, badge, accent = true)
         }
+        Copy(summary, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, scale = 0.86f, maxLines = Int.MAX_VALUE)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -205,15 +199,7 @@ internal fun InlineAppShelfCard(
         modifier
             .fillMaxWidth()
             .semantics { contentDescription = "$title, $subtitle" }
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = borderWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = edgeState.value, style = stroke)
-                }
-            }
+            .tileFrame(shape, borderWidth, edgeState, surfaceState)
             .onFocusChanged {
                 focused = it.isFocused
                 if (!it.isFocused) selectHeld = false
@@ -249,15 +235,7 @@ internal fun InlineAppShelfCard(
                 ManualGlassBadge(theme, badge, accent = badgeAccent)
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Column(Modifier.weight(1f)) {
-                ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
-                Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
-            }
+        LibraryCardFooter(theme, title, ordinal, subtitle) {
             CardButton(
                 theme, "⋯", ThemeElement.FAVORITE_BUTTON, manageLabel, Modifier,
                 description = "$manageLabel $title", onClick = onManage,

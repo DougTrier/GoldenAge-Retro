@@ -32,8 +32,12 @@ internal class LibrarySearchWords(private val typed: MutableState<String>, priva
     /** True while the words in force were heard. */
     val isHeard: Boolean get() = heard.value != null
 
+    /** Only a live typed search should survive a background provider publication. */
+    val hasTypedQuery: Boolean get() = !isHeard && typed.value.isNotBlank()
+
     /** The field changed to [text]: an edit of heard words stays heard until the field is cleared; else it is typed. */
     fun edit(text: String) {
+        if (text != words) lastHeard = null
         if (heard.value != null && text.isNotEmpty()) {
             heard.value = text
         } else {
@@ -50,7 +54,7 @@ internal class LibrarySearchWords(private val typed: MutableState<String>, priva
     }
 
     /** True when [asked] are the words just heard, which arrive whole and are searched without settling. */
-    fun searchesAtOnce(asked: String): Boolean = asked == lastHeard
+    fun searchesAtOnce(asked: String): Boolean = isHeard && asked == lastHeard
 
     /** Show all: no words, typed or heard. */
     fun clear() {

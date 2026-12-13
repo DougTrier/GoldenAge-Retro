@@ -19,31 +19,34 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -81,6 +84,7 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.ThemeLabel
+import kotlinx.coroutines.ensureActive
 
 /** An inert picture of the last visible cards. It is never placed in a live game grid. */
 @Composable
@@ -127,23 +131,61 @@ internal fun ProofRefreshPicture(theme: Theme, cards: List<ProofCardPlacement>) 
     }
 }
 
+/** Keep measurement out of the card's composition. Only an actual artwork result updates the title and footer. */
 @Composable
-internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, coverStyle: CoverStyle, ordinal: Long,
-    modifier: Modifier, primary: Boolean,
-    footerHeights: HeaderUnits, ticked: Boolean? = null, selectionOccurrence: Any? = null, active: Boolean = false,
-    onOptions: () -> Unit, onOpen: () -> Unit, onPlay: () -> Unit, onFavorite: () -> Unit,
-    proofRender: ProofCardRender? = null) {
+internal fun rememberMeasuredCardArt(
+    id: String,
+    width: IntState,
+    revision: Long,
+    style: CoverStyle,
+    read: suspend (String, Int, CoverStyle) -> GameCardArt,
+): State<GameCardArt?> {
+    val result = remember(id, read) { mutableStateOf<GameCardArt?>(null) }
+    MeasuredCardArtEffect(id, width, revision, style, read, result)
+    return result
+}
+
+/** Width is read in this restartable scope, so first layout can start the decode without rebuilding every control. */
+@Composable
+private fun MeasuredCardArtEffect(
+    id: String,
+    width: IntState,
+    revision: Long,
+    style: CoverStyle,
+    read: suspend (String, Int, CoverStyle) -> GameCardArt,
+    result: MutableState<GameCardArt?>,
+) {
+    val measured = width.intValue
+    LaunchedEffect(result, measured, revision, style) {
+        val incoming = if (measured > 0) read(id, measured, style) else null
+        ensureActive()
+        // A transient layout can return to the same width before composition runs. Dropping a result
+        // on an intermediate width could leave the unchanged effect with no picture and no retry.
+        // A committed change replaces this effect and cancellation prevents the old reader publishing.
+        result.value = incoming
+    }
+}
+
+@Composable
+internal fun MeasuredCoverOverlay(theme: Theme, game: LibraryGamePreview, art: GameArt, width: IntState) {
+    CoverOverlay(theme, game, art, width.intValue)
+}
+
+/** Focus changes only affect the outline and fill. Keep artwork, title and footer outside this restart scope. */
+@Composable
+internal fun ShelfCardFrame(
+    theme: Theme,
+    modifier: Modifier,
+    primary: Boolean,
+    active: Boolean,
+    ticked: Boolean?,
+    selectionOccurrence: Any?,
+    open: String,
+    onOptions: () -> Unit,
+    onOpen: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
-    var width by remember { mutableIntStateOf(0) }
-    val id = game.gameId.toString()
-    val card by produceState<GameCardArt?>(null, id, width, art.version(id),
-        coverStyle) { value = if (width > 0) art.cardOrEmpty(id, width, coverStyle) else null }
-    val system = libraryGameSourceLabel(LocalResources.current, game)
-    val label = GameTitles.release(game.title ?: "", card?.media?.title)
-    val title = label.title
-    if (proofRender != null) SideEffect { proofRender.picture = ProofCardPicture(title, system, card?.picture) }
-    // Presentation only: this view number never replaces the UUID or rendered press owner.
-    val selectionName = releaseSelectionName(label, ordinal)
     // The game-card element where the person set it (baseline 1052); otherwise the card's own glass look, unchanged.
     val style = theme.element(ThemeElement.GAME_CARD)
     fun set(p: ElementProperty) = theme.elementValue(ThemeElement.GAME_CARD, p) != null
@@ -155,7 +197,6 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     val restEdge = if (set(ElementProperty.BORDER)) {
         Color(style.border ?: theme.color(ColorRole.SURFACE))
     } else theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
-    val open = stringResource(R.string.browser_open_game, selectionName)
     val selectionPress = selectionOccurrence?.let { rememberOwnedPress(it) { onOpen() } }
     val borderWidth = if (focused || active) {
         (theme.metric(MetricRole.OUTLINE) + 1).dp
@@ -171,15 +212,7 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         if (focused || active) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
     )
     Column(modifier.fillMaxWidth()
-        .drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val stroke = Stroke(width = borderWidth.toPx())
-            onDrawWithContent {
-                drawOutline(outline, color = surfaceState.value)
-                drawContent()
-                drawOutline(outline, color = edgeState.value, style = stroke)
-            }
-        }
+        .tileFrame(shape, borderWidth, edgeState, surfaceState)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         // Long press, or Select on a controller, opens the game's options (Doug, 2026-09-27: Hide).
@@ -191,27 +224,38 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
             true
         }
         .semantics { contentDescription = open }
-        .padding(theme.tight() / 1.5f), verticalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f)) {
+        // Reuse the inner drawing while the outer colors animate. Keep the layer unclipped.
+        .graphicsLayer()
+        .padding(theme.tight() / 1.5f),
+        verticalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
+        content = content,
+    )
+}
+
+@Composable
+internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, coverStyle: CoverStyle, ordinal: Long,
+    modifier: Modifier, primary: Boolean,
+    footerHeights: HeaderUnits, ticked: Boolean? = null, selectionOccurrence: Any? = null, active: Boolean = false,
+    onOptions: () -> Unit, onOpen: () -> Unit, onPlay: () -> Unit, onFavorite: () -> Unit,
+    proofRender: ProofCardRender? = null) {
+    val width = remember { mutableIntStateOf(0) }
+    val id = remember(game.gameId) { game.gameId.toString() }
+    val card = rememberMeasuredCardArt(id, width, art.version(id), coverStyle, art::cardOrEmpty)
+    val system = libraryGameSourceLabel(LocalResources.current, game)
+    // The frame and its action labels depend on a title edit, never just the arrival of a bitmap.
+    val preferred by remember(card) { derivedStateOf(structuralEqualityPolicy()) { card.value?.media?.title } }
+    val label = remember(game.title, preferred) { GameTitles.release(game.title.orEmpty(), preferred) }
+    val title = label.title
+    // Presentation only: this view number never replaces the UUID or rendered press owner.
+    val selectionName = releaseSelectionName(label, ordinal)
+    ShelfCardFrame(
+        theme, modifier, primary, active, ticked, selectionOccurrence,
+        stringResource(R.string.browser_open_game, selectionName), onOptions, onOpen,
+    ) {
         Box(Modifier.weight(1f).fillMaxWidth().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f),
             RoundedCornerShape(9.dp))
-            .onSizeChanged { width = it.width }, contentAlignment = Alignment.Center) {
-            val picture = card?.picture
-            if (picture != null) Image(picture, contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize())
-            // The cartridge or case overlay over the picture, never over a name shown in its place (IMP-32.09,
-            // INV-696).
-            if (picture != null) CoverOverlay(theme, game, art, width)
-            // No picture: the name takes the picture's place, large and on as many lines as it needs, so a long name
-            // can be
-            // read; the system moves to the line under it (Doug, 2026-09-27).
-            else if (card != null) Column(Modifier.padding(horizontal = theme.tight()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Copy(title, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 4, scale = NO_ART_TITLE,
-                    centred = true)
-                Copy(stringResource(R.string.browser_no_picture), theme, MetricRole.CAPTION, ColorRole.MUTED,
-                    maxLines = 1)
-            }
+            .onSizeChanged { width.intValue = it.width }, contentAlignment = Alignment.Center) {
+            ShelfCardArtwork(theme, game, art, width, card, title, system, proofRender)
             if (active) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)
                 .background(theme.ink(ColorRole.FOCUS), RoundedCornerShape(6.dp))
                 .padding(horizontal = 8.dp, vertical = 2.dp)) {
@@ -229,25 +273,9 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
                 if (ticked) Copy("✓", theme, color = ColorRole.ACCENT, weight = 700, maxLines = 1)
             }
         }
-        val named = card != null && card?.picture == null
         LibraryNaturalHeight(footerHeights, game.gameId) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.tight() / 1.5f),
-                verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    ReleaseTitle(theme, if (named) system else title, ordinal,
-                        weight = 700, maxLines = 1, scale = CARD_TITLE)
-                    // The dump's region and language tags sit with the system, so the name reads first
-                    // and versions stay apart.
-                    Copy(listOfNotNull(if (named) null else system, label.qualifiers)
-                        .joinToString(" · ").ifEmpty { " " }, theme, MetricRole.CAPTION,
-                        ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
-                    val details = listOfNotNull(card?.media?.year, card?.media?.publisher).joinToString(" · ")
-                    if (game.unavailable) Copy(stringResource(R.string.browser_unavailable_game), theme,
-                        MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
-                    else if (details.isNotEmpty()) Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT,
-                        maxLines = 1, scale = CARD_LINE)
-                }
-                if(selectionOccurrence==null) {
+            ShelfCardFooter(theme, card, game.unavailable, label, system, ordinal) {
+                if (selectionOccurrence == null) {
                     // A renamed label is only shown; screen readers keep the original name (INV-636).
                     CardButton(theme, if (game.favorite == true) "★" else "☆", ThemeElement.FAVORITE_BUTTON,
                         theme.label(ThemeLabel.FAVORITE) ?: stringResource(R.string.browser_favorite),
@@ -265,6 +293,96 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     }
 }
 
+/** Publish exactly the picture drawn by this composition, including when only the bitmap changed. */
+@Composable
+private fun ShelfCardArtwork(
+    theme: Theme,
+    game: LibraryGamePreview,
+    art: GameArt,
+    width: IntState,
+    card: State<GameCardArt?>,
+    title: String,
+    system: String,
+    proofRender: ProofCardRender?,
+) {
+    val loaded = card.value
+    val picture = loaded?.picture
+    if (proofRender != null) SideEffect { proofRender.picture = ProofCardPicture(title, system, picture) }
+    if (picture != null) {
+        Image(picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        // The cartridge or case overlay belongs only on the picture (IMP-32.09, INV-696).
+        MeasuredCoverOverlay(theme, game, art, width)
+    } else if (loaded != null) {
+        Column(Modifier.padding(horizontal = theme.tight()), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Copy(title, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 4, scale = NO_ART_TITLE,
+                centred = true)
+            Copy(stringResource(R.string.browser_no_picture), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
+        }
+    }
+}
+
+private data class ShelfFooterText(val nameAbove: Boolean, val details: String)
+
+/** Only a confirmed absence of artwork moves the name above the footer. A pending load keeps it below. */
+@Composable
+private fun ShelfCardFooter(
+    theme: Theme,
+    card: State<GameCardArt?>,
+    unavailable: Boolean,
+    label: ReleaseLabel,
+    system: String,
+    ordinal: Long,
+    actions: @Composable () -> Unit,
+) {
+    val text by remember(card, unavailable) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val loaded = card.value
+            val media = if (unavailable) null else loaded?.media
+            ShelfFooterText(loaded != null && loaded.picture == null,
+                listOfNotNull(media?.year, media?.publisher).joinToString(" · "))
+        }
+    }
+    LibraryCardFooter(
+        theme, if (text.nameAbove) system else label.title, ordinal,
+        subtitle = listOfNotNull(if (text.nameAbove) null else system, label.qualifiers).joinToString(" · "),
+        details = if (unavailable) stringResource(R.string.browser_unavailable_game) else text.details,
+        actions = actions,
+    )
+}
+
+/** Keep the full source or title above the actions when the measured text and buttons cannot share a row. */
+@Composable
+internal fun LibraryCardFooter(
+    theme: Theme,
+    title: String,
+    ordinal: Long,
+    subtitle: String,
+    details: String = "",
+    actions: @Composable () -> Unit,
+) {
+    val gap = theme.tight() / 1.5f
+    FitOrStack(
+        Modifier.fillMaxWidth(), gap, firstWants = null, secondSetsHeight = true,
+        first = {
+            Column {
+                ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
+                if (subtitle.isNotBlank()) {
+                    Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
+                }
+                if (details.isNotBlank()) {
+                    Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
+                }
+            }
+        },
+        second = {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                WrapRow(gap, STACK_GAP, content = actions)
+            }
+        },
+    )
+}
+
 @Composable
 internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label: String,
     modifier: Modifier, description: String? = null, onClick: () -> Unit) {
@@ -280,7 +398,8 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
         set(ElementProperty.BORDER) -> Color(style.border ?: theme.color(ColorRole.MUTED))
         else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.3f)
     }
-    Column(modifier.width(style.width?.dp ?: ACTIONS).heightIn(min = style.height?.dp ?: CARD_BUTTON)
+    val buttonWidth = style.width?.let { Modifier.width(it.dp) } ?: Modifier.widthIn(min = ACTIONS)
+    Column(modifier.then(buttonWidth).heightIn(min = style.height?.dp ?: CARD_BUTTON)
         .background(fill, shape)
         .border(theme.metric(MetricRole.OUTLINE).dp / 2, edge, shape)
         .onFocusChanged { focused = it.isFocused }
@@ -372,12 +491,8 @@ internal class OptionsOpening(val game: LibraryGamePreview, val authority: PlayW
 internal const val OPTIONS_WIDTH = 0.6f
 internal const val OPTIONS_NARROW_WIDTH = 0.92f
 
-/**
- * What an explicit "go to" title check reads (baseline 248 C1): the search pool of exactly this platform, reload and
- * exclusions instance, the one the game search beside the rows uses. Compared by value: a new reload or exclusions
- * read is another source.
- */
-internal data class TitleSource(val reload: Int, val exclusions: Set<String>?, val choice: PlatformLibraryView)
+/** An explicit "go to" title check shares the game search's exact pool and exclusions (baseline 248 C1). */
+internal data class TitleSource(val poolKey: LibrarySearchKey, val exclusions: Set<String>?)
 
 /**
  * A library reader composed only while [active] (baseline 248 C2): until the page has shown a scope with games, no
@@ -471,9 +586,10 @@ internal data class LibraryCollectionBrowserProbe(val choice: PlatformLibraryVie
 internal data class LibraryLaunchNotice(val gameId: String, val authority: PlayWithAuthority, val text: String,
     val help: EmulatorInstallHelp?, val copyAndPlay: Boolean = false)
 
-internal data class TransientNotice(val nonce: Int, val text: String)
+/** Expiry belongs to one showing even when a new library entry reuses both the text and nonce. */
+internal class TransientNotice(val nonce: Int, val text: String)
 
-internal data class RescanWatch(val label: String, val allPlatforms: Boolean, val startSequence: Long,
+internal data class RescanWatch(val label: String, val allPlatforms: Boolean, val token: String,
     val startedMessage: String)
 
 internal const val RESCAN_MESSAGE_MS = 3_000L

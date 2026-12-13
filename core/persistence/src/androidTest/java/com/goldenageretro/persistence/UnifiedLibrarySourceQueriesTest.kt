@@ -10,6 +10,8 @@
 package com.goldenageretro.persistence
 
 import android.net.Uri
+import androidx.room.PooledConnection
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -298,13 +300,59 @@ class UnifiedLibrarySourceQueriesTest {
         }
     }
 
+    @Test fun storedBirthOnOneLocalIdentityKeepsTheWholePageOnTheExactDecoder() = withStore { f ->
+        f.extraOrdinaryDocuments = 1
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val ids = browseRows(f.store).map { UUID.fromString(it[0]) }
+        val configured = configure(f.store, UUID.randomUUID())
+        f.store.assetTransaction {
+            usePrepared("INSERT INTO game_library_birth(gameId,firstSeenMillis,birthRevision) VALUES (?,1234,?)") {
+                it.bindText(1, ids.last().toString())
+                it.bindLong(2, configured.revision)
+                it.step()
+            }
+        }
+        val before = everything(f.store)
+        val result = tracedPage(f.store, batches = 1, singles = 2)
+        assertEquals(ids, result.games.map { it.gameId })
+        assertEquals(listOf(null, 1234L), result.games.map { it.firstSeenMillis })
+        result.games.forEach { assertLocal(f.store, it) }
+        assertEquals(before, everything(f.store))
+    }
+
+    @Test fun localLinkHasItsOwnClockButMalformedLinksStillRefuseThePage() = withStore { f ->
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val game = requireNotNull(browseRows(f.store).single()[0])
+        val revision = meta(f.store).revision + 100L
+        f.store.assetTransaction {
+            usePrepared("UPDATE game_identity SET linkRevision=? WHERE gameId=?") {
+                it.bindLong(1, revision)
+                it.bindText(2, game)
+                it.step()
+            }
+        }
+        val result = tracedPage(f.store, batches = 1, singles = 0)
+        assertEquals(revision, result.games.single().identityLinkRevision)
+        f.store.assetTransaction {
+            usePrepared("UPDATE game_identity SET linkRevision='invalid' WHERE gameId=?") {
+                it.bindText(1, game)
+                it.step()
+            }
+        }
+        refused { page(f.store) }
+    }
+
     @Test fun sameShownLocalUuidWithARetainedTargetAppearsOnceWithExactLocalFields() = withStore { f ->
         f.roots(1); publishSource(f); publishBrowse(f)
         val game = UUID.fromString(browseRows(f.store).single()[0])
         val source = UUID.randomUUID(); val configured = configure(f.store, source)
         val target = observation(game, "games.local.Main", link(f.store, game))
         write(f.store, ProviderAction.Observe(source, configured.revision, listOf(target)))
-        val read = page(f.store) as UnifiedLibrarySourceRead.Page
+        val read = tracedPage(f.store, batches = 0, singles = 1)
         assertEquals(listOf(game), read.games.map { it.gameId })
         val only = read.games.single()
         assertLocal(f.store, only)
@@ -381,11 +429,11 @@ class UnifiedLibrarySourceQueriesTest {
 
     @Test fun republishedLocalHeadInvalidatesTheOldCursor() = withStore { f ->
         f.extraOrdinaryDocuments = 50; f.roots(1); publishSource(f); publishBrowse(f)
-        val first = page(f.store) as UnifiedLibrarySourceRead.Page
+        val first = tracedPage(f.store, batches = 1, singles = 0)
         assertEquals(48, first.games.size)
         val cursor = requireNotNull(first.next)
         assertEquals(first.games.last().gameId, cursor.afterGameId)
-        val rest = page(f.store, cursor) as UnifiedLibrarySourceRead.Page
+        val rest = tracedPage(f.store, cursor, batches = 1, singles = 0)
         assertEquals(3, rest.games.size); assertNull(rest.next)
         assertEquals(browseRows(f.store).map { it[0] }, (first.games + rest.games).map { it.gameId.toString() })
 
@@ -434,6 +482,25 @@ class UnifiedLibrarySourceQueriesTest {
     private fun withStore(test: suspend (LibraryScanFixture) -> Unit) = runBlocking { withLibraryScanFixture(test) }
     private suspend fun page(store: DurableStore, after: UnifiedLibrarySourceCursor? = null): UnifiedLibrarySourceRead =
         store.assetTransaction { meta -> UnifiedLibrarySourceQueries.page(this, meta, titles, after) }
+
+    /** Count only the addressed local evidence reads. All statements run unmodified in one real transaction. */
+    private suspend fun tracedPage(store: DurableStore, after: UnifiedLibrarySourceCursor? = null,
+        batches: Int, singles: Int): UnifiedLibrarySourceRead.Page = store.assetTransaction { meta ->
+        var pageReads = 0
+        var individualReads = 0
+        val db = object : PooledConnection {
+            override suspend fun <R> usePrepared(sql: String, block: (SQLiteStatement) -> R): R {
+                if ("WHERE e.browseId=? AND e.gameId IN (" in sql) pageReads++
+                if (sql.endsWith("WHERE e.browseId=? AND e.gameId=?")) individualReads++
+                return this@assetTransaction.usePrepared(sql, block)
+            }
+        }
+        val result = UnifiedLibrarySourceQueries.page(db, meta, titles, after)
+        assertEquals(batches, pageReads)
+        assertEquals(singles, individualReads)
+        result as UnifiedLibrarySourceRead.Page
+    }
+
     private suspend fun meta(store: DurableStore): StoreMeta = store.assetTransaction { it }
     private suspend fun write(store: DurableStore, action: ProviderAction, at: Long = 1000): ProviderWrite.Durable {
         val meta = meta(store)

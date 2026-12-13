@@ -121,8 +121,6 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MenuCard(theme, onDismiss) {
             MenuHeader(theme, name, games, withoutArt, numbers)
-            // 0. Live Layout switcher (List / Grid / Carousel) immediately reachable at top of the platform menu.
-            if (view != null && onView != null) ViewRow(theme, view, ownsView, allPlatforms, onView)
             // 1. Rescan this platform (Project Warp Speed): first and fastest everyday action when games change.
             if (onRescan != null) {
                 Box(Modifier.focusRequester(first)) {
@@ -131,6 +129,8 @@ internal fun PlatformMenu(theme: Theme, name: String, games: List<LibraryGamePre
                     }
                 }
             }
+            // Keep the focused rescan row above the scroll fade on shorter handhelds.
+            if (view != null && onView != null) ViewRow(theme, view, ownsView, allPlatforms, onView)
             // 2. Artwork: most common task right after adding or rescanning games.
             if (screenScraperReady) {
                 Box(if (onRescan == null) Modifier.focusRequester(first) else Modifier) {

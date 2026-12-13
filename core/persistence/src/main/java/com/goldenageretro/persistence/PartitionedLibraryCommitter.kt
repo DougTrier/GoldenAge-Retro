@@ -12,6 +12,26 @@ package com.goldenageretro.persistence
 import androidx.room.PooledConnection
 import java.util.UUID
 
+// Direct publication goes from creation (1) to published (2) in one transaction. Paged v2
+// advances the revision through several stages and has different retained-entry semantics.
+private const val DIRECT_PUBLISHED_REVISION = 2L
+
+internal fun LibraryProjectionBuildRow.isDirectPartialPublication(): Boolean =
+    projectionVersion == 2L && phase == "published" && buildRevision == DIRECT_PUBLISHED_REVISION && completeScope == 0L
+
+/** Reads the rows just materialized in this writer. Partial scopes can select an earlier origin. */
+internal enum class PartitionedEntries(val from: String, build: String, val unavailable: String) {
+    CURRENT("FROM library_projection_entry e ", "e.buildId", "0"),
+    SELECTED(
+        "FROM library_projection_selection s " +
+            "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId ",
+        "s.buildId", "s.unavailable",
+    );
+
+    val whereBuild = "WHERE $build = ?"
+    val visible = "$whereBuild AND e.disposition NOT IN ('suppressed', 'ignored')"
+}
+
 /**
  * Phases 1 & 2 of [PartitionedLibraryScanner]: persists dirty/removed scan partitions and materializes
  * `library_projection_*` heads atomically before handing off to [PartitionedBrowseSqlPublisher].
@@ -27,12 +47,15 @@ internal object PartitionedLibraryCommitter {
         completedInputs: List<RootPublishInput>,
         unavailableRootIds: Set<String>,
         titles: LibraryBrowseTitles,
+        prepared: PartitionTitlePreparation? = null,
+        fullScan: Boolean = false,
+        identities: PartitionIdentityPreparation? = null,
     ): PartitionCommitOutcome {
         val nowMillis = System.currentTimeMillis()
         val arrivalEpoch = maxOf(1L, ProjectionEvidenceEpoch.current(db) ?: 1L)
 
         // 1. Update scan_platform_partition + scan_partition_game + scan_partition_descriptor_edge
-        upsertDirtyPartitions(db, completedInputs, nowMillis, arrivalEpoch)
+        upsertDirtyPartitions(db, completedInputs, nowMillis, arrivalEpoch, identities)
 
         // 2. Materialize live library_projection_* + library_browse_* heads atomically
         val priorProjectionHead = db.usePrepared(
@@ -102,9 +125,16 @@ internal object PartitionedLibraryCommitter {
             completeScope = completeScope,
         )
 
+        val direct = fullScan && completeScope && allRoots.isNotEmpty() && completedInputs.size == allRoots.size &&
+            completedInputs.indices.all { i ->
+                val walk = completedInputs[i].complete
+                !walk.targeted && walk.root == allRoots[i] && walk.unchangedPartitionKeys.isEmpty()
+            }
+        val entries = if (direct) PartitionedEntries.CURRENT else PartitionedEntries.SELECTED
         val counts = writeProjectionCountsAndHead(
             db = db,
             buildId = buildId,
+            entries = entries,
             priorProjectionHead = priorProjectionHead,
             nextProjectionHeadRevision = nextProjectionHeadRevision,
         )
@@ -121,6 +151,8 @@ internal object PartitionedLibraryCommitter {
             unavailableCount = counts.unavailableCount,
             unclassifiedCount = counts.unclassifiedCount,
             completeScope = completeScope,
+            prepared = prepared,
+            entries = entries,
         )
     }
 
@@ -283,7 +315,14 @@ internal object PartitionedLibraryCommitter {
         if (rootLabel != null) {
             ScanRootLabels.record(db, genId, rootLabel)
         }
-        if (priorGen != null) {
+        // A complete reclassification already supplies every live directory, including empty ones.
+        // Carrying prior rows here would also carry deleted folders into every future generation.
+        val complete = rootInput?.complete
+        val classified = rootInput?.classifiedPartitions.orEmpty()
+        val replacesDirectories = complete != null && !complete.targeted && complete.unchangedPartitionKeys.isEmpty() &&
+            classified.size == complete.dirtyPartitions.size &&
+            classified.indices.all { classified[it].walked === complete.dirtyPartitions[it] }
+        if (priorGen != null && !replacesDirectories) {
             db.usePrepared(
                 "INSERT OR IGNORE INTO scan_observation(" +
                     "generationId, documentId, parentDocumentId, mimeType, displayName, sizeBytes, " +
@@ -297,11 +336,13 @@ internal object PartitionedLibraryCommitter {
                 st.bindText(2, priorGen)
                 st.step()
             }
+            for (partition in classified) {
+                if (partition.games.isNotEmpty()) {
+                    discardReplacedDirectories(db, genId, root, partition.walked.partitionKey)
+                }
+            }
         }
-        val dirtyDirs = rootInput?.classifiedPartitions
-            ?.flatMap { it.walked.directories }
-            ?.filter { it.documentId != root.treeDocumentId }
-            .orEmpty()
+        val dirtyDirs = classified.flatMap { it.walked.directories }.filter { it.documentId != root.treeDocumentId }
         for (chunk in dirtyDirs.chunked(200)) {
             val placeholders = chunk.joinToString(",") {
                 "(?,?,?,'vnd.android.document/directory',?,0,?,?,NULL,'')"
@@ -350,6 +391,34 @@ internal object PartitionedLibraryCommitter {
         ) { st ->
             st.bindText(1, genId)
             st.bindText(2, root.rootId)
+            st.step()
+        }
+    }
+
+    /**
+     * Only inherited directories exist in this generation so far. A path-based provider can reuse the same
+     * document ID for a file. Drive the lookup from the refreshed partition, then probe the new generation by
+     * primary key. An ambiguous parent or a still-registered platform folder keeps its directory evidence.
+     */
+    private suspend fun discardReplacedDirectories(
+        db: PooledConnection,
+        genId: String,
+        root: PartitionRootSpec,
+        partitionKey: String,
+    ) {
+        db.usePrepared(
+            "DELETE FROM scan_observation WHERE rowid IN (" +
+                "SELECT d.rowid FROM scan_partition_game g CROSS JOIN scan_observation d " +
+                "WHERE g.rootId=? AND g.partitionKey=? AND d.generationId=? AND d.documentId=g.documentId " +
+                "AND d.parentDocumentId=g.parentDocumentId AND d.mimeType='vnd.android.document/directory' " +
+                "AND g.mimeType IS NOT 'vnd.android.document/directory' AND g.documentId<>? " +
+                "AND NOT EXISTS (SELECT 1 FROM scan_platform_partition p " +
+                "WHERE p.rootId=g.rootId AND p.partitionKey=d.documentId))"
+        ) { st ->
+            st.bindText(1, root.rootId)
+            st.bindText(2, partitionKey)
+            st.bindText(3, genId)
+            st.bindText(4, root.treeDocumentId)
             st.step()
         }
     }
@@ -480,31 +549,48 @@ internal object PartitionedLibraryCommitter {
         }
     }
 
+    // The selection INSERT runs last for a complete scan. The selection PK and entry FK make this a
+    // one-to-one mapping when every selection points at this build and the two cardinalities match.
+    private suspend fun currentSelectionCount(db: PooledConnection, buildId: String): Long =
+        db.usePrepared(
+            "SELECT changes(), (SELECT COUNT(*) FROM library_projection_entry WHERE buildId = ?), COUNT(*), " +
+                "COUNT(CASE WHEN originBuildId IS NOT buildId OR mode IS NOT 'current' OR unavailable IS NOT 0 " +
+                "THEN 1 END) FROM library_projection_selection WHERE buildId = ?"
+        ) { st ->
+            st.bindText(1, buildId)
+            st.bindText(2, buildId)
+            check(st.step())
+            val count = st.getLong(2)
+            check(st.getLong(0) == count && st.getLong(1) == count && st.getLong(3) == 0L) {
+                "Full scan selection does not match its projection"
+            }
+            count
+        }
+
     private suspend fun writeProjectionCountsAndHead(
         db: PooledConnection,
         buildId: String,
+        entries: PartitionedEntries,
         priorProjectionHead: Pair<String, Long>?,
         nextProjectionHeadRevision: Long,
     ): ProjectionPublishCounts {
+        val entryCount = if (entries == PartitionedEntries.CURRENT) currentSelectionCount(db, buildId)
+        else PartitionedBrowseSqlPublisher.queryLong(
+            db, "SELECT COUNT(*) FROM library_projection_selection WHERE buildId = ?", buildId,
+        )
         val inputCount = PartitionedBrowseSqlPublisher.queryLong(
             db, "SELECT COUNT(*) FROM library_projection_input WHERE buildId = ?", buildId,
-        )
-        val entryCount = PartitionedBrowseSqlPublisher.queryLong(
-            db, "SELECT COUNT(*) FROM library_projection_selection WHERE buildId = ?", buildId,
         )
         val coverageCount = 0L
 
         val visibleAll = db.usePrepared(
-            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN s.unavailable = 1 THEN 1 ELSE 0 END), 0), " +
-                "COALESCE(SUM(CASE WHEN e.platformId IS NULL THEN 1 ELSE 0 END), 0), " +
-                "COALESCE(SUM(CASE WHEN e.disposition = 'review' OR s.mode != 'current' THEN 1 ELSE 0 END), 0) " +
-                "FROM library_projection_selection s " +
-                "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId " +
-                "WHERE s.buildId = ? AND e.disposition NOT IN ('suppressed', 'ignored')"
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN ${entries.unavailable} = 1 THEN 1 ELSE 0 END), 0), " +
+                "COALESCE(SUM(CASE WHEN e.platformId IS NULL THEN 1 ELSE 0 END), 0) " +
+                entries.from + entries.visible
         ) { st ->
             st.bindText(1, buildId)
             check(st.step())
-            longArrayOf(st.getLong(0), st.getLong(1), st.getLong(2), st.getLong(3))
+            longArrayOf(st.getLong(0), st.getLong(1), st.getLong(2))
         }
         val visibleCount = visibleAll[0]
         val unavailableCount = visibleAll[1]
@@ -531,11 +617,8 @@ internal object PartitionedLibraryCommitter {
             "INSERT INTO library_projection_count(buildId, scopeKind, scopeId, entryCount, unavailableCount, " +
                 "unclassifiedCount, reviewObservationCount) " +
                 "SELECT ?, 'platform', e.platformId, COUNT(*), " +
-                "COALESCE(SUM(CASE WHEN s.unavailable = 1 THEN 1 ELSE 0 END), 0), 0, 0 " +
-                "FROM library_projection_selection s " +
-                "JOIN library_projection_entry e ON e.buildId = s.originBuildId AND e.gameId = s.gameId " +
-                "WHERE s.buildId = ? AND e.disposition NOT IN ('suppressed', 'ignored') AND e.platformId IS NOT NULL " +
-                "GROUP BY e.platformId"
+                "COALESCE(SUM(CASE WHEN ${entries.unavailable} = 1 THEN 1 ELSE 0 END), 0), 0, 0 " +
+                entries.from + entries.visible + " AND e.platformId IS NOT NULL GROUP BY e.platformId"
         ) { st ->
             st.bindText(1, buildId)
             st.bindText(2, buildId)
@@ -544,8 +627,9 @@ internal object PartitionedLibraryCommitter {
 
         val projClockBeforePublish = LibraryProjectionEpoch.current(db) ?: 0L
         db.usePrepared(
-            "UPDATE library_projection_build SET phase = 'published', activeSlot = NULL, buildRevision = 2, " +
-                "outputRevision = ?, inputCount = ?, entryCount = ?, coverageCount = ?, processedCount = ? WHERE " +
+            "UPDATE library_projection_build SET phase = 'published', activeSlot = NULL, " +
+                "buildRevision = $DIRECT_PUBLISHED_REVISION, outputRevision = ?, inputCount = ?, entryCount = ?, " +
+                "coverageCount = ?, processedCount = ? WHERE " +
                 "buildId = ?"
         ) { st ->
             st.bindLong(1, projClockBeforePublish + 2L)
@@ -586,6 +670,7 @@ internal object PartitionedLibraryCommitter {
         completedInputs: List<RootPublishInput>,
         nowMillis: Long,
         arrivalEpoch: Long,
+        identities: PartitionIdentityPreparation?,
     ) {
         for (input in completedInputs) {
             val root = input.complete.root
@@ -641,17 +726,12 @@ internal object PartitionedLibraryCommitter {
                     st.bindLong(7, w.files.size.toLong())
                     st.bindText(8, w.fingerprint)
                     st.bindLong(9, w.descriptorCount)
-                    st.bindLong(10, PartitionedFolderWalker.PARTITION_ENGINE_RULES_VERSION)
+                    st.bindLong(10, PartitionedFolderWalker.rulesVersion(w.descriptorCount))
                     st.bindText(11, "ready")
                     st.bindLong(12, nowMillis)
                     st.step()
                 }
 
-                db.usePrepared("DELETE FROM scan_partition_game WHERE rootId = ? AND partitionKey = ?") { st ->
-                    st.bindText(1, root.rootId)
-                    st.bindText(2, w.partitionKey)
-                    st.step()
-                }
                 db.usePrepared(
                     "DELETE FROM scan_partition_descriptor_edge WHERE rootId = ? AND partitionKey = ?"
                 ) { st ->
@@ -660,17 +740,16 @@ internal object PartitionedLibraryCommitter {
                     st.step()
                 }
 
-                val newBindings = mutableListOf<Triple<String, ByteArray, Pair<String, String>>>()
+                val newBindings = mutableListOf<PartitionIdentityCandidate>()
                 val partitionGameRows = ArrayList<Pair<String, ClassifiedPartitionFile>>(classified.games.size)
                 for (g in classified.games) {
                     val f = g.file
                     val gameId = existingGameIds[f.documentId] ?: run {
-                        val freshId = UUID.randomUUID().toString()
-                        val originBytes = "warp-v1\n${root.rootId}\n${f.documentId}".toByteArray(Charsets.UTF_8)
-                        val originDigest = PartitionedBrowseSqlPublisher.sha256Hex(originBytes)
-                        newBindings += Triple(freshId, originBytes, f.documentId to originDigest)
-                        existingGameIds[f.documentId] = freshId
-                        freshId
+                        val candidate = identities?.take(root.rootId, f.documentId)
+                            ?: PartitionIdentityCandidate.create(root.rootId, f.documentId)
+                        newBindings += candidate
+                        existingGameIds[f.documentId] = candidate.gameId
+                        candidate.gameId
                     }
                     partitionGameRows += gameId to g
                 }
@@ -681,80 +760,40 @@ internal object PartitionedLibraryCommitter {
                         "INSERT INTO game_identity(gameId, kind, canonicalGameId, linkRevision, tombstoned) " +
                             "VALUES $giPlaceholders"
                     ) { st ->
-                        chunk.forEachIndexed { idx, (gid, _, _) -> st.bindText(idx + 1, gid) }
+                        chunk.forEachIndexed { idx, binding -> st.bindText(idx + 1, binding.gameId) }
                         st.step()
                     }
-                    val arrPlaceholders = chunk.joinToString(",") { "(?,?)" }
+                    // Numbered slots are shared across rows. SQLite allocates each anonymous
+                    // placeholder after the highest slot seen, including on later rows.
+                    val arrPlaceholders = chunk.joinToString(",") { "(?1,?)" }
                     db.usePrepared(
-                        "INSERT INTO game_library_arrival(gameId, firstArrivalEpoch) VALUES $arrPlaceholders"
+                        "INSERT INTO game_library_arrival(firstArrivalEpoch, gameId) VALUES $arrPlaceholders"
                     ) { st ->
-                        chunk.forEachIndexed { idx, (gid, _, _) ->
-                            st.bindText(idx * 2 + 1, gid)
-                            st.bindLong(idx * 2 + 2, arrivalEpoch)
-                        }
+                        st.bindLong(1, arrivalEpoch)
+                        chunk.forEachIndexed { idx, binding -> st.bindText(idx + 2, binding.gameId) }
                         st.step()
                     }
-                    val srcPlaceholders = chunk.joinToString(",") { "(?,?,?,?,?,?,1)" }
+                    val srcPlaceholders = chunk.joinToString(",") { "(?1,?2,?,?,?,?,1)" }
                     db.usePrepared(
                         "INSERT INTO local_library_source_identity(" +
                             "androidProfile, providerAuthority, entryDocumentId, gameId, origin, originDigest, " +
                             "bindingRevision" +
                             ") VALUES $srcPlaceholders"
                     ) { st ->
-                        chunk.forEachIndexed { idx, (gid, originBytes, docAndDigest) ->
-                            val base = idx * 6
-                            st.bindText(base + 1, root.androidProfile)
-                            st.bindText(base + 2, root.providerAuthority)
-                            st.bindText(base + 3, docAndDigest.first)
-                            st.bindText(base + 4, gid)
-                            st.bindBlob(base + 5, originBytes)
-                            st.bindText(base + 6, docAndDigest.second)
+                        st.bindText(1, root.androidProfile)
+                        st.bindText(2, root.providerAuthority)
+                        chunk.forEachIndexed { idx, binding ->
+                            val base = idx * 4
+                            st.bindText(base + 3, binding.documentId)
+                            st.bindText(base + 4, binding.gameId)
+                            st.bindBlob(base + 5, binding.origin)
+                            st.bindText(base + 6, binding.digest)
                         }
                         st.step()
                     }
                 }
 
-                for (chunk in partitionGameRows.chunked(100)) {
-                    val placeholders = chunk.joinToString(",") { "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)" }
-                    db.usePrepared(
-                        "INSERT INTO scan_partition_game(" +
-                            "rootId, partitionKey, documentId, parentDocumentId, gameId, displayName, mimeType, " +
-                            "sizeBytes, lastModifiedMillis, flags, platformId, classification, disposition, reason, " +
-                            "mappingId, mappingRevision, suppressedByDocumentId, headerState, headerPlatformId, " +
-                            "headerTitle" +
-                            ") VALUES $placeholders"
-                    ) { st ->
-                        chunk.forEachIndexed { idx, (gameId, g) ->
-                            val f = g.file
-                            val b = idx * 20
-                            st.bindText(b + 1, root.rootId)
-                            st.bindText(b + 2, w.partitionKey)
-                            st.bindText(b + 3, f.documentId)
-                            if (f.parentDocumentId == null) st.bindNull(b + 4)
-                            else st.bindText(b + 4, f.parentDocumentId)
-                            st.bindText(b + 5, gameId)
-                            st.bindText(b + 6, f.displayName)
-                            if (f.mimeType == null) st.bindNull(b + 7) else st.bindText(b + 7, f.mimeType)
-                            st.bindLong(b + 8, f.sizeBytes)
-                            st.bindLong(b + 9, f.lastModifiedMillis)
-                            st.bindLong(b + 10, f.flags)
-                            if (g.platformId == null) st.bindNull(b + 11) else st.bindText(b + 11, g.platformId)
-                            st.bindText(b + 12, g.classification)
-                            st.bindText(b + 13, g.disposition)
-                            if (g.reason == null) st.bindNull(b + 14) else st.bindText(b + 14, g.reason)
-                            if (g.mappingId == null) st.bindNull(b + 15) else st.bindText(b + 15, g.mappingId)
-                            if (g.mappingRevision == null) st.bindNull(b + 16)
-                            else st.bindLong(b + 16, g.mappingRevision)
-                            if (g.suppressedByDocumentId == null) st.bindNull(b + 17)
-                            else st.bindText(b + 17, g.suppressedByDocumentId)
-                            st.bindText(b + 18, g.headerState)
-                            if (g.headerPlatformId == null) st.bindNull(b + 19)
-                            else st.bindText(b + 19, g.headerPlatformId)
-                            if (g.headerTitle == null) st.bindNull(b + 20) else st.bindText(b + 20, g.headerTitle)
-                        }
-                        st.step()
-                    }
-                }
+                PartitionGameWriter.replace(db, root.rootId, w.partitionKey, partitionGameRows)
 
                 for (edge in classified.descriptorEdges) {
                     db.usePrepared(

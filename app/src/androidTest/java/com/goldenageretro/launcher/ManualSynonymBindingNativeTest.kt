@@ -51,9 +51,9 @@ class ManualSynonymBindingNativeTest {
         listOf("quit game", "exit game", "return to launcher", "emulator menu"),
         listOf(
             listOf("manual.leaving"),
+            listOf("manual.leaving", "manual.emulator_capabilities"),
             listOf("manual.leaving"),
-            listOf("manual.leaving"),
-            listOf("manual.leaving", "manual.game_launch")
+            listOf("manual.leaving", "manual.game_launch", "manual.emulator_capabilities")
         ))
 
     // 03
@@ -84,7 +84,8 @@ class ManualSynonymBindingNativeTest {
             listOf("manual.remembering"),
             listOf("manual.remembering"),
             listOf("manual.remembering", "manual.unconfirmed", "manual.unavailable", "manual.library_choices",
-                "manual.game_launch", "manual.game_media", "manual.app_sources")
+                "manual.game_launch", "manual.game_media", "manual.library_recovery",
+                "manual.app_sources", "manual.emulator_capabilities")
         ))
 
     // 06
@@ -109,8 +110,8 @@ class ManualSynonymBindingNativeTest {
     @Test fun theUnavailablePhrasesFindTheirAnswers() = assertBinding(search, "manual.unavailable",
         listOf("missing screen", "storage unavailable", "lost second screen", "screen disconnected"),
         listOf(
-            listOf("manual.apps", "manual.voice_input", "manual.unavailable"),
-            listOf("manual.folder_access", "manual.unavailable"),
+            listOf("manual.apps", "manual.emulator_capabilities", "manual.voice_input", "manual.unavailable"),
+            listOf("manual.library_recovery", "manual.bbs_content", "manual.unavailable"),
             listOf("manual.unavailable"),
             listOf("manual.voice_input", "manual.unavailable")
         ))
@@ -119,11 +120,12 @@ class ManualSynonymBindingNativeTest {
     @Test fun theFoldersPhrasesFindTheirAnswers() = assertBinding(search, "manual.folders",
         listOf("import games", "add games", "where are my games", "sd card", "game directory"),
         listOf(
-            listOf("manual.folders"),
-            listOf("manual.folders", "manual.library_choices", "manual.library_recovery", "manual.favorite_jobs"),
+            listOf("manual.emulator_capabilities", "manual.folders"),
+            listOf("manual.folders", "manual.library_choices", "manual.library_recovery",
+                "manual.emulator_capabilities", "manual.favorite_jobs"),
             listOf("manual.folders"),
             listOf("manual.folders", "manual.library_recovery"),
-            listOf("manual.bbs_start", "manual.emulator_capabilities", "manual.folders")
+            listOf("manual.bbs_start", "manual.folders")
         ))
 
     // 10
@@ -142,9 +144,9 @@ class ManualSynonymBindingNativeTest {
         listOf("gamepad", "d pad", "remap buttons", "nintendo buttons", "xbox buttons", "which button"),
         listOf(
             listOf("manual.controller"),
-            listOf("manual.library_browse", "manual.folder_access", "manual.voice_input", "manual.controller"),
+            listOf("manual.library_browse", "manual.voice_input", "manual.controller"),
             listOf("manual.controller"),
-            listOf("manual.controller"),
+            listOf("manual.emulator_capabilities", "manual.controller"),
             listOf("manual.controller"),
             listOf("manual.controller")
         ))
@@ -166,7 +168,7 @@ class ManualSynonymBindingNativeTest {
         listOf(
             listOf("manual.protected_account", "manual.scraper"),
             listOf("manual.home", "manual.scraper", "manual.game_media", "manual.protected_account"),
-            listOf("manual.scraper", "manual.protected_account"),
+            listOf("manual.scraper", "manual.game_media", "manual.protected_account"),
             listOf("manual.scraper", "manual.protected_account"),
             listOf("manual.protected_account", "manual.scraper"),
             listOf("manual.game_media", "manual.scraper")
@@ -188,27 +190,29 @@ class ManualSynonymBindingNativeTest {
         listOf("missing covers", "box art", "cover images", "download art", "art sources"),
         listOf(
             listOf("manual.artwork"),
-            listOf("manual.game_media", "manual.artwork"),
+            listOf("manual.scraper", "manual.game_media", "manual.artwork"),
             listOf("manual.artwork"),
             listOf("manual.artwork"),
-            listOf("manual.artwork")
+            listOf("manual.game_media", "manual.artwork")
         ))
 
     // 16
     @Test fun theLibraryBrowsePhrasesFindTheirAnswers() = assertBinding(search, "manual.library_browse",
         listOf("browse games", "platform list", "game cards", "all platforms", "change platform", "game details"),
         listOf(
-            listOf("manual.game_media", "manual.folder_access", "manual.library_browse"),
+            listOf("manual.game_media", "manual.library_browse"),
             // Game media's text says "the list under the game's title" and names every platform, so it is found too.
             listOf("manual.artwork", "manual.library_browse", "manual.library_search", "manual.library_filters",
-                "manual.library_choices", "manual.game_media"),
+                "manual.library_choices", "manual.game_launch", "manual.game_media"),
             listOf("manual.library_browse", "manual.library_search", "manual.library_recovery", "manual.folder_access"),
             // Game media's text names all platforms (its sidebar row), so it is found too.
             listOf("manual.library_browse", "manual.library_search", "manual.library_filters",
                 "manual.library_choices", "manual.game_media"),
-            listOf("manual.library_filters", "manual.library_choices", "manual.library_browse"),
-            listOf("manual.library_browse", "manual.library_choices", "manual.game_launch", "manual.game_genres",
-                "manual.game_media", "manual.protected_account")
+            listOf("manual.library_filters", "manual.library_choices", "manual.game_launch",
+                "manual.emulator_capabilities", "manual.library_browse"),
+            listOf("manual.leaving", "manual.scraper", "manual.library_browse", "manual.library_choices",
+                "manual.game_launch", "manual.game_genres", "manual.game_media",
+                "manual.emulator_capabilities", "manual.protected_account")
         ))
 
     // 17
@@ -264,11 +268,11 @@ class ManualSynonymBindingNativeTest {
                 "manual.emulator_capabilities"),
             listOf("manual.leaving", "manual.library_browse", "manual.library_filters", "manual.game_launch",
                 "manual.emulator_capabilities"),
-            listOf("manual.game_launch", "manual.emulator_capabilities"),
+            listOf("manual.emulator_capabilities", "manual.leaving", "manual.controller", "manual.game_launch"),
             listOf("manual.game_launch"),
             listOf("manual.game_launch", "manual.emulator_capabilities"),
-            listOf("manual.library_choices", "manual.library_recovery", "manual.bbs_start", "manual.cover_style",
-                "manual.game_launch")
+            listOf("manual.leaving", "manual.library_choices", "manual.library_recovery", "manual.bbs_start",
+                "manual.cover_style", "manual.emulator_capabilities", "manual.game_launch")
         ))
 
     // 21
@@ -282,7 +286,8 @@ class ManualSynonymBindingNativeTest {
             // Game media's text holds "no" and genre, so it is found too.
             listOf("manual.game_genres", "manual.game_media"),
             listOf("manual.game_genres"),
-            listOf("manual.unconfirmed", "manual.library_choices", "manual.game_genres")
+            listOf("manual.unconfirmed", "manual.library_choices", "manual.game_genres",
+                "manual.emulator_capabilities")
         ))
 
     // 22
@@ -291,8 +296,8 @@ class ManualSynonymBindingNativeTest {
             "media choices"),
         listOf(
             listOf("manual.scraper", "manual.game_media", "manual.protected_account"),
-            listOf("manual.scraper", "manual.artwork", "manual.game_media"),
-            listOf("manual.scraper", "manual.artwork", "manual.game_media"),
+            listOf("manual.artwork", "manual.game_media"),
+            listOf("manual.artwork", "manual.game_media"),
             listOf("manual.game_media"),
             listOf("manual.game_media"),
             listOf("manual.game_media"),
@@ -305,12 +310,12 @@ class ManualSynonymBindingNativeTest {
             "empty library", "nothing matches"),
         listOf(
             // Game launch's text says "its folder is unavailable" and names an emulator's own library, so it is found.
-            listOf("manual.game_launch", "manual.cover_style", "manual.folder_access", "manual.voice_input",
-                "manual.library_recovery"),
-            // Library search's text (baseline 612) names games not on this device, so it is found too.
-            listOf("manual.voice", "manual.library_search", "manual.library_choices", "manual.game_launch",
-                "manual.library_recovery", "manual.bbs_start"),
-            listOf("manual.game_launch", "manual.folder_access", "manual.library_recovery"),
+            listOf("manual.game_launch", "manual.library_recovery", "manual.cover_style", "manual.voice_input"),
+            // Controller setup now also contains every word of "game not on device".
+            listOf("manual.controller", "manual.voice", "manual.library_search", "manual.library_choices",
+                "manual.game_launch", "manual.library_recovery", "manual.bbs_start",
+                "manual.emulator_capabilities"),
+            listOf("manual.game_launch", "manual.library_recovery", "manual.bbs_content"),
             listOf("manual.library_choices", "manual.library_recovery"),
             listOf("manual.scanning", "manual.library_recovery"),
             listOf("manual.unavailable", "manual.folders", "manual.library_filters", "manual.library_recovery"),
@@ -322,13 +327,13 @@ class ManualSynonymBindingNativeTest {
         listOf("installed apps", "android apps", "app actions", "app info", "uninstall app", "missing app",
             "refresh apps", "work profile apps"),
         listOf(
-            listOf("manual.apps", "manual.app_sources", "manual.android_home"),
-            listOf("manual.apps", "manual.app_sources", "manual.android_home"),
+            listOf("manual.apps", "manual.app_sources", "manual.android_home", "manual.emulator_capabilities"),
+            listOf("manual.apps", "manual.app_sources", "manual.android_home", "manual.emulator_capabilities"),
             listOf("manual.apps", "manual.android_home"),
             listOf("manual.apps"),
             listOf("manual.apps"),
-            listOf("manual.library_choices", "manual.apps", "manual.app_sources"),
-            listOf("manual.apps"),
+            listOf("manual.library_choices", "manual.apps", "manual.app_sources", "manual.emulator_capabilities"),
+            listOf("manual.apps", "manual.emulator_capabilities"),
             listOf("manual.apps")
         ))
 
@@ -354,8 +359,8 @@ class ManualSynonymBindingNativeTest {
         listOf(
             listOf("manual.android_home"),
             listOf("manual.android_home", "manual.cover_style"),
-            listOf("manual.android_home"),
-            listOf("manual.leaving", "manual.android_home"),
+            listOf("manual.android_home", "manual.emulator_capabilities"),
+            listOf("manual.leaving", "manual.emulator_capabilities", "manual.android_home"),
             listOf("manual.android_home"),
             listOf("manual.android_home"),
             listOf("manual.android_home"),
@@ -368,11 +373,11 @@ class ManualSynonymBindingNativeTest {
             "trusted devices"),
         listOf(
             listOf("manual.bbs_start", "manual.bbs_call", "manual.bbs_content", "manual.folder_access"),
-            listOf("manual.bbs_start"),
+            listOf("manual.bbs_start", "manual.bbs_content"),
             listOf("manual.bbs_start", "manual.bbs_call"),
             // Baseline 663: the getting-started topic explains letting a caller in, from the page and the notification.
             listOf("manual.bbs_start", "manual.bbs_call"),
-            listOf("manual.bbs_start"),
+            listOf("manual.bbs_content", "manual.bbs_start"),
             listOf("manual.bbs_start", "manual.bbs_call", "manual.bbs_content"),
             listOf("manual.bbs_call", "manual.bbs_content", "manual.bbs_start"),
             listOf("manual.bbs_start")
@@ -383,9 +388,9 @@ class ManualSynonymBindingNativeTest {
         listOf("call a friend", "dial bbs", "connect to bbs", "bbs call waiting", "leave voice message", "bbs busy",
             "bbs not found", "call status"),
         listOf(
-            listOf("manual.bbs_start", "manual.bbs_call"),
+            listOf("manual.bbs_start", "manual.bbs_call", "manual.bbs_content"),
             listOf("manual.bbs_call"),
-            listOf("manual.bbs_start", "manual.bbs_call"),
+            listOf("manual.bbs_start", "manual.bbs_call", "manual.bbs_content"),
             listOf("manual.bbs_call"),
             listOf("manual.bbs_call", "manual.bbs_content"),
             listOf("manual.bbs_call"),
@@ -400,7 +405,7 @@ class ManualSynonymBindingNativeTest {
         listOf(
             listOf("manual.bbs_content"),
             listOf("manual.bbs_content"),
-            listOf("manual.bbs_content"),
+            listOf("manual.bbs_content", "manual.emulator_capabilities"),
             listOf("manual.bbs_content"),
             listOf("manual.bbs_call", "manual.bbs_content"),
             listOf("manual.bbs_start", "manual.bbs_content"),
@@ -450,12 +455,12 @@ class ManualSynonymBindingNativeTest {
                 "manual.game_media", "manual.library_recovery"),
             listOf("manual.folder_access"),
             listOf("manual.folders", "manual.library_recovery", "manual.folder_access"),
+            listOf("manual.emulator_capabilities", "manual.folder_access"),
             listOf("manual.folder_access"),
-            listOf("manual.folder_access"),
-            listOf("manual.bbs_start", "manual.folder_access"),
-            listOf("manual.folders", "manual.scanning", "manual.library_browse", "manual.library_filters",
-                "manual.game_launch", "manual.library_recovery", "manual.emulator_capabilities",
-                "manual.folder_access"),
+            listOf("manual.bbs_start", "manual.bbs_content", "manual.emulator_capabilities", "manual.folder_access"),
+            listOf("manual.folders", "manual.scanning", "manual.controller", "manual.library_browse",
+                "manual.library_filters", "manual.game_launch", "manual.library_recovery",
+                "manual.bbs_content", "manual.emulator_capabilities", "manual.folder_access"),
             listOf("manual.folder_access")
         ))
 
@@ -479,11 +484,12 @@ class ManualSynonymBindingNativeTest {
         listOf("voice search", "microphone permission", "speech recognizer", "voice privacy", "talk button",
             "voice not working", "offline voice", "hold to talk"),
         listOf(
-            listOf("manual.voice", "manual.voice_input", "manual.home", "manual.game_launch", "manual.game_genres"),
+            listOf("manual.voice", "manual.voice_input", "manual.home", "manual.library_search",
+                "manual.game_launch", "manual.game_genres"),
             listOf("manual.bbs_call", "manual.voice_input"),
             listOf("manual.voice_input"),
             listOf("manual.voice", "manual.voice_input"),
-            listOf("manual.voice_input"),
+            listOf("manual.library_search", "manual.voice_input"),
             listOf("manual.voice_input"),
             listOf("manual.voice_input"),
             listOf("manual.library_search", "manual.voice_input")
@@ -498,8 +504,8 @@ class ManualSynonymBindingNativeTest {
             listOf("manual.scraper", "manual.protected_account"),
             listOf("manual.scraper", "manual.protected_account"),
             listOf("manual.protected_account"),
-            listOf("manual.game_media", "manual.protected_account"),
-            listOf("manual.scraper", "manual.protected_account"),
+            listOf("manual.protected_account"),
+            listOf("manual.scraper", "manual.game_media", "manual.protected_account"),
             listOf("manual.protected_account"),
             listOf("manual.scraper", "manual.protected_account")
         ))

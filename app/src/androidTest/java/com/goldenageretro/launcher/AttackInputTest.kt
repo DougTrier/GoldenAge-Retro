@@ -34,6 +34,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -409,9 +410,10 @@ class AttackInputTest {
             // Each chord starts from a closed confirmation; Keep closes it again.
             if (ui.onAllNodes(hasText(context.getString(R.string.keep_folder))).fetchSemanticsNodes().isNotEmpty())
                 ui.onNodeWithText(context.getString(R.string.keep_folder)).performTouchInput { down(center); up() }
-            ui.waitUntil(5_000) { ui.onAllNodes(hasText(context.getString(R.string.folder_more))).fetchSemanticsNodes().isNotEmpty() }
+            val menu = hasContentDescription(context.getString(R.string.folder_more_description, "Roms"))
+            ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
             // Concept R001: Remove lives behind the folder's ⋯ menu, which holds the confirmation.
-            val remove = ui.onNodeWithText(context.getString(R.string.folder_more))
+            val remove = ui.onNode(menu)
             remove.chord(key, chord)
             ui.waitForIdle()
             assertEquals("a held $key over Remove only ever reaches its confirmation ($chord)", 0, folders.removed.get())

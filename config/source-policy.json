@@ -9,10 +9,10 @@
   "preserved": {
     "core/persistence/src/main/assets/verified-genres-v1.tsv": "0ab6435650187c4456f2a392fd72783e2bcc8c5524c9b2da3ab5006d7d82e351",
     "gradlew": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59",
-    "gradlew.bat": "59328c7a17f673b1a63040bfb380a0c749e5d6df3406f7f18641060314cd9aa1",
-    "gradle/wrapper/gradle-wrapper.jar": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
-    "gradle/wrapper/gradle-wrapper.properties": "c629b14195c2b627ef184fba4416f5dfce6f69c8b088230965bf3f77b8a1a7b4",
-    "gradle/verification-metadata.xml": "7a82b9a82569ba560a3f4afbebbdf3fe38f7cb01e5296c4916eb2a563b45f5a7",
+    "gradlew.bat": "31ec098bd961c460b62875950c3eff5c8213bcb0bbde38d769b88512877fd21f",
+    "gradle/wrapper/gradle-wrapper.jar": "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8",
+    "gradle/wrapper/gradle-wrapper.properties": "e76e8ccb3b50e48b81b6f1df09909d95dda3ce69c9e9166df2fcf4f237dd4cb5",
+    "gradle/verification-metadata.xml": "5d648f23b16a7a489c2fb2d100f2dc29d3dbe13a08aca8b30ff63fd21e143742",
     "core/peer/src/test/resources/vectors/bip340/LICENSE": "e4974cd8532036eda7e540a9930fee0c020cb297d455033232606298a89adbd4",
     "core/peer/src/test/resources/vectors/bip340/test-vectors.csv": "01c8cabba63b4c9b2f44c975902990086a4fe56eee9d265b187d1e2c1d98ccfb",
     "core/peer/src/test/resources/vectors/cacophony/LICENSE": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
@@ -32,9 +32,9 @@
     "core/sqlite/upstream/androidx/sqlite_bindings.cpp": "f9f4747111a6635dffd5991126247ca0f2f6c851de1eaf4add3866a0518ac2e0",
     "core/sqlite/upstream/androidx/LICENSE.txt": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
     "core/sqlite/upstream/androidx/sqlite-bundled-android-2.7.1.pom": "60dc211b19abb1cb9d3212c1f914b0100a8012b7204fb8c8190756c90b921a2d",
-    "core/sqlite/upstream/sqlite/sqlite3.c": "b1dd5d74ec7f29055a6684fa06fb3c2f6821c87dd38f9a458dfd2e8a1db28189",
-    "core/sqlite/upstream/sqlite/sqlite3.h": "919e7f2e8ed1d8f56ac17b412b8971c76aa5d1a879752cc6058f75e7d5910e1d",
-    "core/sqlite/upstream/sqlite/sqlite3ext.h": "ac9645e5c9ff0cf176efdd6e75cb5e98f46295d38e02db5c4d208826a39ab4be"
+    "core/sqlite/upstream/sqlite/sqlite3.c": "d16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a",
+    "core/sqlite/upstream/sqlite/sqlite3.h": "40f64c4288bb9ec835d5f8926bfcbb610e715af625d4041a4d82beaaa3945ed6",
+    "core/sqlite/upstream/sqlite/sqlite3ext.h": "48963abfefb41ac329ef9d706acb5eadba952a99a748285c9ded6b5e0942721b"
   },
   "untouched_untracked": {
     "scripts/Test-PersistencePower2.ps1": "Owner-restored diagnostic copy; never read, modify, execute or stage as a replacement."

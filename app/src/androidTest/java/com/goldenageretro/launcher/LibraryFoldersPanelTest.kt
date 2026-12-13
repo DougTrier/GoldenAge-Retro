@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -68,6 +70,8 @@ class LibraryFoldersPanelTest {
     }
 
     private fun present(text: String) = ui.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun menu(folder: String) =
+        hasContentDescription(context.getString(R.string.folder_more_description, folder))
     private fun show(fake: Fake, scanning: Boolean = false) {
         // The Library screen scrolls; the panel is hosted the same way.
         ui.activityRule.scenario.onActivity { it.setContent {
@@ -85,11 +89,14 @@ class LibraryFoldersPanelTest {
     /** Concept R001: small buttons are drawn compact (40 dp), but each keeps at least a 48 dp touch and focus target (INV-51). */
     @Test fun compactButtonsKeepAFullSizeTouchTarget() {
         show(Fake())
-        val nodes = ui.onAllNodesWithText(context.getString(R.string.choose_dropdown)).fetchSemanticsNodes() +
-            ui.onAllNodesWithText(context.getString(R.string.folder_more)).fetchSemanticsNodes()
-        assertTrue("the fixture shows Choose and the menus", nodes.size >= 3)
+        val nodes = listOf(
+            ui.onNodeWithText(context.getString(R.string.choose_dropdown)),
+            ui.onNode(menu("Roms") and hasClickAction()),
+            ui.onNode(menu("SNES") and hasClickAction()),
+        ).map { it.fetchSemanticsNode() }
         with(ui.density) {
             nodes.forEach {
+                assertEquals(Role.Button, it.config[SemanticsProperties.Role])
                 assertTrue("touch target ${it.size.width.toDp()} x ${it.size.height.toDp()}",
                     it.size.width.toDp() >= 48.dp && it.size.height.toDp() >= 48.dp)
             }
@@ -119,7 +126,7 @@ class LibraryFoldersPanelTest {
     @Test fun removeNeedsASecondDistinctActionAndSaysFilesAreKept() {
         val fake = Fake()
         show(fake)
-        ui.onAllNodesWithText(context.getString(R.string.folder_more))[0].performScrollTo().performClick()
+        ui.onNode(menu("Roms")).performScrollTo().performClick()
         ui.waitUntil(5_000) { present(context.getString(R.string.remove_folder_note)) }
         val note = context.getString(R.string.remove_folder_note)
         assertTrue("the note says the games leave at once (INV-181, INV-266): $note", note.contains("leave your library now"))
@@ -127,7 +134,7 @@ class LibraryFoldersPanelTest {
         assertTrue("one tap removes nothing", fake.removed.isEmpty())
         ui.onNodeWithText(context.getString(R.string.keep_folder)).performClick()
         ui.waitUntil(5_000) { !present(context.getString(R.string.remove_folder_note)) }
-        ui.onAllNodesWithText(context.getString(R.string.folder_more))[0].performScrollTo().performClick()
+        ui.onNode(menu("Roms")).performScrollTo().performClick()
         ui.onNodeWithText(context.getString(R.string.remove_folder_confirm)).performClick()
         ui.waitUntil(5_000) { fake.removed == listOf("roms") }
     }
@@ -148,7 +155,9 @@ class LibraryFoldersPanelTest {
     @Test fun nothingCanBeChangedWhileAScanRuns() {
         show(Fake(), scanning = true)
         assertTrue(ui.onAllNodesWithText(context.getString(R.string.choose_dropdown)).fetchSemanticsNodes().isEmpty())
-        assertTrue(ui.onAllNodesWithText(context.getString(R.string.folder_more)).fetchSemanticsNodes().isEmpty())
+        ui.onNode(menu("Roms")).assertDoesNotExist()
+        ui.onNode(menu("SNES")).assertDoesNotExist()
+        assertTrue(ui.onAllNodes(hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
     /** Same leaf names cannot conceal different selected parent directories, including during a scan. */

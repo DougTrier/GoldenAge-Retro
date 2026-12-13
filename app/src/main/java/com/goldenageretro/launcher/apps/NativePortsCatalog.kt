@@ -19,12 +19,12 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
-import android.net.Uri
 import android.os.Build
-import android.os.Process
-import android.os.UserManager
 import android.provider.Settings
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import com.goldenageretro.launcher.CompanionLaunches
+import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.update.EmulatorInstallChannel
 import com.goldenageretro.launcher.update.EmulatorPackageInstaller
 import com.goldenageretro.launcher.update.EmulatorReleaseEntry
@@ -175,19 +175,21 @@ internal object NativePortsCatalog {
     }
 
     /** Downloads and verifies an official companion APK via our hardened PackageInstaller pipeline (INV-916). */
-    fun downloadAndInstallCompanionApp(context: Context, site: NativePortDiscoverySite): String {
-        val pkg = site.companionPackage ?: return "No Android app package configured for ${site.name}."
-        val apiUrl = site.companionReleaseApiUrl ?: return "No direct release feed configured for ${site.name}."
+    suspend fun downloadAndInstallCompanionApp(context: Context, site: NativePortDiscoverySite): String {
+        val failed = context.getString(R.string.emulator_catalog_request_failed, site.name)
+        val pkg = site.companionPackage ?: return failed
+        val apiUrl = site.companionReleaseApiUrl ?: return failed
         if (!context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}"),
+                "package:${context.packageName}".toUri(),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
+            return try {
                 context.startActivity(permIntent)
-            } catch (_: Exception) {
+                context.getString(R.string.emulator_catalog_permission)
+            } catch (_: RuntimeException) {
+                context.getString(R.string.emulator_catalog_permission_failed)
             }
-            return "Allow 'Install unknown apps' for Goldenage Retro, then press Back and tap Install App again."
         }
         val entry = EmulatorReleaseEntry(
             id = "companion_${site.id}",
@@ -202,13 +204,13 @@ internal object NativePortsCatalog {
             directCertSha256Allowlist = site.companionCertSha256Allowlist,
         )
         val latest = EmulatorUpdateCatalog.fetchLatestGithubRelease(entry, previousEtag = null)
-            ?: return "Could not fetch latest ${site.name} release. Try opening the website instead."
+            ?: return failed
         return EmulatorPackageInstaller.downloadAndInstallVerified(context, entry, latest.downloadUrl)
     }
 
     /** Opens Android App Info for [packageName] on the companion (bottom) screen when dual-screen is active. */
     fun openAppInfo(context: Context, packageName: String): Boolean {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             CompanionLaunches.start(context, intent)
@@ -223,7 +225,7 @@ internal object NativePortsCatalog {
      * foreground screen so the confirmation dialog is never obscured behind a companion deck.
      */
     fun uninstallNativePort(context: Context, packageName: String): Boolean {
-        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+        val intent = Intent(Intent.ACTION_DELETE, "package:$packageName".toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(context.packageManager) == null) return false
         return try {
@@ -245,24 +247,6 @@ internal object NativePortsCatalog {
         true
     } catch (_: PackageManager.NameNotFoundException) {
         false
-    }
-
-    /**
-     * Adds or removes a Native Port from GoldenAge Retro's unified Android games list so it also appears
-     * as a full card (with artwork, Favorites, Search, and Details) inside the main Library grid.
-     */
-    suspend fun syncPortToUnifiedLibrary(context: Context, packageName: String, include: Boolean) {
-        val serial = runCatching {
-            context.getSystemService(UserManager::class.java)
-                ?.getSerialNumberForUser(Process.myUserHandle())
-                ?.takeIf { it >= 0L }
-        }.getOrNull() ?: return
-        AndroidGameChoices(context).set(packageName, serial, add = include)
-        try {
-            AndroidGameList.read(context)
-        } catch (_: Exception) {
-        }
-        AndroidGameList.refreshUnified(context.applicationContext)
     }
 
     /** Copies a local ROMs folder path to Android's clipboard for quick pasting into a port's file picker. */
@@ -295,7 +279,7 @@ internal object NativePortsCatalog {
      */
     fun openDiscoverySite(context: Context, site: NativePortDiscoverySite): Boolean {
         if (!isAllowedSiteUrl(site.url)) return false
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(site.url))
+        val intent = Intent(Intent.ACTION_VIEW, site.url.toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
@@ -308,7 +292,7 @@ internal object NativePortsCatalog {
 
     /** True if a live companion (bottom) display is currently resolved for opening discovery sites. */
     fun hasCompanionScreen(context: Context): Boolean {
-        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://recompa.app/"))
+        val probe = Intent(Intent.ACTION_VIEW, "https://recompa.app/".toUri())
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return CompanionLaunches.screen(context, probe) != null
@@ -335,19 +319,13 @@ internal object NativePortsCatalog {
 
     /** Lists installed native ports (auto-detected + user-pinned, minus user-hidden & emulators). */
     fun listInstalledPorts(context: Context, store: NativePortsStore): List<InstalledNativePort> {
-        val pinned = store.pinnedPackages()
-        val hidden = store.hiddenPackages()
+        val (pinned, hidden) = store.choices()
         val emulators = AndroidGameList.emulatorPackages(context)
         val selfPkg = context.packageName
-        return queryLaunchableApps(context)
-            .filter { app ->
-                val pkg = app.packageName
-                if (pkg == selfPkg || pkg in COMPANION_PACKAGES) return@filter false
-                if (pkg in hidden) return@filter false
-                val isPinned = pkg in pinned
-                val isAuto = pkg !in emulators && isKnownNativePortPackage(pkg)
-                isPinned || isAuto
-            }
+        return queryLaunchableApps(context, withVersion = true) { pkg, _ ->
+            pkg != selfPkg && pkg !in COMPANION_PACKAGES && pkg !in hidden &&
+                (pkg in pinned || pkg !in emulators && isKnownNativePortPackage(pkg))
+        }
             .map { app ->
                 val isPinned = app.packageName in pinned
                 val isAuto = app.packageName !in emulators && isKnownNativePortPackage(app.packageName)
@@ -358,31 +336,24 @@ internal object NativePortsCatalog {
 
     /** Lists non-emulator user-installed launchable apps that the user can pin to Native Ports in 1 tap. */
     fun listPinCandidates(context: Context, store: NativePortsStore): List<InstalledNativePort> {
-        val pinned = store.pinnedPackages()
+        val (pinned, hidden) = store.choices()
         val emulators = AndroidGameList.emulatorPackages(context)
         val selfPkg = context.packageName
-        val pm = context.packageManager
-        return queryLaunchableApps(context)
-            .filter { app ->
-                val pkg = app.packageName
-                if (pkg == selfPkg || pkg in COMPANION_PACKAGES) return@filter false
-                if (pkg in emulators) return@filter false
-                val isSystem = try {
-                    val info = pm.getApplicationInfo(pkg, 0)
-                    (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-                        (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-                } catch (_: Exception) {
-                    false
-                }
-                !isSystem || pkg in pinned
-            }
+        return queryLaunchableApps(context, withVersion = false) { pkg, flags ->
+            val isSystem = (flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+            pkg != selfPkg && pkg !in COMPANION_PACKAGES && pkg !in emulators && (!isSystem || pkg in pinned)
+        }
             .map { app ->
                 app.copy(
-                    autoDetected = isKnownNativePortPackage(app.packageName),
+                    autoDetected = app.packageName !in hidden && isKnownNativePortPackage(app.packageName),
                     pinnedByUser = app.packageName in pinned,
                 )
             }
-            .sortedWith(compareByDescending<InstalledNativePort> { it.pinnedByUser || it.autoDetected }.thenBy { it.label.lowercase() })
+            .sortedWith(
+                compareByDescending<InstalledNativePort> { it.pinnedByUser || it.autoDetected }
+                    .thenBy { it.label.lowercase() },
+            )
     }
 
     fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int): Bitmap? = try {
@@ -390,7 +361,7 @@ internal object NativePortsCatalog {
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
             Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
         } else {
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val bmp = createBitmap(sizePx, sizePx)
             val canvas = Canvas(bmp)
             drawable.setBounds(0, 0, sizePx, sizePx)
             drawable.draw(canvas)
@@ -400,7 +371,12 @@ internal object NativePortsCatalog {
         null
     }
 
-    private fun queryLaunchableApps(context: Context): List<InstalledNativePort> {
+    /** Filter before loading labels and querying versions, especially on every Library refresh. */
+    private fun queryLaunchableApps(
+        context: Context,
+        withVersion: Boolean,
+        include: (String, Int) -> Boolean,
+    ): List<InstalledNativePort> {
         val pm = context.packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -413,20 +389,21 @@ internal object NativePortsCatalog {
         for (ri in activities) {
             val act = ri.activityInfo ?: continue
             val pkg = act.packageName ?: continue
-            if (pkg in seen) continue
+            val info = act.applicationInfo ?: continue
+            if (pkg in seen || !act.enabled || !act.exported || !info.enabled || !include(pkg, info.flags)) continue
             val label = try {
                 ri.loadLabel(pm).toString().trim().ifEmpty { pkg }
             } catch (_: Exception) {
                 pkg
             }
-            val version = try {
+            val version = if (!withVersion) null else try {
                 pm.getPackageInfo(pkg, 0).versionName?.trim()?.takeIf { it.isNotEmpty() }
             } catch (_: Exception) {
                 null
             }
             seen[pkg] = InstalledNativePort(
                 packageName = pkg,
-                label = label.take(48),
+                label = shelfAppLabel(label),
                 component = ComponentName(pkg, act.name),
                 autoDetected = false,
                 pinnedByUser = false,
@@ -441,43 +418,30 @@ internal object NativePortsCatalog {
 internal class NativePortsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun pinnedPackages(): Set<String> = synchronized(LOCK) {
-        prefs.getStringSet(KEY_PINNED, emptySet())?.toSet() ?: emptySet()
+    fun choices(): PortChoices = synchronized(LOCK) {
+        PortChoices(prefs.getStringSet(KEY_PINNED, emptySet())?.toSet().orEmpty(), hiddenPackages())
     }
 
     fun hiddenPackages(): Set<String> = synchronized(LOCK) {
         prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
     }
 
-    fun pin(packageName: String) {
-        synchronized(LOCK) {
-            val nextPinned = pinnedPackages() + packageName
-            val nextHidden = hiddenPackages() - packageName
-            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
-        }
+    /** Blocking, off main. A failed commit can still update SharedPreferences in memory. */
+    fun update(packageName: String, choice: LibraryAppChoice): Boolean = synchronized(LOCK) {
+        val before = choices()
+        val after = choice.update(packageName, before)
+        if (before == after || write(after)) return@synchronized true
+        write(before)
+        false
     }
 
-    fun unpinOrHide(packageName: String, autoDetected: Boolean) {
-        synchronized(LOCK) {
-            val nextPinned = pinnedPackages() - packageName
-            val nextHidden = if (autoDetected) hiddenPackages() + packageName else hiddenPackages()
-            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
-        }
-    }
-
-    fun hide(packageName: String) {
-        synchronized(LOCK) {
-            val nextPinned = pinnedPackages() - packageName
-            val nextHidden = hiddenPackages() + packageName
-            prefs.edit().putStringSet(KEY_PINNED, nextPinned).putStringSet(KEY_HIDDEN, nextHidden).apply()
-        }
-    }
-
-    fun unhide(packageName: String) {
-        synchronized(LOCK) {
-            val nextHidden = hiddenPackages() - packageName
-            prefs.edit().putStringSet(KEY_HIDDEN, nextHidden).apply()
-        }
+    private fun write(choices: PortChoices): Boolean {
+        // Keep the commit result so the caller can compensate for a failed disk write.
+        val written = prefs.edit()
+            .putStringSet(KEY_PINNED, choices.pinned)
+            .putStringSet(KEY_HIDDEN, choices.hidden)
+            .commit()
+        return written
     }
 
     companion object {

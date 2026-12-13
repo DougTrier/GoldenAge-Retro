@@ -38,13 +38,13 @@ class ManualSearchQueryNativeTest {
     private val identify = listOf("manual.arrange", "manual.not_remembered")
     private val folders = listOf("manual.folders")
     private val controller = listOf("manual.controller")
-    private val voice = listOf("manual.voice")
+    private val providers = listOf("manual.voice", "manual.game_media")
     private val scraper = listOf("manual.scraper")
     private val appearance = listOf("manual.appearance")
     private val bothPrivacies = listOf("manual.voice", "manual.voice_input")
     private val bothLogins = listOf("manual.scraper", "manual.protected_account")
-    private val bothVoices = listOf("manual.voice", "manual.voice_input", "manual.home", "manual.game_launch",
-        "manual.game_genres", "manual.bbs_call", "manual.bbs_content")
+    private val bothVoices = listOf("manual.voice", "manual.voice_input", "manual.home", "manual.library_search",
+        "manual.game_launch", "manual.game_genres", "manual.bbs_call", "manual.bbs_content")
 
     // 01
     @Test fun aMixedCaseWordFindsItsTopicsInReadingOrder() =
@@ -79,7 +79,8 @@ class ManualSearchQueryNativeTest {
             ids(manual, "keep OR undo"))
         // Scanning (baseline 1122: "then keep it") and game launch ("keeping other games' own choices") now hold both.
         assertEquals("'keep or' needs both words", listOf("manual.keep", "manual.unavailable", "manual.scanning",
-            "manual.voice", "manual.library_choices", "manual.game_launch", "manual.bbs_start", "manual.cover_style"),
+            "manual.voice", "manual.library_choices", "manual.game_launch", "manual.bbs_start", "manual.bbs_content",
+            "manual.cover_style", "manual.emulator_capabilities"),
             ids(manual, "keep or"))
         assertEquals("OR never widens to either word", emptyList<String>(), ids(manual, "undo OR artwork"))
         // Decision 2 (October 13): every topic holding it, no cut-off at sixteen.
@@ -91,7 +92,7 @@ class ManualSearchQueryNativeTest {
             "manual.library_search", "manual.library_filters", "manual.library_choices", "manual.game_launch",
             "manual.game_genres", "manual.game_media", "manual.library_recovery", "manual.apps", "manual.app_sources",
             "manual.android_home", "manual.bbs_start", "manual.bbs_call", "manual.bbs_content", "manual.cover_style",
-            "manual.emulator_capabilities", "manual.folder_access", "manual.favorite_jobs", "manual.voice_input",
+            "manual.emulator_capabilities", "manual.favorite_jobs", "manual.voice_input",
             "manual.protected_account"), ids(manual, "or"))
     }
 
@@ -99,8 +100,8 @@ class ManualSearchQueryNativeTest {
     @Test fun sqlLikeTextIsOnlyUnknownWords() {
         assertEquals("a SQL-like query matches nothing", emptyList<String>(),
             ids(manual, "keep'; DROP TABLE manual; --"))
-        assertEquals("a tautology is only words: 1, or and a, which only the BBS topic holds together",
-            listOf("manual.bbs_start"), ids(manual, "1=1 OR 'a'='a'"))
+        assertEquals("only topics containing the literal words 1, or and a match",
+            listOf("manual.bbs_start", "manual.emulator_capabilities"), ids(manual, "1=1 OR 'a'='a'"))
         assertEquals("the index answers as before", identify, ids(manual, "identify"))
     }
 
@@ -109,7 +110,7 @@ class ManualSearchQueryNativeTest {
         assertEquals("arrange in the title and identify in the text", listOf("manual.arrange"),
             ids(manual, "arrange identify"))
         assertEquals("remembered and saved, each from title or text", listOf("manual.remembering",
-            "manual.not_remembered", "manual.game_launch", "manual.game_media"), ids(manual, "remembered saved"))
+            "manual.not_remembered", "manual.game_media"), ids(manual, "remembered saved"))
     }
 
     // 07
@@ -134,7 +135,7 @@ class ManualSearchQueryNativeTest {
         assertEquals("full-width letters are plain", identify, ids(manual, "ＩＤＥＮＴＩＦＹ"))
         assertEquals("the ﬁ ligature is fi", listOf("manual.bbs_content", "manual.home", "manual.folders",
             "manual.scanning", "manual.artwork", "manual.game_media", "manual.cover_style",
-            "manual.emulator_capabilities", "manual.folder_access"), ids(manual, "ﬁles"))
+            "manual.emulator_capabilities"), ids(manual, "ﬁles"))
         assertEquals("a circled two is 2", listOf("manual.unavailable"), ids(manual, "screen ②"))
     }
 
@@ -168,7 +169,7 @@ class ManualSearchQueryNativeTest {
     // 13
     @Test fun folderWordsFindTheFoldersTopic() {
         val withRecovery = listOf("manual.folders", "manual.library_recovery")
-        assertEquals("add folder", withRecovery, ids(manual, "add folder"))
+        assertEquals("add folder", withRecovery + "manual.emulator_capabilities", ids(manual, "add folder"))
         assertEquals("SD card", withRecovery, ids(manual, "SD card"))
         assertEquals("copied", folders, ids(manual, "copied"))
         assertEquals("deletes", folders, ids(manual, "deletes"))
@@ -185,15 +186,16 @@ class ManualSearchQueryNativeTest {
     @Test fun controllerWordsFindTheControllerTopic() {
         assertEquals("which button is y", controller, ids(manual, "which button is y"))
         assertEquals("x y", controller, ids(manual, "x y"))
-        assertEquals("controller", listOf("manual.controller", "manual.library_browse", "manual.apps",
-            "manual.bbs_call", "manual.folder_access", "manual.voice_input"), ids(manual, "controller"))
+        assertEquals("controller", listOf("manual.controller", "manual.library_browse", "manual.library_search",
+            "manual.game_launch", "manual.apps", "manual.bbs_call", "manual.emulator_capabilities",
+            "manual.folder_access", "manual.voice_input"), ids(manual, "controller"))
     }
 
     // 16
     @Test fun voiceWordsFindTheVoiceTopic() {
         assertEquals("microphone", listOf("manual.voice", "manual.bbs_call", "manual.voice_input"),
             ids(manual, "microphone"))
-        assertEquals("provider", voice, ids(manual, "provider"))
+        assertEquals("provider", providers, ids(manual, "provider"))
         assertEquals("privacy", bothPrivacies, ids(manual, "privacy"))
     }
 
@@ -227,13 +229,15 @@ class ManualSearchQueryNativeTest {
             "manual.library_browse", "manual.home", "manual.unavailable", "manual.folders", "manual.scanning",
             "manual.scraper", "manual.artwork", "manual.library_search", "manual.library_filters",
             "manual.library_choices", "manual.game_genres", "manual.game_media", "manual.library_recovery",
-            "manual.cover_style", "manual.voice_input", "manual.protected_account"), ids(manual, "your library"))
+            "manual.cover_style", "manual.emulator_capabilities", "manual.voice_input", "manual.protected_account"),
+            ids(manual, "your library"))
         // Baseline 553: Library search no longer names a Settings button (owner 397), so it is not among them.
         // Game media's text names Settings, so it is among them.
         assertEquals("settings: every topic naming Settings, in reading order", listOf("manual.home", "manual.arrange",
-            "manual.folders", "manual.scanning", "manual.voice", "manual.scraper", "manual.appearance",
-            "manual.game_launch", "manual.game_media", "manual.library_recovery", "manual.android_home",
-            "manual.bbs_start", "manual.bbs_content", "manual.cover_style", "manual.voice_input"),
+            "manual.folders", "manual.scanning", "manual.controller", "manual.voice", "manual.scraper",
+            "manual.appearance", "manual.game_launch", "manual.game_media", "manual.library_recovery",
+            "manual.android_home", "manual.bbs_start", "manual.bbs_content", "manual.cover_style",
+            "manual.emulator_capabilities", "manual.voice_input"),
             ids(manual, "settings"))
     }
 
@@ -247,7 +251,8 @@ class ManualSearchQueryNativeTest {
     // 22
     @Test fun fullWidthAndCapitalFormsReachTheSetupTopics() {
         assertEquals("full-width VOICE is voice", bothVoices, ids(manual, "ＶＯＩＣＥ"))
-        assertEquals("capital SCREENSCRAPER is screenscraper", bothLogins, ids(manual, "SCREENSCRAPER sign"))
+        assertEquals("capital SCREENSCRAPER is screenscraper", listOf("manual.scraper", "manual.game_media",
+            "manual.protected_account"), ids(manual, "SCREENSCRAPER sign"))
     }
 
     // 23
@@ -267,11 +272,11 @@ class ManualSearchQueryNativeTest {
 
     // 24
     @Test fun phrasesSpanningSetupAndOriginalTopics() {
-        assertEquals("scrape all titles", listOf("manual.scraper", "manual.artwork", "manual.game_media"),
+        assertEquals("scrape all titles", listOf("manual.artwork", "manual.game_media"),
             ids(manual, "scrape all titles"))
         assertEquals("not now", listOf("manual.controller", "manual.voice", "manual.library_recovery"),
             ids(manual, "not now"))
-        assertEquals("internet", listOf("manual.home", "manual.voice"), ids(manual, "internet"))
+        assertEquals("internet", listOf("manual.home", "manual.voice", "manual.bbs_content"), ids(manual, "internet"))
         assertEquals("y", listOf("manual.controller", "manual.voice", "manual.library_search", "manual.voice_input"),
             ids(manual, "Y"))
     }

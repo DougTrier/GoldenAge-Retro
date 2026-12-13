@@ -13,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.Normalizer
+import java.util.Locale
 
 /** Golden corpus for typed and spoken search (IMPLEMENTATION-BASELINE-26). Titles are fictional. */
 class SearchTest {
@@ -283,5 +285,105 @@ class SearchTest {
         assertTrue(GenreWords.PARENT.values.all { it in GenreWords.IDS })
         assertEquals(1, GenreWords.VERSION)
         assertFalse(titles.isEmpty())
+    }
+}
+
+/** String-only regression checks against the original unbounded scorer. */
+class SearchScoreEquivalenceTest {
+    @Test
+    fun normalisationAndSoundKeysPreserveCharacterAndSeparatorRules() {
+        for (raw in listOf(
+            "", " ", "’'", "  ('A--'’  B) ’ ", "L'été d’été", "a\u0000b", "a&b", "＆ＦＵＬＬ＆",
+            "İﬃ & e\u0301", "ß ΑΣΣ Σ", "月・星", "𐐀a😀b", "yoyoyo", "pphphf", "zsz", "cacaqky", "PHph"
+        )) {
+            val folded = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace("&", " and ")
+            val original = folded.map {
+                if (it.isLetterOrDigit()) it else if (it == '\'' || it == '’') '\u0000' else ' '
+            }.filter { it != '\u0000' }.joinToString("").trim().replace(Regex(" +"), " ")
+            assertEquals(raw, original, SearchInterpreter.normalise(raw))
+            assertEquals(raw, originalSound(raw), SearchMatcher.soundKey(raw))
+            assertEquals(raw, originalSound(original), SearchMatcher.soundKey(original))
+        }
+    }
+
+    @Test
+    fun scoresAgreeForEmptyRepeatedMixedAndPhoneticWords() {
+        val samples = listOf(
+            "", " ", "  ", " a ", "a", "b", "a b", "a  b", "b a", "a a",
+            "mario", "mario mario", "more", "maria", "mario 2", "mario 3", "3 mario",
+            "tekken", "ten", "tkn", "teeeeeeken", "teken 6", "tekken 6", "tekken 7",
+            "mario tekken", "maria teeeeeeken", "teeeeeeken maria", "more teeeeeeken",
+            "photon quiz", "fotan quizz", "𐐀", "月", "明", "e\u0301", "é"
+        )
+        for (query in samples) for (title in samples) checkScore(query, title)
+    }
+
+    @Test
+    fun scoresAgreeAtEditAndPenaltyBoundaries() {
+        for (word in listOf("abc", "abcd", "abcdefg", "abcdefgh", "abcdefghijkl")) {
+            val limit = maxOf(1, word.length / 4)
+            for (n in 0..limit + 1) {
+                val changed = "x".repeat(n) + word.drop(n)
+                checkScore(word, changed)
+                checkScore(word, word.drop(n))
+                checkScore(word, word + "x".repeat(n))
+                checkScore(word, "$changed z$word")
+                checkScore(word, "z$word $changed")
+            }
+        }
+        for (count in listOf(299, 300, 301, 899, 900, 901)) {
+            checkScore("a", "a" + " b".repeat(count))
+        }
+    }
+
+    private fun checkScore(query: String, title: String) {
+        assertEquals("[$query] / [$title]", originalScore(query, title), SearchMatcher.score(query, title))
+    }
+
+    private fun originalScore(query: String, title: String): Int {
+        if (query.isEmpty() || title.isEmpty()) return 0
+        if (query == title) return 1000
+        val q = query.split(' ')
+        val t = title.split(' ')
+        val extra = maxOf(0, t.size - q.size)
+        if (title.startsWith("$query ")) return 900 - extra
+        if (t.containsAll(q)) return 800 - extra
+        val tk = t.map(::originalSound)
+        if (q.all { originalSound(it).length >= 3 } && q.map(::originalSound).all { it in tk }) return 600 - extra
+        var distance = 0
+        for (word in q) {
+            val key = originalSound(word)
+            val best = t.minOf { if (key.length >= 3 && key == originalSound(it)) 0 else originalEdit(word, it) }
+            if (best > maxOf(1, word.length / 4)) return 0
+            distance += best
+        }
+        return 400 - distance * 10 - extra
+    }
+
+    private fun originalSound(word: String): String {
+        val s = word.replace("ph", "f").map {
+            when (it) { 'c', 'q' -> 'k'; 'z' -> 's'; else -> it }
+        }.joinToString("")
+        val out = StringBuilder()
+        for ((i, c) in s.withIndex()) {
+            if (i > 0 && c in "aeiouy") continue
+            if (out.isNotEmpty() && out.last() == c) continue
+            out.append(c)
+        }
+        return out.toString()
+    }
+
+    private fun originalEdit(a: String, b: String): Int {
+        val row = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = row[0]
+            row[0] = i
+            for (j in 1..b.length) {
+                val temp = row[j]
+                row[j] = minOf(row[j] + 1, row[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
+                prev = temp
+            }
+        }
+        return row[b.length]
     }
 }

@@ -111,6 +111,19 @@ internal object StandaloneEditions {
         imagine("neo-emu.view", "com.explusalpha.NeoEmu", setOf("arcade"), setOf("zip")),
     )
 
+    /** The RG DS bundles Azahar under the former Lime package. Its 2123.1 frontend rejected .3ds but
+     * launched the byte-identical unencrypted .cci. Never infer this from a mutable application label. */
+    fun withInstalledFormats(route: EmulatorRoute, version: (String) -> String?): EmulatorRoute {
+        if (route.id != "lime3ds.view" || route.packageName != "io.github.lime3ds.android" ||
+            route.activity != "org.citra.citra_emu.activities.EmulationActivity" ||
+            version(route.packageName) != "2123.1") return route
+        return route.copy(formats = route.formats.copy(
+            supported = route.formats.supported - "3ds",
+            unsupported = route.formats.unsupported + "3ds",
+            refusesEncrypted = true,
+        ))
+    }
+
     /**
      * Some editions retain the same package while changing the exported entry point. Prefer the existing contract;
      * only use an explicitly reviewed alternative when that exact activity passes the same availability checks.

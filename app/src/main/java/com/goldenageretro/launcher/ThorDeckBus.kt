@@ -10,35 +10,59 @@
 package com.goldenageretro.launcher
 
 import android.net.Uri
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.art.MediaKind
 
 /** Active top-level modal that owns the companion Lower Deck (prevents stale lower-screen content). */
-internal enum class ThorDeckModal { NONE, RANDOM, COLLECTIONS, DISCOVER, BROADCAST }
+internal enum class ThorDeckModal { NONE, UPPER_ONLY, RANDOM, COLLECTIONS, DISCOVER, BROADCAST }
+
+internal fun ShellRouterState.deckModal(): ThorDeckModal = when {
+    quickOpen || androidOpen || nativePortsOpen || shortcutsOpen -> ThorDeckModal.UPPER_ONLY
+    randomOpen -> ThorDeckModal.RANDOM
+    collectionsOpen -> ThorDeckModal.COLLECTIONS
+    discoverOpen -> ThorDeckModal.DISCOVER
+    else -> ThorDeckModal.NONE
+}
 
 /** One platform pill shown on the Library Lower Command Deck. */
 internal data class ThorDeckPlatform(val id: String?, val name: String, val count: Long?, val selected: Boolean)
 
 /** Currently focused or highlighted game summary on the Library Lower Command Deck. */
 internal data class ThorDeckHighlight(
+    val gameKey: String,
     val title: String,
     val system: String,
     val subtitle: String?,
     val favorite: Boolean,
     val onOpen: () -> Unit,
     val onPlay: () -> Unit,
+    val selecting: Boolean = false,
 ) {
     fun sameData(other: ThorDeckHighlight): Boolean =
-        title == other.title && system == other.system && subtitle == other.subtitle && favorite == other.favorite
+        gameKey == other.gameKey && title == other.title && system == other.system &&
+            subtitle == other.subtitle && favorite == other.favorite && selecting == other.selecting
+}
+
+internal enum class DeckLibraryView {
+    ALL, FAVORITES, ANDROID, NATIVE_PORTS, PC_STEAM, OTHER;
+
+    val inline: Boolean get() = this == NATIVE_PORTS || this == PC_STEAM
 }
 
 /** Read-only snapshot + callbacks owned by LibraryBrowser for the Thor Lower Command Deck (Library400). */
 internal data class ThorLibraryDeckState(
     val viewName: String,
+    val selectedView: DeckLibraryView,
+    val libraryCount: Long?,
     val searchWords: String,
     val shownCount: Int,
     val totalCount: Long?,
@@ -55,11 +79,15 @@ internal data class ThorLibraryDeckState(
     val onOpenCollections: (() -> Unit)?,
     val onOpenDiscover: (() -> Unit)?,
     val onOpenAndroidGames: (() -> Unit)?,
+    val onOpenNativePorts: () -> Unit,
     val onOpenShortcuts: (() -> Unit)?,
+    @StringRes val searchStatus: Int? = null,
 ) {
     fun sameData(other: ThorLibraryDeckState): Boolean =
+        selectedView == other.selectedView && libraryCount == other.libraryCount &&
         viewName == other.viewName && searchWords == other.searchWords && shownCount == other.shownCount &&
-            totalCount == other.totalCount && favoritesCount == other.favoritesCount &&
+            searchStatus == other.searchStatus && totalCount == other.totalCount &&
+            favoritesCount == other.favoritesCount &&
             lettersMode == other.lettersMode && platforms == other.platforms &&
             (onOpenRandom != null) == (other.onOpenRandom != null) &&
             (onOpenCollections != null) == (other.onOpenCollections != null) &&
@@ -237,7 +265,10 @@ internal data class ThorBroadcastDeckState(
  * Always keeps the freshest callbacks in [latest] while only writing [snapshot] when display data actually changes,
  * eliminating per-recomposition companion-display invalidation churn caused by fresh lambda instances.
  */
-internal class ThorDeckSlot<T : Any>(private val sameData: (T, T) -> Boolean) {
+internal class ThorDeckSlot<T : Any>(
+    private val canAct: () -> Boolean = { true },
+    private val sameData: (T, T) -> Boolean,
+) {
     private var snapshot by mutableStateOf<T?>(null)
     @Volatile private var latest: T? = null
     internal var writeCount: Int = 0
@@ -256,9 +287,9 @@ internal class ThorDeckSlot<T : Any>(private val sameData: (T, T) -> Boolean) {
             }
         }
 
-    /** Dispatches an action against the freshest publisher callbacks without triggering snapshot reads. */
+    /** A tap can arrive before the companion display redraws after a dialog opens or closes. */
     fun act(block: (T) -> Unit) {
-        latest?.let(block)
+        if (canAct()) latest?.let(block)
     }
 }
 
@@ -266,20 +297,56 @@ internal class ThorDeckSlot<T : Any>(private val sameData: (T, T) -> Boolean) {
  * In-memory, main-thread dual-screen deck coordinator owned by FoundationShell.
  * Strictly read-only snapshots + caller-owned callbacks: no database reads, no persisted state, no launch authority.
  */
-internal class ThorDeckBus {
+internal class ThorDeckBus(private val shellModal: () -> ThorDeckModal = { ThorDeckModal.NONE }) {
     var activePage by mutableStateOf(Page.LIBRARY)
-    var activeModal by mutableStateOf(ThorDeckModal.NONE)
+    val activeModal: ThorDeckModal get() = when {
+        broadcast != null -> ThorDeckModal.BROADCAST
+        else -> shellModal()
+    }
+
+    private fun <T : Any> slot(sameData: (T, T) -> Boolean, owner: ThorDeckModal = ThorDeckModal.NONE) =
+        ThorDeckSlot({ activeModal == owner }, sameData)
 
     internal val cinemaSlot = ThorDeckSlot<ThorCinemaMedia> { a, b -> a.sameData(b) }
-    internal val librarySlot = ThorDeckSlot<ThorLibraryDeckState> { a, b -> a.sameData(b) }
-    internal val randomSlot = ThorDeckSlot<ThorRandomDeckState> { a, b -> a.sameData(b) }
-    internal val collectionsSlot = ThorDeckSlot<ThorCollectionsDeckState> { a, b -> a.sameData(b) }
-    internal val discoverSlot = ThorDeckSlot<ThorDiscoverDeckState> { a, b -> a.sameData(b) }
-    internal val appsSlot = ThorDeckSlot<ThorAppsDeckState> { a, b -> a.sameData(b) }
-    internal val bbsSlot = ThorDeckSlot<ThorBbsDeckState> { a, b -> a.sameData(b) }
-    internal val manualSlot = ThorDeckSlot<ThorManualDeckState> { a, b -> a.sameData(b) }
-    internal val settingsSlot = ThorDeckSlot<ThorSettingsDeckState> { a, b -> a.sameData(b) }
-    internal val broadcastSlot = ThorDeckSlot<ThorBroadcastDeckState> { a, b -> a.sameData(b) }
+    // Library sheets belong to their display. They must not be treated as shell navigation,
+    // which closes an already open game dossier. Block both the visible controls and queued taps.
+    var libraryDialog by mutableStateOf<(() -> Boolean)?>(null)
+    val libraryActionsAvailable: Boolean get() =
+        activePage == Page.LIBRARY && activeModal == ThorDeckModal.NONE && libraryDialog?.invoke() != true
+    internal val librarySlot = ThorDeckSlot({ libraryActionsAvailable }, ThorLibraryDeckState::sameData)
+
+    // A Settings decision can outlive its window focus, for example while the system folder picker is up.
+    // Keep the opening request and each displayed dialog independent so neither can release another's guard.
+    private val settingsDialogs = mutableStateMapOf<Any, () -> Boolean>()
+    val settingsActionsAvailable: Boolean get() =
+        activePage == Page.SETTINGS && activeModal == ThorDeckModal.NONE && settingsDialogs.values.none { it() }
+
+    fun registerSettingsDialog(blocked: () -> Boolean): () -> Unit {
+        val owner = Any()
+        settingsDialogs[owner] = blocked
+        return { settingsDialogs.remove(owner) }
+    }
+
+    fun actOnHighlight(shown: ThorDeckHighlight, action: (ThorDeckHighlight) -> Unit) {
+        if (!shown.selecting) librarySlot.act { data -> data.highlight?.takeIf(shown::sameData)?.let(action) }
+    }
+
+    /** The upper page can publish a different chip before the lower display redraws. A null ID is a real row. */
+    fun selectDisplayedPlatform(index: Int, id: String?) {
+        librarySlot.act { page ->
+            val current = page.platforms.getOrNull(index) ?: return@act
+            if (current.id == id) page.onSelectPlatform(id)
+        }
+    }
+
+    internal val randomSlot = slot(ThorRandomDeckState::sameData, ThorDeckModal.RANDOM)
+    internal val collectionsSlot = slot(ThorCollectionsDeckState::sameData, ThorDeckModal.COLLECTIONS)
+    internal val discoverSlot = slot(ThorDiscoverDeckState::sameData, ThorDeckModal.DISCOVER)
+    internal val appsSlot = slot(ThorAppsDeckState::sameData)
+    internal val bbsSlot = slot(ThorBbsDeckState::sameData)
+    internal val manualSlot = slot(ThorManualDeckState::sameData)
+    internal val settingsSlot = ThorDeckSlot({ settingsActionsAvailable }, ThorSettingsDeckState::sameData)
+    internal val broadcastSlot = slot(ThorBroadcastDeckState::sameData, ThorDeckModal.BROADCAST)
 
     var cinemaMedia: ThorCinemaMedia?
         get() = cinemaSlot.value
@@ -314,4 +381,15 @@ internal class ThorDeckBus {
 }
 
 internal val LocalThorDeckBus = compositionLocalOf<ThorDeckBus?> { null }
+
+/** The resting Settings deck checks the same live condition when drawing and when dispatching a queued tap. */
+@Composable
+internal fun BindSettingsDeckDialog(blocked: () -> Boolean = { true }) {
+    val bus = LocalThorDeckBus.current ?: return
+    val current by rememberUpdatedState(blocked)
+    DisposableEffect(bus) {
+        val release = bus.registerSettingsDialog { current() }
+        onDispose { release() }
+    }
+}
 

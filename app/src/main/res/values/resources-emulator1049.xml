@@ -15,5 +15,7 @@ SPDX-License-Identifier: Apache-2.0
     <!-- INV-622: which RetroArch cores are not installed, each as "RetroArch build · core". -->
     <string name="emulator1049_cores_missing">Not installed in RetroArch: %1$s.</string>
     <!-- INV-621: Android's folder picker opens elsewhere; how to reach RetroArch's cores folder in it. -->
-    <string name="emulator1049_verify_steps">In the folder picker, open its menu, choose %1$s, open cores, then Use this folder and Allow.</string>
+    <string name="emulator1049_verify_steps">In the folder picker menu, choose %1$s. Open cores, then choose Use this folder and Allow.</string>
+    <string name="emulator1049_verify_multiple">In the folder picker menu, choose the same RetroArch edition you selected here. Open cores, then choose Use this folder and Allow.</string>
+    <string name="emulator1049_no_cores_folder">If cores is missing, open that edition of RetroArch and install a core for this system first.</string>
 </resources>

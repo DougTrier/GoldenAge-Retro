@@ -41,7 +41,7 @@ def _sample_record(compiler_sha="a" * 64, archive_sha="b" * 64, sqlite_sha="c" *
             "type": "library",
             "bom-ref": "native:arm64-v8a/libsqliteJni.so",
             "name": "libsqliteJni.so",
-            "version": "3.53.4",
+            "version": "3.55.0",
             "scope": "required",
             "hashes": [{"alg": "SHA-256", "content": sqlite_sha}],
             "properties": [

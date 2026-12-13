@@ -56,6 +56,11 @@ internal fun minutesLeftInStep(start: StepStart, progress: ScanProgress, nowMill
     return (total - done).coerceAtLeast(0) / perMilli / 60_000.0
 }
 
+/** The partition walker stages in memory. An action without observations has no measured count or phase. */
+internal fun ScanProgress.awaitingObservations() =
+    step == ScanStep.Walking && filesChecked == 0L && foldersChecked == 0L && foldersQueued == 0L &&
+        done == null && total == null && lastFolder == null
+
 /**
  * Live scan progress on the Library screen while a scan runs (WF-03A amendment, approved by Doug). Reads saved state
  * once a second through [read]; every number shown comes from it.
@@ -69,7 +74,11 @@ internal fun ScanProgressPanel(theme: Theme, read: suspend () -> ScanProgress?, 
     var stepStart by remember { mutableStateOf<StepStart?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
-            val read1 = runCatching { read() }.getOrNull()
+            val read1 = try {
+                read()?.takeUnless { it.awaitingObservations() }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
             now = clock()
             if (read1 != null && (stepStart?.step != read1.step)) stepStart = StepStart(read1.step, now, read1.done ?: 0)
             progress = read1
@@ -78,7 +87,13 @@ internal fun ScanProgressPanel(theme: Theme, read: suspend () -> ScanProgress?, 
     }
     val numbers = NumberFormat.getIntegerInstance()
     // The panel's heading names the scan (concept R001); this shows its measured progress.
-    val shown = progress ?: return
+    val elapsed = stringResource(R.string.scan_progress_elapsed, DateUtils.formatElapsedTime((now - startedAt) / 1000))
+    val shown = progress
+    if (shown == null) {
+        // The screen already identifies the active scan. Do not imply a stage or quote an unobserved zero.
+        if (now - startedAt >= 1_000) Copy(elapsed, theme, MetricRole.CAPTION, ColorRole.MUTED)
+        return
+    }
     val fraction = shown.done?.let { done -> shown.total?.takeIf { it > 0 }?.let { total -> (minOf(done, total).toFloat() / total) } }
     if (fraction != null) ProgressBar(theme, fraction)
     Copy(stringResource(R.string.scan_progress_checked,
@@ -105,7 +120,6 @@ internal fun ScanProgressPanel(theme: Theme, read: suspend () -> ScanProgress?, 
     if (shown.step == ScanStep.Walking) {
         shown.lastFolder?.let { Copy(stringResource(R.string.scan_progress_now, it), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1) }
     }
-    val elapsed = stringResource(R.string.scan_progress_elapsed, DateUtils.formatElapsedTime((now - startedAt) / 1000))
     // A first or fresh scan with this device's measured rates shows the whole scan's time left (baseline 36).
     val whole = shown.leftMillis
     val left = stepStart?.let { minutesLeftInStep(it, shown, now) }

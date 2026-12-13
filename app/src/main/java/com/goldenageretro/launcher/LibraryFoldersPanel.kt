@@ -222,6 +222,7 @@ private fun ChecklistSheet(theme: Theme, folders: FolderChoices, folder: Library
     fun after(block: suspend () -> Unit) { scope.launch { block(); revision++; saved() } }
     val name = folder.name ?: stringResource(R.string.folder_name_unknown)
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BindSettingsDeckDialog()
         Column(
             Modifier.fillMaxWidth().padding(horizontal = theme.metric(MetricRole.PADDING).dp)
                 .themedSurface(theme)

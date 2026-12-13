@@ -21,8 +21,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.goldenageretro.persistence.LibraryBrowseSummary
+import com.goldenageretro.persistence.LibraryScanStatus
 import com.goldenageretro.persistence.ScanProgress
+import com.goldenageretro.persistence.ScanProgressReader
 import com.goldenageretro.persistence.ScanStep
+import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.theme.ThemeResolver
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -93,7 +97,22 @@ class ScanProgressTest {
             ui.onAllNodesWithText("in this step", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
-    @Test fun nothingIsShownWhileNoProgressIsReadable() {
+    @Test fun anUnmeasuredWalkShowsElapsedTimeUntilCountsAreAvailable() {
+        val now = AtomicLong(1_000_000)
+        val progress = AtomicReference(ScanProgress(ScanStep.Walking, 0, 0, 0, null, null, null))
+        ui.activityRule.scenario.onActivity {
+            it.setContent { Column { ScanProgressPanel(theme, { progress.get() }, clock = { now.get() }) } }
+        }
+        ui.waitForIdle()
+        now.addAndGet(2_000)
+        ui.waitUntil(5_000) { present(context.getString(R.string.scan_progress_elapsed, "00:02")) }
+        assertTrue(!present(context.getString(R.string.scan_step_walking)))
+        assertTrue(!present("0 files"))
+        progress.set(walking(1204))
+        ui.waitUntil(5_000) { present("1,204") }
+    }
+
+    @Test fun noPhaseOrBarIsShownWhileNoProgressIsReadable() {
         ui.activityRule.scenario.onActivity { it.setContent { Column { ScanProgressPanel(theme, { null }) } } }
         ui.waitForIdle()
         assertTrue(ui.onAllNodesWithText(context.getString(R.string.scan_step_walking)).fetchSemanticsNodes().isEmpty())
@@ -128,14 +147,30 @@ class ScanProgressTest {
         assertTrue("Stop scan ends at $bottom, inside the panel's ${pane.bottom}", bottom <= pane.bottom)
     }
 
+    @Test fun anUnverifiedStopNeitherPromisesProgressNorSaysItWasLost() {
+        ui.activityRule.scenario.onActivity {
+            it.setContent {
+                Column {
+                    LibraryState(theme, scanning = false, firstRun = false, stopped = false,
+                        status = LibraryScanStatus.Stopped, files = null,
+                        progress = ScanProgressReader.open(it), openReview = {})
+                }
+            }
+        }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_line_stopped_unverified)) }
+        assertTrue(present(context.getString(R.string.library_head_stopped)))
+        assertTrue(!present(context.getString(R.string.library_line_stopped)))
+        assertTrue(!present(context.getString(R.string.library_line_stopped_nothing)))
+    }
+
     /** INV-167 (Odin, 2026-09-27): a stopped scan's heading says it stopped; the line below does not say it again. */
     @Test fun aStoppedScanSaysItStoppedOnce() {
         ui.activityRule.scenario.onActivity {
             it.setContent {
                 Column {
                     LibraryState(theme, scanning = false, firstRun = false, stopped = true,
-                        status = com.goldenageretro.persistence.LibraryScanStatus.Stopped, files = null,
-                        progress = com.goldenageretro.persistence.ScanProgressReader.open(it), openReview = {})
+                        status = LibraryScanStatus.Stopped, files = null,
+                        progress = ScanProgressReader.open(it), openReview = {})
                 }
             }
         }
@@ -149,13 +184,13 @@ class ScanProgressTest {
      * entries, so it looked as if every game was gone. With no scan yet this session it shows the last scan's games.
      */
     @Test fun aStoredLibraryIsShownWhenNoScanHasRunYet() {
-        val stored = com.goldenageretro.persistence.LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+        val stored = LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
             completeScope = true, visibleCount = 4_779, unavailableCount = 0, unclassifiedCount = 0, updatePending = false, userStateEpoch = 1)
         ui.activityRule.scenario.onActivity {
             it.setContent {
                 Column {
                     LibraryState(theme, scanning = false, firstRun = false, stopped = false, status = null, files = null,
-                        progress = com.goldenageretro.persistence.ScanProgressReader.open(it), openReview = {}, stored = stored)
+                        progress = ScanProgressReader.open(it), openReview = {}, stored = stored)
                 }
             }
         }
@@ -166,18 +201,18 @@ class ScanProgressTest {
     }
 
     @Test fun aCompletedScanRefreshesLogicalGamesWithoutChangingItsActualFileCount() {
-        val stored = androidx.compose.runtime.mutableStateOf<com.goldenageretro.persistence.LibraryBrowseSummary?>(null)
+        val stored = androidx.compose.runtime.mutableStateOf<LibraryBrowseSummary?>(null)
         val upToDate = androidx.compose.runtime.mutableStateOf(false)
-        val summary = com.goldenageretro.persistence.LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+        val summary = LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
             completeScope = true, visibleCount = 1, unavailableCount = 0, unclassifiedCount = 0,
             updatePending = false, userStateEpoch = 1)
         ui.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 Column {
-                    val status = if (upToDate.value) com.goldenageretro.persistence.LibraryScanStatus.UpToDate(3, 1, 0)
-                        else com.goldenageretro.persistence.LibraryScanStatus.Published(true, 3, 1, 0)
+                    val status = if (upToDate.value) LibraryScanStatus.UpToDate(3, 1, 0)
+                        else LibraryScanStatus.Published(true, 3, 1, 0)
                     LibraryState(theme, scanning = false, firstRun = false, stopped = false, status = status, files = 2,
-                        progress = com.goldenageretro.persistence.ScanProgressReader.open(activity), openReview = {}, stored = stored.value)
+                        progress = ScanProgressReader.open(activity), openReview = {}, stored = stored.value)
                 }
             }
         }
@@ -188,25 +223,85 @@ class ScanProgressTest {
         ui.waitUntil(5_000) { present(logical) }
         assertTrue("old raw game count must leave the screen", !present(raw))
         ui.runOnIdle { upToDate.value = true }
-        ui.waitUntil(5_000) { present("1 game · nothing changed since the last scan") }
+        ui.waitUntil(5_000) { present("1 game · no changes") }
     }
 
     @Test fun logicalSummaryNeverTurnsAnIncompleteScanIntoACompleteResult() {
-        val status = com.goldenageretro.persistence.LibraryScanStatus.Published(false, 3, 1, 2)
-        val summary = com.goldenageretro.persistence.LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+        val status = LibraryScanStatus.Published(false, 3, 1, 2)
+        val summary = LibraryBrowseSummary(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
             completeScope = false, visibleCount = 1, unavailableCount = 0, unclassifiedCount = 0,
             updatePending = false, userStateEpoch = 1)
-        var expected = ""
         ui.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                expected = scanStatusCopy(status, 2)
                 Column {
                     LibraryState(theme, scanning = false, firstRun = false, stopped = false, status = status, files = 2,
-                        progress = com.goldenageretro.persistence.ScanProgressReader.open(activity), openReview = {}, stored = summary)
+                        progress = ScanProgressReader.open(activity), openReview = {}, stored = summary)
                 }
             }
         }
-        ui.waitUntil(5_000) { expected.isNotEmpty() && present(expected) }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_head_partial)) }
+        val games = context.resources.getQuantityString(R.plurals.library_count_games, 3, "3")
+        assertTrue(present(context.getString(R.string.library_line_updated_game_count, games, "1")))
+        assertTrue(present(context.resources.getQuantityString(R.plurals.library_need_system, 2, 2)))
+        assertTrue(!present(context.getString(R.string.library_head_updated)))
         assertTrue(!present("1 game in 2 files · 0 unavailable"))
+    }
+
+    @Test fun aPlatformCheckNeverPresentsLibraryTotalsAsItsScanOrClaimsGlobalSuccess() {
+        val status = androidx.compose.runtime.mutableStateOf<LibraryScanStatus>(LibraryScanStatus.UpToDate(3, 1, 0))
+        val platform = androidx.compose.runtime.mutableStateOf<String?>("gameboy-advance")
+        val name = SearchLibrary.systemName("gameboy-advance")
+        val games = context.resources.getQuantityString(R.plurals.library_count_games, 3, "3")
+        val total = context.getString(R.string.library_line_all_games, games, "1")
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                Column {
+                    LibraryState(theme, scanning = false, firstRun = false, stopped = false,
+                        status = status.value, files = 2,
+                        progress = ScanProgressReader.open(activity),
+                        openReview = {}, platformId = platform.value)
+                }
+            }
+        }
+        fun checkHeading(@androidx.annotation.StringRes id: Int) {
+            ui.waitUntil(5_000) { present(context.getString(id, name)) }
+            assertTrue(present(total))
+            assertTrue(!present(context.getString(R.string.library_head_updated)))
+            assertTrue(!present(context.getString(R.string.library_head_up_to_date)))
+            assertTrue(!present(context.getString(R.string.library_line_current_count, games)))
+            assertTrue(!present(context.resources.getQuantityString(R.plurals.library_count_files, 2, "2")))
+        }
+        checkHeading(R.string.library_head_platform_unchanged)
+        ui.runOnIdle { status.value = LibraryScanStatus.Published(false, 3, 1, 0) }
+        checkHeading(R.string.library_head_platform_partial)
+        ui.runOnIdle { status.value = LibraryScanStatus.Published(true, 3, 1, 0) }
+        checkHeading(R.string.library_head_platform_updated)
+        ui.runOnIdle { platform.value = null }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_head_updated)) }
+        assertTrue(!present(total))
+    }
+
+    @Test fun restoredPartialViewDistinguishesAnUnavailableFolderFromAnEmptyLibrary() {
+        val summary = androidx.compose.runtime.mutableStateOf(LibraryBrowseSummary(
+            java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+            completeScope = false, visibleCount = 0, unavailableCount = 0, unclassifiedCount = 0,
+            updatePending = false, userStateEpoch = 1))
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                Column {
+                    LibraryState(theme, scanning = false, firstRun = false, stopped = false, status = null,
+                        files = null, progress = ScanProgressReader.open(activity),
+                        openReview = {}, stored = summary.value)
+                }
+            }
+        }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_line_stored_partial, "0")) }
+        assertTrue(!present(context.getString(R.string.library_head_updated)))
+        assertTrue(!present(context.getString(R.string.browser_empty_published)))
+        ui.runOnIdle { summary.value = summary.value.copy(visibleCount = 7_394, unavailableCount = 308) }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_line_stored_partial, "308")) }
+        ui.runOnIdle { summary.value = summary.value.copy(completeScope = true) }
+        ui.waitUntil(5_000) { present(context.getString(R.string.library_line_stored_unavailable, "308")) }
+        assertTrue(!present(context.getString(R.string.library_head_up_to_date)))
     }
 }

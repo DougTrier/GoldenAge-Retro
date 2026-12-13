@@ -15,7 +15,9 @@ import java.text.Normalizer
 import java.util.Locale
 
 /** Resolves only qualified presentation evidence; it cannot assign identity or launch authority. */
-internal class LibraryBrowseTitles(localeTag: String) {
+internal class LibraryBrowseTitles private constructor(localeTag: String, cacheScanLabels: Boolean) {
+    constructor(localeTag: String) : this(localeTag, false)
+
     internal class InvalidLocale : IllegalArgumentException()
     internal class LimitReached : IllegalArgumentException()
     internal data class Title(val display: String?, val origin: String, val normalized: String?,
@@ -33,7 +35,25 @@ internal class LibraryBrowseTitles(localeTag: String) {
         decomposition=Collator.CANONICAL_DECOMPOSITION
     }
 
+    private val scanTitles = if (cacheScanLabels) LinkedHashMap<String, Title>(SCAN_LABEL_LIMIT) else null
+    internal val cachedScanTitleCount: Int
+        get() = scanTitles?.let { synchronized(it) { it.size } } ?: 0
+
     fun source(label: String?): Title {
+        val cache = scanTitles ?: return derive(label)
+        if (label.isNullOrEmpty()) return derive(label)
+        // The scan may switch dispatchers between source validation, drafting and readback.
+        // Serialize the collator with its exact-label cache and never expose a cached byte array.
+        return synchronized(cache) {
+            cache[label]?.let { return@synchronized it.copy(sortKey = it.sortKey?.copyOf()) }
+            val title = derive(label)
+            if (cache.size >= SCAN_LABEL_LIMIT) cache.remove(cache.keys.first())
+            cache[label] = title.copy(sortKey = title.sortKey?.copyOf())
+            title
+        }
+    }
+
+    private fun derive(label: String?): Title {
         if(label==null || label.isEmpty()) return Title(null,"unknown",null,null,1,null)
         if(label.toByteArray(Charsets.UTF_8).size>4_096) throw LimitReached()
         val normalized=Normalizer.normalize(label,Normalizer.Form.NFKC).lowercase(locale)
@@ -52,5 +72,12 @@ internal class LibraryBrowseTitles(localeTag: String) {
         }
         // The Library's one A-Z rule, shared with its letter keys and a game query's Title A-Z (INV-421).
         return LibraryTitleInitial.latin(label)?.toString() ?: "#"
+    }
+
+    companion object {
+        internal const val SCAN_LABEL_LIMIT = 2 * UnifiedLibrarySourceQueries.PAGE_SIZE
+
+        /** Two source pages for a single scan publisher and its fixed locale. */
+        fun forScan(localeTag: String) = LibraryBrowseTitles(localeTag, true)
     }
 }

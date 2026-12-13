@@ -73,6 +73,22 @@ class StandaloneCoverageTest {
             StandaloneEditions.resolve(tv) { false })
     }
 
+    @Test fun onlyTheConfirmedAzaharBuildRequiresCciUnderTheFormerLimePackage() {
+        val lime = EmulatorRoutes.forSystem("nintendo-3ds").single { it.id == "lime3ds.view" }
+        val alternate = StandaloneEditions.resolve(lime) { it.activity.startsWith("org.citra.") }
+        val installed = StandaloneEditions.withInstalledFormats(alternate) { "2123.1" }
+        assertEquals(FormatAnswer.Unsupported, installed.formats.answer("3ds"))
+        assertEquals(FormatAnswer.Supported, installed.formats.answer("cci"))
+        assertTrue(installed.formats.refusesEncrypted)
+        assertEquals(alternate.id, installed.id)
+        assertEquals(alternate.handoff, installed.handoff)
+        assertEquals(alternate, StandaloneEditions.withInstalledFormats(alternate) { null })
+        assertEquals(alternate, StandaloneEditions.withInstalledFormats(alternate) { "2127.1-googleplay" })
+        assertEquals(lime, StandaloneEditions.withInstalledFormats(lime) { error("Not the Azahar activity") })
+        val other = alternate.copy(packageName = "other.emulator")
+        assertEquals(other, StandaloneEditions.withInstalledFormats(other) { error("Not the same package") })
+    }
+
     @Test fun unknownPackagesNeverAcquireAnotherEmulatorsProtocol() {
         val route = EmulatorRoute("example", "org.example.emulator", "org.example.emulator.Main", setOf("nintendo-64"))
         var queried = false

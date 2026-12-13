@@ -22,10 +22,12 @@ import com.goldenageretro.theme.Theme
 /** Keep Manual chrome and its reader bounded and revealable when enlarged text or the IME leaves little room. */
 @Composable
 internal fun ManualViewport945(theme: Theme, role: String, page: Any, modifier: Modifier = Modifier,
-    header: @Composable () -> Unit, content: @Composable () -> Unit) {
+    spaceAfterHeader: Boolean = true, header: @Composable () -> Unit, content: @Composable () -> Unit) {
     val target = LocalManualFloor.current?.tallest ?: 0
     val floor = maxOf(theme.metric(MetricRole.ACTION).dp, with(LocalDensity.current) { target.toDp() })
-    ShellViewports(modifier.fillMaxSize(), theme.metric(MetricRole.GAP).dp, floor, page,
+    // Empty headers still keep their slots and owners. Their gaps otherwise stack above the typing field.
+    val gap = if (spaceAfterHeader) theme.metric(MetricRole.GAP).dp else 0.dp
+    ShellViewports(modifier.fillMaxSize(), gap, floor, page,
         wholePageWhenTight = true, header = {
             val report = rememberHeaderUnit(role)
             Box(Modifier.onSizeChanged { report(it.height) }) { header() }

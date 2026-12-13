@@ -12,6 +12,8 @@ package com.goldenageretro.launcher.recovery
 import android.content.Context
 import com.goldenageretro.hardware.StartupLevel
 import com.goldenageretro.launcher.ScanSession
+import com.goldenageretro.launcher.launch.ConvertedJavaGames
+import com.goldenageretro.launcher.launch.RetroArchSystemFolder
 import com.goldenageretro.persistence.KnownGoodGeneration
 import com.goldenageretro.persistence.LibraryFolderReadiness
 import com.goldenageretro.persistence.LibraryFolderSelection
@@ -108,7 +110,9 @@ internal object StartupPreparation {
                 }
                 val theme = StartupShedding.theme(level)
                 val paused = StartupShedding.libraryPaused(level)
-                val folders = LibraryFolderSelection.open(app)
+                val folders = LibraryFolderSelection.open(app) { uri ->
+                    RetroArchSystemFolder.ownsReadGrant(app, uri) || ConvertedJavaGames.ownsReadGrant(app, uri)
+                }
                 // Facades open lazily: read durable state before UI coroutines can encounter a migration failure.
                 if (folders.readiness() == LibraryFolderReadiness.Unavailable) return@withLock recovery(guard)
                 currentCoroutineContext().ensureActive()

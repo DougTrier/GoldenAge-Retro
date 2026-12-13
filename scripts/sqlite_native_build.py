@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "core/sqlite"
 UPSTREAM = MODULE / "upstream"
 BUILD = MODULE / "build"
-SOURCE_ID = "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc"
-SOURCE_SHA3 = "67f423e9ebbbdc473cbc4772c872ee6b89f31fde4ed0279a5c25d5f65c043a16"
+SOURCE_ID = "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985"
+SOURCE_SHA3 = "0ec0baba5c3f7d2a1b50193495f90d4336bf218d7d10ee29af0c7dedf16d3156"
 NDK_VERSION = "30.0.16248370"
 TARGETS = (("arm64-v8a", "aarch64-linux-android"), ("armeabi-v7a", "armv7a-linux-androideabi"),
            ("x86", "i686-linux-android"), ("x86_64", "x86_64-linux-android"))
@@ -69,7 +69,7 @@ def pinned_sources(module=None):
     expected = {"androidx/" + name for name in DRIVER_FILES}
     expected.update("androidx/" + name for name in ("sqlite_bindings.cpp", "LICENSE.txt", "rules.keep", "sqlite-bundled-android-2.7.1.pom"))
     expected.update("sqlite/" + name for name in ("sqlite3.c", "sqlite3.h", "sqlite3ext.h"))
-    if (pin["component"] != ":core:sqlite" or pin["sqlite_version"] != "3.53.4"
+    if (pin["component"] != ":core:sqlite" or pin["sqlite_version"] != "3.55.0"
             or pin["source_id"] != SOURCE_ID or pin["ndk"] != NDK_VERSION or pin["minimum_api"] != 30):
         raise ValueError("SQLITE_PIN_IDENTITY")
     found = set()

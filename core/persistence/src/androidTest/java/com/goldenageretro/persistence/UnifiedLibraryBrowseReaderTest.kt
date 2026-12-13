@@ -449,6 +449,97 @@ class UnifiedLibraryBrowseReaderTest {
         assertEquals("provider", republished.cards.single().entry.origin)
     }
 
+    @Test fun fixedSearchSeedMatchesStrictPagesWhenHiddenAndRemovedGamesShareProviderTargets() = withStore { f ->
+        val size = UnifiedLibraryBrowseReader.PAGE_SIZE
+        f.extraOrdinaryDocuments = size + 1
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val store = f.store
+        val local = rows(store, "SELECT gameId FROM library_browse_entry ORDER BY unknownOrder,sortKey,gameId")
+            .map { UUID.fromString(it[0]) }
+        assertEquals(size + 2, local.size)
+        val hidden = local.first()
+        val retained = local.last()
+        val source = UUID.randomUUID()
+        val configured = configure(store, source)
+        write(store, ProviderAction.Observe(source, configured.revision,
+            listOf(observation(hidden, link(store, hidden)), observation(retained, link(store, retained)))))
+        val provider = UUID.randomUUID()
+        write(store, ProviderAction.Admit(source, configured.revision, provider, "group-only", 0, 0,
+            listOf(birthTarget("Provider Only"))), at = 2000)
+        publish(store)
+        choose(store, hidden, GameStateField.Hidden, 0, true)
+        val favoriteRevision = choose(store, retained, GameStateField.Favorite, 0, true)
+        val first = reader(store).begin() as UnifiedLibraryBrowseRead.Page
+        val pages = matchingSeeds(store, first)
+        assertEquals(listOf(size, 2), pages.map { it.cards.size })
+        val cards = pages.flatMap { it.cards }
+        assertEquals((local.drop(1) + provider).toSet(), cards.map { UUID.fromString(it.entry.gameId) }.toSet())
+        val shared = pages.last().cards.single { it.entry.gameId == retained.toString() }
+        assertTrue(shared.localShown)
+        assertEquals(listOf(GameProviderKind.ANDROID.wire), shared.providerKinds)
+        assertEquals(favoriteRevision, shared.favoriteRevision)
+        assertNull(cards.single { it.entry.gameId == provider.toString() }.effectiveUnavailable)
+
+        assertTrue(selection(f).remove(rootId(f, "root-0")))
+        assertEquals(false, seed(store, first, fixed = true) { error("Emitted a stale folder selection") })
+        val removed = reader(store).begin() as UnifiedLibraryBrowseRead.Page
+        assertEquals(first.pin.head, removed.pin.head)
+        assertEquals(UnifiedLibraryBrowseTotals(2, 0, 0), removed.totals)
+        val kept = matchingSeeds(store, removed).single().cards
+        assertEquals(setOf(retained, provider), kept.map { UUID.fromString(it.entry.gameId) }.toSet())
+        assertTrue(kept.none { it.localShown })
+        assertEquals("local", kept.single { it.entry.gameId == retained.toString() }.entry.origin)
+
+        publish(store)
+        val current = reader(store).begin() as UnifiedLibraryBrowseRead.Page
+        assertEquals(removed.totals, current.totals)
+        assertEquals(false, seed(store, removed, fixed = true) { error("Emitted the previous head") })
+        val republished = matchingSeeds(store, current).single().cards
+        assertEquals(setOf(retained, provider), republished.map { UUID.fromString(it.entry.gameId) }.toSet())
+        assertTrue(republished.all { it.entry.origin == "provider" && it.effectiveUnavailable == null })
+    }
+
+    @Test fun fixedSearchSeedRejectsReobservedPinAndCorruptTargetEvenWhenShownLocally() = withStore { f ->
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val store = f.store
+        val local = UUID.fromString(rows(store, LOCAL_GAMES).single()[0])
+        val source = UUID.randomUUID()
+        val configured = configure(store, source)
+        val target = observation(local, link(store, local))
+        val observed = write(store, ProviderAction.Observe(source, configured.revision, listOf(target)))
+        publish(store)
+        val old = reader(store).begin() as UnifiedLibraryBrowseRead.Page
+        val changed = target.copy(observedLabel = "Updated", expectedObservationRevision = observed.revision)
+        write(store, ProviderAction.Observe(source, configured.revision, listOf(changed)))
+        val first = reader(store).begin() as UnifiedLibraryBrowseRead.Page
+        assertEquals(old.pin.head, first.pin.head)
+        assertEquals(old.totals, first.totals)
+        assertEquals(false, seed(store, old, fixed = true) { error("Emitted a stale target") })
+        assertTrue(matchingSeeds(store, first).single().cards.single().localShown)
+
+        // Keep the pin and target count identical. Existence alone cannot validate a retained target.
+        for ((change, reason) in listOf(
+            "locatorDigest='${"0".repeat(64)}'" to "Corrupt locatorDigest mismatch",
+            // The provider reader projects a wrong-length digest as SQL NULL.
+            "locatorDigest='short'" to "Corrupt types or bounds in game_provider_target",
+        )) {
+            damage(f, "game_provider_target",
+                "UPDATE game_provider_target SET $change WHERE targetId='${target.targetId}'")
+            for (fixed in listOf(false, true)) {
+                try {
+                    seed(store, first, fixed) { throw AssertionError("Emitted a damaged target, fixed=$fixed") }
+                    throw AssertionError("Skipped target validation, fixed=$fixed")
+                } catch (failure: IllegalStateException) {
+                    assertEquals(reason, failure.message)
+                }
+            }
+        }
+    }
+
     @Test fun beforeReadHookPrecedesThePinInsideTheTransaction() = withStore { f ->
         val store = f.store
         val (a, b) = providerGames(store, listOf("Alpha", "Beta"))
@@ -548,6 +639,36 @@ class UnifiedLibraryBrowseReaderTest {
     private fun withStore(test: suspend (LibraryScanFixture) -> Unit) = runBlocking { withLibraryScanFixture(test) }
 
     private suspend fun reader(store: DurableStore) = UnifiedLibraryBrowseReader.forStore(store, "en-US")
+
+    private suspend fun seed(store: DurableStore, first: UnifiedLibraryBrowseRead.Page, fixed: Boolean,
+        accept: (UnifiedLibraryBrowseRead.Page) -> Unit): Boolean {
+        val reader = UnifiedLibraryBrowseReader.forStore(store, "en-US", effectiveStamp(store))
+        return try {
+            reader.searchSeed(first.pin, first.totals, shareSource = fixed, setBased = fixed,
+                proveNoTargets = false, accept = accept)
+        } finally { reader.close() }
+    }
+
+    private suspend fun matchingSeeds(store: DurableStore, first: UnifiedLibraryBrowseRead.Page):
+        List<UnifiedLibraryBrowseRead.Page> {
+        val strict = mutableListOf<UnifiedLibraryBrowseRead.Page>()
+        val fixed = mutableListOf<UnifiedLibraryBrowseRead.Page>()
+        assertTrue(seed(store, first, fixed = false) { strict += it })
+        assertTrue(seed(store, first, fixed = true) { fixed += it })
+        assertEquals(strict.size, fixed.size)
+        for ((expected, actual) in strict.zip(fixed)) {
+            assertEquals(expected.copy(cards = emptyList(), nextToken = null), actual.copy(cards = emptyList()))
+            assertEquals(expected.cards.size, actual.cards.size)
+            assertEquals(actual.cards.map { UUID.fromString(it.entry.gameId) }.toSet(),
+                checkNotNull(actual.effectiveGenres).keys)
+            for ((a, b) in expected.cards.zip(actual.cards)) {
+                // Compare the serialized collation key by value, then every remaining card field.
+                assertEquals(a.entry.sortKey?.toList(), b.entry.sortKey?.toList())
+                assertEquals(a, b.copy(entry = b.entry.copy(sortKey = a.entry.sortKey)))
+            }
+        }
+        return fixed
+    }
 
     private suspend fun drain(reader: UnifiedLibraryBrowseReader,
         first: UnifiedLibraryBrowseRead.Page): List<UnifiedLibraryBrowseRead.Page> {

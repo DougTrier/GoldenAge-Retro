@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -203,8 +204,10 @@ class LifecycleAttackTest {
     @Test fun av03_anOpenRemoveConfirmationIsNeverActedOnByLeavingOrRotation() {
         val folders = Folders()
         show { androidx.compose.foundation.layout.Column { LibraryFoldersPanel(theme, folders, false) {} } }
-        ui.waitUntil(5_000) { shown(R.string.folder_more) }
-        tap(text(R.string.folder_more))
+        val menu = hasContentDescription(context.getString(R.string.folder_more_description, "Roms"))
+        ui.waitUntil(5_000) { ui.onAllNodes(menu).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(menu).scrollIfNeeded().performTouchInput { down(center); up() }
+        ui.waitForIdle()
         assertTrue(shown(R.string.remove_folder_confirm))
         leaveAndReturn()
         assertEquals("leaving removed nothing", 0, folders.removed.get())

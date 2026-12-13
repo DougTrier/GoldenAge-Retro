@@ -19,6 +19,8 @@ internal class UnifiedLibraryPublications private constructor(
     /** A partial candidate requires an explicit exact restart; a source publication grants no launch proof. */
     suspend fun publish(restart: UnifiedLibraryRestart? = null): UnifiedLibraryPublication = progress.publish(restart)
 
+    suspend fun currentForInventory(): Boolean = progress.currentForInventory()
+
     companion object {
         suspend fun open(
             context: Context,

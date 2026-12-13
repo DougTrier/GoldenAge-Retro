@@ -10,11 +10,15 @@
 package com.goldenageretro.persistence
 
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VerifiedGenrePackTest {
@@ -118,6 +122,8 @@ class VerifiedGenrePackTest {
         suspend fun observed(bytes: ByteArray, format: String, expected: Int) =
             VerifiedGenrePack.observedDigest(ByteArrayInputStream(bytes), format, expected)
         assertEquals(digest, observed(ines + payload, "ines", 20))
+        assertNull(observed(ines, "ines", 16))
+        assertNull(observed(ByteArray(0), "raw", 0))
         assertEquals(digest, observed(payload, "raw", 4))
         assertNull(observed(ines + payload + 9.toByte(), "ines", 20))
         assertNull(observed(payload.copyOf(3), "raw", 4))
@@ -126,6 +132,50 @@ class VerifiedGenrePackTest {
         val changed = payload.copyOf().apply { this[0] = 8 }
         assertEquals(VerifiedGenrePack.digest(changed), observed(ines + changed, "ines", 20))
         assertNotEquals(digest, observed(ines + changed, "ines", 20))
+    }
+
+    @Test fun sequentialBlocksStayBoundedAndShortReadsStillHashEveryByte() = runBlocking {
+        val block = 256 * 1024
+        val bytes = ByteArray(2 * block + 31) { (it * 7).toByte() }
+        val requests = mutableListOf<Int>()
+        val full = object : ByteArrayInputStream(bytes) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                requests += length
+                return super.read(buffer, offset, length)
+            }
+        }
+        val expected = VerifiedGenrePack.digest(bytes)
+        assertEquals(expected, VerifiedGenrePack.observedDigest(full, "raw", bytes.size))
+        assertEquals(listOf(block, block, 31), requests)
+        val fragmented = object : ByteArrayInputStream(bytes) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                super.read(buffer, offset, minOf(length, 8191))
+        }
+        assertEquals(expected, VerifiedGenrePack.observedDigest(fragmented, "raw", bytes.size))
+        assertNull(VerifiedGenrePack.observedDigest(ByteArrayInputStream(bytes), "raw", bytes.size - 1))
+        assertNull(VerifiedGenrePack.observedDigest(ByteArrayInputStream(bytes), "raw", bytes.size + 1))
+    }
+
+    @Test fun cancellationDuringAReadStopsBeforeAnotherRequestOrResult() = runBlocking {
+        var reads = 0
+        var returned = false
+        val task = launch {
+            val owner = checkNotNull(coroutineContext[Job])
+            val bytes = ByteArray(512 * 1024)
+            val input = object : ByteArrayInputStream(bytes) {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    reads++
+                    owner.cancel()
+                    return super.read(buffer, offset, length)
+                }
+            }
+            VerifiedGenrePack.observedDigest(input, "raw", bytes.size)
+            returned = true
+        }
+        task.join()
+        assertTrue(task.isCancelled)
+        assertEquals(1, reads)
+        assertFalse(returned)
     }
 
     @Test fun exactPhantasyStarIdentityDoesNotAuthorizeLibretroActionGenre() {

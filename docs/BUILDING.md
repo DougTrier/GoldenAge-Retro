@@ -12,7 +12,7 @@
 | Python | 3.11 or later, on `PATH` as `python` (the build generates its genre strings and the native SQLite build with it, and runs the header and secret checks) |
 | Git | Any recent version |
 
-Gradle 9.6.0 comes with the wrapper (`gradlew`), and every dependency is pinned and checksum-verified
+Gradle 9.9.4 comes with the wrapper (`gradlew`), and every dependency is pinned and checksum-verified
 (`gradle/libs.versions.toml`, `gradle/verification-metadata.xml`). Android Gradle Plugin 9.4.0, Kotlin 2.4.10.
 
 ## Local settings
@@ -102,6 +102,14 @@ qualification still requires a measured comparison of the frozen candidate and e
 difference. Native provenance uses the tracked `core/sqlite/source-pins.json`,
 `config/native-source-components.json` and generated SBOM inputs. A successful offline source build is not a
 blanket binary-reproducibility certificate.
+
+The native module uses the [SQLite 3.55.0 amalgamation](https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip)
+released on December 7, 2026. The [publisher's download page](https://www.sqlite.org/download.html) listed the
+archive SHA3-256 as `d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214`. The repository keeps
+`sqlite3.c`, `sqlite3.h` and `sqlite3ext.h` byte-for-byte, including LF line endings on Windows.
+The [SQLite release history](https://www.sqlite.org/changes.html#version_3_55_0) provides a second check
+for the `sqlite3.c` SHA3-256 and the source ID. The build checks the C source digest and all three file
+pins. Run `SQLiteRuntimeIdentityTest` and `NativeDriverTest` on Android to verify the engine actually loaded.
 
 The pinned Android Gradle Plugin produced `NO_VALID_GIT_FOUND` instead of a revision when the build 25 candidate
 was assembled in a linked Git worktree. Building the same frozen commit in a normal Git checkout with its own

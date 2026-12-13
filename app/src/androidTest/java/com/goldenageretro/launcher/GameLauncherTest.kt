@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.goldenageretro.launcher.controls.EmulatorMappingProfiles
 import com.goldenageretro.launcher.launch.CorePresence
 import com.goldenageretro.launcher.launch.EmulatorRoute
 import com.goldenageretro.launcher.launch.EmulatorRoutes
@@ -34,6 +35,10 @@ import com.goldenageretro.launcher.storage.GameCopies
 import com.goldenageretro.launcher.storage.keptCopiesOffered
 import com.goldenageretro.launcher.launch.RouteChoiceReason
 import com.goldenageretro.launcher.launch.RouteConfirmation
+import com.goldenageretro.launcher.launch.RouteOption
+import com.goldenageretro.launcher.setup.PreLaunchGateDecision
+import com.goldenageretro.launcher.setup.PreLaunchReview
+import com.goldenageretro.launcher.update.EmulatorAutomationRecord
 import com.goldenageretro.persistence.LaunchChoiceCommand
 import com.goldenageretro.persistence.LaunchChoiceResult
 import com.goldenageretro.persistence.LaunchChoiceScope
@@ -267,6 +272,140 @@ class GameLauncherTest {
         assertEquals(LaunchState.Dispatched, record.state); assertEquals(psp.gameId, record.gameId)
         // INV-162: the journal rejects spoken text even when this caller hands it a query (baseline115).
         assertNull("a voice launch never stores its caller's words", record.returnQuery)
+    }
+
+    @Test fun directSetupUsesTheVerifiedPackageBeforeTheJournalAndResumesThroughFreshChecks() = runBlocking {
+        var reads = 0
+        var reviewed = 0
+        var started = 0
+        val pkg = "org.ppsspp.ppsspp"
+        val player = launcher(installed = { if (it == pkg) "1.18.1" else null }, start = { started++ },
+            choice = null, preferencesNow = { reads++; it })
+        val paused = player.launchReviewed(psp, RETURN_LIBRARY, null, { true }) { choices, identity ->
+            reviewed++
+            assertEquals(RouteChoiceReason.SingleEmulator, choices.reason)
+            assertEquals(pkg, choices.directPlayOption?.packageName)
+            assertEquals("owned-launch52-$pkg", identity)
+            false
+        } as LaunchOutcome.NeedsChoice
+        assertEquals(1, reviewed)
+        assertEquals("no second chooser read just for setup", 1, reads)
+        assertEquals(0, started)
+        assertNull(launches.latest())
+        val resumed = PreLaunchReview(paused.choices)
+        val sent = player.launchReviewed(psp, RETURN_LIBRARY, { preparing() }, { true }) { choices, _ ->
+            resumed.allows(choices) { error("offered again") }
+        }
+        assertTrue("$sent", sent is LaunchOutcome.Sent)
+        assertEquals(1, started)
+        assertEquals("fresh preparation and dispatch", 3, reads)
+        assertEquals(LaunchState.Dispatched, launches.latest()!!.state)
+    }
+
+    @Test fun directSetupNeverRunsForAnUnresolvedChoiceOrFailedPreflight() = runBlocking {
+        var reviewed = 0
+        var started = 0
+        val ambiguous = launcher(start = { started++ }, choice = null)
+        val needs = ambiguous.launchReviewed(psp, RETURN_LIBRARY, null, { true }) { _, _ -> reviewed++; true }
+        assertTrue("$needs", needs is LaunchOutcome.NeedsChoice)
+        val blocked = launcher(start = { started++ }, graphics = { true })
+        val result = blocked.launchReviewed(psp, RETURN_LIBRARY, null, { true }) { _, _ -> reviewed++; true }
+        assertEquals(LaunchOutcome.Reason.GraphicsPaused, (result as LaunchOutcome.Refused).reason)
+        assertEquals(0, reviewed)
+        assertEquals(0, started)
+        assertNull(launches.latest())
+    }
+
+    @Test fun aRememberedRouteStillChecksMixedPolicyAfterAnUninterruptedReview() = runBlocking {
+        var started = 0
+        val player = launcher(start = { started++ })
+        val result = player.launchReviewed(psp, RETURN_LIBRARY, { false }, { true }) { choices, _ ->
+            assertEquals(RouteChoiceReason.Current, choices.reason)
+            assertEquals("org.ppsspp.ppsspp", choices.directPlayOption?.packageName)
+            true
+        }
+        assertTrue("$result", result is LaunchOutcome.NeedsChoice)
+        assertEquals(0, started)
+        assertEquals(LaunchState.Refused, launches.latest()!!.state)
+    }
+
+    private val dolphinSource: suspend (String) -> LaunchSource = {
+        LaunchSource.Ready(tree, "1234-ABCD:Roms/GameCube/Format Test.rvz", "Format Test", "gamecube")
+    }
+    private val dolphins: (String) -> String? = { if (it.startsWith("org.dolphinemu.")) "2606" else null }
+
+    private suspend fun pickDolphin(ask: Boolean): Pair<RouteOption, RouteConfirmation> {
+        val chooser = launcher(installed = dolphins, choice = null, target = gamecube, source = dolphinSource)
+        val shown = chooser.use { (it.readOptions(gamecube) as OptionsOutcome.Ready).choices }
+        assertEquals(RouteChoiceReason.Unchosen, shown.reason)
+        val picked = shown.options.single { it.routeId == "dolphin.autostart" }
+        val command = checkNotNull(shown.command(picked, LaunchChoiceScope.Game, ask))
+        val saved = shown.preferences.copy(game = LaunchPreference(picked.routeId, picked.fingerprint, ask, 1))
+        return picked to RouteConfirmation(command, LaunchChoiceResult.Durable(saved, command.operationId))
+    }
+
+    @Test fun firstExplicitDolphinChoiceCanPauseThenPlayOnceWithoutChangingAskEveryTime() = runBlocking {
+        val (picked, receipt) = pickDolphin(ask = true)
+        var checks = 0
+        var offers = 0
+        val sent = mutableListOf<Intent>()
+        val player = launcher(installed = dolphins, target = gamecube, source = dolphinSource,
+            start = { sent += it }, preferences = receipt.saved.snapshot, resolve = {
+                assertTrue(it === receipt.command)
+                checks++
+                receipt.saved
+            })
+        val review = PreLaunchReview()
+        val paused = player.launchConfirmedReviewed(
+            gamecube, RETURN_LIBRARY, picked.routeId, receipt, null, { true },
+        ) { choices, identity ->
+            assertEquals(RouteChoiceReason.AskEveryTime, choices.reason)
+            assertNull(choices.directPlayOption)
+            review.allowsConfirmed(choices, picked) { pkg ->
+                offers++
+                val spec = checkNotNull(EmulatorMappingProfiles.specForPackage(pkg))
+                PreLaunchGateDecision.OfferFirstLaunchMapping(spec, EmulatorAutomationRecord(pkg), identity)
+            }
+        } as LaunchOutcome.NeedsChoice
+        assertTrue(review.offerFor(paused.choices) is PreLaunchGateDecision.OfferFirstLaunchMapping)
+        assertNull(launches.latest())
+        assertTrue(sent.isEmpty())
+        val resumed = player.launchConfirmedReviewed(gamecube, RETURN_LIBRARY, picked.routeId, receipt, null,
+            ownsInput = { true }, review = null)
+        assertTrue("$resumed", resumed is LaunchOutcome.Sent)
+        assertEquals(3, checks)
+        assertEquals(1, offers)
+        assertEquals(picked.packageName, sent.single().component?.packageName)
+        val next = player.launch(gamecube, RETURN_LIBRARY, null) as LaunchOutcome.NeedsChoice
+        assertEquals(RouteChoiceReason.AskEveryTime, next.choices.reason)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun confirmedSetupNeverSendsAfterAMixedOrLocalReceiptChanges() = runBlocking {
+        val (picked, receipt) = pickDolphin(ask = false)
+        var started = 0
+        var resolves = true
+        val player = launcher(installed = dolphins, target = gamecube, source = dolphinSource,
+            start = { started++ }, preferences = receipt.saved.snapshot, resolve = {
+                if (resolves) receipt.saved else LaunchChoiceResult.InvalidCommand
+            })
+        val paused = player.launchConfirmedReviewed(gamecube, RETURN_LIBRARY, picked.routeId, receipt,
+            { true }, { true }) { choices, _ ->
+            assertEquals(picked.packageName, choices.directPlayOption?.packageName)
+            false
+        }
+        assertTrue(paused is LaunchOutcome.NeedsChoice)
+        resolves = false
+        val stale = player.launchConfirmedReviewed(gamecube, RETURN_LIBRARY, picked.routeId, receipt,
+            { true }, { true }) { _, _ -> throw AssertionError("stale receipt reached setup") }
+        assertTrue(stale is LaunchOutcome.NeedsChoice)
+        assertNull(launches.latest())
+        resolves = true
+        val changed = player.launchConfirmedReviewed(gamecube, RETURN_LIBRARY, picked.routeId, receipt,
+            { false }, { true }, review = null)
+        assertTrue(changed is LaunchOutcome.NeedsChoice)
+        assertEquals(LaunchState.Refused, launches.latest()!!.state)
+        assertEquals(0, started)
     }
 
     /** A changed shared policy refuses at the prepared boundary, without replaying or sending locally. */

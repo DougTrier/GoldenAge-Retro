@@ -13,19 +13,18 @@ import android.content.Context
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.goldenageretro.hardware.ControllerButtons
 import com.goldenageretro.hardware.ControllerQuestionDismiss
 import com.goldenageretro.hardware.ControllerQuestionPress
-import com.goldenageretro.persistence.ControllerLayouts
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -84,8 +82,11 @@ internal class ControllerLearning private constructor(
         val digest: String,
         val deviceId: Int,
         val press: ControllerQuestionPress,
-        val dismiss: ControllerQuestionDismiss
-    )
+        val dismiss: ControllerQuestionDismiss,
+        val openedAt: Long,
+    ) {
+        val scroll = ScrollState(0)
+    }
     private var activeQuestionState = mutableStateOf<ActiveQuestion?>(null)
     private var activeQuestion: ActiveQuestion?
         get() = activeQuestionState.value
@@ -97,6 +98,7 @@ internal class ControllerLearning private constructor(
     val asking: String? get() = activeQuestion?.digest
 
     val questionToken: Any? get() = activeQuestion
+    val questionScroll: ScrollState? get() = activeQuestion?.scroll
 
     private val allowedDismissKeys = setOf(
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_DPAD_CENTER,
@@ -112,8 +114,8 @@ internal class ControllerLearning private constructor(
     fun retryPersistence() = persistence.retry()
     fun saveInstanceState(): Bundle = persistence.snapshot()
 
-    /** The key to deliver instead of [event], the same event, or null when the key only answered the question. */
-    fun translate(event: KeyEvent): KeyEvent? {
+    /** Translate known layouts on either display. Only a window able to show the question can start learning. */
+    fun translate(event: KeyEvent, canAsk: () -> Boolean = { true }): KeyEvent? {
         checkMainThread()
         val deviceData = device(event)
         val isXY = event.keyCode == KeyEvent.KEYCODE_BUTTON_X || event.keyCode == KeyEvent.KEYCODE_BUTTON_Y
@@ -150,10 +152,10 @@ internal class ControllerLearning private constructor(
                     event.scanCode, event.flags, event.source)
             }
             is ControllerButtons.Decision.Ask -> {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !event.isCanceled && canAsk()) {
                     val press = ControllerQuestionPress(event.deviceId, event.keyCode, event.downTime, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y)
                     val dismiss = ControllerQuestionDismiss(event.downTime, allowedDismissKeys)
-                    activeQuestion = ActiveQuestion(digest, event.deviceId, press, dismiss)
+                    activeQuestion = ActiveQuestion(digest, event.deviceId, press, dismiss, event.downTime)
                     isDrawn = false
                 }
                 null
@@ -173,6 +175,15 @@ internal class ControllerLearning private constructor(
         if (dismissed) {
             notNow(active)
             return true
+        }
+        // This question owns directional events before Compose. Page only the currently drawn instructions.
+        if (isDrawn && event.action == KeyEvent.ACTION_DOWN && !event.isCanceled && event.downTime > active.openedAt) {
+            val direction = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                KeyEvent.KEYCODE_DPAD_UP -> -1
+                else -> return false
+            }
+            active.scroll.dispatchRawDelta(direction * active.scroll.viewportSize / 2f)
         }
         return false
     }
@@ -225,7 +236,7 @@ internal class ControllerLearning private constructor(
 
 /** "Press the button marked Y": over the page, in the app's window, with Not now for someone without a controller to hand. */
 @Composable
-internal fun ControllerPrompt(theme: Theme, onNotNow: () -> Unit, onShown: () -> Unit = {},
+internal fun ControllerPrompt(theme: Theme, scroll: ScrollState, onNotNow: () -> Unit, onShown: () -> Unit = {},
     focusRequester: FocusRequester? = null, foreground: () -> Boolean = { true }) {
     val window = LocalWindowInfo.current
     var actionPlaced by remember(focusRequester) { mutableStateOf(false) }
@@ -248,12 +259,23 @@ internal fun ControllerPrompt(theme: Theme, onNotNow: () -> Unit, onShown: () ->
                     .padding(theme.metric(MetricRole.GAP).dp),
                 verticalArrangement = Arrangement.spacedBy(theme.tight()), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Copy(stringResource(R.string.controller_title), theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 600)
-                Box(Modifier.size((theme.metric(MetricRole.ACTION) * 1.4f).dp).border(theme.metric(MetricRole.OUTLINE).dp,
-                    theme.ink(ColorRole.FOCUS), CircleShape), contentAlignment = Alignment.Center) {
-                    Copy("Y", theme, MetricRole.HEAD, ColorRole.FOCUS, weight = 700)
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(theme.tight()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Copy(stringResource(R.string.controller_title), theme, MetricRole.HEAD, ColorRole.ACCENT,
+                        weight = 600, centred = true)
+                    val diameter = (theme.metric(MetricRole.ACTION) * 1.4f).dp
+                    Box(
+                        Modifier.defaultMinSize(minWidth = diameter, minHeight = diameter)
+                            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Copy("Y", theme, MetricRole.HEAD, ColorRole.FOCUS, weight = 700)
+                    }
+                    Copy(stringResource(R.string.controller_body), theme)
                 }
-                Copy(stringResource(R.string.controller_body), theme)
 
                 val actionModifier = if (focusRequester != null) Modifier.focusRequester(focusRequester)
                     .focusProperties { canFocus = true }
@@ -265,7 +287,7 @@ internal fun ControllerPrompt(theme: Theme, onNotNow: () -> Unit, onShown: () ->
                         onDispose { focusRequester.freeFocus() }
                     }
                     // Composition alone is not a placed focus target. One current occurrence owns this request.
-                    LaunchedEffect(focusRequester, actionPlaced) {
+                    LaunchedEffect(focusRequester, actionPlaced, window.isWindowFocused) {
                         if (actionPlaced && foreground() && window.isWindowFocused) {
                             focusRequester.requestFocus()
                             focusRequester.captureFocus()

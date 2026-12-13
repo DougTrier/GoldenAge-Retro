@@ -26,6 +26,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,6 +120,177 @@ class UnifiedLibraryPublicationProgressTest {
         assertEquals(games, entries(store, id).map { it[0] })
     }
 
+    @Test fun providerOnlyRefreshesRetainExactlyThePreviousAndNewOutputs() = withStore { f ->
+        val store = f.store
+        val source = UUID.randomUUID()
+        val configured = configure(store, source)
+        val first = UUID.randomUUID()
+        write(store, admit(source, configured.revision, first, "first", 0, 0, listOf(birthTarget("First"))))
+        val oldest = publishPage(store, revision = 1, games = 1, kinds = 1, retired = 0)
+        val original = entries(store, oldest)
+        val originalKinds = kinds(store, oldest)
+        val second = UUID.randomUUID()
+        write(store, admit(source, configured.revision, second, "second", 0, 0,
+            listOf(birthTarget("Second", "games.sample.Second"))))
+        val before = meta(store)
+        val state = sources(store)
+        val previous = publishPage(store, revision = 2, games = 2, kinds = 2, retired = 0)
+        assertEquals(original, entries(store, oldest))
+        assertEquals(originalKinds, kinds(store, oldest))
+        val expected = entries(store, previous)
+        val expectedKinds = kinds(store, previous)
+        val ids = listOf(first.toString(), second.toString()).sorted()
+        assertEquals(ids, expected.map { it.first() })
+        assertEquals(ids.map { listOf(it, GameProviderKind.ANDROID.wire) }, expectedKinds)
+        val third = publishPage(store, revision = 3, games = 2, kinds = 2, retired = 2)
+        assertTrue(entries(store, oldest).isEmpty() && kinds(store, oldest).isEmpty())
+        assertEquals("published", build(store, oldest).first())
+        assertEquals(expected, entries(store, previous))
+        assertEquals(expectedKinds, kinds(store, previous))
+        val fourth = publishPage(store, revision = 4, games = 2, kinds = 2, retired = 4)
+        assertTrue(entries(store, previous).isEmpty() && kinds(store, previous).isEmpty())
+        for (id in listOf(third, fourth)) {
+            assertEquals(expected, entries(store, id))
+            assertEquals(expectedKinds, kinds(store, id))
+        }
+        assertEquals(4L, buildCount(store))
+        assertEquals(before, meta(store))
+        assertEquals(state, sources(store))
+    }
+
+    @Test fun supersededOutputFromAnotherBrowseSourceRemainsIntact() = withStore { f ->
+        val store = f.store
+        providerGames(store, 1)
+        val unscoped = publishPage(store, revision = 1, games = 1, kinds = 1, retired = 0)
+        val held = entries(store, unscoped)
+        val heldKinds = kinds(store, unscoped)
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val before = meta(store)
+        val state = sources(store)
+        val first = publishPage(store, revision = 2, games = 2, kinds = 1, retired = 0)
+        val second = publishPage(store, revision = 3, games = 2, kinds = 1, retired = 0)
+        val third = publishPage(store, revision = 4, games = 2, kinds = 1, retired = 3)
+        assertEquals(held, entries(store, unscoped))
+        assertEquals(heldKinds, kinds(store, unscoped))
+        assertTrue(entries(store, first).isEmpty() && kinds(store, first).isEmpty())
+        assertEquals(entries(store, second), entries(store, third))
+        assertEquals(kinds(store, second), kinds(store, third))
+        assertEquals(before, meta(store))
+        assertEquals(state, sources(store))
+    }
+
+    @Test fun refusedFinalHeadSwapRollsBackRetirementCandidateAndClockTogether() = withStore { f ->
+        val store = f.store
+        providerGames(store, 2)
+        val obsolete = publishPage(store, revision = 1, games = 2, kinds = 2, retired = 0)
+        val live = publishPage(store, revision = 2, games = 2, kinds = 2, retired = 0)
+        val expected = entries(store, live)
+        val expectedKinds = kinds(store, live)
+        val before = meta(store)
+        val state = sources(store)
+        val oldHead = head(store)
+        val start = clock(store)
+        // Refuse the final swap only after both obsolete tables have been cleared on this writer.
+        // Leave all production clock triggers in place and check their definitions before publishing.
+        store.assetTransaction {
+            usePrepared(
+                "CREATE TRIGGER refuse_test_head BEFORE UPDATE OF indexId ON unified_library_head " +
+                    "WHEN NOT EXISTS (SELECT 1 FROM unified_library_entry WHERE indexId='$obsolete') " +
+                    "AND NOT EXISTS (SELECT 1 FROM unified_library_kind WHERE indexId='$obsolete') " +
+                    "BEGIN SELECT RAISE(IGNORE); END"
+            ) { it.step() }
+            assertEquals(start, UnifiedLibraryEpoch.current(this))
+        }
+        try {
+            assertEquals(UnifiedLibraryPublication.InvalidSnapshot, publisher(store).publish())
+        } finally {
+            store.assetTransaction { usePrepared("DROP TRIGGER refuse_test_head") { it.step() } }
+        }
+        assertEquals(start, clock(store))
+        assertEquals(oldHead, head(store))
+        assertEquals(2L, buildCount(store))
+        for (id in listOf(obsolete, live)) {
+            assertEquals(expected, entries(store, id))
+            assertEquals(expectedKinds, kinds(store, id))
+        }
+        val next = publishPage(store, revision = 3, games = 2, kinds = 2, retired = 4)
+        assertTrue(entries(store, obsolete).isEmpty() && kinds(store, obsolete).isEmpty())
+        assertEquals(expected, entries(store, next))
+        assertEquals(expectedKinds, kinds(store, next))
+        assertEquals(before, meta(store))
+        assertEquals(state, sources(store))
+    }
+
+    /** Independent clock arithmetic for single-page fixtures, including the seed, update and head swap. */
+    private suspend fun publishPage(
+        store: DurableStore, revision: Long, games: Long, kinds: Long, retired: Long,
+    ): String {
+        val stamp = (page(store) as UnifiedLibrarySourceRead.Page).stamp
+        val start = clock(store)
+        val result = publisher(store).publish() as UnifiedLibraryPublication.Published
+        val id = result.indexId.toString()
+        assertEquals(stamp, result.source)
+        assertEquals(games, result.gameCount)
+        assertEquals(listOf(listOf("unified_library", id, revision.toString())), head(store))
+        val expectedClock = start + 3 + games + kinds + retired
+        assertEquals(expectedClock, clock(store))
+        assertEquals(expectedClock.toString(), build(store, id)[4])
+        assertEquals(listOf(stamp.provider.generation.toString(), stamp.provider.epoch.toString(),
+            stamp.provider.storeRevision.toString(), stamp.browseId?.toString(), stamp.browseHeadRevision?.toString(),
+            stamp.browseClock.toString(), stamp.membershipRevision.toString()), rows(store,
+            "SELECT ownerGeneration,sourceEpoch,sourceStoreRevision,sourceBrowseId,sourceBrowseHeadRevision," +
+                "sourceBrowseClock,sourceMembershipRevision FROM unified_library_build WHERE indexId=?", id).single())
+        assertTrue(rows(store, "PRAGMA foreign_key_check").isEmpty())
+        return id
+    }
+
+    @Test fun scanKindProbeRejectsHiddenRowsOnlyForTheExactIndexAndRequestedGames() = withStore { f ->
+        f.extraOrdinaryDocuments = 1
+        f.roots(1)
+        publishSource(f)
+        publishBrowse(f)
+        val store = f.store
+        val previous = (publisher(store).publish() as UnifiedLibraryPublication.Published).indexId
+        val scan = UnifiedLibraryPublicationProgress.forScan(
+            store, "en-US", UnifiedLibraryLeftOut.NONE, AtomicBoolean(),
+        )
+        val id = (scan.publish() as UnifiedLibraryPublication.Published).indexId
+        val rows = entries(store, id.toString())
+        assertEquals(2, rows.size)
+        assertEquals(entries(store, previous.toString()), rows)
+        assertTrue(rows.all { it[7] == "0" })
+        assertTrue(kinds(store, id.toString()).isEmpty())
+        val games = rows.map { UUID.fromString(it[0]) }
+        val game = games.last()
+        val missing = List(UnifiedLibrarySourceQueries.PAGE_SIZE) { UUID(0L, it.toLong()) }
+        assertTrue(missing.none { it in games })
+        val page = missing.dropLast(1) + game
+        store.assetTransaction {
+            assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, id, games))
+            val error = runCatching { UnifiedLibraryQueries.hasAnyKinds(this, id, missing + game) }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+            // The entry still claims no kinds. Even an unreadable row must invalidate the empty-list shortcut.
+            for (kind in listOf("'steam'", "'unrecognized'", "X'00'", "zeroblob(65)")) {
+                usePrepared("INSERT INTO unified_library_kind VALUES ('$id','$game',$kind)") { it.step() }
+                val before = UnifiedLibraryEpoch.current(this)
+                assertTrue(UnifiedLibraryQueries.hasAnyKinds(this, id, games))
+                assertTrue(UnifiedLibraryQueries.hasAnyKinds(this, id, page))
+                assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, previous, games))
+                assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, id, games.take(1)))
+                assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, id, missing))
+                assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, id, emptyList()))
+                val exact = runCatching { UnifiedLibraryQueries.kinds(this, id, game) }
+                if (kind == "'steam'") assertEquals(listOf("steam"), exact.getOrThrow())
+                else assertTrue(exact.exceptionOrNull() is ObservedOutcomeInvalid)
+                assertEquals(before, UnifiedLibraryEpoch.current(this))
+                usePrepared("DELETE FROM unified_library_kind WHERE indexId='$id'") { it.step() }
+            }
+            assertFalse(UnifiedLibraryQueries.hasAnyKinds(this, id, games))
+        }
+    }
+
     @Test fun shownLocalAndSharedUuidGamesKeepExactLocalFieldsBirthAndKinds() = withStore { f ->
         f.extraOrdinaryDocuments = 1; f.roots(1); publishSource(f); publishBrowse(f)
         val shown = browseRows(f.store)
@@ -140,6 +312,13 @@ class UnifiedLibraryPublicationProgressTest {
         assertEquals(listOf(listOf(shared.toString(), GameProviderKind.ANDROID.wire)), kinds(f.store, id))
         assertEquals(listOf("published", null, shown.last()[0], "2", clock(f.store).toString(), "2", "2", "0", "1"),
             build(f.store, id))
+        // A single shared game keeps this page on exact per-game kind verification during a scan.
+        val scan = UnifiedLibraryPublicationProgress.forScan(
+            f.store, "en-US", UnifiedLibraryLeftOut.NONE, AtomicBoolean(),
+        )
+        val scanned = (scan.publish() as UnifiedLibraryPublication.Published).indexId.toString()
+        assertEquals(expected, entries(f.store, scanned))
+        assertEquals(listOf(listOf(shared.toString(), GameProviderKind.ANDROID.wire)), kinds(f.store, scanned))
         assertEquals(before, meta(f.store)); assertEquals(state, sources(f.store))
     }
 

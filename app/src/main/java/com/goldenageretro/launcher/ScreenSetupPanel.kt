@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.hardware.Arrangement
 import com.goldenageretro.hardware.ArrangementChoices
@@ -39,14 +40,20 @@ import com.goldenageretro.hardware.DisplaySignature
 import com.goldenageretro.hardware.Label
 import com.goldenageretro.hardware.LayoutChoice
 import com.goldenageretro.hardware.PhysicalLayout
+import com.goldenageretro.hardware.ProfileMatch
 import com.goldenageretro.hardware.UsableSurfaces
+import com.goldenageretro.launcher.capture.CaptureControl
 import com.goldenageretro.launcher.hardware.AndroidCapabilityObserver
+import com.goldenageretro.launcher.hardware.DeviceProfileSection
+import com.goldenageretro.launcher.hardware.DeviceProfiles
 import com.goldenageretro.persistence.DisplayArrangements
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class SetupStep { Identify, Arrange, Preview, Restored, Unavailable }
 
@@ -65,10 +72,17 @@ private enum class SetupStep { Identify, Arrange, Preview, Restored, Unavailable
 internal fun ScreenSetupPanel(theme: Theme, clock: () -> Long = SystemClock::elapsedRealtime,
     observe: (() -> CapabilityObservation)? = null,
     openStore: suspend (Context) -> DisplayArrangements = { DisplayArrangements.open(it) },
+    onSetupContinue: ((Arrangement?, CompanionEntry?) -> Unit)? = null,
     beforeConfirm: suspend (ArrangementRequest) -> Unit = {}) {
     val sourceBack = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    ScreenSetupHost(theme, observe, onBack = { sourceBack?.onBackPressed() }) {
-        ScreenSetupContent(theme, clock, observe, openStore, beforeConfirm)
+    val occupation = LocalCompanionSurface.current?.occupation
+    val back: () -> Unit = {
+        if (onSetupContinue != null) onSetupContinue(null, null) else sourceBack?.onBackPressed()
+    }
+    ScreenSetupHost(theme, observe, onBack = back, setup = onSetupContinue != null) {
+        val entry = LocalCompanionEntry.current
+        val finish: ((Arrangement?) -> Unit)? = onSetupContinue?.let { next -> { saved -> next(saved, entry) } }
+        ScreenSetupContent(theme, clock, observe, openStore, beforeConfirm, finish, occupation)
     }
 }
 
@@ -76,15 +90,27 @@ internal fun ScreenSetupPanel(theme: Theme, clock: () -> Long = SystemClock::ela
 @Composable
 private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
     observe: (() -> CapabilityObservation)?, openStore: suspend (Context) -> DisplayArrangements,
-    beforeConfirm: suspend (ArrangementRequest) -> Unit) {
+    beforeConfirm: suspend (ArrangementRequest) -> Unit, onSetupContinue: ((Arrangement?) -> Unit)?,
+    occupation: CompanionOccupation?) {
     val context = LocalContext.current
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     var attempt by remember { mutableIntStateOf(0) }
-    val observation = remember(attempt) { (observe ?: { AndroidCapabilityObserver(context).observe() })() }
+    val observeNow = observe ?: { AndroidCapabilityObserver(context).observe() }
+    val observation = remember(attempt) {
+        try { observeNow() } catch (_: RuntimeException) { null }
+    }
+    if (observation == null) {
+        Copy(res.getString(R.string.screen1230_unavailable), theme)
+        Action(res.getString(R.string.arrange_try_again), theme) { attempt++ }
+        if (onSetupContinue != null) Action(res.getString(R.string.setup_screen_skip), theme) { onSetupContinue(null) }
+        return
+    }
     val usable = remember(observation) { UsableSurfaces.usable(observation) }
     val first = usable.firstOrNull { it.isDefault } ?: usable.firstOrNull()
-    val second = usable.firstOrNull { it != first }
+    val second = usable.firstOrNull { it != first }?.takeIf {
+        first != null && DisplaySignature.of(first) != DisplaySignature.of(it)
+    }
     // A second screen this page has seen and that is gone now is away, not missing (October 14): it keeps INV-496's
     // words, while a device that showed one screen all along says one screen is in use.
     var sawSecond by remember { mutableStateOf(false) }
@@ -107,16 +133,7 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
         second?.let { Label.Two to DisplaySignature.of(it) }).toMap()
     val digest = if (labels.isEmpty()) null else DisplayArrangements.configurationDigest(Arrangement.configurationKey(labels.values))
 
-    fun candidate(): Arrangement {
-        val base = ArrangementChoices.build(labels, choice)
-        val positions: List<Label> = when (val layout = base.layout) {
-            is PhysicalLayout.Vertical -> listOf(layout.top, layout.bottom)
-            is PhysicalLayout.SideBySide -> listOf(layout.left, layout.right)
-            is PhysicalLayout.Single -> listOf(layout.label, layout.label)
-        }
-        return base.withRoles(ContentRoles(if (gamesFirstPosition) positions[0] else positions[1],
-            if (libraryFirstPosition) positions[0] else positions[1]))
-    }
+    fun candidate() = setupCandidate(labels, choice, gamesFirstPosition, libraryFirstPosition)
 
     fun rolesText(arrangement: Arrangement): String = rolesTextFor(res, arrangement)
 
@@ -124,6 +141,9 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
     val lease = remember(attempt, digest, owner.rechecks) { SetupLease(UUID.randomUUID(), digest) }
     LaunchedEffect(lease) { owner.leases.load(lease, context, openStore) }
     DisposableEffect(owner) { onDispose { owner.leases.revoke() } }
+    if (onSetupContinue != null && waitingForSetupRead(
+            theme, owner, lease, observation, occupation, onSetupContinue,
+        )) return
 
     // The second screen shows its number, then the same Keep / Undo question during a preview.
     val targetDisplay = second?.sessionId?.takeUnless { it == refusedOn }
@@ -144,6 +164,12 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
     }
 
     fun keep() {
+        if (!owner.leases.isCurrent(lease)) return
+        if (onSetupContinue != null && !sameSetupScreens(observation, observeNow)) {
+            owner.leases.revoke()
+            onSetupContinue(null)
+            return
+        }
         when (owner.keep()) {
             KeepResult.Reverted -> { step = SetupStep.Restored; presentation?.showIdentify(2) }
             // The second screen goes back to its number: its Keep cannot be pressed again while remembering.
@@ -158,22 +184,9 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
         presentation?.showIdentify(2)
     }
 
-    // A screen that leaves takes its layout with it: an open preview is withdrawn, never kept, and the screens are
-    // counted again, so the page says Screen 2 isn't available (IMPLEMENTATION-BASELINE-41). Its lease ends at once.
-    DisposableEffect(second?.sessionId) {
-        val leaving = second?.sessionId
-        val manager = context.getSystemService(DisplayManager::class.java)
-        val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
-            override fun onDisplayChanged(displayId: Int) = Unit
-            override fun onDisplayRemoved(displayId: Int) {
-                if (displayId != leaving) return
-                owner.leases.revoke()
-                attempt++
-            }
-        }
-        if (leaving != null) manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { if (leaving != null) manager.unregisterDisplayListener(listener) }
+    ObserveSetupDisplay(second?.sessionId) {
+        owner.leases.revoke()
+        attempt++
     }
 
     // A press on the second screen counts only for the lease it was shown under.
@@ -193,27 +206,31 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
     Copy(res.getString(R.string.arrange_title), theme, MetricRole.TITLE)
     // The device's measured top screen, when the catalog names one (INV-832): an answer that contradicts it is named,
     // never changed.
-    var topScreen by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        topScreen = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            (com.goldenageretro.launcher.hardware.DeviceProfiles.match(context) as? com.goldenageretro.hardware.ProfileMatch.Matched)
-                ?.profile?.topScreen
-        }
-    }
-    @Composable fun TopCheck(arrangement: Arrangement?) {
-        val real = arrangement?.let { ArrangementChoices.contradictedTop(it, topScreen) } ?: return
-        Copy(res.getString(R.string.arrange_top_check, real), theme, color = ColorRole.ACCENT)
-    }
+    val topScreen = rememberMeasuredTop(context)
     // This device against the bundled device catalog (IMP-02.02).
-    com.goldenageretro.launcher.hardware.DeviceProfileSection(theme)
+    if (onSetupContinue == null) DeviceProfileSection(theme)
+    else if (step == SetupStep.Identify && owner.status == RememberStatus.None) {
+        Copy(res.getString(R.string.setup_screen_layout), theme, MetricRole.CAPTION)
+    }
     // A remembered arrangement reaches the recording control at once (INV-750).
     LaunchedEffect(owner.status) {
-        if (owner.status == RememberStatus.Remembered) com.goldenageretro.launcher.capture.CaptureControl.arrangementChanged()
+        if (owner.status == RememberStatus.Remembered) {
+            CaptureControl.arrangementChanged()
+            owner.inUse?.let { occupation?.confirmed(it) }
+        }
     }
     if (owner.status != RememberStatus.None && step != SetupStep.Unavailable) {
         RememberStep(theme, res, owner.status, owner.inUse,
             onTryAgain = { owner.dismiss(); step = SetupStep.Identify; presentation?.showIdentify(2) },
             onCheckAgain = owner::recheck)
+        if (onSetupContinue != null && owner.status != RememberStatus.Remembering) {
+            val saved = owner.status == RememberStatus.Remembered
+            val label = if (saved) R.string.setup_screen_continue else R.string.setup_screen_skip
+            Action(res.getString(label), theme, primary = true) {
+                val current = owner.status == RememberStatus.Remembered && owner.leases.isCurrent(lease)
+                onSetupContinue(owner.inUse?.takeIf { saved && current && sameSetupScreens(observation, observeNow) })
+            }
+        }
         return
     }
     when (step) {
@@ -227,12 +244,15 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
             onChoose = { value ->
                 choice = value
                 gamesFirstPosition = true
-                libraryFirstPosition = value == LayoutChoice.OneScreen
-                step = SetupStep.Arrange
+                val vertical = value == LayoutChoice.OneOnTop || value == LayoutChoice.TwoOnTop
+                val quick = onSetupContinue != null && vertical
+                libraryFirstPosition = quick || value == LayoutChoice.OneScreen
+                // The quick choice is a preview. Only the regular timed Keep action can make it durable.
+                step = if (quick && owner.propose(candidate())) SetupStep.Preview else SetupStep.Arrange
             },
         )
         SetupStep.Arrange -> {
-            TopCheck(candidate())
+            TopCheck(theme, res, candidate(), topScreen)
             ArrangeStep(
                 theme, res, candidate(), choice,
                 onGames = { gamesFirstPosition = it }, onLibrary = { libraryFirstPosition = it },
@@ -247,16 +267,7 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
                 onKeep = { if (owner.propose(candidate())) step = SetupStep.Preview },
             )
         }
-        SetupStep.Preview -> {
-            val preview = owner.preview as? ArrangementState.Previewing
-            Copy(res.getString(R.string.arrange_keep_question), theme, MetricRole.TITLE, ColorRole.ACCENT)
-            keepNoteText(owner.note)?.let { Copy(res.getString(it), theme, color = ColorRole.ACCENT) }
-            preview?.let { Copy(rolesText(it.candidate), theme) }
-            TopCheck(preview?.candidate)
-            Copy(res.getQuantityString(R.plurals.arrange_countdown, seconds, seconds), theme, color = ColorRole.MUTED)
-            Action(res.getString(R.string.arrange_keep), theme, ::keep)
-            Action(res.getString(R.string.arrange_undo), theme, ::undo)
-        }
+        SetupStep.Preview -> SetupPreview(theme, res, owner, topScreen, seconds, ::keep, ::undo)
         SetupStep.Restored -> {
             Copy(res.getString(R.string.arrange_restored), theme, color = ColorRole.ACCENT)
             (owner.preview as? ArrangementState.Settled)?.confirmed?.let { Copy(rolesText(it), theme) }
@@ -264,6 +275,75 @@ private fun ScreenSetupContent(theme: Theme, clock: () -> Long,
                 step = SetupStep.Identify; presentation?.showIdentify(2)
             }
         }
+    }
+    if (onSetupContinue != null && step != SetupStep.Preview) {
+        Action(res.getString(R.string.setup_screen_skip), theme) { onSetupContinue(null) }
+    }
+}
+
+private fun setupCandidate(labels: Map<Label, DisplaySignature>, choice: LayoutChoice,
+    gamesFirst: Boolean, libraryFirst: Boolean): Arrangement {
+    val base = ArrangementChoices.build(labels, choice)
+    val positions = when (val layout = base.layout) {
+        is PhysicalLayout.Vertical -> layout.top to layout.bottom
+        is PhysicalLayout.SideBySide -> layout.left to layout.right
+        is PhysicalLayout.Single -> layout.label to layout.label
+    }
+    return base.withRoles(ContentRoles(if (gamesFirst) positions.first else positions.second,
+        if (libraryFirst) positions.first else positions.second))
+}
+
+@Composable
+private fun SetupPreview(theme: Theme, res: Resources, owner: ScreenSetupAcknowledgementOwner,
+    topScreen: String?, seconds: Int, keep: () -> Unit, undo: () -> Unit) {
+    val preview = owner.preview as? ArrangementState.Previewing
+    Copy(res.getString(R.string.arrange_keep_question), theme, MetricRole.TITLE, ColorRole.ACCENT)
+    keepNoteText(owner.note)?.let { Copy(res.getString(it), theme, color = ColorRole.ACCENT) }
+    preview?.let { Copy(rolesTextFor(res, it.candidate), theme) }
+    TopCheck(theme, res, preview?.candidate, topScreen)
+    Copy(res.getQuantityString(R.plurals.arrange_countdown, seconds, seconds), theme, color = ColorRole.MUTED)
+    Action(res.getString(R.string.arrange_keep), theme, keep)
+    Action(res.getString(R.string.arrange_undo), theme, undo)
+}
+
+/** The first-run shortcut has no authority to edit a choice found by the setup owner's own current read. */
+@Composable
+private fun waitingForSetupRead(theme: Theme, owner: ScreenSetupAcknowledgementOwner, lease: SetupLease,
+    observation: CapabilityObservation, occupation: CompanionOccupation?, finish: (Arrangement?) -> Unit): Boolean {
+    if (owner.status != RememberStatus.None) return false
+    val current = owner.confirmation?.takeIf { owner.leases.isCurrent(lease) }
+    val unsuitable = setupScreenPair(observation) == null
+    if (!unsuitable && current != null && current.acknowledgement.durable == null) return false
+    if (unsuitable || owner.unreadable || current != null) {
+        LaunchedEffect(lease) {
+            owner.inUse?.takeIf { current != null }?.let { occupation?.confirmed(it) }
+            finish(null)
+        }
+    }
+    Action(stringResource(R.string.setup_screen_skip), theme, primary = true) { finish(null) }
+    return true
+}
+
+internal fun sameSetupScreens(original: CapabilityObservation, observe: () -> CapabilityObservation): Boolean {
+    val expected = setupScreenPair(original) ?: return false
+    return try { expected == setupScreenPair(observe()) } catch (_: RuntimeException) { false }
+}
+
+/** Loss withdraws the active preview and its lease before another display can take its place. */
+@Composable
+private fun ObserveSetupDisplay(leaving: Int?, onRemoved: () -> Unit) {
+    val context = LocalContext.current
+    DisposableEffect(leaving) {
+        val manager = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) {
+                if (displayId == leaving) onRemoved()
+            }
+        }
+        if (leaving != null) manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { if (leaving != null) manager.unregisterDisplayListener(listener) }
     }
 }
 
@@ -290,6 +370,23 @@ private fun ScreenSetupUnavailableStep(
         res.getString(R.string.arrange_nothing_changed), theme,
         color = if (oneScreen) ColorRole.ACCENT else ColorRole.MUTED,
     )
+}
+
+@Composable
+private fun rememberMeasuredTop(context: Context): String? {
+    var name by remember(context) { mutableStateOf<String?>(null) }
+    LaunchedEffect(context) {
+        name = withContext(Dispatchers.IO) {
+            (DeviceProfiles.match(context) as? ProfileMatch.Matched)?.profile?.topScreen
+        }
+    }
+    return name
+}
+
+@Composable
+private fun TopCheck(theme: Theme, res: Resources, arrangement: Arrangement?, topScreen: String?) {
+    val real = arrangement?.let { ArrangementChoices.contradictedTop(it, topScreen) } ?: return
+    Copy(res.getString(R.string.arrange_top_check, real), theme, color = ColorRole.ACCENT)
 }
 
 @Composable

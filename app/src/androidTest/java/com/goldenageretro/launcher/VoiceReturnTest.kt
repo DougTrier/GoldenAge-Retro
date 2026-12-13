@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -485,5 +486,23 @@ class VoiceReturnTest {
         assertFalse("a non-voice return does not open Voice search", present(text(R.string.voice_say)) || present(text(R.string.voice_returned)))
         assertFalse(anywhere(canary))
         expectStays(emptyList(), "nothing launched")
+    }
+
+    /** INV-770: Even an installed external package must not trigger a dismissal or a second dispatch. */
+    @Test fun aLibraryReturnLeavesInputFreeOnThisAndSubsequentResumes() {
+        val claim = record(n64, surface = "library").copy(emulatorPackage = "com.android.settings")
+        val calls = AtomicInteger()
+        shell(registry()) { if (calls.getAndIncrement() == 0) claim else null }
+        repeat(2) { index ->
+            ui.waitUntil(10_000) { calls.get() > index }
+            ui.waitForIdle()
+            assertTrue("No return dialog", ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty())
+            assertEquals(0, ui.runOnUiThread { ui.activity.localDialogCount })
+            if (index == 0) {
+                ui.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+        }
+        expectStays(emptyList(), "returning never launches")
     }
 }

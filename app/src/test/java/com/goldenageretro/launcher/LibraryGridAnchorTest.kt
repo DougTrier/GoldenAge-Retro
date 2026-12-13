@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,33 @@ import org.junit.Test
 class LibraryGridAnchorTest {
     private val card = "00000000-0000-0001-0000-000000000001"
     private val other = "00000000-0000-0001-0000-000000000002"
+
+    @Test
+    fun childFocusMovesTheLiveDeckWithoutChangingTheRestoreTarget() {
+        val anchor = LibraryGridAnchor()
+        anchor.pageFocused = true
+        val highlight = derivedStateOf {
+            val target = LibraryDeckTarget(0, 200, anchor.deckFocusedCard)
+            target.consider(0, card, card, 0, 150)
+            target.consider(1, other, other, 150, 150)
+            target.index
+        }
+        anchor.cardFocus(card, focused = true)
+        assertEquals(0, highlight.value)
+        anchor.cardFocus(other, focused = false, hasFocus = true)
+        anchor.cardFocus(card, focused = false) // The old card can lose focus after the new one gains it.
+        assertEquals(1, highlight.value)
+        assertNull(anchor.focusedCard)
+        assertNull(anchor.sample(card, 0, 0, heard = false).focus)
+        anchor.cardFocus(other, focused = true)
+        assertEquals(other, anchor.focusedCard)
+        anchor.cardFocus(other, focused = false, hasFocus = true)
+        assertNull(anchor.focusedCard)
+        assertEquals(1, highlight.value)
+        anchor.cardFocus(other, focused = false)
+        assertNull(anchor.deckFocusedCard)
+        assertEquals(0, highlight.value)
+    }
 
     @Test
     fun theFocusedCardAnchorsTheSample() {
@@ -84,6 +112,7 @@ class LibraryGridAnchorTest {
         assertEquals(listOf(card, 9, 21, card), listOf(restored.key, restored.index, restored.offset, restored.focus))
         // What holds focus now is memory only: a restored anchor has no focused card and focus outside the page.
         assertNull(restored.focusedCard)
+        assertNull(restored.deckFocusedCard)
         assertFalse(restored.pageFocused)
         assertNull(restored.sample("first", 0, 0, heard = false).focus)
     }

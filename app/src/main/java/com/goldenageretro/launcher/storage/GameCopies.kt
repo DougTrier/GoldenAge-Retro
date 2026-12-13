@@ -22,6 +22,7 @@ import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.persistence.DescriptorMembers
 import com.goldenageretro.persistence.GameAliases
 import com.goldenageretro.persistence.KeptAtomicFile
+import com.goldenageretro.persistence.TreeGrantChanges
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -112,8 +113,10 @@ internal object GameCopies {
     fun setFolder(context: Context, tree: Uri): Boolean {
         if (tree.authority != EXTERNAL_STORAGE) return false
         return try {
-            context.contentResolver.takePersistableUriPermission(tree,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            TreeGrantChanges.change(tree) {
+                context.contentResolver.takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
             update(context) { it.put("folder", tree.toString()) }
         } catch (_: SecurityException) { false }
     }

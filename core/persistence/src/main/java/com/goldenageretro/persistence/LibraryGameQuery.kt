@@ -32,6 +32,7 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
     fun context(id: UUID): LibrarySelectionContext = LibrarySelectionContext(id, specification)
 
     internal val hasSearch: Boolean get() = parsed != null
+    internal val categoryTitleFallback: Boolean get() = effectiveGenres != null && parsed?.genreIds?.isEmpty() == true
     internal fun matchesInterpretation(displayed: SearchQuery): Boolean = parsed == interpreted(displayed)
     private val withoutGenres = parsed?.copy(genreIds = emptySet())
 
@@ -188,11 +189,26 @@ class LibraryGameQuery private constructor(val scope: LibraryBrowseScope, val fi
          */
         fun freezeEffective(scope: LibraryBrowseScope, filter: LibraryPlatformFilter?, localeTag: String,
             order: Order, parsed: SearchQuery, collection: LibraryCollectionSelector? = null,
-            authority: LibraryEffectiveGenreAuthority): LibraryGameQuery {
+            authority: LibraryEffectiveGenreAuthority): LibraryGameQuery =
+            freezeBound(scope, filter, localeTag, order, parsed, collection, authority, categoryTitle = false)
+
+        /** The empty genre list in query4 is exclusive to this title lookup after a verified category miss. */
+        internal fun freezeCategoryTitle(scope: LibraryBrowseScope, filter: LibraryPlatformFilter?, localeTag: String,
+            order: Order, parsed: SearchQuery, collection: LibraryCollectionSelector?,
+            authority: LibraryEffectiveGenreAuthority): LibraryGameQuery =
+            freezeBound(scope, filter, localeTag, order, parsed, collection, authority, categoryTitle = true)
+
+        private fun freezeBound(scope: LibraryBrowseScope, filter: LibraryPlatformFilter?, localeTag: String,
+            order: Order, parsed: SearchQuery, collection: LibraryCollectionSelector?,
+            authority: LibraryEffectiveGenreAuthority, categoryTitle: Boolean): LibraryGameQuery {
             val titles = LibraryBrowseTitles(localeTag)
             filter?.platformId?.let(::key)
             val frozen = interpreted(parsed)
-            require(frozen.genreIds.isNotEmpty())
+            if (categoryTitle) {
+                require(parsed.intent == SearchIntent.Find && parsed.heard == frozen.title)
+                require(frozen.genreIds.isEmpty() && frozen.platformIds.isEmpty())
+                require(' ' !in frozen.title && frozen.title in GenreWords.WORDS)
+            } else require(frozen.genreIds.isNotEmpty())
             require(UUID.fromString(authority.generation).toString() == authority.generation)
             require(authority.userRevision >= 0 && authority.sourceRevision >= 0 && authority.sourceEpoch >= 0 &&
                 authority.providerRevision >= 0 && (!authority.authorized || authority.enabled))

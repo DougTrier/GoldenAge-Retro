@@ -20,12 +20,12 @@ import org.junit.Test
 class SQLiteRuntimeIdentityTest {
     @Test fun loadedAppEngineHasTheFixedVersion() {
         assertResourceCleanup()
-        assertEquals("3.53.4", query("SELECT sqlite_version()"))
+        assertEquals("3.55.0", query("SELECT sqlite_version()"))
     }
 
     @Test fun loadedAppEngineHasTheExactReviewedSource() {
         assertEquals(
-            "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+            "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985",
             query("SELECT sqlite_source_id()")
         )
     }

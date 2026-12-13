@@ -22,6 +22,20 @@ class LibrarySearchWordsTest {
     private val heard = mutableStateOf<String?>(null)
     private val words = LibrarySearchWords(typed, heard)
 
+    @Test fun providerRefreshOnlyRetainsANonblankTypedQuery() {
+        assertFalse(words.hasTypedQuery)
+        words.edit("  ")
+        assertFalse(words.hasTypedQuery)
+        words.edit("Mario")
+        assertTrue(words.hasTypedQuery)
+        words.hear("Football")
+        assertFalse(words.hasTypedQuery)
+        words.edit("Football 2")
+        assertFalse(words.hasTypedQuery)
+        words.clear()
+        assertFalse(words.hasTypedQuery)
+    }
+
     @Test
     fun typedWordsAreTheSavedField() {
         words.edit("zelda")
@@ -64,6 +78,19 @@ class LibrarySearchWordsTest {
         assertFalse("edited heard words settle", words.searchesAtOnce(words.words))
         words.clear()
         assertFalse("show all forgets the heard words", words.searchesAtOnce("castlevania"))
+    }
+
+    @Test fun returningToAnEarlierDictationByHandStillCountsAsAnEdit() {
+        words.hear("Mario")
+        words.edit("Mari")
+        words.edit("Mario")
+        assertFalse(words.searchesAtOnce("Mario"))
+        words.hear("Mario")
+        assertTrue(words.searchesAtOnce("Mario"))
+        words.edit("")
+        words.edit("Mario")
+        assertTrue(words.hasTypedQuery)
+        assertFalse(words.searchesAtOnce("Mario"))
     }
 
     @Test

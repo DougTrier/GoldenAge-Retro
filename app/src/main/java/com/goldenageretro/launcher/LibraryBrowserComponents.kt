@@ -379,17 +379,34 @@ internal fun ChromeViewports(modifier: Modifier, gap: Dp, reserve: Dp, top: (@Co
     }
 }
 
-/** [ChromeViewports]' measuring: natural heights, the allotment, then [first], [body] and [last] top to bottom. */
+/** The scrollers have zero minimum height, so each reports its actual height up to the assigned cap. */
 internal fun MeasureScope.placeChrome(first: Measurable?, body: Measurable, last: Measurable?, space: Int, reserve: Int,
     constraints: Constraints, topScroll: ScrollState, footerScroll: ScrollState): MeasureResult {
     val width = constraints.maxWidth
-    val gaps = space * listOfNotNull(first, last).size
-    val natural = chromeNatural(first, topScroll, width) to chromeNatural(last, footerScroll, width)
-    val height = if (constraints.hasBoundedHeight) constraints.maxHeight
-        else natural.first + natural.second + reserve + gaps
-    val budget = (height - reserve - gaps).coerceAtLeast(0)
-    val (topHeight, footerHeight) = chromeHeights(natural.first, natural.second, budget)
+    val gaps = (if (first != null) space else 0) + (if (last != null) space else 0)
+    val height: Int
+    val budget: Int
+    val topHeight: Int
+    if (constraints.hasBoundedHeight) {
+        height = constraints.maxHeight
+        budget = (height - reserve - gaps).coerceAtLeast(0)
+        // A single slot gets the whole budget. With both slots, only the footer needs an estimate.
+        // Measuring the search field and platform picker at this cap already gives their exact share.
+        topHeight = if (first == null || last == null || budget == 0) budget else {
+            val intrinsic = last.maxIntrinsicHeight(width)
+            // Wrapped actions can occupy more than their single-line intrinsic estimate. Check for
+            // growth even when the previous footer was already scrolling (INV-568).
+            val overflow = footerScroll.maxValue
+            val measured = if (overflow == Int.MAX_VALUE) 0 else footerScroll.viewportSize + overflow
+            chromeTopCap(budget, maxOf(intrinsic, measured))
+        }
+    } else {
+        topHeight = chromeNatural(first, topScroll, width)
+        budget = topHeight + chromeNatural(last, footerScroll, width)
+        height = budget + reserve + gaps
+    }
     val a = first?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = topHeight))
+    val footerHeight = if (constraints.hasBoundedHeight) budget - (a?.height ?: 0) else budget - topHeight
     val c = last?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = footerHeight))
     val rest = height - (a?.height ?: 0) - (c?.height ?: 0) - gaps
     val b = body.measure(Constraints.fixed(width, rest.coerceAtLeast(0)))
@@ -399,6 +416,9 @@ internal fun MeasureScope.placeChrome(first: Measurable?, body: Measurable, last
         c?.placeRelative(0, below + b.height + space)
     }
 }
+
+/** The top keeps at least its half of the chrome budget, with an odd pixel going to the footer. */
+internal fun chromeTopCap(budget: Int, footer: Int): Int = maxOf(budget / 2, budget - footer)
 
 /**
  * The actual full child height once its scroller has measured; intrinsics bootstrap the first measure. A scroller
@@ -507,10 +527,8 @@ internal data class CapturedScrapeOffer(val owner: LibrarySelectionOwner, val se
 internal class BrowseView(val letter: String?, val reload: Int, val exclusions: Set<String>?,
     val choice: PlatformLibraryView)
 
-/** One occurrence of the letters row's read ([shown] while the letters are on screen); compared by identity (245 C1)
-    . */
-internal class LettersView(val reload: Int, val exclusions: Set<String>?, val shown: Boolean,
-    val choice: PlatformLibraryView)
+/** One occurrence of the letters row's read, compared by identity (245 C1). */
+internal class LettersView(val poolKey: LibrarySearchKey, val exclusions: Set<String>?, val shown: Boolean)
 
 /** One occurrence of a platform menu's games read, for platform [id]; compared by identity (245 C1). */
 /** The platform menu's id for every game shown; no platform id can hold a NUL character. */

@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
@@ -190,6 +191,22 @@ internal class GameLauncher(
         launchAuthorized(target, returnSurface, returnQuery, routeId, confirmation, ownsInput, null)
 
     /**
+     * Direct Library Play can pause for optional setup on the exact verified installation. [review] only reads
+     * local state on IO. A pause returns the same choices before journaling and releases the press. Continuing
+     * takes a fresh press through all the checks, including the mixed route and foreground fences.
+     */
+    suspend fun launchReviewed(target: LaunchTarget, returnSurface: String, canonicalCurrent: (suspend () -> Boolean)?,
+        ownsInput: () -> Boolean, review: (RouteChoices, String) -> Boolean): LaunchOutcome =
+        launchAuthorized(target, returnSurface, null, null, null, ownsInput, canonicalCurrent, review = review)
+
+    /** A chooser press still requires its durable receipt, including when the player enabled Ask every time. */
+    suspend fun launchConfirmedReviewed(target: LaunchTarget, returnSurface: String, routeId: String,
+        confirmation: RouteConfirmation, canonicalCurrent: (suspend () -> Boolean)?, ownsInput: () -> Boolean,
+        review: ((RouteChoices, String) -> Boolean)?): LaunchOutcome =
+        launchAuthorized(target, returnSurface, null, routeId, confirmation, ownsInput, canonicalCurrent,
+            review = review)
+
+    /**
      * A trial from Needs review (IMP-32.22, INV-796): [target]'s platform is the system the person is trying, not the
      * library's, and nothing is saved, neither the system nor an emulator choice. [routeId] names the installed emulator
      * the person picked when several play that system; without one, the system's one installed or already chosen
@@ -224,7 +241,7 @@ internal class GameLauncher(
      */
     private suspend fun launchAuthorized(target: LaunchTarget, returnSurface: String, returnQuery: String?, routeId: String?,
         confirmation: RouteConfirmation?, ownsInput: () -> Boolean, canonicalCurrent: (suspend () -> Boolean)?,
-        trial: Boolean = false): LaunchOutcome {
+        trial: Boolean = false, review: ((RouteChoices, String) -> Boolean)? = null): LaunchOutcome {
         val trace = Trace()
         val ticket = LaunchOwnership.admit() ?: return LaunchOutcome.Busy
         val caller = currentCoroutineContext()[Job]
@@ -232,7 +249,7 @@ internal class GameLauncher(
         currentPress.set(press)
         try {
             val outcome = launchTraced(target, returnSurface, returnQuery, routeId, confirmation, ownsInput,
-                canonicalCurrent, trace, press, trial)
+                canonicalCurrent, trace, press, trial, review)
             report(target, outcome, trace)
             return outcome
         } finally {
@@ -259,7 +276,8 @@ internal class GameLauncher(
 
     private suspend fun launchTraced(target: LaunchTarget, returnSurface: String, returnQuery: String?, routeId: String?,
         confirmation: RouteConfirmation?, ownsInput: () -> Boolean, canonicalCurrent: (suspend () -> Boolean)?,
-        trace: Trace, press: CurrentPress, trial: Boolean): LaunchOutcome {
+        trace: Trace, press: CurrentPress, trial: Boolean,
+        review: ((RouteChoices, String) -> Boolean)?): LaunchOutcome {
         val ticket = press.ticket
         val caller = press.caller
         var record: LaunchRecord? = null
@@ -269,7 +287,7 @@ internal class GameLauncher(
         return try {
             // Getting the game ready is bounded; a read that never answers ends the press as timed out (INV-419).
             val deadline = elapsed() + preparationBudgetMs
-            val checked = when (val step = prepare(target, routeId, confirmation, trace, trial, deadline)) {
+            val checked = when (val step = prepare(target, routeId, confirmation, trace, trial, deadline, review)) {
                 is LaunchPreparation.Stopped -> return step.outcome
                 is LaunchPreparation.Ready -> step
             }
@@ -373,8 +391,6 @@ internal class GameLauncher(
             if (returnRecorded && sentAt != null) {
                 sessions.started(prepared.launchId, target.gameId, system, ready.title, route.packageName, sentAt)
             }
-            // The return's notice names this game (INV-770); memory only.
-            if (returnRecorded) StillOpenNotice.sent(prepared.launchId, ready.title)
             // RetroArch 1.22 and later closes itself when a different game arrives while one runs, and expects the front-end
             // to send the game again (its source: "exit cleanly and let launcher restart us"). The same request is sent once
             // more: RetroArch ignores it when it is already running this game, and starts it when it has just closed
@@ -412,7 +428,7 @@ internal class GameLauncher(
      * within [deadline], and either stops the press with its outcome or hands [launchTraced] what it sends.
      */
     private suspend fun prepare(target: LaunchTarget, routeId: String?, confirmation: RouteConfirmation?,
-        trace: Trace, trial: Boolean, deadline: Long): LaunchPreparation {
+        trace: Trace, trial: Boolean, deadline: Long, review: ((RouteChoices, String) -> Boolean)?): LaunchPreparation {
         val system = SearchLibrary.canonicalSystem(target.platformId)
         val source = bounded(deadline) { sourceOf(target.gameId) }
         // A copy the person showed once never plays in this game's place (baseline 622 is off in 1.33.0.0: Doug,
@@ -512,11 +528,7 @@ internal class GameLauncher(
             }
             choices.options.singleOrNull { it.routeId == routeId && it.current }
                 ?: return stop(LaunchOutcome.NeedsChoice(choices))
-        } else when (choices.reason) {
-            RouteChoiceReason.Current -> choices.options.singleOrNull { it.current }
-            RouteChoiceReason.SingleEmulator -> choices.automaticDefault
-            else -> return stop(LaunchOutcome.NeedsChoice(choices))
-        } ?: return stop(LaunchOutcome.NeedsChoice(choices))
+        } else choices.directPlayOption ?: return stop(LaunchOutcome.NeedsChoice(choices))
         if (option.fingerprint == null) return stop(LaunchOutcome.NeedsChoice(choices))
         val route = routes(system).singleOrNull { it.id == option.routeId && system in it.systems }
             ?: return stop(LaunchOutcome.NeedsChoice(choices))
@@ -597,6 +609,9 @@ internal class GameLauncher(
             RetroArchFirmware.missing(needs, present)?.let { absent ->
                 return stop(LaunchOutcome.Refused(LaunchOutcome.Reason.BiosMissing, core, absent.joinToString(", ")))
             }
+        }
+        if (review != null && !bounded(deadline) { review(choices, inspected.identity) }) {
+            return stop(LaunchOutcome.NeedsChoice(choices))
         }
         return LaunchPreparation.Ready(system, source, ready, choices, option, option.fingerprint, route, name, version,
             intent, copy, awayCopy != null, convertedJava)
@@ -722,7 +737,9 @@ internal class GameLauncher(
     private suspend fun currentChoices(target: LaunchTarget, trial: Boolean = false): RouteChoices {
         val system = SearchLibrary.canonicalSystem(target.platformId)
         val snapshot = (if (trial) readTrialPreferences else readPreferences)(target.gameId, system)
-        val candidates = routes(system).filter { system in it.systems }
+        val candidates = routes(system).filter { system in it.systems }.map {
+            StandaloneEditions.withInstalledFormats(it, installedVersion)
+        }
         check(candidates.size <= 64 && candidates.map { it.id }.distinct().size == candidates.size)
         val desired = snapshot.desired
         var unknown = false
@@ -766,12 +783,12 @@ internal class GameLauncher(
                 }
             }
             val proof = inspection.proof ?: return@mapNotNull null
-            if (route.formats.answer(extension) == FormatAnswer.Unsupported) {
-                cannotOpen += route
-                return@mapNotNull null
-            }
             if (encrypted == true && route.formats.refusesEncrypted) {
                 refusesThisFile += route
+                return@mapNotNull null
+            }
+            if (route.formats.answer(extension) == FormatAnswer.Unsupported) {
+                cannotOpen += route
                 return@mapNotNull null
             }
             val core = (route.handoff as? Handoff.RetroArchCore)?.core
@@ -902,10 +919,13 @@ internal class GameLauncher(
         } catch (_: PackageManager.NameNotFoundException) { null }
 
         private fun packageIdentity(context: Context, packageName: String): String? = try {
-            val info = context.packageManager.getPackageInfo(packageName, 0)
-            val version = info.versionName ?: ""
-            if (version.length > 256 || info.longVersionCode < 0 || info.lastUpdateTime < 0) null
-            else "${info.longVersionCode}\n${info.lastUpdateTime}\n$version"
+            packageIdentity(context.packageManager.getPackageInfo(packageName, 0))
         } catch (_: PackageManager.NameNotFoundException) { null }
+
+        fun packageIdentity(info: PackageInfo): String? {
+            val version = info.versionName ?: ""
+            return if (version.length > 256 || info.longVersionCode < 0 || info.lastUpdateTime < 0) null
+            else "${info.longVersionCode}\n${info.lastUpdateTime}\n$version"
+        }
     }
 }

@@ -82,6 +82,23 @@ private fun savedLibraryDisplay(observation: CapabilityObservation, encoded: Str
         }
     }
 
+/** A setup question can name only two distinct, awake displays in this exact hardware session. */
+internal fun setupScreenPair(observation: CapabilityObservation): Map<Int, DisplaySignature>? {
+    val usable = UsableSurfaces.usable(observation)
+    if (observation.displayOverflow != 0 || usable.size != 2 ||
+        usable.any { (it.state as? Observed.Known)?.value != DisplayState.On }) return null
+    val pair = usable.associate { it.sessionId to DisplaySignature.of(it) }
+    return pair.takeIf { it.values.toSet().size == 2 }
+}
+
+/** Resolve a just-acknowledged setup choice once. Never guess after a screen has left or been replaced. */
+internal fun setupLibraryDisplay(observation: CapabilityObservation, source: Int, saved: Arrangement): Int? {
+    val pair = setupScreenPair(observation) ?: return null
+    if (source !in pair || saved.configurationKey != Arrangement.configurationKey(pair.values)) return null
+    val applied = ArrangementResolver.resolve(observation, listOf(saved), gameplayActive = false) as? Resolution.Apply
+    return applied?.assignment?.get(saved.roles.libraryOn)?.takeUnless { it == source }
+}
+
 /**
  * One foreground entry opportunity. A late read, interaction, stop or focus loss retires it;
  * a recreated foreground instance reads saved roles afresh, never an old activation or absent default.
@@ -113,6 +130,18 @@ internal class InitialMainPlacement(private val activity: MainActivity) {
 
     private fun foreground() = activity.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed &&
         activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    fun applyConfirmed(saved: Arrangement) {
+        retire()
+        if (!foreground()) return
+        val target = initialTarget(activity) ?: return
+        val destination = setupLibraryDisplay(target.observation, target.source, saved) ?: return
+        try {
+            launchOn(destination)
+        } catch (_: RuntimeException) {
+            // Android can withdraw the destination between observation and launch. Keep the current task.
+        }
+    }
 
     fun consider() {
         if (!eligible || read != null || !foreground()) return

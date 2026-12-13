@@ -9,8 +9,14 @@
 
 package com.goldenageretro.theme
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,6 +24,67 @@ import org.junit.Test
 class ElementThemeTest {
     private val resolver = ThemeResolver.bundled()
     private val base = resolver.resolve(emptyMap()).theme
+
+    @Test fun repeatedLookupsStayInsideTheThemeThatResolvedThem() {
+        val changed = resolver.resolve(mapOf("all.round" to "25", "el.button.round" to "8")).theme
+        val original = base.element(ThemeElement.BUTTON)
+        val custom = changed.element(ThemeElement.BUTTON)
+        assertNotSame(original, custom)
+        assertNull(original.round)
+        assertEquals(8f, custom.round)
+        assertEquals(25f, changed.element(ThemeElement.PANEL).round)
+        assertSame(original, base.element(ThemeElement.BUTTON))
+        assertSame(custom, changed.element(ThemeElement.BUTTON))
+        assertNotSame(original, resolver.resolve(emptyMap()).theme.element(ThemeElement.BUTTON))
+    }
+
+    @Test fun cachedContrastCorrectionsCannotBeEditedThroughTheReturnedCollections() {
+        val theme = resolver.resolve(
+            mapOf("el.playButton.fill" to "#FFFFFF", "el.playButton.content" to "#FFFFF0"),
+        ).theme
+        val style = theme.element(ThemeElement.PLAY_BUTTON)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (style.adjusted as MutableSet<ElementProperty>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (style.requested as MutableMap<ElementProperty, String>)[ElementProperty.CONTENT] = "#000000"
+        }
+        val again = theme.element(ThemeElement.PLAY_BUTTON)
+        assertSame(style, again)
+        assertEquals(setOf(ElementProperty.CONTENT), again.adjusted)
+        assertEquals(mapOf(ElementProperty.CONTENT to "#FFFFF0"), again.requested)
+        assertTrue(ThemeColor.contrast(checkNotNull(again.content), checkNotNull(again.fill)) >= 4.5)
+    }
+
+    @Test fun concurrentFirstReadersShareEachFullyResolvedStyle() {
+        val theme = resolver.resolve(mapOf("el.focusRing.border" to "#000000", "all.round" to "15")).theme
+        val workers = Executors.newFixedThreadPool(8)
+        val ready = CountDownLatch(8)
+        val start = CountDownLatch(1)
+        try {
+            val calls = List(8) {
+                workers.submit<List<ElementStyle>> {
+                    ready.countDown()
+                    check(start.await(10, TimeUnit.SECONDS))
+                    ThemeElement.entries.map(theme::element)
+                }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            for (call in calls) {
+                val actual = call.get(10, TimeUnit.SECONDS)
+                for (element in ThemeElement.entries) {
+                    assertSame(theme.element(element), actual[element.ordinal])
+                    assertEquals(element, actual[element.ordinal].element)
+                }
+                assertEquals(15f, actual[ThemeElement.PANEL.ordinal].round)
+                assertEquals(theme.color(ColorRole.FOCUS), actual[ThemeElement.FOCUS_RING.ordinal].border)
+            }
+        } finally {
+            start.countDown()
+            workers.shutdownNow()
+        }
+    }
 
     /** INV-633: an element with nothing set draws exactly as the theme's roles do today. */
     @Test fun anUnsetElementUsesTheThemeRoles() {

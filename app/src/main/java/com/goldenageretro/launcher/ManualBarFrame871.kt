@@ -97,6 +97,21 @@ internal fun usesDirectManualToolbar(theme: Theme, width: Dp, fontScale: Float):
     width >= (theme.metric(MetricRole.ACTION) * WIDE_ACTIONS).dp && fontScale <= NORMAL_TEXT
 
 /**
+ * A stable budget for choosing where the book buttons go, never a measurement constraint. The actual page
+ * allocation includes this toolbar's own measured height via ManualPageFloor. On a 4:3 window a wrapped row
+ * could push that allocation above 320 dp, remove itself, then immediately be needed again.
+ *
+ * Allow the shell's margins, gap and two rows for the wordmark and tabs. A visible IME can consume space even
+ * on windows whose reported height and drawing insets stay unchanged.
+ */
+internal fun manualBookArea(theme: Theme, safeWindowHeight: Dp, keyboardShown: Boolean): Dp {
+    if (keyboardShown) return 0.dp
+    val padding = theme.metric(MetricRole.PADDING).dp
+    val shell = padding / 2 + padding + theme.metric(MetricRole.GAP).dp + theme.metric(MetricRole.ACTION).dp * 2
+    return (safeWindowHeight - shell).coerceAtLeast(0.dp)
+}
+
+/**
  * Instructions and Help & Resources share the workspace bar's row instead of a row of their own: always on the wide
  * direct bar, and on the compact bar when the Manual's area is short (a phone held sideways: Galaxy S25 landscape left
  * the reader and Help search almost no height, 2026-11-25). Narrow portrait layouts keep their own row.

@@ -10,11 +10,18 @@
 package com.goldenageretro.persistence
 
 import android.content.Context
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
 /** One platform in the browser's sidebar: its stable ID (null for games with no system yet) and how many games show. */
 data class ShelfPlatform(val platformId: String?, val games: Long)
+
+/** A local scan finish and the optional combined view proven current in the very same transaction. */
+data class PlatformScanCheckpoint(val local: LibraryChangeStamp, val unified: UnifiedLibraryStamp?)
 
 /** What a Favorite or Hide press did, said plainly: kept, changed elsewhere first, or not kept (INV-80: never silently lost). */
 enum class ShelfWrite { Saved, ChangedElsewhere, NotSaved }
@@ -94,7 +101,38 @@ class LibraryShelf internal constructor(
      * What the Library shows was last committed as (baseline 250), read from the guarded clocks and the published head
      * in one bounded transaction: no game row is read. Unavailable when any part cannot be trusted.
      */
-    suspend fun changeStamp(): LibraryChangeRead = store.assetTransaction { meta -> LibraryChangeStamps.read(this, meta) }
+    suspend fun changeStamp(): LibraryChangeRead = store.libraryChangeStamp()
+
+    /**
+     * A platform walk can leave the local head unchanged while repairing the combined index. Only a matching
+     * [UnifiedLibraryStamp.sameView] may preserve a displayed result. A missing proof still permits the usual
+     * local refresh. Read only bounded metadata, never a game page, a provider or an external file.
+     */
+    suspend fun platformScanCheckpoint(): PlatformScanCheckpoint? {
+        fun publishing() = store.scanForegroundGate.isLocked || store.unifiedPublicationGate.isLocked
+        val result = store.callerBoundTransaction { meta ->
+            val local = (LibraryChangeStamps.read(this, meta) as? LibraryChangeRead.Current)?.stamp
+                ?: return@callerBoundTransaction null
+            val unified = if (local.browseId == null || publishing()) null else try {
+                val titles = LibraryBrowseTitles(Locale.getDefault().toLanguageTag())
+                val pin = UnifiedLibraryViewAuthority.read(this, meta, titles)
+                if (pin == null || pin.updatePending || pin.outputClock != pin.build.outputRevision ||
+                    pin.currentSource.browseId?.toString() != local.browseId ||
+                    pin.currentSource.browseHeadRevision != local.browseHeadRevision ||
+                    UnifiedLibraryQueries.active(this) != null || LibraryBrowseQueries.active(this) != null ||
+                    LibraryProjectionQueries.active(this) != null
+                ) null else UnifiedLibraryStamp(pin)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An invalid combined head, locale or clock cannot invalidate the trusted local reset.
+                null
+            }
+            PlatformScanCheckpoint(local, unified)
+        }
+        currentCoroutineContext().ensureActive()
+        return if (result?.unified != null && publishing()) result.copy(unified = null) else result
+    }
 
     /**
      * Hints, only while collected, that [changeStamp] should be read (baseline 250 C1): once when the observer is

@@ -30,7 +30,27 @@ data class DetectedController(
     val hasAnalogTriggers: Boolean,
     val hasFaceButtons: Boolean,
     val hasStickAxes: Boolean,
-)
+    /** Android's controller number differs from its transient input device ID. Zero means unassigned. */
+    val controllerNumber: Int = 0,
+    val motionAxes: Set<Int> = emptySet(),
+    val supportedKeys: Set<Int> = emptySet(),
+    val motionAxisSources: Map<Int, Int> = emptyMap(),
+) {
+    // Android MotionEvent constants. Preserve a pure Kotlin hardware module.
+    val hasHatAxes: Boolean get() = 15 in motionAxes && 16 in motionAxes
+
+    val leftTriggerAxis: Int? get() = when {
+        17 in motionAxes -> 17 // LTRIGGER
+        23 in motionAxes -> 23 // BRAKE
+        else -> null
+    }
+
+    val rightTriggerAxis: Int? get() = when {
+        18 in motionAxes -> 18 // RTRIGGER
+        22 in motionAxes -> 22 // GAS
+        else -> null
+    }
+}
 
 data class ControllerDbEntry(
     val id: String,

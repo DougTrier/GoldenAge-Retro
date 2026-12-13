@@ -65,6 +65,8 @@ class LibraryBulkFavoritesScreenTest {
             screen.waitFor("every shown game ticked, in the store and on the bar", LibraryBulkScreenHarness.JOB_MILLIS) {
                 screen.draft().selectedCount == total && screen.onPage(screen.selectedLine(total))
             }
+            screen.waitFor("Select all finished copying") { screen.onPage(selectAll) }
+            assertFalse("a completed copy can be read", screen.onPage(screen.text(R.string.selection266_unavailable)))
             assertEquals("the draft holds exactly the store's shown games", screen.shownIds(), screen.selectedIds())
             assertEquals("Select all adds no Favorite", favorites, screen.favoriteIds())
             assertEquals("Select all starts no Favorite job", jobs, screen.jobIds())

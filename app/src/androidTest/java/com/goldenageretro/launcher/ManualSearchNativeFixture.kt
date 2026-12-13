@@ -37,8 +37,8 @@ internal object ManualSearchNativeFixture {
         "manual.controller", "manual.voice", "manual.scraper", "manual.appearance", "manual.artwork")
 
     /**
-     * The thirty-one topics appended after artwork, written out in reading order: eight Library topics and six Apps
-     * and Private BBS topics (baseline 259), six current launcher topics (baseline 284), then [OCTOBER_IDS] (618).
+     * Reading order after artwork includes eight Library topics and six Apps and Private BBS topics (baseline 259),
+     * six launcher topics (baseline 284), then [OCTOBER_IDS] and its extensions.
      */
     val APPENDED_IDS = listOf("manual.library_browse", "manual.library_search", "manual.library_filters",
         "manual.library_choices", "manual.game_launch", "manual.game_genres", "manual.game_media",
@@ -52,10 +52,11 @@ internal object ManualSearchNativeFixture {
         "Choosing a game’s genres", "Pictures, manuals and ScreenScraper", "When the Library can’t show everything",
         "Your apps and App actions", "App sources and Obtainium",
         "Android home screens", "Setting up your Private BBS", "Calling a friend's BBS", "BBS chat, boards and files",
-        "Game cover style", "Emulators and core access", "Adding game folders", "Managing bulk favorites",
+        "Game cover style", "Choose your emulator — RetroArch is optional", "Adding game folders",
+        "Managing bulk favorites",
         "Voice search and speech privacy", "Protected accounts and scraper login") + OCTOBER_TITLES
 
-    /** The eleven topics baseline 618 appends after the thirty-five, written out in reading order. */
+    /** Topics from baseline 618 onward, written out in reading order. */
     val OCTOBER_IDS: List<String> get() = listOf("manual.recordings", "manual.transfer", "manual.backup", "manual.look", "manual.achievements",
         "manual.steam", "manual.custom_source", "manual.panels", "manual.discover", "manual.collections", "manual.copies",
         "manual.share", "manual.bios",
@@ -74,10 +75,7 @@ internal object ManualSearchNativeFixture {
         "AndroidX upstream licence", "Monoton font licence", "Selawik font licence", "VT323 font licence",
         "BBS sound credits", "Third-party runtime notices", "Random game and the slot machine")
 
-    /**
-     * The whole bundled catalog's forty-six ids in reading order: the original fifteen, the twenty appended in baselines
-     * 259 and 284, then the eleven of baseline 618.
-     */
+    /** Every bundled topic id in reading order. */
     val CATALOG_IDS = IDS + APPENDED_IDS
 
     /** The nine ids the catalog had before baseline 175, in their reading order. */

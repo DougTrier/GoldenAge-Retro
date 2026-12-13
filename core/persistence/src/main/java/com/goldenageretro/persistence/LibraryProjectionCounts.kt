@@ -94,9 +94,14 @@ internal object LibraryProjectionCounts {
      * a header disagreement or a folder mismatch. A scan's "Review" figure is this, so it never says 0 while Needs
      * review lists files (found on the Flip 2, IMPLEMENTATION-BASELINE-46).
      */
-    suspend fun needsReview(db: PooledConnection, build: String): Long =
-        db.usePrepared("SELECT COUNT(*) FROM library_projection_entry WHERE buildId=? AND disposition IN ('visible','review') " +
-            "AND (platformId IS NULL OR classification IN ('MappingDisputed','FolderMismatch'))") {
+    suspend fun needsReview(db: PooledConnection, build: String, includeRetained: Boolean = false): Long {
+        // Partial partition publications reuse the original entries for unavailable roots. Count only
+        // those actually selected by this head and explicitly eligible for NeedsReview.from.
+        val entries = if (includeRetained) PartitionedEntries.SELECTED else PartitionedEntries.CURRENT
+        return db.usePrepared("SELECT COUNT(*) " + entries.from + entries.whereBuild +
+            " AND e.disposition IN ('visible','review')" +
+            " AND (e.platformId IS NULL OR e.classification IN ('MappingDisputed','FolderMismatch'))") {
             it.bindText(1,build); check(it.step()); it.getLong(0)
         }
+    }
 }

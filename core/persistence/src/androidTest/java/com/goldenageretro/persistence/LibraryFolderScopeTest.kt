@@ -35,7 +35,9 @@ class LibraryFolderScopeTest {
 
     private class Grants : LibraryFolderGrants {
         val persisted = mutableSetOf<Uri>(); val released = mutableListOf<Uri>()
+        val writable = mutableSetOf<Uri>()
         override fun hasPersistedRead(uri: Uri) = uri in persisted
+        override fun hasPersistedWrite(uri: Uri) = uri in writable
         override fun takePersistedRead(uri: Uri, activityResultFlags: Int): Boolean { persisted += uri; return true }
         override fun releasePersistedRead(uri: Uri) { released += uri; persisted -= uri }
     }
@@ -233,6 +235,69 @@ class LibraryFolderScopeTest {
             assertEquals(listOf(Uri.parse("content://fixture/tree/root-0")), grants.released)
             assertEquals(listOf(rootId(f, "root-1")), folders.folders().map { it.id })
             assertEquals(LibraryFolderReadiness.Ready(1), StoreLibraryFolderRoots(f.store).readiness())
+        }
+    }
+
+    @Test fun removingLegacyEmulatorRootsKeepsEvenReadOnlyGrantsForCoreVerification() = runBlocking {
+        withLibraryScanFixture { f ->
+            val grants = Grants()
+            val folders = selection(f, Provider(), grants)
+            val registry = StoreLibraryFolderRoots(f.store)
+            val arm = "com.retroarch.aarch64"
+            for ((authority, id) in listOf(
+                "$arm.documents" to "/data/user/0/$arm/cores",
+                "$arm.documents" to "/data/user/0/$arm",
+                "org.dolphinemu.dolphinemu.user" to "root",
+            )) {
+                val tree = DocumentsContract.buildTreeDocumentUri(authority, id)
+                grants.persisted += tree
+                val root = LibraryFolderCandidate(tree.toString(), "personal", authority, id)
+                assertEquals(LibraryFolderRegistration(false), registry.register(root))
+                assertEquals(LibraryFolderSelectionResult.EmulatorData, folders.accept(pick(tree)))
+                assertTrue(folders.remove(folders.folders().single().id))
+                assertEquals("removed", availability(f, id))
+                assertTrue(folders.folders().isEmpty())
+                assertTrue(grants.hasPersistedRead(tree))
+            }
+            assertTrue(grants.released.isEmpty())
+        }
+    }
+
+    @Test fun removingGamesRetainsAnExactSharedControllerGrantAcquiredAfterSelection() = runBlocking {
+        withLibraryScanFixture { f ->
+            val grants = Grants()
+            val folders = selection(f, Provider(), grants)
+            val authority = "com.android.externalstorage.documents"
+            val memoryStick = DocumentsContract.buildTreeDocumentUri(authority, "primary:Games/PSP")
+            val games = DocumentsContract.buildTreeDocumentUri(authority, "primary:Games/PSP2")
+            assertEquals(LibraryFolderSelectionResult.Ready(false), folders.accept(pick(memoryStick)))
+            assertEquals(LibraryFolderSelectionResult.Ready(false), folders.accept(pick(games)))
+            grants.writable += memoryStick
+            assertTrue(folders.remove(rootId(f, "primary:Games/PSP2")))
+            assertTrue(folders.remove(rootId(f, "primary:Games/PSP")))
+            assertTrue(folders.folders().isEmpty())
+            assertEquals(setOf(memoryStick), grants.persisted)
+            assertEquals(listOf(games), grants.released)
+        }
+    }
+
+    @Test fun anExactReadOnlyOwnerSurvivesLibraryRemovalButASimilarlyNamedSiblingDoesNot() = runBlocking {
+        withLibraryScanFixture { f ->
+            val grants = Grants()
+            var owner: Uri? = null
+            val folders = LibraryFolderSelection.forTesting(grants, StoreLibraryFolderRoots(f.store),
+                LibraryFolderScopes(f.store, Provider()), otherReadOwner = { it == owner }) { "personal" }
+            val authority = "com.android.externalstorage.documents"
+            val bios = DocumentsContract.buildTreeDocumentUri(authority, "primary:Games/System")
+            val sibling = DocumentsContract.buildTreeDocumentUri(authority, "primary:Games/System2")
+            assertEquals(LibraryFolderSelectionResult.Ready(false), folders.accept(pick(bios)))
+            assertEquals(LibraryFolderSelectionResult.Ready(false), folders.accept(pick(sibling)))
+            owner = bios
+            assertTrue(folders.remove(rootId(f, "primary:Games/System")))
+            assertTrue(folders.remove(rootId(f, "primary:Games/System2")))
+            assertTrue(folders.folders().isEmpty())
+            assertEquals(setOf(bios), grants.persisted)
+            assertEquals(listOf(sibling), grants.released)
         }
     }
 

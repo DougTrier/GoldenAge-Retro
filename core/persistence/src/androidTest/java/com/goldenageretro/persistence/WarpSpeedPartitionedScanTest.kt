@@ -75,6 +75,32 @@ class WarpSpeedPartitionedScanTest {
     }
 
     @Test
+    fun bulkPublicationUsesFullInsideTheTransactionAndRollsBackOnFailure() = runBlocking {
+        withOwnedFolderScanFixture { f ->
+            val revision = f.store.bulkScanTransaction { meta ->
+                assertEquals(2L, usePrepared("PRAGMA synchronous") { check(it.step()); it.getLong(0) })
+                assertEquals(1L, usePrepared("PRAGMA foreign_keys") { check(it.step()); it.getLong(0) })
+                assertEquals("wal", usePrepared("PRAGMA journal_mode") { check(it.step()); it.getText(0) })
+                meta.revision
+            }
+            val interruption = IllegalStateException("synthetic interruption")
+            val failure = try {
+                f.store.bulkScanTransaction<Throwable?> {
+                    usePrepared("UPDATE store_meta SET revision = revision + 1 WHERE id = 1") { it.step() }
+                    throw interruption
+                }
+            } catch (error: IllegalStateException) {
+                error
+            }
+            assertEquals(interruption, failure)
+            f.store.bulkScanTransaction { meta ->
+                assertEquals(revision, meta.revision)
+                assertEquals(2L, usePrepared("PRAGMA synchronous") { check(it.step()); it.getLong(0) })
+            }
+        }
+    }
+
+    @Test
     fun warpSpeedEndToEndDynamicPlatformsDescriptorsAndStability() = runBlocking {
         withOwnedFolderScanFixture { f ->
             val nesBytes = nesHeader()

@@ -19,6 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.persistence.LibraryBackgroundWork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Only a current, successful negative match may allow a direct navigation command. */
+internal suspend fun libraryTitleEvidence(isCurrent: () -> Boolean, strongTitle: () -> Boolean): TitleEvidence {
+    if (!isCurrent()) return TitleEvidence.MAYBE_A_TITLE
+    val strong = resultOrNull {
+        LibraryBackgroundWork.run { withContext(Dispatchers.Default) { strongTitle() } }
+    }
+    return if (strong == false && isCurrent()) TitleEvidence.NOT_A_TITLE else TitleEvidence.MAYBE_A_TITLE
+}
 
 /** Local pages/settings/help lookup state & submit handler owned by [LibraryBrowser]. */
 @Stable
@@ -37,27 +48,29 @@ internal fun rememberLibraryLocalNavState(
     searchWords: LibrarySearchWords,
     searchScope: LocalSearchScope,
     voice: TalkHold,
-    reload: Int,
     exclusions: Set<String>?,
-    choiceView: PlatformLibraryView,
     liveWords: () -> String,
     liveTitleSource: () -> TitleSource,
     pages: LibraryBrowsePages<BrowseView>,
-    pools: OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>,
-    poolKey: (PlatformLibraryView, Int) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    pools: OwnedPreparation<LibrarySearchKey, ShelfSearch>,
+    poolKey: LibrarySearchKey,
     poolRead: (PlatformLibraryView) -> suspend () -> ShelfSearch,
 ): LibraryLocalNavState {
     fun liveSession(): Long? = voice.controller.heard?.takeIf { it.text == searchWords.heardWords }?.session
     val heardSession = liveSession()
-    val titleSource = TitleSource(reload, exclusions, choiceView)
-    val local = rememberLocalLookup(words, LocalSearchScope.ALL, heardSession, titleSource, settle = true) { occ ->
-        val source = occ.evidence as? TitleSource
-        val ids = source?.exclusions
-        val pool = if (source == null || ids == null) null
-        else pools.await(poolKey(source.choice, source.reload), poolRead(source.choice))
-        val strong = if (pool == null && source != null && ids != null && pages.neverBuiltAt == source.reload) false
-        else pool?.let { search -> resultOrNull { LibraryBackgroundWork.run { search.strongTitle(occ.text) } } }
-        if (strong == false) TitleEvidence.NOT_A_TITLE else TitleEvidence.MAYBE_A_TITLE
+    val titleSource = TitleSource(poolKey, exclusions)
+    val local = rememberLocalLookup(
+        words, LocalSearchScope.ALL, heardSession, titleSource, settle = true, directOnly = true,
+    ) { occ ->
+        fun current() = occ.text == liveWords().trim() && occ.session == liveSession() &&
+            occ.evidence == liveTitleSource()
+        if (exclusions == null || !current()) return@rememberLocalLookup TitleEvidence.MAYBE_A_TITLE
+        val pool = pools.await(poolKey, poolRead(poolKey.view))
+        when {
+            pool != null -> libraryTitleEvidence(::current) { pool.strongTitle(occ.text) }
+            pages.neverBuiltAt == poolKey.reload && current() -> TitleEvidence.NOT_A_TITLE
+            else -> TitleEvidence.MAYBE_A_TITLE
+        }
     }
     val shell = LocalShellNavigation.current
     var refusedFor by remember { mutableStateOf<LocalOccurrence?>(null) }
@@ -104,25 +117,28 @@ internal fun rememberLibraryLocalNavState(
 /** Reads the set of non-empty jump initials for browse-mode letter selection. */
 @Composable
 internal fun rememberBrowseLettersWithGames(
-    choiceView: PlatformLibraryView,
-    reload: Int,
     exclusions: Set<String>?,
     browseLetters: Boolean,
     filterTurn: () -> Int,
-    pools: OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>,
-    poolKey: (PlatformLibraryView, Int) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    pools: OwnedPreparation<LibrarySearchKey, ShelfSearch>,
+    poolKey: LibrarySearchKey,
+    livePoolKey: () -> LibrarySearchKey,
     poolRead: (PlatformLibraryView) -> suspend () -> ShelfSearch,
 ): Set<String>? {
-    val lettersView = remember(choiceView, reload, exclusions, browseLetters) {
-        LettersView(reload, exclusions, browseLetters, choiceView)
+    // A title, selection or genre refresh can retire a pending pool without changing the visible filter.
+    val lettersView = remember(poolKey, exclusions, browseLetters) {
+        LettersView(poolKey, exclusions, browseLetters)
     }
     val letters by produceState<Pair<LettersView, Set<String>>?>(null, lettersView) {
         val asked = lettersView
         val ids = asked.exclusions
         val turn = filterTurn()
-        if (!asked.shown || ids == null) return@produceState
-        pools.await(poolKey(asked.choice, asked.reload), poolRead(asked.choice))
-            ?.takeIf { filterTurn() == turn }?.let { value = asked to it.initials }
+        fun current() = filterTurn() == turn && livePoolKey() == asked.poolKey
+        if (!asked.shown || ids == null || !current()) return@produceState
+        val pool = pools.await(asked.poolKey, poolRead(asked.poolKey.view)) ?: return@produceState
+        if (!current()) return@produceState
+        val initials = pool.initials.read() ?: return@produceState
+        if (current()) value = asked to initials
     }
     return letters?.takeIf { it.first === lettersView }?.second
 }

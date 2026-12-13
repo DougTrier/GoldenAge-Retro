@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -33,15 +34,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 /** Lower command-deck views for Apps, BBS Modem, Manual, Settings, and Broadcast/Recording tools. */
@@ -314,7 +323,9 @@ internal fun ColumnScope.SettingsLowerDeck(theme: Theme, state: ThorSettingsDeck
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Copy(telemetry, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = 0.82f)
+        Box(Modifier.weight(1f).padding(end = 8.dp)) {
+            Copy(telemetry, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 2, scale = 0.82f)
+        }
         Copy(
             stringResource(R.string.deck_version_tag, BuildConfig.VERSION_NAME), theme, MetricRole.CAPTION,
             ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.82f,
@@ -375,24 +386,44 @@ internal fun ColumnScope.BroadcastLowerDeck(theme: Theme, state: ThorBroadcastDe
 
 @Composable
 private fun rememberDeviceTelemetry(): String {
-    val resources = LocalResources.current
-    val fallback = stringResource(R.string.deck_telemetry_fallback)
-    val deviceWord = stringResource(R.string.deck_telemetry_device)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var freeBytes by remember(lifecycle) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(lifecycle) {
+        observeDeckFreeBytes(lifecycle.currentStateFlow, read = {
+            withContext(Dispatchers.IO) { StatFs(Environment.getDataDirectory().path).availableBytes }
+        }) { freeBytes = it }
+    }
+    val device = Build.MODEL ?: stringResource(R.string.deck_telemetry_fallback)
+    val model = device.takeIf { it.isNotBlank() } ?: stringResource(R.string.deck_telemetry_device)
     val androidLabel = stringResource(R.string.deck_telemetry_android, Build.VERSION.RELEASE)
-    var text by remember(fallback) { mutableStateOf(Build.MODEL ?: fallback) }
-    LaunchedEffect(resources, deviceWord, androidLabel) {
-        val freeGb = withContext(Dispatchers.IO) {
-            runCatching {
-                val stat = StatFs(Environment.getDataDirectory().path)
-                stat.availableBytes / (1024L * 1024L * 1024L)
-            }.getOrNull()
+    val bytes = freeBytes ?: return stringResource(R.string.deck_telemetry_basic, model, androidLabel)
+    val size = Formatter.formatFileSize(LocalContext.current, bytes)
+    return stringResource(R.string.deck_telemetry_free, model, androidLabel, size)
+}
+
+/** The second screen may be visible but paused. Resume replaces the timer and takes a fresh sample immediately. */
+internal suspend fun observeDeckFreeBytes(
+    states: Flow<Lifecycle.State>,
+    read: suspend () -> Long,
+    waitForNext: suspend (Long) -> Unit = { delay(it) },
+    update: (Long?) -> Unit,
+) {
+    states.collectLatest { state ->
+        if (!state.isAtLeast(Lifecycle.State.STARTED)) {
+            update(null)
+            return@collectLatest
         }
-        val model = Build.MODEL?.takeIf { it.isNotBlank() } ?: deviceWord
-        text = if (freeGb != null) {
-            resources.getString(R.string.deck_telemetry_free, model, androidLabel, freeGb)
-        } else {
-            resources.getString(R.string.deck_telemetry_basic, model, androidLabel)
+        while (true) {
+            val bytes = try {
+                read().takeIf { it >= 0 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            update(bytes)
+            waitForNext(10_000L)
         }
     }
-    return text
 }

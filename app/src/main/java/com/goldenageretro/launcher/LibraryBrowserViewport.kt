@@ -116,6 +116,12 @@ internal fun LibraryBrowserViewportShell(
     val floor = topUnit + bodyReserve + footerUnit + chromeGap * (if (footerNeeded) 2 else 1)
     SideEffect { reportFloor(floor) }
 
+    val openInstalled: @Composable () -> Unit = {
+        InstalledShelfLinks(
+            theme, platformPanelData, platformPanelActions,
+            onSetup = if (publishedEmptyLibrary) LocalOpenDeviceSetup.current else null,
+        )
+    }
     if (fullBleedOnboarding) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             topChrome()
@@ -123,12 +129,16 @@ internal fun LibraryBrowserViewportShell(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 contentAlignment = Alignment.Center,
             ) {
-                LibraryEmptyOnboarding(
-                    theme = theme,
-                    onOpenFolders = onOpenFolders,
-                    onOpenEmulators = onOpenEmulators,
-                    onOpenSettings = onOpenSettings,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Keep the primary folder action above optional shelf links on short displays.
+                    LibraryEmptyOnboarding(
+                        theme = theme,
+                        onOpenFolders = onOpenFolders,
+                        onOpenEmulators = onOpenEmulators,
+                        onOpenSettings = onOpenSettings,
+                    )
+                    openInstalled()
+                }
             }
             GamepadHintBar(theme, stringResource(R.string.hint_onboarding_bar))
         }
@@ -178,7 +188,7 @@ internal fun LibraryBrowserViewportShell(
                 body = {
                     if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
-                        else LibraryCardsArea(theme, cardsData, cardsActions)
+                        else LibraryCardsArea(theme, cardsData, cardsActions, openInstalled)
                     } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         LibraryPlatformPanel(
                             theme, platformPanelData, platformPanelActions,
@@ -186,11 +196,43 @@ internal fun LibraryBrowserViewportShell(
                         )
                         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
-                            else LibraryCardsArea(theme, cardsData, cardsActions)
+                            else LibraryCardsArea(theme, cardsData, cardsActions, openInstalled)
                         }
                     }
                 },
                 footer = if (footerNeeded) footerChrome else null,
+            )
+        }
+    }
+}
+
+/** An empty ROM library does not imply there are no installed games. Keep setup and shelves in reach together. */
+@Composable
+private fun InstalledShelfLinks(
+    theme: Theme,
+    data: LibraryPlatformPanelData,
+    actions: LibraryPlatformPanelActions,
+    onSetup: (() -> Unit)?,
+) {
+    val ports = data.nativePortsCount?.takeIf { it > 0 && actions.onOpenNativePorts != null }
+    val pc = data.pcSteamCount?.takeIf { it > 0 && actions.onOpenPcSteam != null }
+    if (onSetup == null && ports == null && pc == null) return
+    WrapRow(gap = 8.dp, lineGap = 6.dp) {
+        if (onSetup != null) {
+            Action(stringResource(R.string.device_setup_title), theme, compact = true, action = onSetup)
+        }
+        if (ports != null && actions.onOpenNativePorts != null) {
+            Action(
+                stringResource(R.string.inline_shelf_count, stringResource(R.string.native_ports_title),
+                    data.numbers.format(ports)),
+                theme, compact = true, action = actions.onOpenNativePorts,
+            )
+        }
+        if (pc != null && actions.onOpenPcSteam != null) {
+            Action(
+                stringResource(R.string.inline_shelf_count, stringResource(R.string.shortcuts_title),
+                    data.numbers.format(pc)),
+                theme, compact = true, action = actions.onOpenPcSteam,
             )
         }
     }

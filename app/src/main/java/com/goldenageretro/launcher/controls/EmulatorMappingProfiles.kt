@@ -12,9 +12,14 @@ package com.goldenageretro.launcher.controls
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Process
 import android.provider.DocumentsContract
+import androidx.annotation.StringRes
 import com.goldenageretro.hardware.ControllerFaceLayout
 import com.goldenageretro.hardware.DetectedController
+import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.launch.RetroArchCoreAccessContract
+import com.goldenageretro.launcher.launch.RetroArchCoreAccessRequest
 
 /** Classification of an existing emulator controller file before any write (INV-915). */
 enum class MappingOrigin { ABSENT, STOCK_DEFAULT, USER_CUSTOMIZED }
@@ -35,34 +40,38 @@ data class EmulatorMappingSpec(
     val id: String,
     val label: String,
     val packageName: String,
-    val systemsSummary: String,
+    @StringRes val systemsSummary: Int,
     val tier: MappingDeliveryTier,
     val providerAuthority: String?,
     val initialRootId: String?,
     val primaryRelPath: List<String>,
     val secondaryRelPath: List<String>,
-    val mimeType: String = "text/plain",
+    // Android's storage provider can append .txt to .ini and .cfg when given text/plain.
+    val mimeType: String = "application/octet-stream",
 )
 
 object EmulatorMappingProfiles {
 
+    private val retroArch = EmulatorMappingSpec(
+        id = "retroarch",
+        label = "RetroArch (64-bit)",
+        packageName = "com.retroarch.aarch64",
+        systemsSummary = R.string.device_setup_summary_retroarch,
+        tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
+        providerAuthority = "com.retroarch.aarch64.documents",
+        // The root ID contains the Android user number. Do not hard-code a particular profile.
+        initialRootId = null,
+        primaryRelPath = listOf("autoconfig", "android", "GoldenAge_Pad.cfg"),
+        secondaryRelPath = listOf("autoconfig", "android", "GoldenAge_Pad_Secondary.cfg"),
+    )
+
     val TIER_1_SPECS: List<EmulatorMappingSpec> = listOf(
-        EmulatorMappingSpec(
-            id = "retroarch",
-            label = "RetroArch (64-bit)",
-            packageName = "com.retroarch.aarch64",
-            systemsSummary = "40+ classic consoles & handhelds (RetroPad)",
-            tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
-            providerAuthority = "com.retroarch.aarch64.documents",
-            initialRootId = "/data/user/0/com.retroarch.aarch64",
-            primaryRelPath = listOf("autoconfig", "android", "GoldenAge_Pad.cfg"),
-            secondaryRelPath = listOf("autoconfig", "android", "GoldenAge_Pad_Secondary.cfg"),
-        ),
+        retroArch,
         EmulatorMappingSpec(
             id = "dolphin",
             label = "Dolphin Emulator",
             packageName = "org.dolphinemu.dolphinemu",
-            systemsSummary = "GameCube & Wii",
+            systemsSummary = R.string.device_setup_summary_dolphin,
             tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
             providerAuthority = "org.dolphinemu.dolphinemu.user",
             initialRootId = "root",
@@ -73,7 +82,7 @@ object EmulatorMappingProfiles {
             id = "cemu",
             label = "Cemu Android",
             packageName = "info.cemu.cemu",
-            systemsSummary = "Wii U",
+            systemsSummary = R.string.device_setup_summary_cemu,
             tier = MappingDeliveryTier.TIER_1_DOCUMENTS_PROVIDER,
             providerAuthority = "info.cemu.cemu.provider",
             initialRootId = "root",
@@ -81,36 +90,50 @@ object EmulatorMappingProfiles {
             secondaryRelPath = listOf("controllerProfiles", "GoldenAge_Gamepad.xml"),
             mimeType = "application/xml",
         ),
+        // Append editions so an existing setup checkpoint still points at the same earlier target.
+        retroArch.copy(
+            id = "retroarch32",
+            label = "RetroArch (32-bit)",
+            packageName = "com.retroarch.ra32",
+            providerAuthority = "com.retroarch.ra32.documents",
+        ),
+    )
+
+    private val ppsspp = EmulatorMappingSpec(
+        id = "ppsspp",
+        label = "PPSSPP",
+        packageName = "org.ppsspp.ppsspp",
+        systemsSummary = R.string.device_setup_summary_psp,
+        tier = MappingDeliveryTier.TIER_2_SHARED_SAF,
+        providerAuthority = null,
+        initialRootId = null,
+        primaryRelPath = listOf("PSP", "SYSTEM", "controls.ini"),
+        secondaryRelPath = listOf("PSP", "SYSTEM", "controls-goldenage-preset.ini"),
+    )
+
+    // Older builds offered a generic Controls section. Android Azahar uses its own input settings.
+    // Keep this destination solely for users who need to restore an earlier backup.
+    private val azaharRestore = EmulatorMappingSpec(
+        id = "azahar",
+        label = "Azahar",
+        packageName = "org.azahar_emu.azahar",
+        systemsSummary = R.string.device_setup_summary_azahar,
+        tier = MappingDeliveryTier.TIER_2_SHARED_SAF,
+        providerAuthority = null,
+        initialRootId = null,
+        primaryRelPath = listOf("Azahar", "config", "config.ini"),
+        secondaryRelPath = listOf("Azahar", "config", "goldenage-controls-preset.ini"),
     )
 
     val TIER_2_SPECS: List<EmulatorMappingSpec> = listOf(
-        EmulatorMappingSpec(
-            id = "ppsspp",
-            label = "PPSSPP",
-            packageName = "org.ppsspp.ppsspp",
-            systemsSummary = "PlayStation Portable",
-            tier = MappingDeliveryTier.TIER_2_SHARED_SAF,
-            providerAuthority = null,
-            initialRootId = null,
-            primaryRelPath = listOf("PSP", "SYSTEM", "controls.ini"),
-            secondaryRelPath = listOf("PSP", "SYSTEM", "controls-goldenage-preset.ini"),
-        ),
-        EmulatorMappingSpec(
-            id = "azahar",
-            label = "Azahar",
-            packageName = "org.azahar_emu.azahar",
-            systemsSummary = "Nintendo 3DS",
-            tier = MappingDeliveryTier.TIER_2_SHARED_SAF,
-            providerAuthority = null,
-            initialRootId = null,
-            primaryRelPath = listOf("Azahar", "config", "config.ini"),
-            secondaryRelPath = listOf("Azahar", "config", "goldenage-controls-preset.ini"),
-        ),
+        ppsspp,
+        ppsspp.copy(id = "ppssppgold", label = "PPSSPP Gold", packageName = "org.ppsspp.ppssppgold"),
+        ppsspp.copy(id = "ppsspplegacy", label = "PPSSPP Legacy", packageName = "org.ppsspp.ppsspplegacy"),
         EmulatorMappingSpec(
             id = "flycast",
             label = "Flycast",
             packageName = "com.flycast.emulator",
-            systemsSummary = "Dreamcast / Naomi / Atomiswave",
+            systemsSummary = R.string.device_setup_summary_flycast,
             tier = MappingDeliveryTier.TIER_2_SHARED_SAF,
             providerAuthority = null,
             initialRootId = null,
@@ -124,8 +147,26 @@ object EmulatorMappingProfiles {
     fun specForPackage(packageName: String): EmulatorMappingSpec? =
         ALL_SPECS.firstOrNull { it.packageName == packageName }
 
-    /** Builds a direct-jump SAF tree intent using `DocumentsContract.buildRootUri` for verified Tier 1 providers. */
+    /** A standalone emulator may launch more systems than its reviewed controller profile covers. */
+    internal fun specForPlatform(packageName: String, platformId: String): EmulatorMappingSpec? =
+        specForPackage(packageName)?.takeIf {
+            when (it.id) {
+                "dolphin" -> platformId == "gamecube"
+                "flycast" -> platformId == "dreamcast"
+                else -> true
+            }
+        }
+
+    internal fun includingRestore(packageName: String): EmulatorMappingSpec? =
+        specForPackage(packageName) ?: azaharRestore.takeIf { it.packageName == packageName }
+
+    internal fun isPpsspp(id: String) = id == "ppsspp" || id == "ppssppgold" || id == "ppsspplegacy"
+
     fun buildDirectJumpSafIntent(spec: EmulatorMappingSpec): Intent =
+        buildDirectJumpSafIntent(spec, null)
+
+    /** EXTRA_INITIAL_URI needs a document or tree URI. A provider root URI is a different address. */
+    internal fun buildDirectJumpSafIntent(spec: EmulatorMappingSpec, hint: RetroArchCoreAccessRequest?): Intent =
         Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -133,12 +174,33 @@ object EmulatorMappingProfiles {
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
             )
             val auth = spec.providerAuthority
-            val rootId = spec.initialRootId
+            val rootId = if (ControllerDestinations.retroArch(spec)) verifiedCoreDataRoot(spec, hint)
+                else spec.initialRootId
             if (auth != null && rootId != null) {
-                val uri: Uri = DocumentsContract.buildRootUri(auth, rootId)
+                val uri: Uri = DocumentsContract.buildDocumentUri(auth, rootId)
                 putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri)
             }
         }
+
+    /** Core verification starts at cores. Controller setup needs its parent, the same edition's Core Data. */
+    private fun verifiedCoreDataRoot(spec: EmulatorMappingSpec, hint: RetroArchCoreAccessRequest?): String? {
+        if (hint == null || hint.packageName != spec.packageName || hint.authority != spec.providerAuthority ||
+            hint.installationFingerprint.isBlank()) return null
+        val user = RetroArchCoreAccessContract.userOf(Process.myUid())
+        val cores = RetroArchCoreAccessContract.coresDirectory(hint.dataDir, hint.packageName, user) ?: return null
+        if (hint.initialUri != DocumentsContract.buildDocumentUri(hint.authority, cores)) return null
+        return hint.dataDir.takeIf { ControllerDestinations.acceptsRoot(spec, it) }
+    }
+
+    // Dolphin advertised FLAG_SUPPORTS_IS_CHILD in release 2512. Older exports cannot appear in
+    // ACTION_OPEN_DOCUMENT_TREE even though Android reports an installed DocumentsProvider.
+    private val dolphinRelease = Regex("""([2-9][0-9](?:0[1-9]|1[0-2]))[a-z]?""")
+
+    internal fun canRequestControllerTree(spec: EmulatorMappingSpec, version: String?): Boolean {
+        if (spec.id != "dolphin") return true
+        val release = dolphinRelease.matchEntire(version.orEmpty()) ?: return false
+        return release.groupValues[1].toInt() >= 2512
+    }
 
     /** Queries Android's PackageManager live to verify the installed emulator actually exports its DocumentsProvider. */
     fun hasExportedDocumentsProvider(context: Context, spec: EmulatorMappingSpec): Boolean {
@@ -153,7 +215,10 @@ object EmulatorMappingProfiles {
             @Suppress("DEPRECATION")
             context.packageManager.queryIntentContentProviders(intent, 0)
         }
-        return providers.any { it.providerInfo?.authority == expected && it.providerInfo?.exported == true }
+        return providers.any {
+            val info = it.providerInfo ?: return@any false
+            info.packageName == spec.packageName && info.authority == expected && info.exported
+        }
     }
 
     /**
@@ -165,31 +230,16 @@ object EmulatorMappingProfiles {
         val trimmed = existingText.trim()
         if (trimmed.isEmpty()) return MappingOrigin.STOCK_DEFAULT to "Empty stock placeholder file"
         return when (specId) {
-            "dolphin" -> {
-                val hasUserBind = trimmed.contains("Buttons/", ignoreCase = true) ||
-                    trimmed.contains("Main Stick/", ignoreCase = true) ||
-                    trimmed.contains("Triggers/", ignoreCase = true)
-                val isTouchOnly = trimmed.contains("Touchscreen", ignoreCase = true) && !hasUserBind
-                if (isTouchOnly || !hasUserBind) {
-                    MappingOrigin.STOCK_DEFAULT to "Stock Dolphin config with no gamepad bindings"
+            "dolphin" -> MappingOrigin.USER_CUSTOMIZED to "Existing Dolphin controller settings"
+            "ppsspp", "ppssppgold", "ppsspplegacy" -> {
+                if (PpssppControllerProfile.isStock(existingText)) {
+                    MappingOrigin.STOCK_DEFAULT to "Minimal PPSSPP controls placeholder"
                 } else {
-                    MappingOrigin.USER_CUSTOMIZED to "Detected existing Dolphin gamepad/stick bindings"
-                }
-            }
-            "ppsspp" -> {
-                val nonEmpty = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-                val isStockMinimal = nonEmpty.size <= 3 &&
-                    nonEmpty.all { it == "[ControlMapping]" || it.startsWith("Pause") }
-                if (isStockMinimal) {
-                    MappingOrigin.STOCK_DEFAULT to "Stock minimal PPSSPP controls.ini (Pause only)"
-                } else {
-                    MappingOrigin.USER_CUSTOMIZED to "Detected custom PPSSPP controller mappings"
+                    MappingOrigin.USER_CUSTOMIZED to "Existing PPSSPP controller mappings"
                 }
             }
             "azahar" -> {
-                val hasControls = trimmed.contains("[Controls]", ignoreCase = true) &&
-                    (trimmed.contains("button_a", ignoreCase = true) ||
-                        trimmed.contains("player_0_button_", ignoreCase = true))
+                val hasControls = trimmed.contains("[Controls]", ignoreCase = true)
                 if (!hasControls) {
                     MappingOrigin.STOCK_DEFAULT to "Stock Azahar config without custom gamepad bindings"
                 } else {
@@ -197,13 +247,7 @@ object EmulatorMappingProfiles {
                 }
             }
             "retroarch" -> MappingOrigin.USER_CUSTOMIZED to "Existing RetroArch autoconfig file present"
-            "cemu" -> {
-                if (trimmed.contains("<entry>", ignoreCase = true)) {
-                    MappingOrigin.USER_CUSTOMIZED to "Detected existing Cemu controller XML entries"
-                } else {
-                    MappingOrigin.STOCK_DEFAULT to "Empty Cemu controller XML"
-                }
-            }
+            "cemu" -> MappingOrigin.USER_CUSTOMIZED to "Existing Cemu controller XML"
             else -> MappingOrigin.USER_CUSTOMIZED to "Existing emulator mapping present (protected by default)"
         }
     }
@@ -214,43 +258,48 @@ object EmulatorMappingProfiles {
         layout: ControllerFaceLayout,
         isSecondary: Boolean,
     ): String {
-        val devName = sanitizeDeviceName(pad?.name ?: "GoldenAge Generic Gamepad")
-        val vid = pad?.vendorId ?: 0
-        val pid = pad?.productId ?: 0
-        val desc = pad?.descriptor?.ifBlank { "goldenage-generic-0" } ?: "goldenage-generic-0"
         val (south, east, west, north) = when (layout) {
             ControllerFaceLayout.XBOX -> FaceQuad(96, 97, 99, 100)
             ControllerFaceLayout.NINTENDO -> FaceQuad(97, 96, 100, 99)
         }
         return when (spec.id) {
-            "dolphin" -> buildDolphinIni(devName, south, east, west, north, isSecondary)
-            "retroarch" -> buildRetroArchAutoconfig(devName, vid, pid, south, east, west, north)
-            "cemu" -> buildCemuXml(devName, desc, south, east, west, north)
-            "ppsspp" -> buildPpssppIni(south, east, west, north)
-            "azahar" -> buildAzaharIni(south, east, west, north)
-            "flycast" -> buildFlycastCfg(devName, south, east, west, north)
-            else -> buildGenericIni(spec.label, devName, vid, pid, south, east, west, north)
+            "dolphin" -> DolphinControllerProfile.generate(pad, layout, isSecondary)
+            "retroarch", "retroarch32" -> RetroArchControllerProfile.generate(pad, layout)
+            "cemu" -> CemuControllerProfile.generate(pad, layout)
+            "ppsspp", "ppssppgold", "ppsspplegacy" -> PpssppControllerProfile.generate(south, east, west, north)
+            "flycast" -> FlycastControllerProfile.generate(pad, layout)
+            else -> throw IllegalArgumentException("No reviewed controller profile for this target.")
         }
     }
 
     /**
-     * Merges a generated `[Controls]` INI block into an existing multi-section `config.ini` (such as Azahar)
-     * without disturbing `[Renderer]`, `[Audio]`, `[System]`, or any other user settings (INV-915).
+     * Replace only the chosen INI section, keeping other players and unrelated settings (INV-915).
      */
     fun mergeIntoExistingConfig(specId: String, existingText: String?, generatedProfile: String): String {
-        if (specId != "azahar" || existingText.isNullOrBlank()) return generatedProfile
-        val lines = existingText.lines()
+        if (isPpsspp(specId)) return PpssppControllerProfile.merge(existingText, generatedProfile)
+        if (existingText.isNullOrBlank()) return generatedProfile
+        val targetSection = when (specId) {
+            "azahar" -> "[Controls]"
+            "dolphin" -> "[GCPad1]"
+            else -> return generatedProfile
+        }
+        val bom = if (existingText.startsWith('\uFEFF')) "\uFEFF" else ""
+        val newline = if ("\r\n" in existingText) "\r\n" else "\n"
+        val lines = existingText.removePrefix(bom).lines()
+        val block = generatedProfile.trimEnd().lines().joinToString(newline)
+        val marker = block.lineSequence().firstOrNull()?.takeIf { it.startsWith("# Generated by Goldenage Retro") }
         val out = ArrayList<String>(lines.size + 32)
         var inControls = false
         var replaced = false
         for (line in lines) {
             val trimmed = line.trim()
-            val isHeader = trimmed.startsWith("[") && trimmed.endsWith("]")
+            val isHeader = trimmed.startsWith("[") && ']' in trimmed
             if (isHeader) {
-                if (trimmed.equals("[Controls]", ignoreCase = true)) {
+                if (trimmed.startsWith(targetSection, ignoreCase = true)) {
                     inControls = true
                     if (!replaced) {
-                        out.add(generatedProfile.trimEnd())
+                        if (marker != null && out.lastOrNull() == marker) out.removeAt(out.lastIndex)
+                        out.add(block)
                         replaced = true
                     }
                     continue
@@ -262,234 +311,11 @@ object EmulatorMappingProfiles {
         }
         if (!replaced) {
             if (out.isNotEmpty() && out.last().isNotBlank()) out.add("")
-            out.add(generatedProfile.trimEnd())
+            out.add(block)
         }
-        return out.joinToString("\n") + "\n"
+        val result = bom + out.joinToString(newline)
+        return if (result.endsWith(newline)) result else result + newline
     }
 
     private data class FaceQuad(val south: Int, val east: Int, val west: Int, val north: Int)
-
-    private fun buildDolphinIni(
-        devName: String,
-        south: Int,
-        east: Int,
-        west: Int,
-        north: Int,
-        isSecondary: Boolean,
-    ): String {
-        val section = if (isSecondary) "[Profile]" else "[GCPad1]"
-        val dev = "Android/0/$devName"
-        return """
-            # Generated by Goldenage Retro (Non-Destructive Controller Profile)
-            $section
-            Device = $dev
-            Options/Always Connected = True
-            Buttons/A = `$dev:Button ${btnName(east)}`
-            Buttons/B = `$dev:Button ${btnName(south)}`
-            Buttons/X = `$dev:Button ${btnName(north)}`
-            Buttons/Y = `$dev:Button ${btnName(west)}`
-            Buttons/Z = `$dev:Button R1`
-            Buttons/Start = `$dev:Start`
-            Main Stick/Up = `$dev:Axis 1-`
-            Main Stick/Down = `$dev:Axis 1+`
-            Main Stick/Left = `$dev:Axis 0-`
-            Main Stick/Right = `$dev:Axis 0+`
-            C-Stick/Up = `$dev:Axis 14-`
-            C-Stick/Down = `$dev:Axis 14+`
-            C-Stick/Left = `$dev:Axis 11-`
-            C-Stick/Right = `$dev:Axis 11+`
-            Triggers/L = `$dev:Button L2` | `$dev:Axis 22+`
-            Triggers/R = `$dev:Button R2` | `$dev:Axis 23+`
-            Triggers/L-Analog = `$dev:Axis 22+`
-            Triggers/R-Analog = `$dev:Axis 23+`
-            D-Pad/Up = `$dev:Axis 16-`
-            D-Pad/Down = `$dev:Axis 16+`
-            D-Pad/Left = `$dev:Axis 15-`
-            D-Pad/Right = `$dev:Axis 15+`
-        """.trimIndent() + "\n"
-    }
-
-    private fun buildRetroArchAutoconfig(
-        devName: String,
-        vid: Int,
-        pid: Int,
-        south: Int,
-        east: Int,
-        west: Int,
-        north: Int,
-    ): String = """
-        # Generated by Goldenage Retro (RetroArch Autoconfig - zero retroarch.cfg edits)
-        input_driver = "android"
-        input_device = "$devName"
-        input_vendor_id = "$vid"
-        input_product_id = "$pid"
-        input_b_btn = "$south"
-        input_a_btn = "$east"
-        input_y_btn = "$west"
-        input_x_btn = "$north"
-        input_l_btn = "102"
-        input_r_btn = "103"
-        input_l2_btn = "104"
-        input_r2_btn = "105"
-        input_l3_btn = "106"
-        input_r3_btn = "107"
-        input_start_btn = "108"
-        input_select_btn = "109"
-        input_up_btn = "19"
-        input_down_btn = "20"
-        input_left_btn = "21"
-        input_right_btn = "22"
-        input_l_x_plus_axis = "+0"
-        input_l_x_minus_axis = "-0"
-        input_l_y_plus_axis = "+1"
-        input_l_y_minus_axis = "-1"
-        input_r_x_plus_axis = "+11"
-        input_r_x_minus_axis = "-11"
-        input_r_y_plus_axis = "+14"
-        input_r_y_minus_axis = "-14"
-    """.trimIndent() + "\n"
-
-    private fun buildCemuXml(
-        devName: String,
-        desc: String,
-        south: Int,
-        east: Int,
-        west: Int,
-        north: Int,
-    ): String = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <emulated_controller>
-          <type>Wii U GamePad</type>
-          <controller>
-            <api>Android</api>
-            <uuid>${escapeXml(desc)}</uuid>
-            <display_name>${escapeXml(devName)}</display_name>
-            <mappings>
-              <entry><mapping>1</mapping><button>$east</button></entry>
-              <entry><mapping>2</mapping><button>$south</button></entry>
-              <entry><mapping>3</mapping><button>$north</button></entry>
-              <entry><mapping>4</mapping><button>$west</button></entry>
-              <entry><mapping>5</mapping><button>102</button></entry>
-              <entry><mapping>6</mapping><button>103</button></entry>
-              <entry><mapping>7</mapping><button>104</button></entry>
-              <entry><mapping>8</mapping><button>105</button></entry>
-              <entry><mapping>9</mapping><button>108</button></entry>
-              <entry><mapping>10</mapping><button>109</button></entry>
-            </mappings>
-          </controller>
-        </emulated_controller>
-    """.trimIndent() + "\n"
-
-    private fun buildPpssppIni(south: Int, east: Int, west: Int, north: Int): String = """
-        # Generated by Goldenage Retro (PPSSPP Controls Preset)
-        [ControlMapping]
-        Cross = 10-$south
-        Circle = 10-$east
-        Square = 10-$west
-        Triangle = 10-$north
-        Up = 10-19,10-4033
-        Down = 10-20,10-4032
-        Left = 10-21,10-4031
-        Right = 10-22,10-4030
-        Start = 10-108
-        Select = 10-109
-        L = 10-102
-        R = 10-103
-        An.Up = 10-4003
-        An.Down = 10-4002
-        An.Left = 10-4001
-        An.Right = 10-4000
-    """.trimIndent() + "\n"
-
-    private fun buildAzaharIni(south: Int, east: Int, west: Int, north: Int): String = """
-        # Generated by Goldenage Retro (Azahar 3DS Controls Preset)
-        [Controls]
-        button_a = "engine:gamepad,code:$east"
-        button_b = "engine:gamepad,code:$south"
-        button_x = "engine:gamepad,code:$north"
-        button_y = "engine:gamepad,code:$west"
-        button_l = "engine:gamepad,code:102"
-        button_r = "engine:gamepad,code:103"
-        button_zl = "engine:gamepad,code:104"
-        button_zr = "engine:gamepad,code:105"
-        button_select = "engine:gamepad,code:109"
-        button_start = "engine:gamepad,code:108"
-        dpad_up = "engine:gamepad,axis:16,threshold:0.5,direction:-1"
-        dpad_down = "engine:gamepad,axis:16,threshold:0.5,direction:1"
-        dpad_left = "engine:gamepad,axis:15,threshold:0.5,direction:-1"
-        dpad_right = "engine:gamepad,axis:15,threshold:0.5,direction:1"
-        circlepad_up = "engine:gamepad,axis:1,threshold:0.5,direction:-1"
-        circlepad_down = "engine:gamepad,axis:1,threshold:0.5,direction:1"
-        circlepad_left = "engine:gamepad,axis:0,threshold:0.5,direction:-1"
-        circlepad_right = "engine:gamepad,axis:0,threshold:0.5,direction:1"
-    """.trimIndent() + "\n"
-
-    private fun buildFlycastCfg(
-        devName: String,
-        south: Int,
-        east: Int,
-        west: Int,
-        north: Int,
-    ): String = """
-        [analog]
-        bind0 = 0-:btn_analog_left
-        bind1 = 0+:btn_analog_right
-        bind2 = 1-:btn_analog_up
-        bind3 = 1+:btn_analog_down
-        bind4 = 17+:btn_trigger_left
-        bind5 = 18+:btn_trigger_right
-
-        [digital]
-        bind0 = $east:btn_a
-        bind1 = $south:btn_b
-        bind2 = $north:btn_x
-        bind3 = $west:btn_y
-        bind4 = 108:btn_start
-        bind5 = 109:btn_menu
-        bind6 = 19:btn_dpad1_up
-        bind7 = 20:btn_dpad1_down
-        bind8 = 21:btn_dpad1_left
-        bind9 = 22:btn_dpad1_right
-
-        [emulator]
-        dead_zone = 10
-        mapping_name = $devName
-        saturation = 100
-        version = 3
-    """.trimIndent() + "\n"
-
-    private fun buildGenericIni(
-        label: String,
-        devName: String,
-        vid: Int,
-        pid: Int,
-        south: Int,
-        east: Int,
-        west: Int,
-        north: Int,
-    ): String = """
-        # Generated by Goldenage Retro ($label)
-        [Controls]
-        device = $devName
-        vendor_id = $vid
-        product_id = $pid
-        south = $south
-        east = $east
-        west = $west
-        north = $north
-    """.trimIndent() + "\n"
-
-    private fun btnName(code: Int): String = when (code) {
-        96 -> "A"
-        97 -> "B"
-        99 -> "X"
-        100 -> "Y"
-        else -> code.toString()
-    }
-
-    private fun sanitizeDeviceName(raw: String): String =
-        raw.replace(Regex("[^A-Za-z0-9 ._\\-]"), "").trim().ifEmpty { "Generic Gamepad" }.take(64)
-
-    private fun escapeXml(value: String): String =
-        value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 }

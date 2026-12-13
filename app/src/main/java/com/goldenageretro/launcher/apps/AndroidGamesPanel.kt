@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.apps
 
 import com.goldenageretro.launcher.launch.BorrowedEmulatorPackages
 import com.goldenageretro.launcher.launch.EmulatorRoutes
+import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.storage.BoundedRead
 import com.goldenageretro.launcher.storage.ListEdit
 import com.goldenageretro.launcher.storage.StoredList
@@ -55,9 +56,13 @@ import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
 import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.persistence.NativeGameSync
 import com.goldenageretro.persistence.NativeGameSyncResult
+import com.goldenageretro.persistence.UnifiedLibraryLeftOut
+import com.goldenageretro.persistence.UnifiedLibraryRefresh
+import com.goldenageretro.persistence.providers.AndroidGameGroup
 import com.goldenageretro.persistence.providers.AndroidGameInventory
 import com.goldenageretro.persistence.providers.AndroidGameLocator
 import com.goldenageretro.persistence.providers.leavingOut
@@ -66,8 +71,13 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 
@@ -118,72 +128,116 @@ internal class AndroidGameChoices(context: Context) {
 /** One installed Android game as the Android view lists it. */
 internal data class AndroidGameRow(val title: String, val locator: AndroidGameLocator)
 
+/** Resuming the Thor's main display can race initial discovery. Never downgrade a queued edit or import. */
+internal enum class ProviderRefresh {
+    CHECK, PUBLISH, DISCOVER, DISCOVER_AND_PUBLISH;
+
+    fun merge(pending: ProviderRefresh?): ProviderRefresh = when {
+        pending == null || pending == CHECK || pending == this -> this
+        this == CHECK -> pending
+        else -> DISCOVER_AND_PUBLISH
+    }
+
+    /** An unchanged discovery still needs the live exclusion and installation check against the complete head. */
+    suspend fun canSkip(discover: suspend () -> NativeGameSyncResult?, current: suspend () -> Boolean): Boolean {
+        if (this == DISCOVER || this == DISCOVER_AND_PUBLISH) {
+            val sync = discover()
+            if (sync !is NativeGameSyncResult.Done || !AndroidGameList.canCheckCurrent(sync)) return false
+        }
+        return (this == CHECK || this == DISCOVER) && current()
+    }
+}
+
 /**
  * The installed Android games: game-tagged apps and the ones added by hand, read through the one Android source, then
  * brought into the provider store so they join the unified Library as it grows (slice 1). A partial read lists what it
  * read; nothing is ever removed by a read (INV-504). Blocking; call it off the main thread.
  */
 internal object AndroidGameList {
-    suspend fun read(context: Context): List<AndroidGameRow> = read(context, sync = true)
+    private data class Discovery(val groups: List<AndroidGameGroup>, val sync: NativeGameSyncResult?)
 
-    private suspend fun read(context: Context, sync: Boolean): List<AndroidGameRow> {
+    suspend fun read(context: Context): List<AndroidGameRow> =
+        discover(context, publishImports = true).groups.mapNotNull { group ->
+            group.targets.firstOrNull()?.let { AndroidGameRow(group.observedTitle, it) }
+        }.sortedBy { it.title.lowercase() }
+
+    private suspend fun discover(context: Context, publishImports: Boolean): Discovery {
         // Emulators tag themselves as games but open games rather than being one (found on the Odin, October 14:
         // AetherSX2, ARMSX2, Dolphin and DraStic listed as Android games). They are left out before anything is admitted
         // or listed; one added by hand stays (baseline 615).
-        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
         val inventory = NativeAndroidGames(context).read()
-            .leavingOut(emulatorPackages(context) + pcLaunchers, AndroidGameChoices(context).added())
+            .leavingOut(excludedPackages(context), AndroidGameChoices(context).added())
         val groups = when (inventory) {
-            AndroidGameInventory.Unavailable -> return emptyList()
+            AndroidGameInventory.Unavailable -> return Discovery(emptyList(), NativeGameSyncResult.Unavailable)
             is AndroidGameInventory.Complete -> inventory.catalog.groups
             is AndroidGameInventory.Partial -> inventory.catalog.groups
         }
-        if (sync) try {
+        val result = try {
             val synced = NativeGameSync.open(context).sync(inventory)
             // Games newly admitted join the unified index now, not at the next scan, and once a run for games admitted
             // before this run (docs/plans/UNIFIED-LIBRARY-UI.md); on its own job, so the list is never held up by it.
-            if (synced is NativeGameSyncResult.Done && (synced.imported > 0 || !refreshedThisRun.get())) {
-                refreshUnified(context.applicationContext)
+            if (publishImports && synced is NativeGameSyncResult.Done &&
+                (synced.imported > 0 || !refreshedThisRun.get())
+            ) {
+                refreshUnified(context, checkCurrent = canCheckCurrent(synced))
             }
+            synced
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) {
             // The store's copy catches up on the next read; the list below is Android's own answer.
+            null
         }
-        return groups.mapNotNull { group -> group.targets.firstOrNull()?.let { AndroidGameRow(group.observedTitle, it) } }
-            .sortedBy { it.title.lowercase() }
+        return Discovery(groups, result)
     }
 
-    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val refreshAgain = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal fun canCheckCurrent(sync: NativeGameSyncResult.Done): Boolean =
+        sync.imported == 0 && sync.refused == 0 && !sync.partial
+
+    private val refreshing = MutableStateFlow(false)
+    private val pendingRefresh = java.util.concurrent.atomic.AtomicReference<ProviderRefresh?>(null)
     private val refreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /**
      * One unified refresh at a time; a failed one is left for the next scan, which publishes the index anyway. The
      * Library's kept lists (shortcuts, Steam) use it too after a new admission.
      */
-    internal fun refreshUnified(context: Context) {
-        if (!refreshing.compareAndSet(false, true)) {
-            refreshAgain.set(true)
-            return
+    internal fun refreshUnified(context: Context, discover: Boolean = false, checkCurrent: Boolean = false) {
+        val request = when {
+            discover -> ProviderRefresh.DISCOVER
+            checkCurrent -> ProviderRefresh.CHECK
+            else -> ProviderRefresh.PUBLISH
         }
-        val app = context.applicationContext
+        pendingRefresh.updateAndGet { request.merge(it) }
+        startRefreshWorker(context.applicationContext)
+    }
+
+    private fun startRefreshWorker(app: Context) {
+        if (!refreshing.compareAndSet(false, true)) return
         refreshScope.launch {
             try {
-                do {
-                    refreshAgain.set(false)
-                    val outcome = com.goldenageretro.persistence.UnifiedLibraryRefresh.now(app, unifiedLeftOut(app))
-                    if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) {
+                while (true) {
+                    val request = pendingRefresh.getAndSet(null) ?: break
+                    // A manually added app may never have been imported. Publishing alone cannot create its card.
+                    val unchanged = request.canSkip(
+                        discover = { discover(app, publishImports = false).sync },
+                        current = { UnifiedLibraryRefresh.currentForInventory(app, unifiedLeftOut(app)) },
+                    )
+                    if (unchanged) {
+                        refreshedThisRun.set(true)
+                        continue
+                    }
+                    val outcome = UnifiedLibraryRefresh.now(app, unifiedLeftOut(app))
+                    if (outcome == UnifiedLibraryRefresh.Outcome.PUBLISHED) {
                         refreshedThisRun.set(true)
                     }
                     notePublished(outcome)
-                } while (refreshAgain.compareAndSet(true, false))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
             } finally {
-                refreshing.set(false)
-                if (refreshAgain.compareAndSet(true, false)) {
-                    refreshUnified(app)
-                }
+                refreshing.value = false
+                // A producer may have observed this worker between the last empty poll and release.
+                if (pendingRefresh.get() != null) startRefreshWorker(app)
             }
         }
     }
@@ -194,38 +248,52 @@ internal object AndroidGameList {
      * How many times this process has published the unified index (INV-747): the open Library reloads on each, since its
      * change watch reads only the scanned library's clocks (the Thor, 2026-11-03: Find games' titles waited for a restart).
      */
-    private val published = kotlinx.coroutines.flow.MutableStateFlow(0L)
-    val unifiedPublished: kotlinx.coroutines.flow.StateFlow<Long> get() = published
+    private val published = MutableStateFlow(0L)
+    val unifiedPublished: StateFlow<Long> get() = published
 
-    internal fun notePublished(outcome: com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome) {
-        if (outcome == com.goldenageretro.persistence.UnifiedLibraryRefresh.Outcome.PUBLISHED) published.value++
+    internal fun notePublished(outcome: UnifiedLibraryRefresh.Outcome) {
+        if (outcome == UnifiedLibraryRefresh.Outcome.PUBLISHED) published.update { it + 1 }
+    }
+
+    /** A refused read during startup may race publication. A failed or stalled refresh still offers Retry. */
+    internal suspend fun publicationSuperseded(
+        before: Long,
+        running: StateFlow<Boolean> = refreshing,
+        sequence: StateFlow<Long> = unifiedPublished,
+        limitMs: Long = 6_000L,
+    ): Boolean {
+        if (sequence.value == before && running.value) {
+            withTimeoutOrNull(limitMs) { running.first { !it } }
+        }
+        return sequence.value != before
     }
 
     @Volatile private var emulatorList: Set<String>? = null
+
+    /** The Apps dialog, fallback Android list and unified index must agree about removable games. */
+    internal fun excludedPackages(context: Context): Set<String> =
+        emulatorPackages(context) + PcSteamCatalog.LAUNCHER_PACKAGES + NativePortsStore(context).hiddenPackages()
 
     /**
      * What the unified Library leaves out (INV-540): emulators and PC/streaming launchers (unless added by hand),
      * apps the user explicitly removed from the Library/Native Ports shelf, and packages uninstalled from Android.
      */
-    internal fun unifiedLeftOut(context: Context): com.goldenageretro.persistence.UnifiedLibraryLeftOut {
+    internal fun unifiedLeftOut(context: Context): UnifiedLibraryLeftOut {
         val app = context.applicationContext
-        val emulators = emulatorPackages(app)
-        val pcLaunchers = com.goldenageretro.launcher.shortcuts.PcSteamCatalog.LAUNCHER_PACKAGES
+        val excluded = excludedPackages(app)
         val addedByHand = AndroidGameChoices(app).added()
-        val hiddenByUserSet = NativePortsStore(app).hiddenPackages()
         val mySerial = runCatching {
             app.getSystemService(android.os.UserManager::class.java)
                 ?.getSerialNumberForUser(android.os.Process.myUserHandle())
         }.getOrNull()
         val installedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-        return com.goldenageretro.persistence.UnifiedLibraryLeftOut { locator ->
+        return UnifiedLibraryLeftOut { locator ->
             val pkg = locator.packageName
             val keptByHand = (pkg to locator.userSerial) in addedByHand
-            val excludedApp = (pkg in emulators || pkg in pcLaunchers) && !keptByHand
-            val hiddenByUser = pkg in hiddenByUserSet && !keptByHand
+            val excludedApp = pkg in excluded && !keptByHand
             val uninstalled = (mySerial == null || locator.userSerial == mySerial) &&
                 !installedCache.computeIfAbsent(pkg) { NativePortsCatalog.isPackageInstalled(app, it) }
-            excludedApp || hiddenByUser || uninstalled
+            excludedApp || uninstalled
         }
     }
 
@@ -239,7 +307,9 @@ internal object AndroidGameList {
                 }
             } catch (_: IOException) { emptySet() }
             val routes = EmulatorRoutes.ALL.map { it.packageName }
-            (bundled + routes).filterNot(BorrowedEmulatorPackages::conditional).toSet().also { emulatorList = it }
+            val catalog = EmulatorUpdateCatalog.ENTRIES.map { it.packageName }
+            (bundled + routes + catalog).filterNot(BorrowedEmulatorPackages::conditional)
+                .toSet().also { emulatorList = it }
         }
         return if (borrowed()) ordinary + BorrowedEmulatorPackages.PACKAGE else ordinary
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -190,6 +191,7 @@ class DualScreenCinemaOverlayTest {
         val steps = mutableListOf<Int>()
         var soundToggles = 0
         var closed = 0
+        val occurrence = Any()
 
         ui.activityRule.scenario.onActivity { activity ->
             activity.setContent {
@@ -200,7 +202,7 @@ class DualScreenCinemaOverlayTest {
                     selected = MediaKind.VIDEO,
                     tabs = tabs,
                     cinemaTabLabels = tabLabels,
-                    viewOccurrence = Any(),
+                    viewOccurrence = occurrence,
                     soundOn = true,
                     onToggleSound = { soundToggles++ },
                     onSelectKind = { selected += it },
@@ -210,8 +212,13 @@ class DualScreenCinemaOverlayTest {
             }
         }
         val closeLabel = ui.activity.getString(R.string.view_close)
-        ui.waitUntil(5_000) { ui.onAllNodes(hasText(closeLabel)).fetchSemanticsNodes().isNotEmpty() }
-        ui.waitForIdle()
+        // Compose can publish the dialog's nodes before Android gives this window input.
+        // Wait for the real host of the first control. Production must still reject unfocused input.
+        ui.waitUntil(5_000) {
+            val tab = ui.onAllNodes(hasText("Box")).fetchSemanticsNodes().singleOrNull()
+            val host = (tab?.root as? ViewRootForTest)?.view
+            host != null && ui.runOnIdle { host.isAttachedToWindow && host.hasWindowFocus() }
+        }
 
         ui.onNodeWithText("Box").performClick()
         ui.onNodeWithText(ui.activity.getString(R.string.cinema_prev_short)).performClick()

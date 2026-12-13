@@ -54,6 +54,66 @@ class LibraryBrowseTitlesTest {
         assertArrayEquals(titles.source("Same Title").sortKey,titles.source("Same Title").sortKey)
     }
 
+    @Test fun scanCacheKeepsExactUnicodeLabelsAndSortOrderWithinEachLocale() {
+        val labels = listOf(null, "", " ", "I", "i", "İ", "ı", "Å", "A\u030A", "７", "ﬁ", "fi", "日本語", "🚀", "I")
+        for (tag in listOf("en-US", "tr-TR", "sv-SE")) {
+            val ordinary = LibraryBrowseTitles(tag)
+            val scan = LibraryBrowseTitles.forScan(tag)
+            assertEquals(0, scan.cachedScanTitleCount)
+            labels.asReversed().forEach { scan.source(it) }
+            for (label in labels) {
+                val expected = ordinary.source(label)
+                val actual = scan.source(label)
+                assertEquals(expected.copy(sortKey = null), actual.copy(sortKey = null))
+                // Exact bytes preserve SQLite BLOB order, including ties for equivalent forms.
+                assertArrayEquals(expected.sortKey, actual.sortKey)
+            }
+            assertEquals(if (tag == "tr-TR") "ı" else "i", scan.source("I").normalized)
+            assertEquals(labels.filterNotNull().filter(String::isNotEmpty).distinct().size, scan.cachedScanTitleCount)
+            assertEquals(0, ordinary.cachedScanTitleCount)
+            assertEquals(0, LibraryBrowseTitles.forScan(tag).cachedScanTitleCount)
+        }
+    }
+
+    @Test fun scanCacheOwnsItsSortKeysAndEvictsAfterTwoPages() {
+        val scan = LibraryBrowseTitles.forScan("en-US")
+        val label = "Éclair"
+        val expected = LibraryBrowseTitles("en-US").source(label)
+        val first = checkNotNull(scan.source(label).sortKey)
+        first.fill(0)
+        val hit = checkNotNull(scan.source(label).sortKey)
+        assertArrayEquals(expected.sortKey, hit)
+        hit.fill(-1)
+        assertArrayEquals(expected.sortKey, scan.source(label).sortKey)
+        val limit = 2 * UnifiedLibrarySourceQueries.PAGE_SIZE
+        repeat(limit - 1) { scan.source("Label $it") }
+        assertEquals(limit, scan.cachedScanTitleCount)
+        // A fresh equal string distinguishes the retained immutable display from a recomputed title.
+        val equalLabel = String(label.toCharArray())
+        assertSame(label, scan.source(equalLabel).display)
+        scan.source("Overflow")
+        assertEquals(limit, scan.cachedScanTitleCount)
+        val recomputed = scan.source(equalLabel)
+        assertSame(equalLabel, recomputed.display)
+        assertArrayEquals(expected.sortKey, recomputed.sortKey)
+        assertEquals(limit, scan.cachedScanTitleCount)
+    }
+
+    @Test fun scanCacheRejectsInvalidLocaleAndOversizedLabelsWithoutChangingValidEntries() {
+        for (tag in listOf("", "en-us", "not_a_locale")) {
+            val error = runCatching { LibraryBrowseTitles.forScan(tag) }.exceptionOrNull()
+            assertTrue(error is LibraryBrowseTitles.InvalidLocale)
+        }
+        val scan = LibraryBrowseTitles.forScan("en-US")
+        val original = scan.source("Valid")
+        for (label in listOf("a".repeat(4097), "é".repeat(2049), "\uFDFA".repeat(1000))) {
+            val error = runCatching { scan.source(label) }.exceptionOrNull()
+            assertTrue(error is LibraryBrowseTitles.LimitReached)
+            assertEquals(1, scan.cachedScanTitleCount)
+            assertArrayEquals(original.sortKey, scan.source("Valid").sortKey)
+        }
+    }
+
     @Test fun malformedLocaleAndOversizedSourceRefuseBeforeIndexing() {
         for(locale in listOf("","not_a_locale","en-us")) try {
             LibraryBrowseTitles(locale); fail(locale)

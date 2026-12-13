@@ -127,18 +127,18 @@ internal class PartitionedLibraryScanner(
         targetRootPartitions: Map<String, Set<String>>?,
         fastMtimeSkip: Boolean,
     ): WarpScanOutcome {
-        stopped.set(false)
-        activeSignals.clear()
+        // Controllers create one scanner per action. Stop may already have won before this call.
         val totalStart = SystemClock.elapsedRealtime()
         val targeted = targetPlatformId != null || targetRootPartitions != null
         val activeActionId = UUID.randomUUID().toString()
+        if (stopped.get()) return stoppedOutcome(totalStart, targeted)
         var activeActionClaimed = false
         var activeActionFinalized = false
 
         try {
             // Phase 1: Snapshot registered roots, platforms, manual mappings, checklist scope, existing partitions,
             // and claim active scan_action slot so LibraryClear safely sees ScanActive during Phases 1-3.
-            val pre = store.assetTransaction { meta ->
+            val pre = store.callerBoundTransaction { meta ->
                 loadPreScanState(
                     db = this,
                     meta = meta,
@@ -146,9 +146,8 @@ internal class PartitionedLibraryScanner(
                     targetPlatformId = targetPlatformId,
                     targetRootPartitions = targetRootPartitions,
                     claimActionId = activeActionId,
-                )
+                ).also { activeActionClaimed = it.claimedActiveSlot }
             }
-            activeActionClaimed = pre.claimedActiveSlot
             if (stopped.get()) return stoppedOutcome(totalStart, targeted)
             if (pre.roots.isEmpty()) {
                 return WarpScanOutcome(
@@ -163,6 +162,13 @@ internal class PartitionedLibraryScanner(
                 targetRootPartitions != null -> targetRootPartitions
                 targetPlatformId != null -> pre.platformTargets.takeIf { it.isNotEmpty() }
                 else -> null
+            }
+            // A platform walk cannot prove recovery of an entire root. Keep other roots independently scannable.
+            val priorUnavailable = pre.scope.published?.unavailable.orEmpty()
+            val needsRecheck = targeted && priorUnavailable.isNotEmpty() &&
+                (effectiveTargets == null || effectiveTargets.keys.any { it in priorUnavailable })
+            if (needsRecheck || (effectiveTargets != null && pre.stateInvalidated)) {
+                return changedOutcome(totalStart, targeted).copy(status = LibraryScanStatus.FolderScopeChanged)
             }
 
             // Force rebuild if fresh was requested, published library was cleared, or any evidence/registry/checklist
@@ -193,12 +199,7 @@ internal class PartitionedLibraryScanner(
 
             val completedRoots = rootWalks.filterIsInstance<PartitionRootWalkOutcome.Complete>()
             val unavailableRoots = rootWalks.filter { it !is PartitionRootWalkOutcome.Complete }
-            if (completedRoots.isEmpty()) {
-                val status = if (rootWalks.all { it is PartitionRootWalkOutcome.AccessUnavailable }) {
-                    LibraryScanStatus.AccessUnavailable
-                } else {
-                    LibraryScanStatus.WaitingForProvider
-                }
+            noSuccessfulWalk(effectiveTargets, completedRoots, unavailableRoots)?.let { status ->
                 return WarpScanOutcome(
                     status,
                     WarpScanMetrics(SystemClock.elapsedRealtime() - totalStart, walkMs, 0, 0, 0, 0, 0, 0, 0, targeted),
@@ -212,29 +213,12 @@ internal class PartitionedLibraryScanner(
 
             // Fast UpToDate short-circuit: 0 dirty/new/removed partitions + existing matching published browse head
             // AND zero manual-mapping/registry/checklist changes!
-            if (!effectiveFresh && unavailableRoots.isEmpty() && totalDirty == 0 && totalRemoved == 0) {
-                val counts = requireNotNull(pre.upToDateCounts)
-                val metrics = WarpScanMetrics(
-                    totalMs = SystemClock.elapsedRealtime() - totalStart,
-                    walkMs = walkMs,
-                    classifyMs = 0L,
-                    publishMs = 0L,
-                    dirtyPartitions = 0,
-                    unchangedPartitions = totalUnchanged,
-                    removedPartitions = 0,
-                    childQueries = totalQueries,
-                    eagerFileOpens = 0,
-                    targeted = targeted,
-                )
-                logMetrics("up_to_date", metrics)
-                return WarpScanOutcome(
-                    LibraryScanStatus.UpToDate(
-                        gameCount = counts.gameCount,
-                        unavailableCount = counts.unavailableCount,
-                        reviewCount = counts.reviewCount,
-                    ),
-                    metrics,
-                )
+            // Recovery changes the published availability even if every file fingerprint is identical.
+            val recoveringRoots = effectiveTargets == null && priorUnavailable.isNotEmpty()
+            if (!effectiveFresh && !recoveringRoots && unavailableRoots.isEmpty() &&
+                totalDirty == 0 && totalRemoved == 0
+            ) {
+                return unchanged(pre, activeActionId, totalStart, walkMs, totalUnchanged, totalQueries, targeted)
             }
 
             // Phase 3: Parallel per-partition in-memory classification + scoped descriptor resolution
@@ -250,7 +234,7 @@ internal class PartitionedLibraryScanner(
 
             if (stopped.get()) return stoppedOutcome(totalStart, targeted)
 
-            // Phase 4: Single atomic bulk SQLite WAL commit (NORMAL -> COMMIT -> FULL + PASSIVE checkpoint)
+            // Phase 4: Single atomic bulk SQLite WAL commit with FULL durability and a passive checkpoint.
             val publishStart = SystemClock.elapsedRealtime()
             val unavailableRootIds = unavailableRoots.mapNotNull {
                 when (it) {
@@ -258,12 +242,32 @@ internal class PartitionedLibraryScanner(
                     is PartitionRootWalkOutcome.ProviderUnavailable -> it.root.rootId
                     else -> null
                 }
-            }.toSet()
+            }.toSet() + if (effectiveTargets != null) priorUnavailable else emptySet()
+            PartitionHistoryRetirement.beforePublication(store, activeActionId, stopped::get)
+            if (stopped.get()) return stoppedOutcome(totalStart, targeted)
             val titles = LibraryBrowseTitles(localeTag)
-            val commitOutcome = store.bulkScanTransaction { meta ->
-                if (meta.generation != pre.storeGeneration) {
-                    return@bulkScanTransaction null
+            val prepared = if (pre.upToDateCounts == null) withContext(Dispatchers.Default) {
+                val names = classifiedByRoot.asSequence().flatMap { it.classifiedPartitions }
+                    .flatMap { it.games }.map {
+                        if (it.disposition == "ignored" || it.disposition == "suppressed") null else it.file.displayName
+                    }
+                PartitionTitlePreparation.prepare(titles, names, stopped::get)
+            } else null
+            if (stopped.get()) return stoppedOutcome(totalStart, targeted)
+            val coldFull = pre.upToDateCounts == null && pre.priorGenByRootId.isEmpty() &&
+                !targeted && unavailableRootIds.isEmpty()
+            val identities = if (coldFull) withContext(Dispatchers.Default) {
+                val keys = classifiedByRoot.asSequence().flatMap { input ->
+                    input.classifiedPartitions.asSequence().flatMap { it.games }
+                        .map { input.complete.root.rootId to it.file.documentId }
                 }
+                PartitionIdentityPreparation.prepare(keys, stopped::get)
+            } else null
+            if (stopped.get()) return stoppedOutcome(totalStart, targeted)
+            val commitOutcome = store.bulkScanTransaction(
+                largeInitialScan = identities?.largeInitialScan == true,
+            ) { meta ->
+                if (!pre.scope.matches(this, meta, activeActionId) || stopped.get()) return@bulkScanTransaction null
                 PartitionedLibraryCommitter.commitAndPublish(
                     db = this,
                     meta = meta,
@@ -273,27 +277,18 @@ internal class PartitionedLibraryScanner(
                     completedInputs = classifiedByRoot,
                     unavailableRootIds = unavailableRootIds,
                     titles = titles,
+                    prepared = prepared,
+                    fullScan = effectiveFresh && !targeted,
+                    identities = identities,
                 )
             }
             if (commitOutcome == null) {
-                return WarpScanOutcome(
-                    LibraryScanStatus.StoreChanged,
-                    WarpScanMetrics(
-                        SystemClock.elapsedRealtime() - totalStart,
-                        walkMs, classifyMs, 0, totalDirty, totalUnchanged, totalRemoved,
-                        totalQueries, totalOpens, targeted,
-                    ),
-                )
+                return if (stopped.get()) stoppedOutcome(totalStart, targeted)
+                else changedOutcome(totalStart, targeted)
             }
             activeActionFinalized = true
-            // If external game providers (Steam/Moonlight/Android apps) exist, refresh the merged unified index too.
-            if (commitOutcome.needsProviderUnifiedRebuild) {
-                var unifiedRes = UnifiedLibraryPublicationProgress.leavingOut(store, localeTag, leftOut).publish()
-                if (unifiedRes is UnifiedLibraryPublication.RestartRequired) {
-                    unifiedRes = UnifiedLibraryPublicationProgress.leavingOut(store, localeTag, leftOut)
-                        .publish(UnifiedLibraryRestart(unifiedRes.activeId, unifiedRes.revision))
-                }
-            }
+            val committedAt = SystemClock.elapsedRealtime()
+            val ready = !commitOutcome.needsProviderUnifiedRebuild || refreshProviderIndex()
             val publishMs = SystemClock.elapsedRealtime() - publishStart
 
             val metrics = WarpScanMetrics(
@@ -308,9 +303,9 @@ internal class PartitionedLibraryScanner(
                 eagerFileOpens = totalOpens,
                 targeted = targeted,
             )
-            logMetrics("published", metrics)
+            logMetrics(if (ready) "published" else "view_pending", metrics, committedAt - publishStart)
             return WarpScanOutcome(
-                status = commitOutcome.published,
+                status = if (ready) commitOutcome.published else LibraryScanStatus.UpdatedViewPending,
                 metrics = metrics,
             )
         } finally {
@@ -319,6 +314,78 @@ internal class PartitionedLibraryScanner(
                 releaseClaimedActionSlot(activeActionId)
             }
         }
+    }
+
+    /** Untargeted roots contribute retained rows to a publication, never a successful folder read. */
+    private fun noSuccessfulWalk(
+        targets: Map<String, Set<String>>?,
+        completed: List<PartitionRootWalkOutcome.Complete>,
+        unavailable: List<PartitionRootWalkOutcome>,
+    ): LibraryScanStatus? = when {
+        completed.any { targets == null || !targets[it.root.rootId].isNullOrEmpty() } -> null
+        unavailable.isEmpty() -> LibraryScanStatus.FolderScopeChanged
+        unavailable.all { it is PartitionRootWalkOutcome.AccessUnavailable } -> LibraryScanStatus.AccessUnavailable
+        else -> LibraryScanStatus.WaitingForProvider
+    }
+
+    private suspend fun unchanged(
+        pre: PreScanState,
+        activeActionId: String,
+        totalStart: Long,
+        walkMs: Long,
+        totalUnchanged: Int,
+        totalQueries: Int,
+        targeted: Boolean,
+    ): WarpScanOutcome {
+        val counts = requireNotNull(pre.upToDateCounts)
+        val current = store.callerBoundTransaction { meta ->
+            pre.scope.matches(this, meta, activeActionId) &&
+                readExistingUpToDateCounts(this, meta, localeTag) == counts
+        }
+        if (stopped.get()) return stoppedOutcome(totalStart, targeted)
+        if (!current) return changedOutcome(totalStart, targeted)
+        val repairStart = SystemClock.elapsedRealtime()
+        val ready = counts.repair == null || refreshProviderIndex(counts.repair)
+        val repairMs = if (counts.repair != null) SystemClock.elapsedRealtime() - repairStart else 0L
+        val metrics = WarpScanMetrics(
+            totalMs = SystemClock.elapsedRealtime() - totalStart,
+            walkMs = walkMs,
+            classifyMs = 0L,
+            publishMs = repairMs,
+            dirtyPartitions = 0,
+            unchangedPartitions = totalUnchanged,
+            removedPartitions = 0,
+            childQueries = totalQueries,
+            eagerFileOpens = 0,
+            targeted = targeted,
+        )
+        if (!ready) {
+            if (stopped.get()) return stoppedOutcome(totalStart, targeted)
+            logMetrics("view_pending", metrics)
+            return WarpScanOutcome(LibraryScanStatus.UpdatedViewPending, metrics)
+        }
+        logMetrics("up_to_date", metrics)
+        return WarpScanOutcome(
+            LibraryScanStatus.UpToDate(
+                gameCount = counts.gameCount,
+                unavailableCount = counts.unavailableCount,
+                reviewCount = counts.reviewCount,
+            ),
+            metrics,
+        )
+    }
+
+    /** Only an explicit scan may restart an interrupted provider publication, using its exact revision. */
+    private suspend fun refreshProviderIndex(repair: PartitionUnifiedRepair? = null): Boolean {
+        if (stopped.get()) return false
+        fun writer() = UnifiedLibraryPublicationProgress.forScan(store, localeTag, leftOut, stopped)
+        val first = writer().publish(repair?.restart)
+        // Only a newly committed local head needs to discover the candidate. An unchanged walk
+        // already captured it. Never substitute a different candidate for the one it validated.
+        val outcome = if (repair == null && first is UnifiedLibraryPublication.RestartRequired && !stopped.get()) {
+            writer().publish(UnifiedLibraryRestart(first.activeId, first.revision))
+        } else first
+        return outcome is UnifiedLibraryPublication.Published
     }
 
     private suspend fun walkRootsParallel(
@@ -351,7 +418,7 @@ internal class PartitionedLibraryScanner(
                     val rootMappings = pre.manualMappingsByRoot[root.rootId]
                     val protectedDirs = rootMappings?.mappedDocumentIds.orEmpty()
                     val mappingsDigest = rootMappings?.digest ?: ""
-                    val includedTop = pre.includedByRoot[root.rootId]
+                    val includedTop = pre.scope.includedByRoot[root.rootId]
                     val sig = CancellationSignal()
                     activeSignals.add(sig)
                     if (stopped.get()) {
@@ -365,7 +432,8 @@ internal class PartitionedLibraryScanner(
                             fresh = effectiveFresh,
                             targetPartitionKeys = rootTargets,
                             includedTopDocIds = includedTop,
-                            fastMtimeSkip = fastMtimeSkip,
+                            // An unchanged timestamp cannot prove the previously failed listing is readable.
+                            fastMtimeSkip = fastMtimeSkip && root.rootId !in pre.scope.published?.unavailable.orEmpty(),
                             sharedPermits = sharedPermits,
                             protectedDirDocIds = protectedDirs,
                             manualMappingsDigest = mappingsDigest,
@@ -391,7 +459,7 @@ internal class PartitionedLibraryScanner(
                     PartitionClassifier.classify(
                         root = complete.root,
                         walked = walked,
-                        registeredPlatforms = pre.registeredPlatforms,
+                        registeredPlatforms = pre.scope.platforms,
                         manualMappings = mappings,
                         bytesReader = bytesReader,
                         deferUnambiguousHeaders = deferUnambiguousHeaders,
@@ -423,14 +491,14 @@ internal class PartitionedLibraryScanner(
         }
     }
 
-    private fun logMetrics(outcome: String, m: WarpScanMetrics) {
+    private fun logMetrics(outcome: String, m: WarpScanMetrics, commitMs: Long = 0L) {
         try {
             Log.i(
                 "GoldenageScan",
                 "warp=$outcome totalMs=${m.totalMs} walkMs=${m.walkMs} classifyMs=${m.classifyMs} " +
                     "publishMs=${m.publishMs} dirty=${m.dirtyPartitions} unchanged=${m.unchangedPartitions} " +
                     "removed=${m.removedPartitions} queries=${m.childQueries} opens=${m.eagerFileOpens} " +
-                    "targeted=${m.targeted}",
+                    "targeted=${m.targeted} commitMs=$commitMs providerMs=${m.publishMs - commitMs}",
             )
         } catch (_: RuntimeException) {
             // Unit tests without Android Log mock
@@ -442,19 +510,24 @@ internal class PartitionedLibraryScanner(
         WarpScanMetrics(SystemClock.elapsedRealtime() - totalStart, 0, 0, 0, 0, 0, 0, 0, 0, targeted),
     )
 
+    private fun changedOutcome(start: Long, targeted: Boolean) = WarpScanOutcome(
+        LibraryScanStatus.StoreChanged,
+        WarpScanMetrics(SystemClock.elapsedRealtime() - start, 0, 0, 0, 0, 0, 0, 0, 0, targeted),
+    )
+
     private data class UpToDateCounts(
+        val browseId: String,
+        val repair: PartitionUnifiedRepair?,
         val gameCount: Long,
         val unavailableCount: Long,
         val reviewCount: Long,
     )
 
     private data class PreScanState(
-        val storeGeneration: String,
+        val scope: PartitionScanScope,
         val claimedActiveSlot: Boolean,
         val roots: List<PartitionRootSpec>,
         val priorGenByRootId: Map<String, String>,
-        val includedByRoot: Map<String, Set<String>>,
-        val registeredPlatforms: Set<String>,
         val existingPartitions: Map<String, Map<String, ScanPlatformPartitionRow>>,
         val manualMappingsByRoot: Map<String, PartitionManualMappingIndex>,
         val platformTargets: Map<String, Set<String>>,
@@ -507,9 +580,7 @@ internal class PartitionedLibraryScanner(
             }
         }
 
-        val currentRegistryRevision = db.usePrepared("SELECT revision FROM library_root_registry WHERE id = 1") { st ->
-            if (st.step()) st.getLong(0) else 0L
-        }
+        val currentRegistryRevision = checkNotNull(RootRegistryEpoch.current(db))
 
         var claimed = false
         if (roots.isNotEmpty()) {
@@ -528,26 +599,7 @@ internal class PartitionedLibraryScanner(
             claimed = true
         }
 
-        // 1b. Load Folder Checklist ticks (library_root_include)
-        val includedByRoot = HashMap<String, MutableSet<String>>()
-        db.usePrepared("SELECT rootId, documentId FROM library_root_include") { st ->
-            while (st.step()) {
-                includedByRoot.getOrPut(st.getText(0)) { LinkedHashSet() }.add(st.getText(1))
-            }
-        }
-
-        // 2. Ensure shipped platform registry is installed, then read registered platforms
-        val platforms = HashSet<String>()
-        db.usePrepared("SELECT platformId FROM platform") { st ->
-            while (st.step()) platforms += st.getText(0)
-        }
-        if (platforms.size < PlatformRegistry.PLATFORM_IDS.size) {
-            PlatformRegistry.install(db)
-            platforms.clear()
-            db.usePrepared("SELECT platformId FROM platform") { st ->
-                while (st.step()) platforms += st.getText(0)
-            }
-        }
+        val scope = PartitionScanScope.read(db, meta, currentRegistryRevision, installPlatforms = true)
 
         // 3. Existing partitions per root
         val existing = HashMap<String, MutableMap<String, ScanPlatformPartitionRow>>()
@@ -575,64 +627,29 @@ internal class PartitionedLibraryScanner(
             }
         }
 
-        // 4. Active manual mappings per root (latest revision per mappingId where cleared = 0)
-        val mappingsByRoot = loadActiveManualMappings(db)
-
-        // 5. Resolve targeted platform -> partition keys (checks detectedPlatformId AND actual games in partition)
+        // Resolve targeted platform -> partition keys (checks detectedPlatformId AND actual games in partition)
         val platformTargets = resolvePlatformTargets(db, existing, targetPlatformId, targetRootPartitions)
 
-        // 6. Check if an up-to-date published head already exists for this exact store generation, locale,
-        // manual-mapping evidence revision, root registry revision, and folder checklist ticks
+        // A missing or differently localized browse head needs new sort keys. It says nothing about
+        // whether unvisited partitions can safely be kept under the current checklist.
         val upToDate = readExistingUpToDateCounts(
             db = db,
-            ownerGeneration = meta.generation,
+            meta = meta,
             localeTag = localeTag,
         )
-        val stateInvalidated = if (upToDate != null) {
-            isPublishedStateInvalidated(db, currentRegistryRevision, roots, includedByRoot, priorGenByRootId)
-        } else false
+        val stateInvalidated = isPublishedStateInvalidated(db, scope, roots, priorGenByRootId)
 
         return PreScanState(
-            storeGeneration = meta.generation,
+            scope = scope,
             claimedActiveSlot = claimed,
             roots = roots,
             priorGenByRootId = priorGenByRootId,
-            includedByRoot = includedByRoot,
-            registeredPlatforms = platforms,
             existingPartitions = existing,
-            manualMappingsByRoot = mappingsByRoot.mapValues { PartitionManualMappingIndex(it.value) },
+            manualMappingsByRoot = scope.mappingsByRoot.mapValues { PartitionManualMappingIndex(it.value) },
             platformTargets = platformTargets,
             upToDateCounts = upToDate,
             stateInvalidated = stateInvalidated,
         )
-    }
-
-    private suspend fun loadActiveManualMappings(db: PooledConnection): Map<String, List<ActiveManualMapping>> {
-        val mappingsByRoot = HashMap<String, MutableList<ActiveManualMapping>>()
-        db.usePrepared(
-            "SELECT m.sourceRootId, m.mappingId, r.mappingRevision, m.scopeKind, m.ancestorDocumentId, " +
-                "m.extension, r.selectedPlatformId " +
-                "FROM manual_mapping m " +
-                "JOIN manual_mapping_revision r ON r.mappingId = m.mappingId " +
-                "WHERE r.mappingRevision = (SELECT MAX(r2.mappingRevision) FROM manual_mapping_revision r2 WHERE " +
-                "r2.mappingId = m.mappingId) " +
-                "AND r.cleared = 0 AND r.selectedPlatformId IS NOT NULL"
-        ) { st ->
-            while (st.step()) {
-                val rootId = st.getText(0)
-                mappingsByRoot.getOrPut(rootId) { mutableListOf() }.add(
-                    ActiveManualMapping(
-                        mappingId = st.getText(1),
-                        mappingRevision = st.getLong(2),
-                        scopeKind = st.getText(3),
-                        ancestorDocumentId = if (st.isNull(4)) null else st.getText(4),
-                        extension = if (st.isNull(5)) null else st.getText(5),
-                        selectedPlatformId = st.getText(6),
-                    )
-                )
-            }
-        }
-        return mappingsByRoot
     }
 
     private suspend fun resolvePlatformTargets(
@@ -664,20 +681,14 @@ internal class PartitionedLibraryScanner(
 
     private suspend fun isPublishedStateInvalidated(
         db: PooledConnection,
-        currentRegistryRevision: Long,
+        scope: PartitionScanScope,
         roots: List<PartitionRootSpec>,
-        includedByRoot: Map<String, Set<String>>,
         priorGenByRootId: Map<String, String>,
     ): Boolean {
-        val priorRegistryRev = db.usePrepared(
-            "SELECT p.registryRevision " +
-                "FROM library_projection_head h " +
-                "JOIN library_projection_build p ON p.buildId = h.buildId " +
-                "WHERE h.sourceKind = 'local_library'"
-        ) { st -> if (st.step()) st.getLong(0) else null }
-        if (priorRegistryRev == null || priorRegistryRev != currentRegistryRevision) return true
+        val prior = scope.published ?: return true
+        if (prior.registryRevision != scope.registryRevision) return true
         for (root in roots) {
-            val currentInc = includedByRoot[root.rootId]
+            val currentInc = scope.includedByRoot[root.rootId]
             val priorGen = priorGenByRootId[root.rootId]
             val priorInc = if (priorGen != null) LibraryFolderScopeQueries.frozen(db, priorGen) else null
             if (currentInc != priorInc) return true
@@ -687,27 +698,33 @@ internal class PartitionedLibraryScanner(
 
     private suspend fun readExistingUpToDateCounts(
         db: PooledConnection,
-        ownerGeneration: String,
+        meta: StoreMeta,
         localeTag: String,
     ): UpToDateCounts? {
         val titles = LibraryBrowseTitles(localeTag)
-        val browseBuildId = db.usePrepared(
+        return db.usePrepared(
             "SELECT b.browseId, b.sourceBuildId, b.visibleCount, b.unavailableCount " +
                 "FROM library_browse_head h " +
                 "JOIN library_browse_build b ON b.browseId = h.browseId " +
                 "WHERE h.scopeKind = 'local_library' AND b.phase = 'published' AND b.ownerGeneration = ? " +
                 "AND b.localeTag = ? AND b.sortVersion = ? AND b.normalizerVersion = ?"
         ) { st ->
-            st.bindText(1, ownerGeneration)
+            st.bindText(1, meta.generation)
             st.bindText(2, titles.locale.toLanguageTag())
             st.bindText(3, titles.sortVersion)
             st.bindLong(4, titles.normalizerVersion)
-            if (st.step()) Triple(st.getText(1), st.getLong(2), st.getLong(3)) else null
-        } ?: return null
-
-        val (sourceBuildId, visibleCount, unavailableCount) = browseBuildId
-        val reviewCount = LibraryProjectionCounts.needsReview(db, sourceBuildId)
-        return UpToDateCounts(visibleCount, unavailableCount, reviewCount)
+            if (st.step()) LocalHead(st.getText(0), st.getText(1), st.getLong(2), st.getLong(3)) else null
+        }?.let { head ->
+            // An interrupted provider publication may leave the previous unified list behind the local head.
+            val retained = head.unavailableCount > 0L && LibraryProjectionQueries.read(
+                db, LibraryProjectionQueries.uuid(head.sourceBuildId),
+            )?.isDirectPartialPublication() == true
+            val reviewCount = LibraryProjectionCounts.needsReview(db, head.sourceBuildId, includeRetained = retained)
+            UpToDateCounts(head.browseId, PartitionUnifiedRepair.required(db, meta, head.browseId, titles),
+                head.visibleCount, head.unavailableCount, reviewCount)
+        }
     }
 
+    private data class LocalHead(val browseId: String, val sourceBuildId: String, val visibleCount: Long,
+        val unavailableCount: Long)
 }

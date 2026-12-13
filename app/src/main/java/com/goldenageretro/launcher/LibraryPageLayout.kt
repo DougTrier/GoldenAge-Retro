@@ -42,19 +42,25 @@ internal fun LibraryPageLayout(theme: Theme, firstRun: Boolean, addFolder: (() -
     // Only the task moves. Moving a Pane around another movable payload causes runtime-state resolution failures.
     val folderContent = remember { movableContentOf<ColumnScope> { currentFolders(it) } }
     val libraryContent = remember { movableContentOf<ColumnScope> { currentLibrary(it) } }
+    val folderActions: (@Composable () -> Unit)? = addFolder?.let { add -> ({
+        WrapRow(theme.tight(), theme.tight(), Modifier.fillMaxWidth()) {
+            Action(stringResource(R.string.add_folder), theme, primary = firstRun, compact = !firstRun, action = add)
+            addShare?.let { share -> Action(stringResource(R.string.smb_open), theme, compact = true, action = share) }
+        }
+    }) }
     val folderPane: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
-        Pane(theme, stringResource(R.string.folders_title), modifier,
-            scrollTitle = compact, fill = !compact, actions = addFolder?.let { add -> ({
-                Action(stringResource(R.string.add_folder), theme, primary = firstRun,
-                    compact = !firstRun, action = add)
-                // A NAS or another computer's share, beside the device's own folders (IMP-31.05).
-                addShare?.let { share -> Action(stringResource(R.string.smb_open), theme, compact = true, action = share) }
-            }) }, content = { folderContent(this) })
+        // On first use the picker precedes the instructions. Keep the established footer for existing folders.
+        val title = if (firstRun) R.string.first_run_head else R.string.folders_title
+        Pane(theme, stringResource(title), modifier, scrollTitle = compact, fill = !compact,
+            actions = if (firstRun || folderActions == null) null else ({ folderActions() })) {
+            if (firstRun) folderActions?.invoke()
+            folderContent(this)
+        }
     }
     val libraryPane: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
         Pane(theme, stringResource(R.string.library_pane), modifier,
             scrollTitle = compact, fill = !compact, actions = actions?.let { buttons -> ({
-                WrapRow(theme.tight(), theme.tight(), Modifier.fillMaxWidth()) { buttons() }
+                LibraryActionRow(theme) { buttons() }
             }) }, content = { libraryContent(this) })
     }
     val gap = theme.metric(MetricRole.GAP).dp
@@ -74,6 +80,13 @@ internal fun LibraryPageLayout(theme: Theme, firstRun: Boolean, addFolder: (() -
             libraryPane(Modifier.weight(1f).fillMaxSize(), false)
         }
     }
+}
+
+/** Keep full-size targets, with a narrower horizontal gap so a third action fits on handhelds. */
+@Composable
+internal fun LibraryActionRow(theme: Theme, content: @Composable () -> Unit) {
+    val horizontal = (theme.metric(MetricRole.GAP) * 0.25f).dp.coerceAtLeast(4.dp)
+    WrapRow(horizontal, theme.tight(), Modifier.fillMaxWidth(), content)
 }
 
 private const val PANE_ACTION_ROWS = 4

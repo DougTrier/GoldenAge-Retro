@@ -96,11 +96,14 @@ internal fun ManualSearchPane(theme: Theme, reading: ManualReading,
     request: ManualTopicRequest? = null, onRequestTaken: (ManualTopicRequest) -> Unit = {},
     embedded: Boolean = false,
     onOpenTopicTitle: (String?) -> Unit = {},
+    onTyping: (Boolean) -> Unit = {},
     // The topic shown, or null, for the workspace's Go to setting (IMP-13.02). Reporting only; it changes nothing.
     onOpenTopic: (String?) -> Unit = {}) {
     val resources = LocalResources.current
     val literal = remember(resources) { ManualSearchTopics.catalog(resources) as? ManualCatalog.Ready }
-    val search = remember(resources) { ManualSynonymTopics.catalog(resources) as? ManualSynonymCatalog.Ready }
+    val search = remember(literal) {
+        literal?.let { ManualSynonymTopics.fromLiteral(it) as? ManualSynonymCatalog.Ready }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
         if (literal == null || search == null) {
             // Never an empty search standing in for a broken one: say so and keep every topic readable. A navigation
@@ -112,7 +115,7 @@ internal fun ManualSearchPane(theme: Theme, reading: ManualReading,
             }
             ManualTopicsPanel(theme, embedded = embedded)
         } else SearchablePane(theme, reading, literal.index.topics, search.search, request, onRequestTaken,
-            embedded, onOpenTopicTitle, onOpenTopic)
+            embedded, onOpenTopicTitle, onTyping, onOpenTopic)
     }
 }
 
@@ -140,7 +143,7 @@ internal val PlaceSaver = listSaver<ManualPlace, Any?>(
 @Composable
 private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<ManualTopic>,
     search: ManualSynonymSearch, request: ManualTopicRequest?, onRequestTaken: (ManualTopicRequest) -> Unit,
-    embedded: Boolean = false, onOpenTopicTitle: (String?) -> Unit = {},
+    embedded: Boolean = false, onOpenTopicTitle: (String?) -> Unit = {}, onTyping: (Boolean) -> Unit = {},
     onOpenTopic: (String?) -> Unit = {}) {
     val context = LocalContext.current
     val provided = LocalManualPlaceKeeper.current
@@ -191,7 +194,8 @@ private fun SearchablePane(theme: Theme, reading: ManualReading, topics: List<Ma
     val searchBody: @Composable () -> Unit = {
         // The band with the place's captions under it, spaced as the panel spaces them (baseline 546).
         Column {
-            SearchBand(theme, place.query, status.status, reading, onQuery = pane::type, onClear = pane::clear)
+            SearchBand(theme, place.query, status.status, reading, onQuery = pane::type, onClear = pane::clear,
+                onTyping = onTyping)
             PlaceCaption(theme, reading, status.status,
                 notice.takeIf { pane.noticeShown } ?: ManualRestoreNotice.None)
         }

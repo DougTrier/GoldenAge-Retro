@@ -46,12 +46,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -470,15 +467,7 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
     val tilePadding = if (largeText) theme.tight() else theme.metric(MetricRole.GAP).dp
     Column(
         modifier
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = outlineWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = edgeState.value, style = stroke)
-                }
-            }
+            .tileFrame(shape, outlineWidth, edgeState, surfaceState)
             // The first tile is the Settings page's starting point for a controller (concept R001).
             .then(if (first) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
             .onFocusChanged { focused = it.isFocused }
@@ -502,14 +491,7 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
                         }
                         .defaultMinSize(minWidth = 24.dp, minHeight = 22.dp)
                         .background(theme.ink(ColorRole.INSET).copy(alpha = 0.85f), iconShape)
-                        .drawWithCache {
-                            val outline = iconShape.createOutline(size, layoutDirection, this)
-                            val stroke = Stroke(width = 1.dp.toPx())
-                            onDrawWithContent {
-                                drawContent()
-                                drawOutline(outline, color = iconEdgeState.value, style = stroke)
-                            }
-                        }
+                        .tileFrame(iconShape, 1.dp, iconEdgeState)
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {

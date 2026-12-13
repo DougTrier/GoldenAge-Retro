@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,15 +49,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.goldenageretro.launcher.BindSettingsDeckDialog
 import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.launcher.rememberAnimatedColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -90,11 +89,27 @@ import com.goldenageretro.launcher.apps.sendToObtainium
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.primaryFocus
+import com.goldenageretro.launcher.tileFrame
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 import kotlinx.coroutines.launch
+
+@Composable
+private fun rememberHubViewModel(): EmulatorsHubViewModel {
+    val context = LocalContext.current
+    val owner = LocalActivity.current as? ViewModelStoreOwner
+    val vm = remember(owner, context) {
+        val factory = EmulatorsHubViewModel.factory(context)
+        owner?.let { ViewModelProvider(it, factory)[EmulatorsHubViewModel::class.java] }
+            ?: factory.create(EmulatorsHubViewModel::class.java)
+    }
+    DisposableEffect(owner, vm) {
+        onDispose { if (owner == null) vm.closeFallback() }
+    }
+    return vm
+}
 
 /**
  * Interactive Emulators & Cores Settings Hub backed by [EmulatorsHubViewModel]:
@@ -109,15 +124,7 @@ internal fun EmulatorsHubPage(
     onOpenBios: () -> Unit,
 ) {
     val context = LocalContext.current
-    val owner = LocalActivity.current as? ViewModelStoreOwner
-    val vm = remember(owner, context) {
-        val factory = EmulatorsHubViewModel.factory(context)
-        owner?.let { ViewModelProvider(it, factory)[EmulatorsHubViewModel::class.java] }
-            ?: factory.create(EmulatorsHubViewModel::class.java)
-    }
-    DisposableEffect(owner, vm) {
-        onDispose { if (owner == null) vm.closeFallback() }
-    }
+    val vm = rememberHubViewModel()
     val resources = LocalResources.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -127,8 +134,14 @@ internal fun EmulatorsHubPage(
     var sourcesModal by remember { mutableStateOf<ObtainiumModal?>(null) }
     var pickingSystem by remember { mutableStateOf<SystemDefaultSummary?>(null) }
     var managingEmulatorPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    // Reject lower-screen navigation even before the dialog window attaches, including restored Manage requests.
+    BindSettingsDeckDialog { sourcesModal != null || pickingSystem != null || managingEmulatorPkg != null }
     val managingEmulator = remember(managingEmulatorPkg, uiState.installed) {
         managingEmulatorPkg?.let { pkg -> uiState.installed.firstOrNull { it.packageName == pkg } }
+    }
+    // Wait for restored inventory before dismissing. Both bumper handlers read the saved package.
+    if (!uiState.loading && managingEmulatorPkg != null && managingEmulator == null) {
+        SideEffect { managingEmulatorPkg = null }
     }
     var feedback by remember { mutableStateOf<String?>(null) }
     val entryFocus = remember { FocusRequester() }
@@ -497,15 +510,7 @@ private fun EmulatorCard(
                 }
             }
             .combinedClickable(onClick = onOpen, onLongClick = onManage)
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = borderWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = borderState.value, style = stroke)
-                }
-            }
+            .tileFrame(shape, borderWidth, borderState, surfaceState)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -616,15 +621,7 @@ private fun SystemDefaultCard(
             .clip(shape)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onPick)
-            .drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val stroke = Stroke(width = borderWidth.toPx())
-                onDrawWithContent {
-                    drawOutline(outline, color = surfaceState.value)
-                    drawContent()
-                    drawOutline(outline, color = borderState.value, style = stroke)
-                }
-            }
+            .tileFrame(shape, borderWidth, borderState, surfaceState)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {

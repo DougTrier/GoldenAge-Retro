@@ -234,6 +234,19 @@ internal object UnifiedLibraryQueries {
         if (!validOrigin) ObservedOutcomeRows.invalid()
     }
 
+    /** When every expected list is empty, even one malformed kind for this page is a mismatch. */
+    suspend fun hasAnyKinds(db: PooledConnection, id: UUID, games: List<UUID>): Boolean {
+        if (games.isEmpty()) return false
+        require(games.size <= UnifiedLibrarySourceQueries.PAGE_SIZE)
+        val keys = games.joinToString(",") { "?" }
+        val sql = "SELECT 1 FROM unified_library_kind WHERE indexId=? AND gameId IN ($keys) LIMIT 1"
+        return db.usePrepared(sql) { row ->
+            row.bindText(1, id.toString())
+            games.forEachIndexed { index, game -> row.bindText(index + 2, game.toString()) }
+            row.step()
+        }
+    }
+
     suspend fun kinds(db: PooledConnection, id: UUID, gameId: UUID): List<String> {
         val sql = "SELECT CASE WHEN typeof(kind)='text' AND length(CAST(kind AS BLOB))<=64 THEN kind ELSE NULL END, typeof(kind) FROM unified_library_kind WHERE indexId=? AND gameId=? ORDER BY kind LIMIT 129"
         return db.usePrepared(sql) { statement ->

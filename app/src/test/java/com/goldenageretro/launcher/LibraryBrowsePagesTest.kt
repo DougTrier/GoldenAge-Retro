@@ -18,13 +18,14 @@ import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** INV-869: the Library grid's pages belong to the browse occurrence they were read for, and to no other. */
 class LibraryBrowsePagesTest {
     /** A browse occurrence: two equal-looking ones are still different occurrences. */
-    private class Occurrence(val name: String)
+    private data class Occurrence(val name: String)
 
     private val first = Occurrence("All")
     private val second = Occurrence("All")
@@ -42,6 +43,75 @@ class LibraryBrowsePagesTest {
         LibraryBrowseView.Page(summary(count), games.toList(), next, letterFound)
 
     private val any: (LibraryBrowseSummary) -> Boolean = { true }
+
+    @Test fun acceptedSummaryBelongsOnlyToItsExactOccurrenceEvenWithTheSameCount() {
+        val pages = LibraryBrowsePages<Occurrence>()
+        val older = page()
+        val newer = older.copy(summary = older.summary.copy(userStateEpoch = 2L))
+        pages.begin(first)
+        pages.accept(older, first, 1, any)
+        assertSame(older.summary, pages.summaryFor(first))
+        assertNull(pages.summaryFor(second))
+        pages.begin(second)
+        assertNull(pages.summaryFor(first))
+        assertNull(pages.summaryFor(second))
+        assertEquals(Accepted.Added, pages.accept(newer, second, 2, any))
+        assertEquals(Accepted.Ignored, pages.accept(older, first, 1, any))
+        assertSame(newer.summary, pages.summaryFor(second))
+        assertEquals(newer.summary.visibleCount, pages.countFor(second))
+        pages.release()
+        assertNull(pages.summaryFor(second))
+        assertNull(pages.countFor(second))
+        assertEquals(Accepted.Ignored, pages.accept(newer, second, 2, any))
+        assertNull(pages.summaryFor(second))
+    }
+
+    @Test fun rejectedPagesNeverSupplyOrReplaceAnAcceptedSummary() {
+        val pages = LibraryBrowsePages<Occurrence>()
+        val accepted = page(next = token)
+        val other = page(count = 10L)
+        pages.begin(first)
+        assertEquals(Accepted.LetterMissing, pages.accept(other.copy(letterFound = false), first, 1, any))
+        assertNull(pages.summaryFor(first))
+        pages.accept(accepted, first, 1, any)
+        assertEquals(Accepted.CollectionRefused, pages.accept(other, first, 1) { false })
+        assertSame(accepted.summary, pages.summaryFor(first))
+        assertEquals(accepted.summary.visibleCount, pages.countFor(first))
+    }
+
+    @Test fun onlyTheActiveContinuationCanRetireItsPrefixAndRequestOneFreshSession() {
+        val pages = LibraryBrowsePages<Occurrence>()
+        val original = page(next = token)
+        pages.begin(first)
+        pages.accept(original, first, 1, any)
+        pages.loading = true
+        val changed = LibraryBrowseView.Changed
+        assertFalse(pages.retryContinuation(changed, second, token))
+        assertFalse(pages.retryContinuation(changed, first, UUID(9, 1)))
+        for (answer in listOf(LibraryBrowseView.StoreChanged, LibraryBrowseView.InvalidView,
+            LibraryBrowseView.Unavailable, LibraryBrowseView.Closed, LibraryBrowseView.Cancelled,
+            LibraryBrowseView.Busy, LibraryBrowseView.NoView, LibraryBrowseView.LocaleChanged, page())) {
+            assertFalse(pages.retryContinuation(answer, first, token))
+        }
+        assertEquals(token, pages.next)
+        assertSame(original.summary, pages.summaryFor(first))
+        assertTrue(pages.retryContinuation(changed, first, token))
+        assertTrue(pages.retriedFor(first))
+        assertTrue(pages.loading)
+        assertNull(pages.next)
+        assertNull(pages.countFor(first))
+        assertNull(pages.summaryFor(first))
+        pages.begin(first)
+        val fresh = original.copy(summary = original.summary.copy(userStateEpoch = 2L))
+        pages.accept(fresh, first, 1, any)
+        assertFalse(pages.retryContinuation(changed, first, token))
+        assertSame(fresh.summary, pages.summaryFor(first))
+        pages.release()
+        assertFalse(pages.retryContinuation(changed, first, token))
+        pages.begin(second)
+        pages.accept(page(next = token), second, 2, any)
+        assertTrue(pages.retryContinuation(changed, second, token))
+    }
 
     @Test fun aPageIsAddedForTheHeldOccurrenceOnly() {
         val pages = LibraryBrowsePages<Occurrence>()

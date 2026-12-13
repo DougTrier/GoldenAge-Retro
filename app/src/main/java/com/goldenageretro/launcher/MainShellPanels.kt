@@ -140,8 +140,9 @@ internal fun ManualPanel(
     onRequestTaken: (ManualTopicRequest) -> Unit,
     embedded: Boolean = false,
     onOpenTopicTitle: (String?) -> Unit = {},
+    onTyping: (Boolean) -> Unit = {},
     onOpenTopic: (String?) -> Unit = {},
-) = ManualSearchPane(theme, reading, request, onRequestTaken, embedded, onOpenTopicTitle, onOpenTopic)
+) = ManualSearchPane(theme, reading, request, onRequestTaken, embedded, onOpenTopicTitle, onTyping, onOpenTopic)
 
 /** Glass Settings companion panel inside the Manual workspace (preserves ManualWideSettingsTest labels). */
 @Composable
@@ -243,7 +244,8 @@ internal fun ShellSettingsHost(
         "storage" -> StoragePage(theme)
         "bios" -> BiosPage(theme)
         "share" -> SharePage(theme)
-        "device-setup" -> DeviceSetupPanel(
+        "arrange" -> SetupScreenQuestion(theme, router)
+        "device-setup" -> if (!checkingSetupScreens(theme, router)) DeviceSetupPanel(
             theme = theme,
             onOpenFolders = { router.openFromDeviceSetup("folders") },
             onOpenBios = { router.openFromDeviceSetup("bios") },

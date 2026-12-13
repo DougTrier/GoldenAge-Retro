@@ -27,7 +27,8 @@ import kotlinx.coroutines.ensureActive
  */
 internal class UnifiedLibraryBrowseReader private constructor(private val store: DurableStore,
     private val generation: UUID, private val titles: LibraryBrowseTitles,
-    private val beforeRead: suspend () -> Unit, private val genreStamp: EffectiveGenreStamp? = null) {
+    private val beforeRead: suspend () -> Unit, private val genreStamp: EffectiveGenreStamp? = null,
+    private val rankAllPlatforms: Boolean = false) {
     private class Rejected(val result: UnifiedLibraryBrowseRead) : RuntimeException()
 
     /** Exact title tuple: unknownOrder, literal sortKey bytes (unsigned lexical), canonical gameId (binary). */
@@ -40,7 +41,7 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
     private class Progress(val pin: UnifiedLibraryViewPin, val scope: UnifiedLibraryChoiceScope,
         val selector: UnifiedLibrarySelector, val collection: LibraryCollectionSelector?,
         val totals: UnifiedLibraryBrowseTotals, val after: Key, val token: UUID, val seen: Seen,
-        val wholeView: Boolean)
+        val wholeView: Boolean, val played: PlayedOrder?)
 
     private class Read(val page: UnifiedLibraryBrowseRead.Page, val next: Progress?)
 
@@ -96,6 +97,9 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
                 for (keys in selected.chunked(PAGE_SIZE)) {
                     live()
                     val cards = OdinSearchProfile.time("seed.set-cards") {
+                        // Only a fixed source can reuse membership in this snapshot. An actual target
+                        // still goes through the full provider reader, even for a game also shown locally.
+                        admission?.prepareCapturePage(pin, keys.map { uuid(it.first.gameId) })
                         keys.map { (key, presence) ->
                             live()
                             card(this, batch, pin, scope, selector, null, key, presence)
@@ -282,7 +286,6 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
             prior.pin
         }
         live()
-        if (firstInvalid(db, pin)) invalid()
         val totals = counts(db, pin, scope, selector, collection, live)
         if (prior != null && totals != prior.totals) reject(UnifiedLibraryBrowseRead.Changed)
         val seek = if (letter == null) null else letterKey(db, pin, scope, selector, collection, letter)
@@ -295,9 +298,8 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
         } catch (_: UnifiedLibraryViewAuthority.Changed) {
             invalid() // The same transaction cannot legitimately move its own pin.
         }
-        // Search already counted this scope in the same read-only transaction.
-        // Every next page still rechecks the full counts under its own pin.
-        if (genreStamp == null && counts(db, pin, scope, selector, collection, live) != totals) invalid()
+        // This pinned snapshot cannot observe a concurrent commit. The authority check above and
+        // total_changes below reject a moved pin or local write. Each next transaction recounts afresh.
         val result = if (genreStamp == null) read else genrePage(db, meta, genreStamp, read, live)
         live()
         if (LibraryProjectionQueries.totalChanges(db) != changes) invalid()
@@ -329,8 +331,16 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
         totals: UnifiedLibraryBrowseTotals, prior: Progress?, seek: Key?, letterRequested: Boolean,
         live: () -> Unit, fixedAdmission: UnifiedLibraryGameAdmission.Batch? = null,
         batchPresence: Boolean = false): Read {
-        val after = prior?.after ?: seek
-        val keys = OdinSearchProfile.time("page.select-keys") { candidates(db, pin, scope, selector, collection, after, seek != null && prior == null, live) }
+        // Freeze the order for this browse. A newly closed session must never move a card across
+        // the continuation boundary, even when there was no history at all on the first page.
+        val played = if (prior != null) prior.played else if (rankAllPlatforms && !letterRequested &&
+            scope == UnifiedLibraryChoiceScope.LIBRARY_VISIBLE && selector == UnifiedLibrarySelector.All &&
+            collection == null) playedOrder(db, pin, totals, live) else null
+        val keys = OdinSearchProfile.time("page.select-keys") {
+            if (played != null) rankedCandidates(db, pin, played, prior, totals, live)
+            else candidates(db, pin, scope, selector, collection, prior?.after ?: seek,
+                seek != null && prior == null, live)
+        }
         val returned = keys.take(PAGE_SIZE)
         val cards = ArrayList<UnifiedLibraryBrowseCard>(returned.size)
         // Reuse the successful shared admission checks only within this page's transaction.
@@ -349,7 +359,9 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
                 seen.unresolvedLocal != totals.unresolvedLocal)) invalid()
         val token = if (finished) null else UUID.randomUUID()
         // The lookahead only proves another page exists; the cursor is the last card actually returned.
-        val next = token?.let { Progress(pin, scope, selector, collection, totals, returned.last(), it, seen, wholeView) }
+        val next = token?.let {
+            Progress(pin, scope, selector, collection, totals, returned.last(), it, seen, wholeView, played)
+        }
         return Read(UnifiedLibraryBrowseRead.Page(pin, selector, scope, totals, cards, token, true), next)
     }
 
@@ -379,6 +391,78 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
                 if (found.unknownOrder != 0L) invalid() // An alphabet group is only ever a known source label.
             }
         }
+    }
+
+    /** Retain only the IDs of visible games with recorded time, never the full library or its artwork. */
+    private class PlayedOrder(val ids: List<String>) {
+        val membership = ids.toHashSet()
+    }
+
+    private suspend fun playedOrder(db: PooledConnection, pin: UnifiedLibraryViewPin,
+        totals: UnifiedLibraryBrowseTotals, live: () -> Unit): PlayedOrder? {
+        val enabled = db.usePrepared("SELECT recording FROM history_meta WHERE id=1") {
+            !it.step() || it.getLong(0) == 1L
+        }
+        if (!enabled || totals.games == 0L) return null
+        // Match PlayHistory.mostPlayed. Drive the join from history so an empty history costs no library scan.
+        val selected = UnifiedLibraryBrowseSql.selected(UnifiedLibraryChoiceScope.LIBRARY_VISIBLE,
+            UnifiedLibrarySelector.All, null)
+        val sql = "WITH played AS (SELECT gameId, sum(activeMillis) AS active FROM history_session " +
+            "WHERE state='closed' GROUP BY gameId HAVING active>0) " +
+            "SELECT CASE WHEN typeof(e.gameId)='text' AND length(CAST(e.gameId AS BLOB))=36 THEN e.gameId END " +
+            "FROM played CROSS JOIN " + UnifiedLibraryBrowseSql.tables +
+            "WHERE e.indexId=? AND e.gameId=played.gameId AND ($selected) " +
+            "ORDER BY played.active DESC,e.unknownOrder,e.sortKey,e.gameId"
+        val ids = db.usePrepared(sql) { row ->
+            row.bindText(1, pin.head.indexId)
+            buildList {
+                while (row.step()) {
+                    live()
+                    if (row.isNull(0) || size.toLong() >= totals.games) invalid()
+                    add(row.getText(0).also { uuid(it) })
+                }
+            }
+        }
+        if (ids.isEmpty()) return null
+        return PlayedOrder(ids).also { if (it.membership.size != ids.size) invalid() }
+    }
+
+    /** Read only this page's played keys. Resume the indexed A-Z cursor after the last unplayed key. */
+    private suspend fun rankedCandidates(db: PooledConnection, pin: UnifiedLibraryViewPin,
+        played: PlayedOrder, prior: Progress?, totals: UnifiedLibraryBrowseTotals, live: () -> Unit): List<Key> {
+        val scope = UnifiedLibraryChoiceScope.LIBRARY_VISIBLE
+        val selector = UnifiedLibrarySelector.All
+        val seen = prior?.seen?.games ?: 0L
+        val keys = ArrayList<Key>(PAGE_SIZE + 1)
+        if (seen < played.ids.size) {
+            val start = seen.toInt()
+            val ids = played.ids.subList(start, minOf(played.ids.size, start + PAGE_SIZE + 1))
+            val placeholders = ids.joinToString(",") { "?" }
+            val byId = db.usePrepared("SELECT $KEY_COLUMNS FROM unified_library_entry e " +
+                "WHERE e.indexId=? AND e.gameId IN ($placeholders)") { row ->
+                row.bindText(1, pin.head.indexId)
+                ids.forEachIndexed { index, id -> row.bindText(index + 2, id) }
+                buildMap<String, Key> {
+                    while (row.step()) {
+                        live()
+                        val key = key(row)
+                        if (put(key.gameId, key) != null) invalid()
+                    }
+                }
+            }
+            for (id in ids) keys += byId[id] ?: invalid()
+        }
+        var cursor = prior?.after?.takeIf { seen > played.ids.size }
+        while (keys.size <= PAGE_SIZE && seen + keys.size < totals.games) {
+            val batch = candidates(db, pin, scope, selector, null, cursor, false, live)
+            for (key in batch) {
+                if (key.gameId !in played.membership) keys += key
+                if (keys.size > PAGE_SIZE) break
+            }
+            if (batch.size <= PAGE_SIZE) break
+            cursor = batch.last()
+        }
+        return keys
     }
 
     /** At most 48 + 1 bounded keys, the statement closed before any card is decoded. */
@@ -611,14 +695,9 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
         /** Check the same complete head and default scope before consulting its persisted search input. */
         internal suspend fun searchIndexTotals(db: PooledConnection, pin: UnifiedLibraryViewPin,
             live: () -> Unit): UnifiedLibraryBrowseTotals? {
-            if (firstInvalid(db, pin)) return null
             return UnifiedLibraryBrowseCounts.read(db, pin, UnifiedLibraryChoiceScope.LIBRARY_VISIBLE,
                 UnifiedLibrarySelector.All, null, live)
         }
-
-        private suspend fun firstInvalid(db: PooledConnection, pin: UnifiedLibraryViewPin): Boolean = db.usePrepared(
-            "SELECT 1${UnifiedLibraryBrowseSql.from}WHERE e.indexId=? AND (${UnifiedLibraryBrowseSql.invalid}) LIMIT 1",
-        ) { statement -> statement.bindText(1, pin.head.indexId); statement.step() }
 
         /** Key columns with SQL-side type and byte bounds; values are NULL unless already within bounds. */
         private const val KEY_COLUMNS =
@@ -628,8 +707,9 @@ internal class UnifiedLibraryBrowseReader private constructor(private val store:
             "CASE WHEN typeof(e.sortKey)='blob' AND length(e.sortKey)<=16384 THEN e.sortKey END,typeof(e.sortKey)"
 
         suspend fun forStore(store: DurableStore, localeTag: String,
-            genreStamp: EffectiveGenreStamp? = null): UnifiedLibraryBrowseReader =
-            UnifiedLibraryBrowseReader(store, store.snapshot().generation, LibraryBrowseTitles(localeTag), {}, genreStamp)
+            genreStamp: EffectiveGenreStamp? = null, rankAllPlatforms: Boolean = false): UnifiedLibraryBrowseReader =
+            UnifiedLibraryBrowseReader(store, store.snapshot().generation, LibraryBrowseTitles(localeTag), {},
+                genreStamp, rankAllPlatforms)
 
         suspend fun forTesting(store: DurableStore, localeTag: String,
             beforeRead: suspend () -> Unit): UnifiedLibraryBrowseReader =

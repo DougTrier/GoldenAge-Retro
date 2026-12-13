@@ -70,7 +70,7 @@ internal class LibraryBrowserSession(
     val platformOwner: PlatformSearchOwner,
     val pages: LibraryBrowsePages<BrowseView>,
     val grid: LazyGridState,
-    val pools: OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>,
+    val pools: OwnedPreparation<LibrarySearchKey, ShelfSearch>,
     val genreRetryGuard: GenreRetryGuard,
     val cardFocus: FocusRequester,
     val anchorCardFocus: FocusRequester,
@@ -89,7 +89,15 @@ internal class LibraryBrowserSession(
 ) {
     var view: PlatformLibraryView? by viewState
     var viewing: String? by viewingState
-    var letter: String? by letterState
+    var letter: String?
+        get() = letterState.value
+        set(value) {
+            if (letterState.value == value) return
+            // Letter pages start at the requested initial. Clearing it returns to the first ranked cards.
+            // Retaining a previous grid offset here would skip the beginning of either list.
+            grid.requestScrollToItem(0)
+            letterState.value = value
+        }
     var platformMenu: String? by platformMenuState
     var hiddenPlatformsOpen: Boolean by hiddenPlatformsOpenState
 
@@ -99,6 +107,8 @@ internal class LibraryBrowserSession(
     val words: String get() = searchWords.words
     val searching: Boolean get() = words.isNotBlank()
     val localOnly: Boolean get() = searching && !LocalSearchScope.GAMES.games
+
+    fun searchKey(state: LibraryBrowserUiState) = LibrarySearchKey(choiceView, state, art.searchRevision)
 
     fun liveChoice(): PlatformLibraryView = view ?: ALL_VIEW
     fun liveWords(): String = searchWords.words
@@ -145,7 +155,7 @@ internal fun rememberLibraryBrowserSession(
     val pages = remember { LibraryBrowsePages<BrowseView>() }
     val grid = rememberLazyGridState()
     val pools = remember {
-        OwnedPreparation<Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>, ShelfSearch>(scope)
+        OwnedPreparation<LibrarySearchKey, ShelfSearch>(scope)
     }
     val genreRetryGuard = remember { GenreRetryGuard() }
     val cardFocus = remember { FocusRequester() }

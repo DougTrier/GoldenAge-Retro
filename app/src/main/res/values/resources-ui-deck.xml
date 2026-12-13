@@ -34,7 +34,10 @@ SPDX-License-Identifier: Apache-2.0
     <!-- Library Lower Command Deck -->
     <string name="deck_search_badge">SEARCH DECK</string>
     <string name="deck_command_badge">COMMAND DECK</string>
-    <string name="deck_matches">%1$s matches</string>
+    <plurals name="deck_matches">
+        <item quantity="one">%1$s match</item>
+        <item quantity="other">%1$s matches</item>
+    </plurals>
     <string name="deck_clear_search">✕ Clear Search</string>
     <string name="deck_search_field">Search Field</string>
     <string name="deck_jump_az">A–Z Jump</string>
@@ -44,7 +47,6 @@ SPDX-License-Identifier: Apache-2.0
     <string name="deck_quick_seek">Quick seek</string>
     <string name="deck_filter_platform">Filter by Platform</string>
     <string name="deck_quick_system_jump">Quick System Jump</string>
-    <string name="deck_games_count">%1$s games</string>
     <string name="deck_saved_count">%1$s saved</string>
     <string name="deck_pinned">Pinned</string>
     <string name="deck_full_library">Full library</string>
@@ -177,7 +179,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="deck_telemetry_fallback">Handheld</string>
     <string name="deck_telemetry_device">Device</string>
     <string name="deck_telemetry_android">Android %1$s</string>
-    <string name="deck_telemetry_free">%1$s · %2$s · %3$d GB free</string>
+    <string name="deck_telemetry_free">%1$s · %2$s · %3$s free</string>
     <string name="deck_telemetry_basic">%1$s · %2$s</string>
 
     <!-- First-Run Guided Onboarding Checklist -->

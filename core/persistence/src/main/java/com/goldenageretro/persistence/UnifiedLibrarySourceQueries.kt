@@ -27,25 +27,95 @@ internal object UnifiedLibrarySourceQueries {
     internal const val PAGE_SIZE = 48
     internal const val MAX_TARGETS = 128
 
+    /** All distinct provider games, including those with a local copy. Never accept a truncated list. */
+    suspend fun providerGames(db: PooledConnection, meta: StoreMeta, titles: LibraryBrowseTitles,
+        stamp: UnifiedLibrarySourceStamp, live: () -> Unit): List<UnifiedLibrarySourceGame>? {
+        val caller = currentCoroutineContext()
+        // Omit the local arm only when enumerating IDs. Decode each game with its real browse head.
+        val providers = ids(db, null, null, caller)
+        if (providers.size > PAGE_SIZE) return null
+        return providers.map { id ->
+            live()
+            game(db, meta, titles, stamp, id, caller)
+        }
+    }
+
     suspend fun page(db: PooledConnection, meta: StoreMeta, titles: LibraryBrowseTitles,
-        after: UnifiedLibrarySourceCursor?): UnifiedLibrarySourceRead {
+        after: UnifiedLibrarySourceCursor?): UnifiedLibrarySourceRead =
+        checkNotNull(readPage(db, meta, titles, after, localContinuationOnly = false))
+
+    /** Scan lookahead can decline a page before loading any mixed target lists or terminal drafts. */
+    suspend fun readPage(db: PooledConnection, meta: StoreMeta, titles: LibraryBrowseTitles,
+        after: UnifiedLibrarySourceCursor?, localContinuationOnly: Boolean): UnifiedLibrarySourceRead? {
         val caller = currentCoroutineContext()
         caller.ensureActive()
         val stamp = UnifiedLibrarySourceAuthority.read(db, meta, titles)
         // Every continuation is fenced by the whole stamp, including an unrelated store revision.
         if (after != null && after.stamp != stamp) return UnifiedLibrarySourceRead.Changed
         val ids = ids(db, stamp.browseId, after?.afterGameId, caller)
+        if (localContinuationOnly && (after == null || ids.size <= PAGE_SIZE)) return null
         val selected = ids.take(PAGE_SIZE)
-        val games = ArrayList<UnifiedLibrarySourceGame>(selected.size)
-        for (id in selected) {
+        val noTargets = noProviderTargets(db, selected)
+        val batch = if (noTargets && stamp.browseId != null && selected.isNotEmpty()) {
+            localPage(db, titles, stamp.browseId, selected, caller)
+        } else null
+        if (localContinuationOnly && batch == null) return null
+        val games = batch ?: selected.map { id ->
             caller.ensureActive()
-            games += game(db, meta, titles, stamp, id, caller)
+            game(db, meta, titles, stamp, id, caller, noTargets)
         }
         caller.ensureActive()
         check(UnifiedLibrarySourceAuthority.read(db, meta, titles) == stamp) { "Unified source changed in pinned read" }
         // The next page starts after the last returned game, never after the lookahead row.
         val next = if (ids.size > PAGE_SIZE) UnifiedLibrarySourceCursor(stamp, selected.last()) else null
         return UnifiedLibrarySourceRead.Page(stamp, games, next)
+    }
+
+    /**
+     * The same gameId predicate as GameProviderReader, on the exact IDs in this pinned page.
+     * One hit keeps every target check for the whole page, including shared local identities.
+     * The lookahead is checked on its own page. No proof is carried across transactions.
+     */
+    private suspend fun noProviderTargets(db: PooledConnection, selected: List<UUID>): Boolean {
+        if (selected.isEmpty()) return true
+        require(selected.size <= PAGE_SIZE)
+        val parameters = selected.joinToString(",") { "?" }
+        return db.usePrepared("SELECT 1 FROM game_provider_target WHERE gameId IN ($parameters) LIMIT 1") { row ->
+            selected.forEachIndexed { index, gameId -> row.bindText(index + 1, gameId.toString()) }
+            !row.step()
+        }
+    }
+
+    /**
+     * Only after proving this exact page has no targets. Each direct local identity owns its positive
+     * link independently of store_meta. Any stored birth or other identity needs the full game decoder.
+     * Keep every folder, title, projection and observation check in [decodeLocal].
+     */
+    private suspend fun localPage(db: PooledConnection, titles: LibraryBrowseTitles, browseId: UUID,
+        selected: List<UUID>, caller: CoroutineContext): List<UnifiedLibrarySourceGame>? {
+        require(selected.size in 1..PAGE_SIZE)
+        val parameters = selected.joinToString(",") { "?" }
+        val sql = LOCAL_SELECT +
+            ",CASE WHEN typeof(gi.kind)='text' AND gi.kind='local_library' AND gi.canonicalGameId IS NULL " +
+            "AND typeof(gi.tombstoned)='integer' AND gi.tombstoned=0 " +
+            "AND typeof(gi.linkRevision)='integer' AND gi.linkRevision>0 AND b.gameId IS NULL " +
+            "THEN gi.linkRevision END" + LOCAL_FROM +
+            "LEFT JOIN game_identity gi ON gi.gameId=e.gameId " +
+            "LEFT JOIN game_library_birth b ON b.gameId=e.gameId " +
+            "WHERE e.browseId=? AND e.gameId IN ($parameters) ORDER BY e.gameId LIMIT ${PAGE_SIZE + 1}"
+        return db.usePrepared(sql) { row ->
+            row.bindText(1, browseId.toString())
+            selected.forEachIndexed { index, id -> row.bindText(index + 2, id.toString()) }
+            val games = ArrayList<UnifiedLibrarySourceGame>(selected.size)
+            for (id in selected) {
+                caller.ensureActive()
+                if (!row.step() || row.isNull(21)) return@usePrepared null
+                val local = decodeLocal(row, titles, id) ?: return@usePrepared null
+                games += UnifiedLibrarySourceGame(id, row.getLong(21), local, emptyList(), null)
+            }
+            check(!row.step()) { "Unified local entry duplicated" }
+            games
+        }
     }
 
     /**
@@ -79,14 +149,15 @@ internal object UnifiedLibrarySourceQueries {
     }
 
     private suspend fun game(db: PooledConnection, meta: StoreMeta, titles: LibraryBrowseTitles,
-        stamp: UnifiedLibrarySourceStamp, gameId: UUID, caller: CoroutineContext): UnifiedLibrarySourceGame {
+        stamp: UnifiedLibrarySourceStamp, gameId: UUID, caller: CoroutineContext,
+        noTargets: Boolean = false): UnifiedLibrarySourceGame {
         val link = checkNotNull(GameProviderStored.canonicalLink(db, gameId)) { "Unified source member ineligible" }
         val kind = kind(db, gameId)
         // Scanning owns local links independently of user-state/store revision; provider links use that receipt clock.
         check(link > 0 && (kind == "local_library" || link <= meta.revision)) { "Unified source link ahead of its owner clock" }
         val local = stamp.browseId?.let { local(db, titles, it, gameId) }
         caller.ensureActive()
-        val targets = targets(db, meta, stamp, gameId, link, caller)
+        val targets = if (noTargets && local != null) emptyList() else targets(db, meta, stamp, gameId, link, caller)
         check(local != null || targets.isNotEmpty()) { "Unified source member has no shown or retained evidence" }
         if (kind == "provider_library") binding(db, gameId)
         // The strict decoder bounds the original milliseconds and birth revision in SQL before reading them.
@@ -262,7 +333,7 @@ internal object UnifiedLibrarySourceQueries {
     private fun integer(column: String) =
         "CASE WHEN typeof($column)='integer' AND $column IN (0,1) THEN $column ELSE -1 END"
 
-    private val LOCAL_SQL = "SELECT " + listOf(
+    private val LOCAL_SELECT = "SELECT " + listOf(
         text("e.gameId", 36, 36), text("e.originBuildId", 36, 36), text("e.sourceGenerationId", 36, 36),
         text("e.sourceDocumentId", 1, 4_096),
         state("e.platformId", "text", 1, 256), text("e.platformId", 1, 256),
@@ -281,5 +352,7 @@ internal object UnifiedLibrarySourceQueries {
             "AND p.classification=e.classification AND p.platformId IS e.platformId) THEN 1 ELSE 0 END",
         "CASE WHEN EXISTS (SELECT 1 FROM scan_observation o WHERE o.generationId=e.sourceGenerationId " +
             "AND o.documentId=e.sourceDocumentId) THEN 1 ELSE 0 END",
-    ).joinToString(",") + " FROM library_browse_entry e " + FOLDER_JOINS + "WHERE e.browseId=? AND e.gameId=?"
+    ).joinToString(",")
+    private val LOCAL_FROM = " FROM library_browse_entry e " + FOLDER_JOINS
+    private val LOCAL_SQL = LOCAL_SELECT + LOCAL_FROM + "WHERE e.browseId=? AND e.gameId=?"
 }

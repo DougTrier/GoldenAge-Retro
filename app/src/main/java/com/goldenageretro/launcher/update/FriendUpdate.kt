@@ -14,12 +14,10 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.OpenableColumns
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.IOException
 
@@ -28,7 +26,7 @@ internal sealed interface FriendUpdateState {
     data object Idle : FriendUpdateState
     data object Checking : FriendUpdateState
     /** It is this app, newer, and signed like this copy: [file] holds exactly the admitted bytes. */
-    data class Ready(val versionName: String, val file: File, val admitted: Admission.Admitted) : FriendUpdateState
+    class Ready(val versionName: String, val file: File, val admitted: Admission.Admitted) : FriendUpdateState
     /** Android's installer has it; [prompt] is its confirmation screen, not yet shown when non-null. */
     data class Confirming(val session: Int, val prompt: Intent?) : FriendUpdateState
     data object Installed : FriendUpdateState
@@ -47,11 +45,29 @@ internal sealed interface FriendUpdateState {
 internal object FriendUpdate {
     private val mutable = MutableStateFlow<FriendUpdateState>(FriendUpdateState.Idle)
     val state: StateFlow<FriendUpdateState> = mutable
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val staging = UpdateStagingQueue()
     private const val CHUNK = 64 * 1024
 
     /** Its own folder, apart from Check for updates' download, so neither clears the other's file. */
     fun directory(context: Context): File = File(context.noBackupFilesDir, "update-friend")
+
+    /** A fresh process never treats a private file left by a previous visit as admitted. */
+    fun opened(context: Context) {
+        val app = context.applicationContext
+        staging.clearIfIdle({ mutable.value == FriendUpdateState.Idle }) { UpdateStaging.clear(directory(app)) }
+    }
+
+    /** Opening or cancelling the picker does not retire a file that is still ready to install. */
+    internal fun openPicker(
+        shown: FriendUpdateState,
+        state: StateFlow<FriendUpdateState> = mutable,
+        open: () -> Unit,
+    ): Boolean {
+        if (shown != state.value || shown is FriendUpdateState.Checking || shown is FriendUpdateState.Confirming) {
+            return false
+        }
+        return tryOpenUpdateScreen(open)
+    }
 
     /** The person chose [uri]: copy, check, and say whether it can be installed. */
     fun choose(context: Context, uri: Uri) {
@@ -59,7 +75,8 @@ internal object FriendUpdate {
         if (now is FriendUpdateState.Checking || now is FriendUpdateState.Confirming) return
         if (!mutable.compareAndSet(now, FriendUpdateState.Checking)) return
         val app = context.applicationContext
-        scope.launch {
+        staging.launch {
+            if (now is FriendUpdateState.Ready) UpdateStaging.clear(directory(app))
             val installed = ApkInspector.installed(app) ?: return@launch fail(UpdateFailure.SELF_UNKNOWN)
             val staged = when (val copied = copy(app, uri)) {
                 is Staging.Staged -> copied
@@ -74,46 +91,62 @@ internal object FriendUpdate {
     }
 
     /** The person pressed Install: the admitted bytes go to Android's installer, which asks them to confirm. */
-    fun install(context: Context) {
-        val ready = mutable.value as? FriendUpdateState.Ready ?: return
-        if (!mutable.compareAndSet(ready, FriendUpdateState.Checking)) return
+    fun install(context: Context, ready: FriendUpdateState.Ready) {
+        if (!claimInstall(ready)) return
         val app = context.applicationContext
-        scope.launch {
-            mutable.value = when (val started = UpdateInstaller.start(app, ready.file, ready.admitted)) {
-                is UpdateInstaller.Started.Committed -> FriendUpdateState.Confirming(started.session, null)
-                is UpdateInstaller.Started.Failed -> { UpdateStaging.clear(directory(app)); FriendUpdateState.Failed(started.reason) }
+        staging.launch {
+            handoff().submit(clear = { UpdateStaging.clear(directory(app)) }) { claim ->
+                UpdateInstaller.start(app, ready.file, ready.admitted, claim)
             }
         }
     }
 
-    /** Back to the start: the person chose another file or closed the result. Any staged copy is removed. */
+    internal fun claimInstall(
+        ready: FriendUpdateState.Ready,
+        state: MutableStateFlow<FriendUpdateState> = mutable,
+    ) = state.compareAndSet(ready, FriendUpdateState.Checking)
+
+    internal fun handoff(state: MutableStateFlow<FriendUpdateState> = mutable) = UpdateInstaller.Handoff(
+        state, FriendUpdateState.Checking, { FriendUpdateState.Confirming(it, null) }, { FriendUpdateState.Failed(it) },
+    )
+
+    /** Explicit reset. Keep delayed cleanup from deleting a subsequent choice. */
     fun reset(context: Context) {
         val now = mutable.value
         if (now is FriendUpdateState.Checking || now is FriendUpdateState.Confirming) return
-        if (mutable.compareAndSet(now, FriendUpdateState.Idle)) scope.launch { UpdateStaging.clear(directory(context.applicationContext)) }
+        if (mutable.compareAndSet(now, FriendUpdateState.Idle)) opened(context)
     }
 
-    fun promptShown(prompt: Intent) {
-        val confirming = mutable.value as? FriendUpdateState.Confirming ?: return
-        if (confirming.prompt === prompt) mutable.compareAndSet(confirming, confirming.copy(prompt = null))
-    }
-
-    fun promptFailed() {
-        val confirming = mutable.value as? FriendUpdateState.Confirming ?: return
-        mutable.compareAndSet(confirming, FriendUpdateState.Failed(UpdateFailure.INSTALL_FAILED))
+    internal suspend fun showPrompt(
+        lifecycle: Lifecycle,
+        offered: FriendUpdateState.Confirming,
+        state: MutableStateFlow<FriendUpdateState> = mutable,
+        launch: (Intent) -> Unit,
+    ) {
+        val prompt = offered.prompt ?: return
+        state.launchInstallPrompt(
+            lifecycle, offered, offered.copy(prompt = null), FriendUpdateState.Failed(UpdateFailure.INSTALL_FAILED),
+        ) { launch(prompt) }
     }
 
     /** Android's installer answered for [session]; any other session is not this one's (UpdateResultReceiver). */
-    internal fun installerAnswered(session: Int, status: Int, confirmation: Intent?) {
-        val confirming = mutable.value as? FriendUpdateState.Confirming ?: return
-        if (confirming.session != session) return
-        val next = when {
-            status == PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                if (confirmation != null) confirming.copy(prompt = confirmation) else FriendUpdateState.Failed(UpdateFailure.INSTALL_FAILED)
-            status == PackageInstaller.STATUS_SUCCESS -> FriendUpdateState.Installed
-            else -> FriendUpdateState.Failed(UpdateFailure.ofInstallerStatus(status) ?: UpdateFailure.INSTALL_FAILED)
+    internal fun installerAnswered(
+        session: Int,
+        status: Int,
+        confirmation: Intent?,
+        state: MutableStateFlow<FriendUpdateState> = mutable,
+    ) {
+        state.update { confirming ->
+            if (confirming !is FriendUpdateState.Confirming || confirming.session != session) return@update confirming
+            when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> confirmation?.let { confirming.copy(prompt = it) }
+                    ?: FriendUpdateState.Failed(UpdateFailure.INSTALL_FAILED)
+                PackageInstaller.STATUS_SUCCESS -> FriendUpdateState.Installed
+                else -> FriendUpdateState.Failed(
+                    UpdateFailure.ofInstallerStatus(status) ?: UpdateFailure.INSTALL_FAILED,
+                )
+            }
         }
-        mutable.compareAndSet(confirming, next)
     }
 
     /** The chosen file into the private folder, its SHA-256 taken on the way; bounded by the updater's own cap. */

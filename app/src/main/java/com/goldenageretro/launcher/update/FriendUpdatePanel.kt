@@ -9,15 +9,18 @@
 
 package com.goldenageretro.launcher.update
 
-import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.Panel
@@ -32,32 +35,37 @@ import com.goldenageretro.theme.Theme
 internal fun FriendUpdatePanel(theme: Theme) {
     val context = LocalContext.current
     val app = context.applicationContext
+    LaunchedEffect(app) { FriendUpdate.opened(app) }
     val state by FriendUpdate.state.collectAsState()
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) FriendUpdate.choose(app, uri)
     }
     val current = state
     if (current is FriendUpdateState.Confirming && current.prompt != null) {
-        LaunchedEffect(current.prompt) {
-            try {
-                context.startActivity(current.prompt)
-                FriendUpdate.promptShown(current.prompt)
-            } catch (_: ActivityNotFoundException) {
-                FriendUpdate.promptFailed()
-            }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, context, current) {
+            FriendUpdate.showPrompt(lifecycle, current) { context.startActivity(it) }
         }
     }
-    val pick = { FriendUpdate.reset(app); choose.launch(arrayOf(AppPackage.MIME, "application/octet-stream")) }
+    var unavailable by remember(current) { mutableStateOf(false) }
+    val pick = {
+        unavailable = !FriendUpdate.openPicker(current) {
+            choose.launch(arrayOf(AppPackage.MIME, "application/octet-stream"))
+        }
+    }
     Panel(theme) {
         Copy(stringResource(R.string.share1071_update_title), theme, MetricRole.HEAD, ColorRole.ACCENT)
         Copy(stringResource(R.string.share1071_update_line), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        if (unavailable) Copy(stringResource(R.string.share1071_picker_unavailable), theme, color = ColorRole.ACCENT)
         when (current) {
             FriendUpdateState.Idle -> Action(stringResource(R.string.share1071_choose), theme) { pick() }
             FriendUpdateState.Checking -> Copy(stringResource(R.string.share1071_checking), theme, MetricRole.CAPTION, ColorRole.MUTED)
             is FriendUpdateState.Ready -> {
-                Copy(stringResource(R.string.share1071_ready, current.versionName), theme)
-                Action(stringResource(R.string.share1071_install), theme, primary = true) { FriendUpdate.install(app) }
-                Action(stringResource(R.string.share1071_choose_another), theme) { pick() }
+                Copy(stringResource(R.string.share1071_ready, current.versionName, current.admitted.versionCode), theme)
+                UpdateChoiceAction(current, stringResource(R.string.share1071_install), theme, primary = true) {
+                    FriendUpdate.install(app, it)
+                }
+                UpdateChoiceAction(current, stringResource(R.string.share1071_choose_another), theme) { pick() }
             }
             is FriendUpdateState.Confirming -> Copy(stringResource(R.string.share1071_confirming), theme, color = ColorRole.ACCENT)
             FriendUpdateState.Installed -> Copy(stringResource(R.string.share1071_installed), theme, color = ColorRole.ACCENT)

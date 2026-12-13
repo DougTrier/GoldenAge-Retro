@@ -15,12 +15,12 @@ import android.content.Intent
 import android.content.ComponentName
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -54,7 +54,7 @@ internal class SettingsVoiceCommand(aliases: List<String>, private val allowed: 
 }
 
 /** Final recognizer results only; null outside the normal shell (including safe recovery and standalone tests). */
-internal val LocalGlobalVoiceCommand = staticCompositionLocalOf<((String) -> Boolean)?> { null }
+internal val LocalGlobalVoiceCommand = compositionLocalOf<((String) -> Boolean)?> { null }
 
 /** Public capability-first Android Settings dispatch. A true return means accepted dispatch only. */
 private fun openAndroidSettings(context: Context): Boolean = try {
@@ -88,9 +88,13 @@ internal fun rememberGlobalSettingsVoice(page: String): GlobalSettingsVoice {
     }
     val aliases = stringArrayResource(R.array.global416_settings_commands).toList()
     val failed = stringResource(R.string.global416_settings_failed)
-    val handler = SettingsVoiceCommand(aliases, { liveAllowed() }, { openAndroidSettings(context) },
-        { message = failed })
-    return GlobalSettingsVoice(handler::consume, { liveAllowed() }, message)
+    // A companion focus change can recompose the shell. Check ownership at dispatch without
+    // replacing every page's command or rebuilding the localized aliases on each focus change.
+    val allowed: () -> Boolean = remember { { liveAllowed() } }
+    val command = remember(page, context, aliases, failed) {
+        SettingsVoiceCommand(aliases, allowed, { openAndroidSettings(context) }, { message = failed })::consume
+    }
+    return remember(command, message) { GlobalSettingsVoice(command, allowed, message) }
 }
 
 /** Existing translated Y reaches this only on pages that have no page-specific capture owner. */

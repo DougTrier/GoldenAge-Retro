@@ -136,6 +136,7 @@ internal fun AboutCard1235(theme: Theme, onClose: () -> Unit,
     val first = remember { FocusRequester() }
     val press: (String) -> Unit = { url -> refused = if (open(context, url)) null else url }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BindSettingsDeckDialog()
         BoxWithConstraints(Modifier.fillMaxWidth().padding(gap), contentAlignment = Alignment.Center) {
             val textWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
             val twoColumns = textWidth >= TWO_COLUMNS

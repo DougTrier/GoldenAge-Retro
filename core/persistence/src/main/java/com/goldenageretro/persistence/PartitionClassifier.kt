@@ -447,15 +447,18 @@ internal object PartitionClassifier {
             }
         }
 
+        // A broken descriptor needs review. A folder name or track header cannot repair its
+        // references. Preserve explicit mappings and the descriptor's diagnostic independently.
+        val allowAutomatic = selectedMapping == null && !mappingConflict && !isNonGame && descReason == null
         val formatReader = FormatReaders.forName(name)
-        val folderDecision = if (selectedMapping == null && !mappingConflict && !isNonGame) {
+        val folderDecision = if (allowAutomatic) {
             PlatformRecognition.decide(name, file.ancestors)
         } else null
 
         var headerPlatform: String? = null
         var headerState = "NotApplicable"
         var opens = 0
-        if (selectedMapping == null && !mappingConflict && !isNonGame) {
+        if (allowAutomatic) {
             val recognised = folderDecision as? PlatformRecognitionResult.Recognised
             if (recognised != null && deferUnambiguousHeaders) {
                 headerState = if (formatReader != null) "Deferred" else "NotApplicable"
@@ -487,7 +490,7 @@ internal object PartitionClassifier {
         }
 
         val recognisedPair: Pair<String, String>? =
-            if (selectedMapping == null && !mappingConflict && !isNonGame && headerPlatform == null) {
+            if (allowAutomatic && headerPlatform == null) {
                 val rec = folderDecision as? PlatformRecognitionResult.Recognised
                 if (rec != null && rec.platformId in registeredPlatforms) {
                     val cls = if (rec.mismatchFolderPlatform != null) "FolderMismatch" else rec.tier.name

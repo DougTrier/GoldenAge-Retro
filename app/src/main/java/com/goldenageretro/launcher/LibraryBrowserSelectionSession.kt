@@ -74,17 +74,23 @@ internal fun rememberLibrarySelectionSession(
     platformMenu: String?,
     onReopenPlatformMenu: (String) -> Unit,
     onSelectionStoppedMessage: (String) -> Unit,
+    refreshSelectionRead: () -> Unit,
 ): LibrarySelectionSession {
-    val parsedSelection = (query as? LibraryQuery.Ready)?.parsed
-    val selectionTitles = (query as? LibraryQuery.Ready)?.matches?.displayedTitles.orEmpty()
-    val selectionGenres = (query as? LibraryQuery.Ready)?.genreAuthority
-        ?.takeIf { parsedSelection?.genreIds?.isNotEmpty() == true }
+    val ready = query as? LibraryQuery.Ready
+    val parsedSelection = ready?.parsed
+    val selectionTitles = ready?.matches?.displayedTitles.orEmpty()
+    val selectionGenres = ready?.takeIf { it.dependsOnGenres }?.genreAuthority
+    val categoryTitle = ready?.matches?.takeIf { it.categoryTitleFallback }
     val selectionQuery = remember(
         choiceView, primaryLocaleTag, parsedSelection, selectionGenres, query != null, matchSorted, localOnly,
-        selectionTitles,
+        selectionTitles, categoryTitle,
     ) {
         if (localOnly || query != null && parsedSelection == null) null else {
-            (if (selectionGenres != null && parsedSelection != null) {
+            (if (categoryTitle != null) {
+                categoryTitle.freezeCategoryTitle(
+                    choiceView.scope, choiceView.filter, primaryLocaleTag, matchSort.order(true), choiceView.collection,
+                )
+            } else if (selectionGenres != null && parsedSelection != null) {
                 LibraryGameQuery.freezeEffective(
                     choiceView.scope, choiceView.filter, primaryLocaleTag, matchSort.order(searching = true),
                     parsedSelection, choiceView.collection, selectionGenres,
@@ -94,11 +100,17 @@ internal fun rememberLibrarySelectionSession(
                     choiceView.scope, choiceView.filter, primaryLocaleTag, matchSort.order(query != null),
                     parsedSelection, choiceView.collection,
                 )
-            }).forUnified().withDisplayedTitles(selectionTitles)
+            })?.forUnified()?.withDisplayedTitles(selectionTitles)
         }
     }
     val selection = remember(selectionQuery?.specification, selectionTitles) {
-        selectionQuery?.let { LibrarySelectionOwner(it, shelf, scope) }
+        selectionQuery?.let { frozen ->
+            val searching = ready != null
+            LibrarySelectionOwner(frozen, shelf, scope, refreshSelectionRead) { failure ->
+                // A fresh search drops the old owner, including its selection bar message.
+                if (searching) onSelectionStoppedMessage(resources.getString(failure))
+            }
+        }
     }
     val currentSelection by rememberUpdatedState(selection)
     val composedSelections = remember(selection) { mutableStateMapOf<UUID, Int>() }
@@ -141,6 +153,18 @@ internal fun rememberLibrarySelectionSession(
     val screenScraperReady = rememberScreenScraperArtworkReady(
         selecting || platformMenu != null || batch.offeredFor != null || batch.captured != null,
     )
+    val offered = batch.captured
+    if (offered != null && (offered.owner !== selection || !offered.freeArt && !screenScraperReady)) {
+        LaunchedEffect(offered) { batch.closeCaptured(offered) }
+    }
+    if (started && selection != null && selection.captureRefresh.pending && !selection.busy && !selection.uncertain) {
+        // A refusal has no owner to wait for. Dismissal and a completed handoff both release the same seal.
+        LaunchedEffect(selection, offered, LibraryFavoriteWork.active?.inputOwner) {
+            selection.captureRefresh.release(
+                selection, currentSelection, batch.captured?.owner, LibraryFavoriteWork.active?.inputOwner,
+            )
+        }
+    }
     val selectedFreeArt by FreeArtBatch.progress.collectAsState()
     val selectedFreeArtLabel = stringResource(R.string.freeart_selected_label)
     LaunchedEffect(Unit) { batch.reopensMenu(platformMenu != null)?.let(onReopenPlatformMenu) }

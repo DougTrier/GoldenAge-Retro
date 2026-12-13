@@ -9,6 +9,7 @@
 
 package com.goldenageretro.persistence
 
+import java.security.MessageDigest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,6 +17,16 @@ class DisplayedTitleSearchTest {
     private val game = SearchGame("one", "abc123 (USA).zip", "nes", setOf("platform"),
         alternateTitles = listOf("Astral Courier"))
     private val pool = SearchPool(listOf(game))
+
+    @Test fun displayedTitleFingerprintsRetainTheExactLowercaseQuerySixEncoding() {
+        val titles = linkedMapOf("z" to "Éclair", "a" to "東京", "empty" to "")
+        for (input in listOf(emptyMap<String, String>(), titles)) {
+            val hash = MessageDigest.getInstance("SHA-256")
+            LibraryDisplayedTitles.update(hash, input)
+            val prior = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            assertEquals(prior, LibraryDisplayedTitles.fingerprint(input))
+        }
+    }
 
     @Test fun cardTitleAndFilenameBothFindTheSameGameOnce() {
         for (words in listOf("Astral Courier", "abc123", "abc123 (USA).zip")) {

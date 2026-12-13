@@ -19,6 +19,52 @@ import org.junit.Test
 
 /** Pure JVM unit tests for [LibraryBrowserViewModel] immutable state transitions and identity guards. */
 class LibraryBrowserViewModelTest {
+    private fun authority(words: String, view: Any = Any()) =
+        PlayWithAuthority(view, words, false, LocalSearchScope.GAMES, null, 0, null, 0)
+
+    @Test fun launchRefusalOnlyBelongsToTheOriginalSearch() {
+        val vm = LibraryBrowserViewModel()
+        val view = Any()
+        val shown = LibraryLaunchNotice("game", authority("Pokemon", view), "encrypted", null)
+        vm.setGameLaunchNotice(shown, shown.text)
+        vm.retireLaunchNoticeIfStale(shown, authority("Pokemon", view))
+        assertEquals("encrypted", vm.current.message)
+        assertSame(shown, vm.current.gameLaunchNotice)
+        vm.retireLaunchNoticeIfStale(shown, authority("", view))
+        assertNull(vm.current.message)
+        assertNull(vm.current.gameLaunchNotice)
+    }
+
+    @Test fun retiringAnOldLaunchCannotDismissANewerNoticeOrAnUnrelatedMessage() {
+        val vm = LibraryBrowserViewModel()
+        val shown = LibraryLaunchNotice("a", authority(""), "storage", null, copyAndPlay = true)
+        val next = shown.copy(gameId = "b", authority = authority(""))
+        vm.setGameLaunchNotice(shown, "copy first")
+        vm.setGameLaunchNotice(next, "copy again")
+        vm.retireLaunchNoticeIfStale(shown, next.authority)
+        assertSame(next, vm.current.gameLaunchNotice)
+        assertEquals("copy again", vm.current.message)
+        vm.setMessage("copy again")
+        vm.retireLaunchNoticeIfStale(next, authority(""))
+        assertNull(vm.current.gameLaunchNotice)
+        assertEquals("copy again", vm.current.message)
+        vm.setGameLaunchNotice(shown, "copy first")
+        vm.showTransientMessage("saved")
+        vm.onCloseViewing()
+        assertEquals("saved", vm.current.message)
+        assertNull(vm.current.gameLaunchNotice)
+    }
+
+    @Test fun closingDetailsRetiresTheLongerCopyAndPlayInstruction() {
+        val vm = LibraryBrowserViewModel()
+        val shown = LibraryLaunchNotice("a", authority(""), "storage", null, copyAndPlay = true)
+        vm.setGameLaunchNotice(shown, "copy first")
+        assertEquals("copy first", vm.current.message)
+        vm.onCloseViewing()
+        assertNull(vm.current.gameLaunchNotice)
+        assertNull(vm.current.message)
+    }
+
     @Test fun transientMessagesAdvanceNonceAndClearOnlyMatchingNotice() {
         val vm = LibraryBrowserViewModel()
         vm.showTransientMessage("First notice")
@@ -35,6 +81,48 @@ class LibraryBrowserViewModelTest {
 
         // Clearing current notice removes it.
         vm.clearTransientIfCurrent(second)
+        assertNull(vm.current.transientNotice)
+        assertNull(vm.current.message)
+    }
+
+    @Test fun rescanSuccessCannotReplaceANewerFailureOrLaunchInstruction() {
+        val vm = LibraryBrowserViewModel()
+        val pending = RescanWatch("Game Boy", false, "scan", "scanning")
+        vm.startRescanWatch(pending)
+        vm.setMessage("could not save")
+        vm.finishRescanIfCurrent(pending, "up to date")
+        assertEquals("could not save", vm.current.message)
+        vm.startRescanWatch(pending)
+        vm.showTransientMessage("could not open folder")
+        vm.finishRescanIfCurrent(pending, "up to date")
+        assertEquals("could not open folder", vm.current.message)
+        vm.startRescanWatch(pending)
+        vm.setGameLaunchNotice(null, "choose an emulator")
+        vm.finishRescanIfCurrent(pending, "up to date")
+        assertNull(vm.current.notices.message)
+        assertEquals("choose an emulator", vm.current.message)
+    }
+
+    @Test fun expiredNoticeCannotClearEqualTextOnReentryOrAnotherRescan() {
+        val vm = LibraryBrowserViewModel()
+        vm.showTransientMessage("same")
+        val expired = checkNotNull(vm.current.transientNotice)
+        vm.resetForExit()
+        vm.showTransientMessage("same")
+        val current = checkNotNull(vm.current.transientNotice)
+        assertEquals(expired.nonce, current.nonce)
+        vm.clearTransientIfCurrent(expired)
+        assertSame(current, vm.current.transientNotice)
+        assertEquals("same", vm.current.message)
+        vm.startRescanWatch(RescanWatch("SNES", false, "new", "same"))
+        vm.clearTransientIfCurrent(current)
+        assertEquals("same", vm.current.message)
+        assertNull(vm.current.transientNotice)
+        vm.showTransientMessage("same")
+        val replaced = checkNotNull(vm.current.transientNotice)
+        vm.setMessage("same")
+        vm.clearTransientIfCurrent(replaced)
+        assertEquals("same", vm.current.message)
         assertNull(vm.current.transientNotice)
     }
 

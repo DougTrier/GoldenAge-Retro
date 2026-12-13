@@ -19,6 +19,9 @@ SPDX-License-Identifier: Apache-2.0
     <string name="bios1051_scanning">Looking through your storage… Files checked: %1$d</string>
     <string name="bios1051_last_scan">Last looked %1$s. Files checked: %2$d.</string>
     <string name="bios1051_last_scan_partial">Last looked %1$s, stopped before the end. Files checked: %2$d.</string>
+    <string name="bios1051_not_saved">These results are only on this screen. GoldenAge couldn\'t save them. Look again to retry.</string>
+    <string name="bios1051_scan_failed">GoldenAge couldn\'t check your storage. Check access and try again.</string>
+    <string name="bios1051_not_checked">Not found in the files checked so far</string>
     <string name="bios1051_systems">Your systems</string>
     <string name="bios1051_no_systems">None of the systems in your Library uses a BIOS file GoldenAge recognises.</string>
     <string name="bios1051_not_found">Not found on this device</string>

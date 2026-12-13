@@ -11,6 +11,7 @@ package com.goldenageretro.persistence
 
 import java.io.File
 import java.util.UUID
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,24 @@ import org.junit.Test
 class LibraryIndexedSearchAdmissionTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }
         .firstOrNull { File(it, "settings.gradle.kts").exists() }
+
+    @Test fun largeSearchUsesPagedSnapshotsWithoutExpandingTheIndexOrUnboundedAllocation() {
+        assertEquals(50_000, LibrarySearchIndex.MAX_ENTRIES)
+        for (size in listOf(1L, 50_000L)) {
+            assertEquals(LibraryIndexedSearch.Route.INDEX, LibraryIndexedSearch.route(size))
+        }
+        for (size in listOf(50_001L, 100_000L)) {
+            assertEquals(LibraryIndexedSearch.Route.PAGED_SNAPSHOT, LibraryIndexedSearch.route(size))
+        }
+        for (size in listOf(-1L, 0L, 100_001L, Long.MAX_VALUE)) {
+            assertEquals(LibraryIndexedSearch.Route.STRICT, LibraryIndexedSearch.route(size))
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun cacheLimitCanOnlyBeLowered() {
+        LibraryIndexedSearch.route(50_001L, cacheLimit = 50_001)
+    }
 
     @Test fun admissionRunsOnReadOnlyWalSnapshotNotWriterTransaction() {
         val repoRoot = checkNotNull(root) { "repository root not found" }

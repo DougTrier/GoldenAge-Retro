@@ -16,6 +16,8 @@ import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBrowseCatalog
 import com.goldenageretro.persistence.LibraryBrowseSummary
 import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.combinedRepairPending
+import com.goldenageretro.launcher.apps.AndroidGameList
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
@@ -31,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,12 +53,44 @@ import com.goldenageretro.persistence.AndroidStorageFolderBrowser
 import com.goldenageretro.persistence.LibraryScanController
 import com.goldenageretro.persistence.LibraryScanStatus
 import com.goldenageretro.persistence.ScanProgressReader
+import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import java.text.NumberFormat
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+
+/** The optional notification dialog must never discard, duplicate or change a scan request. */
+@Composable
+internal fun rememberScanStart(shouldAsk: (String) -> Boolean, start: (Boolean) -> Unit): (Boolean) -> Unit {
+    var pendingFresh by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    fun finishRequest() {
+        val requested = pendingFresh
+        pendingFresh = null
+        requested?.let(start)
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        finishRequest()
+    }
+    return { fresh ->
+        if (pendingFresh == null) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !asked &&
+                shouldAsk(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                asked = true
+                pendingFresh = fresh
+                try {
+                    notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    finishRequest()
+                } catch (_: SecurityException) {
+                    finishRequest()
+                }
+            } else start(fresh)
+        }
+    }
+}
 
 /**
  * The Library as two panels (concept R001, IMPLEMENTATION-BASELINE-50): your game folders, and your library's state with
@@ -70,45 +103,42 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
     openLibrary: (() -> Unit)? = null, openReview: () -> Unit) {
     var readiness by remember { mutableStateOf<LibraryFolderReadiness?>(null) }
     var result by remember { mutableStateOf<LibraryFolderSelectionResult?>(null) }
-    var scanStatus by remember { mutableStateOf<LibraryScanStatus?>(null) }
-    // The scan belongs to the app's scan session, so returning to this page shows one still running (baseline 38).
-    val scanning by ScanSession.running.collectAsState()
-    val finished by ScanSession.finished.collectAsState()
-    var scanFiles by remember { mutableStateOf<Long?>(null) }
-    var seenFinish by rememberSaveable { mutableLongStateOf(0L) }
-    // A scan stopped before it prepared anything has nothing to continue; Continue is not offered (INV-176).
-    var keptNothing by rememberSaveable { mutableStateOf(false) }
+    // Readiness may stay equal after a folder pick or a tick change (INV-267).
+    var folderChanges by remember { mutableStateOf(0) }
+    // Consume one snapshot in composition. Copying the finish in a later effect exposed the previous
+    // heading and its actions between the last scanning frame and the actual result.
+    val panel by ScanSession.folders.collectAsState()
+    val owner = panel.owner
+    val scanning = owner != null
+    var dismissedToken by rememberSaveable { mutableStateOf<String?>(null) }
+    val scanResult = panel.visibleResult(dismissedToken)
+    var recovery by remember(scans, panel) { mutableStateOf<LibraryScanStatus?>(null) }
+    val sessionStatus = scanResult?.status ?: recovery
+    val keptNothing = scanResult?.stoppedWorkKept == false
     val context = LocalContext.current
     val progressReader = remember { ScanProgressReader.open(context) }
-    LaunchedEffect(finished) {
-        val done = finished ?: return@LaunchedEffect
-        if (done.sequence == seenFinish) return@LaunchedEffect
-        seenFinish = done.sequence
-        scanFiles = done.files
-        // What the next scan would really carry decides what the stopped state may promise (INV-176).
-        keptNothing = done.status == LibraryScanStatus.Stopped && scans?.stoppedWorkKept() == false
-        scanStatus = done.status
-    }
-    var pendingFresh by remember { mutableStateOf<Boolean?>(null) }
-    // Android 13+ asks once, when a scan first starts; a refusal never blocks scanning (baseline 38).
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        pendingFresh?.let { fresh -> ScanSession.start(context, fresh) }
-        pendingFresh = null
-    }
+    val activity = androidx.activity.compose.LocalActivity.current
+    val requestScan = rememberScanStart(shouldAsk = { permission ->
+        // Respect a prior refusal even after leaving the page or restarting the app.
+        context.checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            activity?.shouldShowRequestPermissionRationale(permission) == false
+    }) { fresh -> ScanSession.start(context, fresh) }
     fun startScan(fresh: Boolean) {
         // The picker's "Scanning has not started" line is over once a scan starts (Flip 2 defect D1, baseline 46).
         result = null
-        val ask = android.os.Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
-            android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (ask) { pendingFresh = fresh; notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
-        else ScanSession.start(context, fresh)
+        requestScan(fresh)
     }
     val scope = rememberCoroutineScope()
     val browser = remember { AndroidStorageFolderBrowser(context) }
     // One admission for a picked folder and a share's folder alike (IMP-31.05).
     suspend fun admitFolder(picked: android.content.Intent): Boolean = if (ScanSession.running.value) false else {
+        val previousToken = ScanSession.folders.value.result?.token
         val outcome = folders?.accept(picked) ?: LibraryFolderSelectionResult.NotRetained
-        result = outcome; readiness = folders?.readiness(); scanStatus = null
+        result = outcome
+        readiness = folders?.readiness()
+        dismissedToken = previousToken
+        recovery = null
+        folderChanges++
         outcome is LibraryFolderSelectionResult.Ready || outcome is LibraryFolderSelectionResult.AlreadyAdded ||
             outcome is LibraryFolderSelectionResult.AlreadyIncluded
     }
@@ -120,48 +150,65 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
     LaunchedEffect(folders) { readiness = folders?.readiness() }
     // The library the last scan published, read when the page opens and after a folder change, so the page never says
     // "Ready to scan" over a library that is there (found on the Odin 2026-09-27: it looked as if every game was gone).
-    var stored by remember { mutableStateOf<LibraryBrowseSummary?>(null) }
-    // A tick change leaves readiness equal, yet its games leave the count at once (INV-267), so each change re-reads it.
-    var folderChanges by remember { mutableStateOf(0) }
+    val publications by AndroidGameList.unifiedPublished.collectAsState()
+    var savedView by remember(panel, publications) { mutableStateOf<StoredLibrary?>(null) }
     val shelf = remember(context) { LibraryShelf.open(context) }
-    LaunchedEffect(shelf, readiness, scanning, folderChanges) {
-        if (!scanning) shelf.changeHints().collectLatest { stored = storedLibrary(context) }
+    LaunchedEffect(shelf, readiness, panel, folderChanges, publications) {
+        if (!scanning) shelf.changeHints().collectLatest { savedView = storedLibrary(context) }
     }
-    LaunchedEffect(scans) {
+    LaunchedEffect(scans, panel) {
         // A running scan owns the controller; recovery is read only when none is running.
-        if (ScanSession.running.value) return@LaunchedEffect
-        scanStatus = scans?.recover()?.takeIf { it == LibraryScanStatus.RecoveryAvailable || it == LibraryScanStatus.StoreChanged }
+        val before = ScanSession.finished.value?.sequence
+        val beforeFolders = folderChanges
+        if (scanning || ScanSession.running.value || sessionStatus != null) return@LaunchedEffect
+        val recovered = scans?.recover()?.takeIf {
+            it == LibraryScanStatus.RecoveryAvailable || it == LibraryScanStatus.StoreChanged
+        }
             // A stopped scan whose prepared work the next scan carries is shown as stopped again after a restart, with
             // Continue, as its stopped state promised (INV-176).
             ?: LibraryScanStatus.Stopped.takeIf { scans?.stoppedWorkKept() == true }
+        if (!ScanSession.running.value && before == ScanSession.finished.value?.sequence &&
+            beforeFolders == folderChanges) {
+            recovery = recovered
+        }
     }
     // The store's own readiness says when no folder is selected; a first pick moves straight to the folder list.
     val firstRun = readiness == LibraryFolderReadiness.NoFolders
     val canScan = ((readiness as? LibraryFolderReadiness.Ready)?.availableRoots ?: 0) > 0 ||
         ((readiness as? LibraryFolderReadiness.PartiallyUnavailable)?.availableRoots ?: 0) > 0
+    val stored = savedView?.summary
+    val scanStatus = sessionStatus ?: LibraryScanStatus.UpdatedViewPending.takeIf {
+        !scanning && scans != null && canScan && savedView?.needsRepair == true
+    }
     // Like Remove and Choose, adding waits for the running scan: a folder added mid-scan would change the set the scan
     // froze, and the whole scan would apply nothing (IMPLEMENTATION-BASELINE-43).
-    val stopped = (scanStatus == LibraryScanStatus.Stopped && !keptNothing) || scanStatus == LibraryScanStatus.RecoveryAvailable
-    val storedComplete = stored?.let { it.completeScope && !it.updatePending } == true
-    val openFinishedLibrary = openLibrary?.takeIf { !scanning &&
-        (scanStatus is LibraryScanStatus.UpToDate || (scanStatus as? LibraryScanStatus.Published)?.completeScope == true ||
-            (scanStatus == null && storedComplete && (result == null || result == LibraryFolderSelectionResult.Cancelled))) }
+    val stopped = canContinueScan(scanResult, recovery)
+    val openFinishedLibrary = openLibrary?.takeIf {
+        !scanning && canOpenScannedLibrary(scanStatus, stored, savedView?.needsRepair, result)
+    }
     val actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = when {
             scans == null -> null
-            scanning -> ({ Action(stringResource(R.string.stop_scan), theme) { ScanSession.stop(context) } })
+            owner != null -> ({
+                Action(stringResource(R.string.stop_scan), theme) { ScanSession.stop(context, owner) }
+            })
             scanStatus == LibraryScanStatus.WaitingForProvider || scanStatus is LibraryScanStatus.EntryUnavailable -> ({
                 Action(stringResource(R.string.try_again), theme, primary = true) { startScan(false) }
             })
             // After Stop, Continue reuses what the stopped scan finished; Start fresh re-checks everything (baseline 35).
             // An unfinished scan found at launch is continued the same way as one the user stopped (Doug, 2026-09-25).
             canScan -> ({
+                val showFresh = stopped || scanStatus is LibraryScanStatus.Published ||
+                    scanStatus is LibraryScanStatus.UpToDate
+                // Compact labels give three actions more room. Action retains the full touch target.
+                val compact = showFresh && openFinishedLibrary != null
                 openFinishedLibrary?.let { open ->
-                    Action(stringResource(R.string.first_run_open_library), theme, primary = true, action = open)
+                    Action(stringResource(R.string.first_run_open_library), theme, primary = true,
+                        compact = compact, action = open)
                 }
                 Action(stringResource(if (stopped) R.string.continue_scan else R.string.scan_games), theme,
-                    primary = openFinishedLibrary == null) { startScan(false) }
-                if (stopped || scanStatus is LibraryScanStatus.Published || scanStatus is LibraryScanStatus.UpToDate) {
-                    Action(stringResource(R.string.start_fresh_scan), theme) { startScan(true) }
+                    primary = openFinishedLibrary == null, compact = compact) { startScan(false) }
+                if (showFresh) {
+                    Action(stringResource(R.string.start_fresh_scan), theme, compact = compact) { startScan(true) }
                 }
             })
             else -> null
@@ -170,7 +217,6 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
         addShare = if (folders != null && !scanning) ({ sharesOpen = true }) else null,
         actions = actions, folders = {
             if (firstRun) {
-                Copy(stringResource(R.string.first_run_head), theme, size = MetricRole.HEAD)
                 Copy(stringResource(R.string.first_run_line), theme)
             } else {
                 when (readiness) {
@@ -188,9 +234,30 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
             }
             result?.let { Copy(folderResultCopy(it), theme, size = MetricRole.CAPTION, color = ColorRole.ACCENT) }
         }, library = {
-            LibraryState(theme, scanning, firstRun, stopped, scanStatus, scanFiles, progressReader,
-                openReview, keptNothing, stored)
+            LibraryState(theme, scanning, firstRun, stopped, scanStatus, scanResult?.files, progressReader,
+                openReview, keptNothing, stored, scanResult?.platformId)
         })
+}
+
+/** Recovery reports Stopped only after a positive carry check. A live stop can also be unknown. */
+internal fun canContinueScan(result: ScanSession.Finished?, recovery: LibraryScanStatus?): Boolean =
+    when (result?.status ?: recovery) {
+        LibraryScanStatus.Stopped -> result == null || result.stoppedWorkKept == true
+        LibraryScanStatus.RecoveryAvailable -> true
+        else -> false
+    }
+
+/** A partial publication is still a confirmed view. A restored view must also pass its repair check. */
+internal fun canOpenScannedLibrary(
+    status: LibraryScanStatus?,
+    stored: LibraryBrowseSummary?,
+    needsRepair: Boolean?,
+    result: LibraryFolderSelectionResult?,
+): Boolean = when (status) {
+    is LibraryScanStatus.Published, is LibraryScanStatus.UpToDate -> true
+    null -> needsRepair == false && stored?.updatePending == false &&
+        (result == null || result == LibraryFolderSelectionResult.Cancelled)
+    else -> false
 }
 
 /**
@@ -198,17 +265,20 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
  * runs, so an old line never sits under Stop (baseline 33).
  */
 @Composable
-internal fun LibraryState(theme: Theme, scanning: Boolean, firstRun: Boolean, stopped: Boolean, status: LibraryScanStatus?,
-    files: Long?, progress: ScanProgressReader, openReview: () -> Unit, keptNothing: Boolean = false, stored: LibraryBrowseSummary? = null) {
+internal fun LibraryState(theme: Theme, scanning: Boolean, firstRun: Boolean, stopped: Boolean,
+    status: LibraryScanStatus?, files: Long?, progress: ScanProgressReader, openReview: () -> Unit,
+    keptNothing: Boolean = false,
+    stored: LibraryBrowseSummary? = null, platformId: String? = null) {
     val numbers = NumberFormat.getIntegerInstance()
     when {
         scanning -> {
             Copy(stringResource(R.string.library_head_scanning), theme, size = MetricRole.HEAD)
             ScanProgressPanel(theme, progress::read)
         }
-        keptNothing && status == LibraryScanStatus.Stopped -> {
+        !stopped && status == LibraryScanStatus.Stopped -> {
             Copy(stringResource(R.string.library_head_stopped), theme, size = MetricRole.HEAD)
-            Copy(stringResource(R.string.library_line_stopped_nothing), theme)
+            Copy(stringResource(if (keptNothing) R.string.library_line_stopped_nothing
+                else R.string.library_line_stopped_unverified), theme)
         }
         firstRun -> {
             Copy(stringResource(R.string.library_head_empty), theme, size = MetricRole.HEAD, color = ColorRole.MUTED)
@@ -221,24 +291,54 @@ internal fun LibraryState(theme: Theme, scanning: Boolean, firstRun: Boolean, st
                 else scanStatusCopy(status, files), theme)
         }
         status is LibraryScanStatus.UpToDate -> {
-            Copy(stringResource(R.string.library_head_up_to_date), theme, size = MetricRole.HEAD)
-            Copy(stringResource(R.string.library_line_current_count, libraryCount(stored?.visibleCount ?: status.gameCount)), theme)
+            val games = libraryCount(stored?.visibleCount ?: status.gameCount)
+            if (platformId != null) {
+                PlatformScanHeading(theme,
+                    stringResource(R.string.library_head_platform_unchanged, SearchLibrary.systemName(platformId)))
+                Copy(stringResource(R.string.library_line_all_games, games,
+                    numbers.format(stored?.unavailableCount ?: status.unavailableCount)), theme)
+            } else {
+                Copy(stringResource(R.string.library_head_up_to_date), theme, size = MetricRole.HEAD)
+                Copy(stringResource(R.string.library_line_current_count, games), theme)
+            }
             ReviewLink(theme, status.reviewCount, openReview)
         }
         status is LibraryScanStatus.Published -> {
-            Copy(stringResource(R.string.library_head_updated), theme, size = MetricRole.HEAD)
-            Copy(if (!status.completeScope) scanStatusCopy(status, files)
-                else if (files != null) stringResource(R.string.library_line_updated_counts, libraryCount(stored?.visibleCount ?: status.gameCount), libraryCount(files, files = true),
-                    numbers.format(stored?.unavailableCount ?: status.unavailableCount))
-                else stringResource(R.string.library_line_updated_game_count, libraryCount(stored?.visibleCount ?: status.gameCount),
-                    numbers.format(stored?.unavailableCount ?: status.unavailableCount)), theme)
+            val summary = stored?.takeIf { status.completeScope }
+            val games = libraryCount(summary?.visibleCount ?: status.gameCount)
+            val unavailable = numbers.format(summary?.unavailableCount ?: status.unavailableCount)
+            val heading = when {
+                platformId != null -> stringResource(
+                    if (status.completeScope) R.string.library_head_platform_updated
+                    else R.string.library_head_platform_partial, SearchLibrary.systemName(platformId))
+                !status.completeScope -> stringResource(R.string.library_head_partial)
+                else -> stringResource(R.string.library_head_updated)
+            }
+            if (platformId != null) PlatformScanHeading(theme, heading)
+            else Copy(heading, theme, size = MetricRole.HEAD)
+            // A targeted scan still returns library-wide totals. Never pair them with a platform file count.
+            val line = when {
+                platformId != null -> stringResource(R.string.library_line_all_games, games, unavailable)
+                status.completeScope && files != null -> stringResource(R.string.library_line_updated_counts,
+                    games, libraryCount(files, files = true), unavailable)
+                else -> stringResource(R.string.library_line_updated_game_count, games, unavailable)
+            }
+            Copy(line, theme)
             ReviewLink(theme, status.reviewCount, openReview)
         }
         // No scan yet this session: the games the last scan found, said as that, never as up to date (INV-174).
-        status == null && stored != null && stored.visibleCount > 0 -> {
-            Copy(pluralStringResource(R.plurals.library_head_stored, stored.visibleCount.toInt().coerceAtMost(Int.MAX_VALUE),
+        status == null && stored != null && (stored.visibleCount > 0 || !stored.completeScope) -> {
+            val quantity = stored.visibleCount.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+            Copy(pluralStringResource(R.plurals.library_head_stored, quantity,
                 numbers.format(stored.visibleCount)), theme, size = MetricRole.HEAD)
-            Copy(stringResource(R.string.library_line_stored), theme)
+            val line = when {
+                !stored.completeScope -> stringResource(R.string.library_line_stored_partial,
+                    numbers.format(stored.unavailableCount))
+                stored.unavailableCount > 0 -> stringResource(R.string.library_line_stored_unavailable,
+                    numbers.format(stored.unavailableCount))
+                else -> stringResource(R.string.library_line_stored)
+            }
+            Copy(line, theme)
         }
         status == null && stored?.let { it.completeScope && !it.updatePending && it.visibleCount == 0L } == true -> {
             Copy(stringResource(R.string.library), theme, size = MetricRole.HEAD)
@@ -271,6 +371,12 @@ private fun ReviewLink(theme: Theme, count: Long, open: () -> Unit) {
     }
 }
 
+/** Leave room for the review link and all three scan actions. Longer names can still wrap at large text sizes. */
+@Composable
+private fun PlatformScanHeading(theme: Theme, heading: String) {
+    Copy(heading, theme, size = MetricRole.BODY, weight = 700)
+}
+
 @Composable
 internal fun folderResultCopy(result: LibraryFolderSelectionResult): String = if (result is LibraryFolderSelectionResult.AlreadyIncluded) {
     result.parentName?.let { stringResource(R.string.folder_result_already_included, it) } ?: stringResource(R.string.folder_result_already_included_unknown)
@@ -280,6 +386,7 @@ internal fun folderResultCopy(result: LibraryFolderSelectionResult): String = if
     is LibraryFolderSelectionResult.AlreadyIncluded, is LibraryFolderSelectionResult.AlreadyAdded -> error("Handled above")
     LibraryFolderSelectionResult.Cancelled -> R.string.folder_result_cancelled
     LibraryFolderSelectionResult.GrantRejected -> R.string.folder_result_rejected
+    LibraryFolderSelectionResult.EmulatorData -> R.string.folder_result_emulator_data
     LibraryFolderSelectionResult.NotRetained -> R.string.folder_result_not_retained
     is LibraryFolderSelectionResult.Ready -> if (result.reconnected) R.string.folder_result_reconnected else R.string.folder_result_ready
 })
@@ -320,18 +427,25 @@ internal fun scanStatusCopy(status: LibraryScanStatus, files: Long?): String {
         is LibraryScanStatus.EntryUnavailable -> error("Handled above")
         LibraryScanStatus.RecoveryAvailable -> R.string.scan_status_recovery
         LibraryScanStatus.StoreChanged -> R.string.scan_status_store_changed
+        LibraryScanStatus.FolderScopeChanged -> R.string.scan_status_folder_scope_changed
     })
 }
 
 /** The published library's summary, or null when there is none or it cannot be read now (the page then offers a scan). */
-internal suspend fun storedLibrary(context: android.content.Context): LibraryBrowseSummary? = withContext(Dispatchers.IO) {
+private data class StoredLibrary(val summary: LibraryBrowseSummary, val needsRepair: Boolean?)
+
+private suspend fun storedLibrary(context: android.content.Context): StoredLibrary? = withContext(Dispatchers.IO) {
     try {
         val catalog = LibraryBrowseCatalog.open(context)
-        try {
+        val summary = try {
             // One current scope supplies both logical games and effective unavailable counts; never subtract a
             // separately read raw folder total or count the intentionally hidden copies as extra releases.
             (catalog.firstScoped(LibraryBrowseScope.LIBRARY_VISIBLE) as? LibraryBrowseView.Page)?.summary
-        } finally { catalog.close() }
+        } finally { catalog.close() } ?: return@withContext null
+        val pending = try {
+            summary.combinedRepairPending(context)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { null }
+        StoredLibrary(summary, pending)
     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { null }
 }
 

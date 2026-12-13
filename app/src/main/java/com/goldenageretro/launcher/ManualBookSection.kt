@@ -27,10 +27,11 @@ internal fun ManualBookSection(theme: Theme, resources: Boolean, onSection: (Boo
     embedded: Boolean = false, categoryRequest: HelpResourceCategoryRequest? = null,
     onCategoriesLoaded: (List<ManualDeckEntry>) -> Unit = {},
     onActiveCategoryChanged: (String?, String?) -> Unit = { _, _ -> },
+    compactInput: Boolean = false,
     instructions: @Composable () -> Unit) {
     val sections = rememberSaveableStateHolder()
-    ManualViewport945(theme, "book-section", resources, header = {
-        if (showHeader) {
+    ManualViewport945(theme, "book-section", resources, spaceAfterHeader = !compactInput, header = {
+        if (showHeader && !compactInput) {
             FlowRow(Modifier.fillMaxWidth().onSizeChanged(rememberManualFloorListener("book-section")),
                 horizontalArrangement = Arrangement.spacedBy(theme.tight()),
                 verticalArrangement = Arrangement.spacedBy(theme.tight())) {

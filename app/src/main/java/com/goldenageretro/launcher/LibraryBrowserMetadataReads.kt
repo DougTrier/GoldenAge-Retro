@@ -24,7 +24,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.goldenageretro.persistence.LibraryBrowseCatalog
 import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBrowseView
@@ -38,6 +40,7 @@ import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.ShelfPlatform
 import com.goldenageretro.persistence.UnifiedLibraryGroups
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** Aggregated platform, favorites, hidden, exclusion, and unified-sidebar metadata reads for [LibraryBrowser]. */
@@ -75,6 +78,7 @@ internal fun rememberLibraryMetadataSnapshot(
     collectionFence: LibraryCollectionInputFence?,
     started: Boolean,
     liveResourceOnly: () -> Boolean,
+    syncListedGames: (Context) -> Unit,
 ): LibraryMetadataSnapshot {
     val favoritesKey = reload to favoriteChanges
     var gamesShown by remember { mutableStateOf(!localOnly) }
@@ -131,7 +135,7 @@ internal fun rememberLibraryMetadataSnapshot(
     }
     val excluded = excludedState.value
     val unifiedSidebar by produceState(emptyList<Pair<String, Long>>() to (null as Long?), reload, selectedCollection) {
-        UnifiedListedGames.start(context)
+        syncListedGames(context)
         value = withContext(Dispatchers.IO) {
             val read = UnifiedLibraryGroups.read(context, collection = selectedCollection)
             UnifiedProviderRows.of(read) to UnifiedProviderRows.allGames(read)
@@ -172,6 +176,8 @@ internal fun LibraryCatalogPagingEffects(
     localOnly: Boolean,
     liveLocalOnly: () -> Boolean,
     accept: (LibraryBrowseView, BrowseView) -> Unit,
+    openSession: suspend () -> LibraryPageSession = { LibraryPages.open(context) },
+    deferFirstPage: Boolean = false,
 ) {
     DisposableEffect(catalog) { onDispose { catalog.value?.close() } }
     var browseHeld by remember { mutableStateOf<BrowseView?>(null) }
@@ -179,8 +185,15 @@ internal fun LibraryCatalogPagingEffects(
     LaunchedEffect(localOnly) {
         if (!localOnly && browseHeld != null) { browseHeld = null; browseResume++ }
     }
-    LaunchedEffect(catalog, browseView, browseResume) {
+    val retry = pages.retriedFor(browseView)
+    val waitForSearch by rememberUpdatedState(deferFirstPage)
+    LaunchedEffect(catalog, browseView, browseResume, retry) {
         val into = browseView
+        // A fresh platform page validates up to 48 cards on the same writer as the visible search.
+        // Wait only at entry. Clearing or finishing the query resumes this occurrence once. Switching
+        // platform disposes the waiter and a later keystroke cannot restart an admitted page.
+        if (!retry && waitForSearch) snapshotFlow { waitForSearch }.first { !it }
+        if (retry && !pages.holds(into)) return@LaunchedEffect
         if (liveLocalOnly()) { browseHeld = into; return@LaunchedEffect }
         pages.begin(into)
         if (into.exclusions == null) {
@@ -189,7 +202,7 @@ internal fun LibraryCatalogPagingEffects(
         pages.loading = true
         restartRead(
             catalog, close = { it.close() },
-            open = { withContext(Dispatchers.IO) { LibraryPages.open(context) } },
+            open = { withContext(Dispatchers.IO) { openSession() } },
             read = { opened ->
                 withContext(Dispatchers.IO) {
                     opened.first(into.choice.scope, into.choice.filter, into.letter, into.choice.collection)
@@ -198,7 +211,7 @@ internal fun LibraryCatalogPagingEffects(
             publish = { accept(it, into) }, fail = { pages.failed = true }, settle = { pages.loading = false },
         )
     }
-    LaunchedEffect(grid, catalog, browseView) {
+    LaunchedEffect(grid, catalog, browseView, retry) {
         val into = browseView
         libraryPagingSignals(
             { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }, { pages.next }, { pages.loading },
@@ -209,10 +222,17 @@ internal fun LibraryCatalogPagingEffects(
                 return@collect
             }
             pages.loading = true
+            var restarting = false
             ownedRead(
                 { catalog.value === session && pages.holds(into) },
                 read = { withContext(Dispatchers.IO) { session.next(token) } },
-                publish = { accept(it, into) }, fail = { pages.failed = true }, settle = { pages.loading = false },
+                publish = { answer ->
+                    restarting = pages.retryContinuation(answer, into, token)
+                    if (!restarting) accept(answer, into)
+                },
+                fail = { pages.failed = true },
+                // Keep loading until the replacement first page settles. No stale token can wake this collector.
+                settle = { if (!restarting) pages.loading = false },
             )
         }
     }

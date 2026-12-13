@@ -430,6 +430,7 @@ internal class LibraryPreviewMembership private constructor(private val links: M
         fun freeze(query: LibraryGameQuery,
             displayed: LibraryEffectiveGenreSearchInput.UnifiedMatches): LibraryPreviewMembership {
             require(query.matchesInterpretation(displayed.parsed) &&
+                query.categoryTitleFallback == displayed.categoryTitleFallback &&
                 (query.effectiveGenres == null || query.effectiveGenres == displayed.authority) &&
                 query.displayedTitles == displayed.displayedTitles)
             val games = displayed.games

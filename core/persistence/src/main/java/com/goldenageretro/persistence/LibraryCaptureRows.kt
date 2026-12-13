@@ -166,22 +166,24 @@ internal object LibraryCaptureRows {
             // The admission and each unique persisted page advance meta once; seal has not advanced it yet.
             val pages = Math.addExact(visited, LibraryCaptureEnumeration.PAGE_SIZE - 1) / LibraryCaptureEnumeration.PAGE_SIZE
             val pin = LibraryUnifiedCapture.verify(db, meta, command, Math.addExact(1, pages))
+            val previews = LibraryUnifiedCapture.pinnedPreviews(db, meta, pin)
             var after: UUID? = null
             var checked = 0L
             do {
                 val targets = batch(db, command.operationId, after)
+                previews.prepare(targets.filter { it.eligibleAtCapture }.map { it.gameId })
                 for (target in targets) {
                     live()
                     if (command.matches != null && command.matches[target.gameId] != target.identityLinkRevision)
                         throw LibraryCaptureRejected(LibraryCaptureFailure.Changed)
-                    if (target.eligibleAtCapture && LibraryUnifiedCapture.preview(db, meta, pin,
-                            target.gameId, target.identityLinkRevision) == null)
+                    if (target.eligibleAtCapture && previews.read(target.gameId, target.identityLinkRevision) == null)
                         throw LibraryCaptureRejected(LibraryCaptureFailure.Changed)
                 }
                 checked = Math.addExact(checked, targets.size.toLong())
                 after = targets.lastOrNull()?.gameId
             } while (after != null)
             check(checked == command.matchCount)
+            previews.verify()
         } else {
         val counts = db.usePrepared("SELECT COUNT(*),COALESCE(SUM(CASE WHEN t.eligibleAtCapture=1 AND " +
             "(i.gameId IS NULL OR typeof(i.kind)!='text' OR i.kind!='local_library' OR i.canonicalGameId IS NOT NULL " +

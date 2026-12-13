@@ -22,7 +22,6 @@ import com.goldenageretro.launcher.LibraryChromeHarness.Companion.BACK_TO_SEARCH
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.CLEAR
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.EDGE_PX
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.FAVORITES
-import com.goldenageretro.launcher.LibraryChromeHarness.Companion.HOLD_Y
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.NARROW_ROW_DP
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.PLATFORMS
 import com.goldenageretro.launcher.LibraryChromeHarness.Companion.SEARCH
@@ -188,7 +187,8 @@ class LibraryChromeLargeTextTest {
         }
         assertTrue("A–Z is at least the theme's touch size",
             letters.size.width >= px(touch) - EDGE_PX && letters.size.height >= px(touch) - EDGE_PX)
-        assertTrue("Hold Y holds its whole label", talk.size.height >= chrome.label(HOLD_Y).size.height)
+        val voiceHeight = chrome.label(chrome.expectedVoiceLabel).size.height
+        assertTrue("Voice holds its whole label", talk.size.height >= voiceHeight)
         assertApart(letters, talk, "A–Z and Hold Y")
         assertTrue("the pull-down is below the search's controls",
             chrome.top(platform) >= maxOf(chrome.bottom(letters), chrome.bottom(talk)) - EDGE_PX)

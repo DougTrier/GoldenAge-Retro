@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryFolderReadiness
 import com.goldenageretro.persistence.LibraryPlatformFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +25,28 @@ class LibraryBrowserStatusTest {
     private val favView = PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null)
     private val hiddenView = PlatformLibraryView(LibraryBrowseScope.LOCAL_HIDDEN, null)
 
+    @Test fun emptyFavoritesAndLoadingBrowseOnlyOfferOpenGameOnceACardAppears() {
+        fun browse(shown: Int) = libraryControllerHint(
+            inlineShelfActive = false, searching = false, matchedCount = null, shownGamesCount = shown,
+        )
+        assertNull(browse(0))
+        assertEquals(R.string.hint_library_bar, browse(1))
+    }
+
+    @Test fun pendingAndEmptySearchNeverOfferToOpenThePreviousBrowsePage() {
+        fun search(matches: Int?, shown: Int) = libraryControllerHint(
+            inlineShelfActive = false, searching = true, matchedCount = matches, shownGamesCount = shown,
+        )
+        assertNull(search(null, 48))
+        assertNull(search(0, 48))
+        assertEquals(R.string.hint_library_bar, search(1, 0))
+    }
+
+    @Test fun inlineShelvesKeepTheirOwnControlsRegardlessOfLibraryResults() {
+        assertEquals(R.string.hint_inline_shelf, libraryControllerHint(true, false, null, 0))
+        assertEquals(R.string.hint_inline_shelf, libraryControllerHint(true, true, 1, 48))
+    }
+
     @Test fun emptyLibraryWithZeroGamesAndZeroHiddenOffersAddFolders() {
         val status = computeLibraryBrowserStatus(
             talkAsking = false, localOnly = false, query = null, exclusions = emptySet(),
@@ -35,6 +58,15 @@ class LibraryBrowserStatusTest {
         assertEquals(Offer.ADD_FOLDERS, status.activeOffer)
         assertTrue(status.publishedEmptyLibrary)
         assertEquals(R.string.browser_empty_published, status.emptyLibraryCopy)
+        val firstRun = status.withFolders(LibraryFolderReadiness.NoFolders)
+        assertFalse(firstRun.publishedEmptyLibrary)
+        assertEquals(R.string.browser_empty, firstRun.emptyLibraryCopy)
+        assertEquals(Offer.ADD_FOLDERS, firstRun.activeOffer)
+        assertEquals(status, status.withFolders(LibraryFolderReadiness.Unavailable))
+        assertEquals(status, status.withFolders(LibraryFolderReadiness.Ready(1)))
+        assertEquals(status, status.withFolders(LibraryFolderReadiness.PartiallyUnavailable(0, 1)))
+        val hidden = status.copy(activeOffer = Offer.OPEN_HIDDEN)
+        assertEquals(hidden, hidden.withFolders(LibraryFolderReadiness.NoFolders))
         assertFalse(status.gridFailed)
         assertFalse(status.gridLoading)
     }

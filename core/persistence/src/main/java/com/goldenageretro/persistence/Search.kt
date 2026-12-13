@@ -17,9 +17,17 @@ data class SearchGame(val gameId: String, val title: String, val platformId: Str
     val hidden: Boolean = false, val alternateTitles: List<String> = emptyList())
 
 /** Keep exact filenames, including region tags, alongside the cleaned names used for normal title matching. */
-private fun SearchGame.searchAliases(): List<String> =
-    (listOf(title) + alternateTitles).flatMap { listOf(SearchMatcher.titleKey(it), SearchInterpreter.normalise(it)) }
-        .filter { it.isNotEmpty() }.distinct()
+private fun SearchGame.searchAliases(primary: String = SearchMatcher.titleKey(title)): List<String> {
+    val keys = linkedSetOf(primary)
+    // Without a possible tag opener, titleKey already normalised the entire filename.
+    if ('(' in title || '[' in title) keys.add(SearchInterpreter.normalise(title))
+    for (alias in alternateTitles) {
+        keys.add(SearchMatcher.titleKey(alias))
+        if ('(' in alias || '[' in alias) keys.add(SearchInterpreter.normalise(alias))
+    }
+    keys.remove("")
+    return keys.toList()
+}
 
 /** Whether the words ask to play a game or only to find it. */
 enum class SearchIntent { Play, Find }
@@ -102,12 +110,18 @@ object SearchInterpreter {
     private val FIND = listOf("search for", "look for", "where is", "show me", "search", "find", "show")
 
     /** Lower case, NFKC, apostrophes and punctuation removed, "&" read as "and", spaces collapsed. */
-    private val SPACES = Regex(" +")
-
     fun normalise(text: String): String {
         val folded = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace("&", " and ")
-        return folded.map { if (it.isLetterOrDigit()) it else if (it == '\'' || it == '’') '\u0000' else ' ' }
-            .filter { it != '\u0000' }.joinToString("").trim().replace(SPACES, " ")
+        return buildString(folded.length) {
+            var gap = false
+            for (c in folded) {
+                if (c.isLetterOrDigit()) {
+                    if (gap) append(' ')
+                    append(c)
+                    gap = false
+                } else if (c != '\'' && c != '’') gap = isNotEmpty()
+            }
+        }
     }
 
     /** [titles] are the library's titles: a title match outranks a command word or genre word. */
@@ -126,8 +140,20 @@ object SearchInterpreter {
 
     // Strong means every word is in the title, however many other words the title has: "monday night football" is
     // "ABC Monday Night Football", not football games (found on the Odin 2026-09-27; the extra word scored it 799).
-    private fun strongTitle(key: String, titleKeys: Set<String>): Boolean =
-        titleKeys.any { SearchMatcher.score(key, it) > SearchMatcher.SOUND_ALIKE }
+    private fun strongTitle(key: String, titleKeys: Set<String>): Boolean {
+        if (key.isEmpty()) return false
+        if (key in titleKeys) return true
+        val query = key.split(' ')
+        val prefix = "$key "
+        // Only the three literal score branches can exceed SOUND_ALIKE. Keep the same extra-word penalty
+        // even for very long titles, without computing sound keys or edit distances for unrelated names.
+        return titleKeys.any { title ->
+            val words = title.split(' ')
+            val extra = maxOf(0, words.size - query.size)
+            if (title.startsWith(prefix)) SearchMatcher.PREFIX - extra > SearchMatcher.SOUND_ALIKE
+            else SearchMatcher.ALL_WORDS - extra > SearchMatcher.SOUND_ALIKE && words.containsAll(query)
+        }
+    }
 
     private fun parseKeys(text: String, titleKeys: Set<String>,
         hasScopedTitle: (String, String) -> Boolean = { _, _ -> false }): SearchQuery {
@@ -204,7 +230,7 @@ object SearchInterpreter {
 class SearchPool(games: Collection<SearchGame>) {
     val games: List<SearchGame> = games.toList()
     internal val keys: List<String> = this.games.map { SearchMatcher.titleKey(it.title) }
-    internal val alternateKeys: List<List<String>> = this.games.map { it.searchAliases() }
+    internal val alternateKeys: List<List<String>> = this.games.mapIndexed { i, game -> game.searchAliases(keys[i]) }
     internal val keySet: Set<String> = (keys + alternateKeys.flatten()).toSet()
 
     internal fun hasTitleOnPlatform(key: String, platform: String): Boolean =
@@ -248,56 +274,90 @@ object SearchMatcher {
     private fun scored(query: SearchQuery, games: Collection<SearchGame>, includeHidden: Boolean): List<Pair<SearchGame, Int>> =
         scored(query, SearchPool(games), includeHidden)
 
-    private fun scored(query: SearchQuery, pool: SearchPool, includeHidden: Boolean): List<Pair<SearchGame, Int>> =
-        pool.games.indices.asSequence()
-            .map { it to matchScore(query, pool.games[it], includeHidden, pool.keys[it], pool.alternateKeys[it]) }
+    private fun scored(query: SearchQuery, pool: SearchPool, includeHidden: Boolean): List<Pair<SearchGame, Int>> {
+        val prepared = PreparedTitle(query.title)
+        return pool.games.indices.asSequence()
+            .map { i ->
+                i to matchScore(query, pool.games[i], includeHidden, pool.keys[i], pool.alternateKeys[i], prepared)
+            }
             .filter { it.second > 0 }
             .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { pool.keys[it.first] }
                 .thenBy { pool.games[it.first].platformId }.thenBy { pool.games[it.first].gameId })
             .map { pool.games[it.first] to it.second }
             .toList()
+    }
 
     /** The same membership policy for ranked search and bounded frozen-query capture; zero excludes a game. */
     internal fun matchScore(query: SearchQuery, game: SearchGame, includeHidden: Boolean, key: String,
-        alternateKeys: List<String> = game.searchAliases()): Int = when {
+        alternateKeys: List<String> = game.searchAliases()): Int =
+        matchScore(query, game, includeHidden, key, alternateKeys, null)
+
+    private fun matchScore(query: SearchQuery, game: SearchGame, includeHidden: Boolean, key: String,
+        alternateKeys: List<String>, prepared: PreparedTitle?): Int = when {
         !includeHidden && game.hidden -> 0
         query.platformIds.isNotEmpty() && game.platformId !in query.platformIds -> 0
         !query.genreIds.all { GenreWords.matches(it, game.genreIds) } -> 0
         query.title.isEmpty() -> 1
-        else -> maxOf(score(query.title, key),
-            alternateKeys.maxOfOrNull { score(query.title, it) } ?: 0)
+        else -> {
+            val scorer = prepared ?: PreparedTitle(query.title)
+            val primary = scorer.score(key)
+            maxOf(primary, alternateKeys.maxOfOrNull { if (it == key) primary else scorer.score(it) } ?: 0)
+        }
     }
 
-
     /** Integer score of normalised [query] against a [titleKey]; 0 means no match. */
-    fun score(query: String, title: String): Int {
-        if (query.isEmpty() || title.isEmpty()) return 0
-        if (query == title) return EXACT
-        val q = query.split(' '); val t = title.split(' ')
-        val extra = maxOf(0, t.size - q.size)
-        if (title.startsWith("$query ")) return PREFIX - extra
-        if (t.containsAll(q)) return ALL_WORDS - extra
-        // A sound-alike key of one or two letters ("mario" is "mr") says almost nothing: it matched "more", "ore", "air" and
-        // "me", so "mario" listed 918 of the Odin's 4,779 games (Doug, 2026-09-27). Short keys only count when spelled out.
-        val tk = t.map(::soundKey)
-        if (q.all { soundKey(it).length >= MIN_SOUND_KEY } && q.map(::soundKey).all { it in tk }) return SOUND_ALIKE - extra
-        var distance = 0
-        for (word in q) {
-            val key = soundKey(word)
-            // A word counts as near when spelled within a slip, or when it sounds the same. A sound key one letter off is not
-            // near: "tekken" (tkn) was near "ten" (tn) and "tin", listing 143 of the Odin's games (Doug, 2026-09-27).
-            val best = t.minOf { if (key.length >= MIN_SOUND_KEY && key == soundKey(it)) 0 else edit(word, it) }
-            if (best > maxOf(1, word.length / 4)) return 0
-            distance += best
+    fun score(query: String, title: String): Int = when {
+        query.isEmpty() || title.isEmpty() -> 0
+        query == title -> EXACT
+        else -> PreparedTitle(query).score(title)
+    }
+
+    private class PreparedTitle(private val query: String) {
+        private val prefix = "$query "
+        private val words = query.split(' ')
+        private val sounds = words.map(SearchMatcher::soundKey)
+        private val anySounds = sounds.any { it.length >= MIN_SOUND_KEY }
+        private val allSounds = sounds.all { it.length >= MIN_SOUND_KEY }
+
+        fun score(title: String): Int {
+            if (query.isEmpty() || title.isEmpty()) return 0
+            if (query == title) return EXACT
+            val parts = title.split(' ')
+            val extra = maxOf(0, parts.size - words.size)
+            if (title.startsWith(prefix)) return PREFIX - extra
+            if (parts.containsAll(words)) return ALL_WORDS - extra
+            // Short keys like "mr" for "mario" never count, even inside a mixed query.
+            val titleSounds = if (anySounds) parts.map(SearchMatcher::soundKey) else emptyList()
+            if (allSounds && titleSounds.containsAll(sounds)) return SOUND_ALIKE - extra
+            var distance = 0
+            for (i in words.indices) {
+                val word = words[i]
+                if (word in parts || (sounds[i].length >= MIN_SOUND_KEY && sounds[i] in titleSounds)) continue
+                val limit = maxOf(1, word.length / 4)
+                var best = limit + 1
+                for (part in parts) {
+                    // A length difference alone costs that many edits. Sound matches were checked first.
+                    if (kotlin.math.abs(word.length - part.length) >= best) continue
+                    best = minOf(best, edit(word, part, best))
+                    if (best == 1) break // Exact spelling was already checked.
+                }
+                if (best > limit) return 0
+                distance += best
+            }
+            return NEAR - distance * 10 - extra
         }
-        return NEAR - distance * 10 - extra
     }
 
     /** A fixed sound-alike key: c/k/q→k, ph→f, z→s, then vowels after the first letter and doubled letters removed. */
     internal fun soundKey(word: String): String {
-        val s = word.replace("ph", "f").map { when (it) { 'c', 'q' -> 'k'; 'z' -> 's'; else -> it } }.joinToString("")
+        val s = word.replace("ph", "f")
         val out = StringBuilder()
-        for ((i, c) in s.withIndex()) {
+        for ((i, raw) in s.withIndex()) {
+            val c = when (raw) {
+                'c', 'q' -> 'k'
+                'z' -> 's'
+                else -> raw
+            }
             if (i > 0 && c in "aeiouy") continue
             if (out.isNotEmpty() && out.last() == c) continue
             out.append(c)
@@ -305,15 +365,20 @@ object SearchMatcher {
         return out.toString()
     }
 
-    private fun edit(a: String, b: String): Int {
+    private fun edit(a: String, b: String, cutoff: Int): Int {
         val row = IntArray(b.length + 1) { it }
         for (i in 1..a.length) {
-            var prev = row[0]; row[0] = i
+            var prev = row[0]
+            row[0] = i
+            var minimum = i
             for (j in 1..b.length) {
                 val temp = row[j]
                 row[j] = minOf(row[j] + 1, row[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
+                minimum = minOf(minimum, row[j])
                 prev = temp
             }
+            // No continuation of an edit path can improve the smallest cost in its current row.
+            if (minimum >= cutoff) return cutoff
         }
         return row[b.length]
     }

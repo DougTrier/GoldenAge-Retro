@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import com.goldenageretro.persistence.LibraryBrowseSummary
 import com.goldenageretro.persistence.LibraryBrowseView
@@ -20,7 +21,7 @@ import java.util.UUID
 
 /**
  * The Library grid's pages for one browse occurrence at a time: the games read so far, the next page's token, whether
- * a read is running or has failed, the page summary's count, and the reload at which no library had ever been built.
+ * a read is running or has failed, the page summary, and the reload at which no library had ever been built.
  * Every value belongs to the occurrence it was read for ([owner], compared by identity); a newer occurrence sees
  * nothing old until its own read fills it (baseline 245 C1). Its fields are Compose state, so reading them in
  * composition recomposes.
@@ -54,8 +55,22 @@ internal class LibraryBrowsePages<V : Any> {
     var failed by mutableStateOf(false)
 
     /** The occurrence the held games were read for, or null when none is held. */
-    var owner by mutableStateOf<V?>(null)
+    var owner by mutableStateOf<V?>(null, referentialEqualityPolicy())
         private set
+
+    private var retried by mutableStateOf<V?>(null, referentialEqualityPolicy())
+
+    /** A stale continuation closes its session, even when only historical output changed. */
+    fun retriedFor(view: V): Boolean = retried === view
+
+    /** Retire the old prefix and token together. Only an explicit new browse can earn another restart. */
+    fun retryContinuation(answer: LibraryBrowseView, into: V, token: UUID): Boolean {
+        if (answer != LibraryBrowseView.Changed || !holds(into) || next != token ||
+            !loading || failed || retriedFor(into)) return false
+        retried = into
+        begin(into)
+        return true
+    }
 
     /**
      * The reload at which the read found no library ever built (no published view, before the first scan), or null
@@ -64,13 +79,14 @@ internal class LibraryBrowsePages<V : Any> {
     var neverBuiltAt by mutableStateOf<Int?>(null)
         private set
 
-    /** A page summary's count, and the occurrence it was read for. */
-    private data class Scoped<V>(val occurrence: V, val count: Long)
+    /** Keep the count and batch capture proof from the same accepted page. */
+    private data class Scoped<V>(val occurrence: V, val summary: LibraryBrowseSummary)
 
     private var scoped by mutableStateOf<Scoped<V>?>(null)
 
     /** Starts holding [into]: everything read for the occurrence before it is dropped. */
     fun begin(into: V) {
+        if (!retriedFor(into)) retried = null
         games.clear(); next = null; failed = false; scoped = null
         owner = into
     }
@@ -78,6 +94,7 @@ internal class LibraryBrowsePages<V : Any> {
     /** Holds no occurrence, so nothing read before is shown or used until the next [begin]. */
     fun release() {
         owner = null
+        scoped = null
     }
 
     /** Whether [view] is the occurrence held now. */
@@ -92,8 +109,12 @@ internal class LibraryBrowsePages<V : Any> {
     /** Whether [view]'s own read failed. */
     fun failedFor(view: V): Boolean = holds(view) && failed
 
+    /** A retry can retire the page even though the same [view] still owns the replacement read. */
+    fun summaryFor(view: V): LibraryBrowseSummary? =
+        scoped?.takeIf { it.occurrence === view && holds(view) }?.summary
+
     /** [view]'s count from its own page summary, or null while that is unread. */
-    fun countFor(view: V): Long? = scoped?.takeIf { it.occurrence === view }?.count
+    fun countFor(view: V): Long? = summaryFor(view)?.visibleCount
 
     /**
      * Takes a read's [answer] for [into], read at [reload], when [into] is still the held occurrence. [admits] says
@@ -110,7 +131,7 @@ internal class LibraryBrowsePages<V : Any> {
                 }
                 !answer.letterFound -> Accepted.LetterMissing
                 else -> {
-                    scoped = Scoped(into, answer.summary.visibleCount)
+                    scoped = Scoped(into, answer.summary)
                     games += answer.games
                     next = answer.nextToken
                     Accepted.Added

@@ -43,10 +43,15 @@ internal fun formatRescanCompletion(resources: Resources, watch: RescanWatch, st
         is LibraryScanStatus.UpToDate ->
             if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_up_to_date)
             else resources.getString(R.string.batch_rescan_up_to_date, watch.label)
-        is LibraryScanStatus.Published,
-        LibraryScanStatus.UpdatedViewPending ->
-            if (watch.allPlatforms) resources.getString(R.string.batch_rescan_all_done)
-            else resources.getString(R.string.batch_rescan_done, watch.label)
+        LibraryScanStatus.FolderScopeChanged -> resources.getString(R.string.scan_status_folder_scope_changed)
+        LibraryScanStatus.UpdatedViewPending -> resources.getString(R.string.scan_status_view_pending)
+        LibraryScanStatus.StoreChanged -> resources.getString(R.string.scan_status_store_changed)
+        is LibraryScanStatus.Published -> when {
+            watch.allPlatforms && !status.completeScope -> resources.getString(R.string.batch_rescan_all_partial)
+            !status.completeScope -> resources.getString(R.string.batch_rescan_partial, watch.label)
+            watch.allPlatforms -> resources.getString(R.string.batch_rescan_all_done)
+            else -> resources.getString(R.string.batch_rescan_done, watch.label)
+        }
         LibraryScanStatus.Stopped -> null
         LibraryScanStatus.Busy,
         LibraryScanStatus.BackgroundBusy ->
@@ -56,6 +61,21 @@ internal fun formatRescanCompletion(resources: Resources, watch: RescanWatch, st
             else resources.getString(R.string.batch_rescan_failed, watch.label)
     }
 
+/** A queued review can replace the last result before this screen resumes. Retire a missed finish silently. */
+internal fun resolveRescanNotice(
+    resources: Resources,
+    watch: RescanWatch,
+    owner: String?,
+    done: ScanSession.Finished?,
+    onFinish: (RescanWatch, String?) -> Unit,
+) {
+    if (done?.token == watch.token) {
+        onFinish(watch, formatRescanCompletion(resources, watch, done.status))
+    } else if (owner != watch.token) {
+        onFinish(watch, null)
+    }
+}
+
 /** Observes platform rescan completion and auto-dismisses transient status banners. */
 @Composable
 internal fun LibraryRescanAndNoticeEffects(
@@ -64,32 +84,19 @@ internal fun LibraryRescanAndNoticeEffects(
     scanRunning: Boolean,
     rescanWatch: RescanWatch?,
     transientNotice: TransientNotice?,
-    getMessage: () -> String?,
-    onClearRescanWatch: () -> Unit,
-    onShowTransient: (String) -> Unit,
-    onClearMessage: () -> Unit,
+    onFinishRescan: (RescanWatch, String?) -> Unit,
     onClearTransient: (TransientNotice) -> Unit,
 ) {
     LaunchedEffect(scanFinished, scanRunning, rescanWatch) {
         val watch = rescanWatch ?: return@LaunchedEffect
-        val done = scanFinished
-        if (done != null && done.sequence > watch.startSequence) {
-            onClearRescanWatch()
-            val next = formatRescanCompletion(resources, watch, done.status)
-            if (next != null) {
-                onShowTransient(next)
-            } else if (getMessage() == watch.startedMessage) {
-                onClearMessage()
-            }
-        } else if (!scanRunning) {
-            onClearRescanWatch()
-            if (getMessage() == watch.startedMessage) onClearMessage()
-        }
+        // The two collected flows can lag submission or finish. Release follows publication, so read owner first.
+        val owner = ScanSession.owner
+        val done = scanFinished?.takeIf { it.token == watch.token } ?: ScanSession.finished.value
+        resolveRescanNotice(resources, watch, owner, done, onFinishRescan)
     }
     LaunchedEffect(transientNotice) {
         val notice = transientNotice ?: return@LaunchedEffect
         delay(RESCAN_MESSAGE_MS)
-        if (getMessage() == notice.text) onClearMessage()
         onClearTransient(notice)
     }
 }
@@ -116,7 +123,6 @@ internal class LibraryShelfActionsHost(
     val setMessage: (String?) -> Unit,
     val bumpReload: () -> Unit,
     val bumpFavoriteChanges: () -> Unit,
-    val bumpSelectionRead: () -> Unit,
     val onOwnChange: (ShelfChange, LibraryChangeStamp?) -> Unit,
     val selectionOwner: () -> LibrarySelectionOwner?,
     val liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
@@ -226,6 +232,12 @@ internal class LibraryShelfActions(initialHost: LibraryShelfActionsHost) {
         val draft = owner.snapshot ?: return
         val authority = host.renderedAuthority()
         if (owner.busy || owner.uncertain || !host.liveSelection(owner, authority)) return
+        if (owner.captureRefresh.pending) {
+            if (LibraryFavoriteWork.active?.inputOwner === owner) {
+                host.setMessage(host.resources.getString(R.string.favorite266_busy))
+            }
+            return
+        }
         val ready = host.currentQuery() as? LibraryQuery.Ready
         val count = if (mode == LibraryCaptureMode.Selected) draft.selectedCount else ready?.games?.size?.toLong()
         val browseView = host.currentBrowseView()
@@ -239,8 +251,8 @@ internal class LibraryShelfActions(initialHost: LibraryShelfActionsHost) {
                 ) {
                     host.setMessage(host.resources.getString(R.string.selection266_unavailable)); return@launch
                 }
-                if (ready != null && (mode == LibraryCaptureMode.AllMatches || ready.genreAuthority != null &&
-                        ready.parsed?.genreIds?.isNotEmpty() == true)
+                if (ready != null && (mode == LibraryCaptureMode.AllMatches ||
+                        ready.genreAuthority != null && ready.dependsOnGenres)
                 ) {
                     val frozen = resultOrNull {
                         withContext(Dispatchers.Default) {
@@ -282,7 +294,7 @@ internal class LibraryShelfActions(initialHost: LibraryShelfActionsHost) {
             }
             owner.capture(command, copy, { host.liveSelection(owner, authority) }) { sealed ->
                 if (host.liveSelection(owner, authority)) {
-                    if (copy) { host.bumpSelectionRead(); return@capture }
+                    if (copy) return@capture
                     if (favorite) {
                         if (!LibraryFavoriteWork.start(host.shelf.bulkFavorites(), sealed, owner) {
                                 host.liveSelection(owner, authority) &&
@@ -291,6 +303,8 @@ internal class LibraryShelfActions(initialHost: LibraryShelfActionsHost) {
                         ) host.setMessage(host.resources.getString(R.string.favorite266_busy))
                     } else if (freeArt || host.isScreenScraperReady()) {
                         host.batch.offerCaptured(CapturedScrapeOffer(owner, sealed, authority, freeArt))
+                    } else {
+                        host.setMessage(host.resources.getString(R.string.scraper_credentials_unavailable))
                     }
                 }
             }

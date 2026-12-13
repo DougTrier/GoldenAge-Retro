@@ -35,6 +35,12 @@ class UnifiedLibraryCatalog private constructor(private val reader: UnifiedLibra
             localeTag: String = Locale.getDefault().toLanguageTag()): UnifiedLibraryCatalog =
             forStore(DurableStore.open(context.applicationContext, "goldenage-retro.db"), localeTag)
 
+        /** Only the player-facing grid ranks All platforms. Search and publication keep their title order. */
+        internal suspend fun forLibrary(context: Context): UnifiedLibraryCatalog =
+            UnifiedLibraryCatalog(UnifiedLibraryBrowseReader.forStore(
+                DurableStore.open(context.applicationContext, "goldenage-retro.db"),
+                Locale.getDefault().toLanguageTag(), rankAllPlatforms = true))
+
         internal suspend fun forSearch(context: Context, stamp: EffectiveGenreStamp): UnifiedLibraryCatalog =
             forStore(DurableStore.open(context.applicationContext, "goldenage-retro.db"),
                 Locale.getDefault().toLanguageTag(), stamp)

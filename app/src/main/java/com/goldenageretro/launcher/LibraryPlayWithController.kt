@@ -14,12 +14,10 @@ import android.content.res.Resources
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.launcher.art.GameArt
@@ -35,7 +33,8 @@ import com.goldenageretro.launcher.launch.RouteOption
 import com.goldenageretro.launcher.setup.PendingPreLaunchPrompt
 import com.goldenageretro.launcher.setup.PreLaunchAutomationPromptHost
 import com.goldenageretro.launcher.setup.PreLaunchGateDecision
-import com.goldenageretro.launcher.setup.evaluatePreLaunchForPlatform
+import com.goldenageretro.launcher.setup.PreLaunchReview
+import com.goldenageretro.launcher.setup.evaluatePreLaunchForRoute
 import com.goldenageretro.launcher.storage.keptCopiesOffered
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchChoiceCommand
@@ -46,9 +45,7 @@ import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Live host bridge supplied by [LibraryBrowser] to [LibraryPlayWithController]. */
 internal class LibraryPlayWithHost(
@@ -61,7 +58,6 @@ internal class LibraryPlayWithHost(
     val providerChoices: ProviderPlayWithStore,
     val mixedRoutes: MixedGameRoutes,
     val playWithSlot: LibraryPlayWithSlot<LibraryCoreAccess>,
-    val isRebuilding: () -> Boolean,
     val isStarted: () -> Boolean,
     val isSelecting: () -> Boolean,
     val liveAuthority: () -> PlayWithAuthority,
@@ -69,7 +65,7 @@ internal class LibraryPlayWithHost(
     val viewingGameId: () -> String?,
     val getMessage: () -> String?,
     val setMessage: (String?) -> Unit,
-    val setLaunchNotice: (LibraryLaunchNotice?) -> Unit,
+    val setLaunchNotice: (LibraryLaunchNotice?, String?) -> Unit,
     val onOpenPrepare: () -> Unit,
     val onReturnDetails: () -> Unit,
     val onReturnCard: (String, PlayWithAuthority) -> Unit,
@@ -83,12 +79,7 @@ internal class LibraryPlayWithHost(
 @Stable
 internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
     internal var host: LibraryPlayWithHost = initialHost
-    internal var pendingPreLaunch by mutableStateOf<PendingPreLaunchPrompt?>(null)
-
-    fun stop(keepCoreAccess: Boolean = false) {
-        pendingPreLaunch = null
-        host.playWithSlot.stop(keepCoreAccess, host.isRebuilding()) { host.launcher.retireBeforeDispatch() }
-    }
+    internal val pendingPreLaunch get() = host.playWithSlot.prompt
 
     fun live(sheet: LibraryPlayWithSheet): Boolean =
         host.playWithSlot.owns(sheet) && host.isStarted() && liveStarted(host.lifecycle) &&
@@ -198,21 +189,19 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
         origin: PlayWithOrigin,
         window: View,
     ) {
-        fun current() =
-            host.playWithSlot.canOpen(host.isSelecting(), host.isStarted() && liveStarted(host.lifecycle)) &&
-                authority.matches(host.liveAuthority()) && host.currentGames().any { it === game } &&
-                window.hasWindowFocus() &&
-                (origin != PlayWithOrigin.DETAILS || host.viewingGameId() == game.gameId.toString())
-        if (!current()) return
-        host.setLaunchNotice(null)
+        val slot = host.playWithSlot
+        val source = LibraryPlaySource(game, authority, origin, host.viewingGameId())
+        fun ownsSource() = slot === host.playWithSlot && !host.isSelecting() && window.isAttachedToWindow &&
+            source.matches(host.liveAuthority(), host.currentGames(), host.viewingGameId())
+        fun eligible() = slot.canOpen(host.isSelecting(), host.isStarted() && liveStarted(host.lifecycle)) &&
+            window.hasWindowFocus() && ownsSource()
+        if (!eligible()) return
+        val token = slot.beginPlay() ?: return
+        fun current() = slot.ownsPlay(token) && eligible()
+        host.setLaunchNotice(null, null)
         fun report(text: String?, outcome: LaunchOutcome? = null) {
             val copyAndPlay = keptCopiesOffered && outcome is LaunchOutcome.Refused &&
                 outcome.reason == LaunchOutcome.Reason.NeedsDeviceStorage
-            host.setMessage(
-                if (copyAndPlay && text != null) {
-                    host.resources.getString(R.string.copies_open_for_copy_and_play, text)
-                } else text,
-            )
             host.setLaunchNotice(
                 text?.let {
                     LibraryLaunchNotice(
@@ -223,6 +212,9 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
                         copyAndPlay = copyAndPlay,
                     )
                 },
+                if (copyAndPlay && text != null) {
+                    host.resources.getString(R.string.copies_open_for_copy_and_play, text)
+                } else text,
             )
         }
         if (game.platformId == null) {
@@ -239,45 +231,41 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
             }
             return
         }
-        fun local(canonical: ProviderPlayOptions? = null, bypassPreLaunchGate: Boolean = false) {
+        fun local(canonical: ProviderPlayOptions? = null, resumed: RouteChoices? = null) {
             PlayBlock.reason(game.platformId)?.let { report(host.resources.getString(it)); return }
             val platformId = game.platformId ?: return
             val shownBefore = host.getMessage()
             host.scope.launch {
-                if (!bypassPreLaunchGate) {
-                    val gate = withContext(Dispatchers.IO) {
-                        evaluatePreLaunchForPlatform(host.context, platformId)
-                    }
-                    if (gate != PreLaunchGateDecision.ProceedImmediately) {
-                        pendingPreLaunch = PendingPreLaunchPrompt(gate) {
-                            host.scope.launch {
-                                var waitedMs = 0L
-                                while (!window.hasWindowFocus() && waitedMs < 1_500L) {
-                                    kotlinx.coroutines.delay(25L)
-                                    waitedMs += 25L
-                                }
-                                local(canonical, bypassPreLaunchGate = true)
-                            }
-                        }
-                        return@launch
-                    }
-                }
+                if (!current()) return@launch
                 val target = LaunchTarget(game.gameId.toString(), platformId)
-                val sent = if (canonical == null) {
-                    host.launcher.launch(target, RETURN_LIBRARY, null, ownsInput = ::current)
-                } else {
-                    host.launcher.launchCanonical(
-                        target, RETURN_LIBRARY, null,
-                        canonicalCurrent = { host.mixedRoutes.currentLocal(canonical) }, ownsInput = ::current,
-                    )
+                val review = PreLaunchReview(resumed)
+                val context = host.context.applicationContext
+                val verify = if (canonical == null) null else suspend { host.mixedRoutes.currentLocal(canonical) }
+                val sent = host.launcher.launchReviewed(target, RETURN_LIBRARY, verify, ::current) { choices, id ->
+                    review.allows(choices) { pkg -> evaluatePreLaunchForRoute(context, platformId, pkg, id) }
                 }
                 if (sent is LaunchOutcome.Sent) {
-                    if (current() || host.getMessage() == shownBefore) {
+                    if (slot.ownsPlay(token) && (current() || host.getMessage() == shownBefore)) {
                         host.setMessage(launchMessage(host.resources, sent, SearchLibrary.systemName(platformId)))
                     }
                 } else if (current()) {
-                    if (sent is LaunchOutcome.NeedsChoice) open(game, authority, origin, sent.choices)
-                    else if (sent is LaunchOutcome.Refused && sent.reason == LaunchOutcome.Reason.NoEmulator) {
+                    if (sent is LaunchOutcome.NeedsChoice) {
+                        val gate = review.offerFor(sent.choices)
+                        if (gate == null) {
+                            open(game, authority, origin, sent.choices)
+                            return@launch
+                        }
+                        slot.offer(token, PendingPreLaunchPrompt(gate, origin == PlayWithOrigin.DETAILS, ::ownsSource) {
+                            host.scope.launch {
+                                var waitedMs = 0L
+                                while (slot.ownsPlay(token) && !window.hasWindowFocus() && waitedMs < 1_500L) {
+                                    kotlinx.coroutines.delay(25L)
+                                    waitedMs += 25L
+                                }
+                                if (current()) local(canonical, sent.choices)
+                            }
+                        })
+                    } else if (sent is LaunchOutcome.Refused && sent.reason == LaunchOutcome.Reason.NoEmulator) {
                         open(game, authority, origin)
                     } else {
                         report(launchMessage(host.resources, sent, SearchLibrary.systemName(platformId)), sent)
@@ -349,8 +337,17 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
     }
 
     fun confirm(sheet: LibraryPlayWithSheet, rendered: Any) {
-        if (!live(sheet) || !sheet.inFront()) return
+        confirmChoice(sheet, rendered, null)
+    }
+
+    private fun confirmChoice(
+        sheet: LibraryPlayWithSheet,
+        rendered: Any,
+        resumed: LibraryPlayWithState.SavedNotSent?,
+    ) {
+        if (host.playWithSlot.prompt != null || !live(sheet) || !sheet.inFront()) return
         val state = sheet.state
+        if (resumed != null && state !== resumed) return
         val option: RouteOption
         val choices: RouteChoices
         val command: LaunchChoiceCommand
@@ -409,15 +406,16 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
                 live(sheet) && sheet.inFront() && sheet.owns(op) { it is LibraryPlayWithState.Dispatching }
             }
             val target = LaunchTarget(gameId, sheet.platformId)
-            val sent = if (mixed == null) {
-                host.launcher.launch(target, RETURN_LIBRARY, null, option.routeId, confirmation, ownsInput = owns)
-            } else {
-                host.launcher.launchCanonical(
-                    target, RETURN_LIBRARY, null,
-                    canonicalCurrent = { host.mixedRoutes.current(mixed) }, routeId = option.routeId,
-                    confirmation = confirmation, ownsInput = owns,
-                )
+            val review = PreLaunchReview()
+            val context = host.context.applicationContext
+            fun evaluate(checked: RouteChoices, identity: String) = review.allowsConfirmed(checked, option) { pkg ->
+                evaluatePreLaunchForRoute(context, target.platformId, pkg, identity)
             }
+            val verify = if (mixed == null) null else suspend { host.mixedRoutes.current(mixed) }
+            val sent = host.launcher.launchConfirmedReviewed(
+                target, RETURN_LIBRARY, option.routeId, confirmation, verify, owns,
+                review = if (resumed == null) ::evaluate else null,
+            )
             val system = SearchLibrary.systemName(sheet.platformId)
             val current = live(sheet) && sheet.owns(op) { it is LibraryPlayWithState.Dispatching }
             if (sent is LaunchOutcome.Sent) {
@@ -427,12 +425,22 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
             }
             if (!current) return@launch
             if (sent is LaunchOutcome.NeedsChoice) {
-                sheet.finish(op, LibraryPlayWithState.Ready(sent.choices))
+                val gate = review.offerFor(sent.choices)
+                if (gate == null || mixed != null && !host.mixedRoutes.current(mixed)) {
+                    // Saving changed both halves of a mixed choice. Only a fresh joint read can offer them again.
+                    sheet.finish(op, if (mixed == null) LibraryPlayWithState.Ready(sent.choices)
+                        else LibraryPlayWithState.ChoiceChanged)
+                    return@launch
+                }
+                val show = owns()
+                val saved = LibraryPlayWithState.SavedNotSent(option, choices, confirmation)
+                // The prompt takes focus. End Dispatching first so inputLost cannot retire this saved choice.
+                sheet.finish(op, saved)
+                if (show) offerAfterChoice(sheet, saved, gate)
                 return@launch
             }
             if (sent !is LaunchOutcome.Sent) {
                 val msg = launchMessage(host.resources, sent, system)
-                host.setMessage(msg)
                 host.setLaunchNotice(
                     msg?.let {
                         LibraryLaunchNotice(
@@ -444,9 +452,29 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
                                 sent.reason == LaunchOutcome.Reason.NeedsDeviceStorage,
                         )
                     },
+                    msg,
                 )
             }
             close(sheet)
+        }
+    }
+
+    private fun offerAfterChoice(
+        sheet: LibraryPlayWithSheet,
+        saved: LibraryPlayWithState.SavedNotSent,
+        gate: PreLaunchGateDecision,
+    ) {
+        val slot = host.playWithSlot
+        val window = sheet.press.host ?: return
+        val source = LibraryPlaySource(sheet.game, sheet.authority, sheet.origin, host.viewingGameId())
+        slot.offerForSheet(sheet, gate, ownsSource = {
+            slot === host.playWithSlot && !host.isSelecting() && window.isAttachedToWindow &&
+                sheet.press.host === window &&
+                source.matches(host.liveAuthority(), host.currentGames(), host.viewingGameId())
+        }) { rendered, current ->
+            host.scope.whenInFront(window, current) {
+                if (current()) confirmChoice(sheet, rendered, saved)
+            }
         }
     }
 
@@ -495,9 +523,9 @@ internal class LibraryPlayWithController(initialHost: LibraryPlayWithHost) {
             val started = host.providerPlay.startSelected(result.value) { owns() && sheet.inFront() }
             if (!owns()) return@launch
             val msg = started.text()?.let(host.resources::getString)
-            host.setMessage(msg)
             host.setLaunchNotice(
                 msg?.let { LibraryLaunchNotice(sheet.game.gameId.toString(), sheet.authority, it, null) },
+                msg,
             )
             if (started == UnifiedProviderStart.Sent || started is UnifiedProviderStart.Said) close(sheet)
             else sheet.finish(op, LibraryPlayWithState.Provider(ProviderPlayWithState.SavedNotSent(started.text())))
@@ -563,6 +591,8 @@ internal fun LibraryPlayWithOverlaysHost(
     onCoreAccessMessage: (Int) -> Unit,
 ) {
     val playWith = playWithSlot.sheet
+    val prompt = playWithSlot.prompt
+    if (prompt != null) SideEffect { playWithSlot.retireStalePrompt() }
     val coreAccess = playWithSlot.coreAccess
     coreAccess?.let { pending ->
         val sameView = viewing == pending.viewed && coreAccessView(pending.sheet.authority, liveAuthority()) &&
@@ -599,7 +629,7 @@ internal fun LibraryPlayWithOverlaysHost(
             theme, game, art,
             onPlay = {},
             onFavorite = { onFavorite(game) },
-            onClose = { if (playWith == null) onCloseViewing() },
+            onClose = { if (playWithSlot.sheet == null && playWithSlot.prompt == null) onCloseViewing() },
             onPlayWith = entry,
             playWithOpen = playWith != null,
             playWithOwner = entryAuthority,
@@ -608,6 +638,9 @@ internal fun LibraryPlayWithOverlaysHost(
             launchStatus = launchNotice?.text,
             installHelp = launchNotice?.help,
             copyAndPlay = launchNotice?.copyAndPlay == true,
+            launchPrompt = if (playWith == null && prompt?.fromDetails == true) {
+                { LibraryPreLaunchDialog(theme, playWithSlot, prompt) }
+            } else null,
         )
     }
     options?.let { opening ->
@@ -683,10 +716,18 @@ internal fun LibraryPlayWithOverlaysHost(
                     )
                 },
             )
+            if (prompt != null) LibraryPreLaunchDialog(theme, playWithSlot, prompt)
         }
         if (sheet.origin == PlayWithOrigin.DETAILS) CompanionGameDetails(content = chooser) else chooser()
     }
-    controller.pendingPreLaunch?.let { prompt ->
-        PreLaunchAutomationPromptHost(theme, prompt) { controller.pendingPreLaunch = null }
+    if (playWith == null && prompt != null && !prompt.fromDetails) LibraryPreLaunchDialog(theme, playWithSlot, prompt)
+}
+
+@Composable
+internal fun LibraryPreLaunchDialog(theme: Theme, slot: LibraryPlayWithSlot<*>, prompt: PendingPreLaunchPrompt) {
+    key(prompt) {
+        PreLaunchAutomationPromptHost(theme, prompt, isCurrent = { slot.ownsPrompt(prompt) }) { proceed ->
+            slot.finishPrompt(prompt, proceed)
+        }
     }
 }

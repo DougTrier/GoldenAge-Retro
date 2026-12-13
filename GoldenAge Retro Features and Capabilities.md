@@ -124,6 +124,8 @@ Playable choices use the installed emulator and its supported launch route.
 
 - **Typed library search.** Find a title or franchise such as NFL, or browse by category such as Football, Golf,
   Racing, RPG or Soccer. A genre search can find a game even when the genre never appears in its title.
+  If a single typed category word such as **Kart** finds no games by genre, the Library checks for a strong
+  title match on the same shelf. Type **Kart games** to search by genre only.
 - **Verified offline genres.** Bundled, release-specific metadata can classify games in an existing library
   without a ROM rescan or a ScreenScraper account. Your own genre edits take precedence. An unresolved identity
   or genre remains Unknown. Football includes both American football and association football. Use **American
@@ -178,10 +180,9 @@ Playable choices use the installed emulator and its supported launch route.
   sending a launch request.
 - **Clear failure messages.** Report what the launch checks could establish and give a next action where one is
   available. The launch report distinguishes Android accepting a request from observed gameplay and return.
-- **Return continuity.** Keep your library place and personal choices when you return from another app.
-- **Switch games.** If the previous game may still be running, open Android Recent apps, return to the emulator,
-  save and exit through its menu. Then press **Play** on the next game in GoldenAge. Choose **Leave it running**
-  if you plan to resume the current game later.
+- **Return continuity.** Return directly to your library and keep your current filters and selection.
+- **Switch games.** Press **Play** on another game. If an emulator resumes the previous game instead,
+  save and exit through its menu, then press **Play** again. You can also resume a game through Android Recent apps.
 - **Independent emulator setup.** Use the emulator's own configuration and save data alongside GoldenAge's launch
   preferences.
 
@@ -218,6 +219,15 @@ Screen placement and controller focus are different. See [Screen arrangement and
 - **Guided emulator settings.** Open a supported destination or follow the emulator's documented setup steps.
 - **Remembered graphics preferences.** Retain the selected global or game-specific choice and associated guidance.
 - **Controls for this game.** Read emulator-specific control instructions from the game context.
+- **Controller profiles.** With a compatible controller, use **Set up my device** or open **Settings**,
+  **Emulators & Cores**, then **Manage**. Supported editions include RetroArch, Dolphin for GameCube,
+  Cemu, Flycast and PPSSPP. Close the emulator and grant access to the folder GoldenAge identifies.
+  **Apply controls** backs up existing controls before changing them. **Save extra profile** leaves active
+  controls alone. To switch later, select **Activate extra profile**, review the change and choose **Back up
+  and apply**. Reopen the emulator to test the buttons. Use **Restore original** in Manage if needed.
+  In PPSSPP, check **Settings → System → Memory Stick folder** first. The shared folder must match that
+  selection. If the emulator uses private storage, set up its controls there. Changing the Memory Stick
+  folder also changes which saves are visible.
 - **Button-mapping kits.** Export a mapping kit into GoldenAge's own folder for an explicit import into the
   emulator, when one is available for your emulator and device. This release bundles no kits.
 - **Controller-aware interface.** Keep the launcher's navigation and button hints aligned with the active controller.
@@ -365,6 +375,8 @@ information.
 
 ## Play history, panels and achievements
 
+- **Most played first.** With play history on, opening **All platforms** puts games with the most recorded
+  active time first. Ties and unplayed games stay alphabetical. Platform lists and letter jumps keep their A-Z order.
 - **Local play history.** Keep a history of observed game sessions and return information.
 - **My most played.** Review recorded playtime by the available periods.
 - **Conservative time accounting.** Distinguish measured play intervals from interruptions or uncertain endings.

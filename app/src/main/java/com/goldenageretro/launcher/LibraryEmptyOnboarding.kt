@@ -12,11 +12,10 @@ package com.goldenageretro.launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -30,10 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.goldenageretro.launcher.launch.countInstalledEmulators
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -67,37 +66,46 @@ internal fun LibraryEmptyOnboarding(
         detectedEmulators = withContext(Dispatchers.IO) { countInstalledEmulators(context.applicationContext) }
     }
     val stepShape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
-    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 560.dp
+    // Allow for both the chosen caption size and Android's font scaling in the actual library pane.
+    val captionScale = with(LocalDensity.current) { theme.metric(MetricRole.CAPTION).sp.toDp() / 15.dp }
     val emuBadge = detectedEmulators?.takeIf { it > 0 }?.let { count ->
         pluralStringResource(R.plurals.onboarding_emulators_detected, count, count)
     }
-    ManualGlassCard(theme, modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 560.dp * captionScale.coerceAtLeast(1f)
+        ManualGlassCard(theme, Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ManualGlassBadge(theme, stringResource(R.string.onboarding_badge), accent = true)
-                Box(Modifier.weight(1f, fill = false)) {
-                    Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
-                        weight = 700, maxLines = 2)
-                }
-                if (onOpenDeviceSetup != null) {
-                    Action(
-                        stringResource(R.string.device_setup_title),
-                        theme, primary = false, compact = true, action = onOpenDeviceSetup,
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ManualGlassBadge(
+                        theme, stringResource(R.string.onboarding_badge), accent = true, maxLines = Int.MAX_VALUE,
                     )
+                    Copy(stringResource(R.string.onboarding_title), theme, MetricRole.CAPTION, ColorRole.TEXT,
+                        weight = 700)
+                    if (onOpenDeviceSetup != null) {
+                        Action(
+                            stringResource(R.string.device_setup_title),
+                            theme, primary = false, compact = true, action = onOpenDeviceSetup,
+                        )
+                    }
                 }
-            }
-            Copy(
-                stringResource(R.string.browser_empty), theme, MetricRole.CAPTION, ColorRole.MUTED,
-                scale = if (wide) 0.86f else 0.88f,
-            )
-            if (wide) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Copy(
+                    stringResource(R.string.browser_empty), theme, MetricRole.CAPTION, ColorRole.MUTED,
+                    scale = if (wide) 0.86f else 0.88f,
+                )
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (wide) 3 else 1,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OnboardingStepCard(theme, stepShape,
                         stringResource(R.string.onboarding_step1_title),
                         stringResource(R.string.onboarding_step1_body),
@@ -114,26 +122,6 @@ internal fun LibraryEmptyOnboarding(
                         stringResource(R.string.onboarding_step3_body),
                         stringResource(R.string.onboarding_step3_action),
                         primary = false, modifier = Modifier.weight(1f),
-                        onAction = onOpenSettings)
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OnboardingStepCard(theme, stepShape,
-                        stringResource(R.string.onboarding_step1_title),
-                        stringResource(R.string.onboarding_step1_body),
-                        stringResource(R.string.browser_add_folders),
-                        primary = true, modifier = Modifier.fillMaxWidth(), onAction = onOpenFolders)
-                    OnboardingStepCard(theme, stepShape,
-                        stringResource(R.string.onboarding_step2_title),
-                        stringResource(R.string.onboarding_step2_body),
-                        stringResource(R.string.onboarding_step2_action),
-                        primary = false, badge = emuBadge, modifier = Modifier.fillMaxWidth(),
-                        onAction = onOpenEmulators)
-                    OnboardingStepCard(theme, stepShape,
-                        stringResource(R.string.onboarding_step3_title),
-                        stringResource(R.string.onboarding_step3_body),
-                        stringResource(R.string.onboarding_step3_action),
-                        primary = false, modifier = Modifier.fillMaxWidth(),
                         onAction = onOpenSettings)
                 }
             }
@@ -160,19 +148,16 @@ private fun OnboardingStepCard(
         .border(1.dp, edge, shape)
         .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.weight(1f)) {
-                Copy(title, theme, MetricRole.CAPTION, if (primary) ColorRole.ACCENT else ColorRole.FOCUS,
-                    weight = 700, maxLines = 1)
-            }
+        FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Copy(title, theme, MetricRole.CAPTION, if (primary) ColorRole.ACCENT else ColorRole.FOCUS, weight = 700)
             if (badge != null) {
-                Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1, scale = 0.80f)
+                Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, scale = 0.80f)
             }
         }
-        Copy(body, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.84f)
         if (onAction != null) {
             Action(actionLabel, theme, primary = primary, compact = true, action = onAction)
         }
+        Copy(body, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.84f)
     }
 }

@@ -45,18 +45,27 @@ internal data class LibraryFocusState(
     val anchorSettled: Boolean = true,
     val focusRestored: Boolean = false,
     val anchorFocusKey: String? = null,
-    val focusedGameKey: String? = null,
 )
 
-/** User-facing notices, launch banners, rescan watch, and unified display feedback for [LibraryBrowser]. */
+/** User-facing notices, launch banners and rescan watch for [LibraryBrowser]. */
 internal data class LibraryNoticeState(
     val message: String? = null,
     val transientNotice: TransientNotice? = null,
     val transientNonce: Int = 0,
     val rescanWatch: RescanWatch? = null,
     val gameLaunchNotice: LibraryLaunchNotice? = null,
-    val unifiedDisplayed: DisplayedUnified? = null,
-)
+    val launchBanner: String? = null,
+) {
+    fun withoutLaunch() = copy(gameLaunchNotice = null, launchBanner = null)
+
+    fun withTransient(text: String) = copy(
+        message = text,
+        launchBanner = null,
+        rescanWatch = null,
+        transientNonce = transientNonce + 1,
+        transientNotice = TransientNotice(transientNonce + 1, text),
+    )
+}
 
 /** Catalog reload epochs, genre authority refresh, and ordering invalidation state for [LibraryBrowser]. */
 internal data class LibrarySyncState(
@@ -98,14 +107,12 @@ internal data class LibraryBrowserUiState(
     val anchorSettled: Boolean get() = focus.anchorSettled
     val focusRestored: Boolean get() = focus.focusRestored
     val anchorFocusKey: String? get() = focus.anchorFocusKey
-    val focusedGameKey: String? get() = focus.focusedGameKey
 
-    val message: String? get() = notices.message
+    val message: String? get() = notices.launchBanner ?: notices.message
     val transientNotice: TransientNotice? get() = notices.transientNotice
     val transientNonce: Int get() = notices.transientNonce
     val rescanWatch: RescanWatch? get() = notices.rescanWatch
     val gameLaunchNotice: LibraryLaunchNotice? get() = notices.gameLaunchNotice
-    val unifiedDisplayed: DisplayedUnified? get() = notices.unifiedDisplayed
 
     val favoriteChanges: Int get() = sync.favoriteChanges
     val gameScopeOwner: GameScopeToken get() = sync.gameScopeOwner
@@ -180,38 +187,59 @@ internal class LibraryBrowserViewModel(
     }
 
     fun showTransientMessage(text: String) {
-        mutable.update {
-            val nextNonce = it.notices.transientNonce + 1
-            it.copy(
-                notices = it.notices.copy(
-                    message = text,
-                    transientNonce = nextNonce,
-                    transientNotice = TransientNotice(nextNonce, text),
-                ),
-            )
-        }
+        mutable.update { it.copy(notices = it.notices.withTransient(text)) }
     }
 
     fun setMessage(text: String?) {
-        mutable.update { it.copy(notices = it.notices.copy(message = text)) }
+        mutable.update {
+            it.copy(notices = it.notices.copy(
+                message = text, launchBanner = null, transientNotice = null, rescanWatch = null,
+            ))
+        }
     }
 
     fun clearTransientIfCurrent(notice: TransientNotice) {
         mutable.update {
-            if (it.notices.transientNotice == notice) it.copy(notices = it.notices.copy(transientNotice = null)) else it
+            if (it.transientNotice !== notice) it
+            else it.copy(notices = it.notices.copy(transientNotice = null, message = null))
         }
     }
 
-    fun setRescanWatch(watch: RescanWatch?) {
-        mutable.update { it.copy(notices = it.notices.copy(rescanWatch = watch)) }
+    fun startRescanWatch(watch: RescanWatch) {
+        mutable.update {
+            it.copy(notices = it.notices.copy(
+                rescanWatch = watch, message = watch.startedMessage, launchBanner = null, transientNotice = null,
+            ))
+        }
     }
 
-    fun setGameLaunchNotice(notice: LibraryLaunchNotice?) {
-        mutable.update { it.copy(notices = it.notices.copy(gameLaunchNotice = notice)) }
+    fun finishRescanIfCurrent(watch: RescanWatch, text: String?) {
+        mutable.update {
+            if (it.rescanWatch?.token != watch.token) return@update it
+            val next = it.notices.copy(rescanWatch = null)
+            it.copy(notices = when {
+                text != null -> next.withTransient(text)
+                next.message == watch.startedMessage && next.transientNotice == null -> next.copy(message = null)
+                else -> next
+            })
+        }
     }
 
-    fun setUnifiedDisplayed(displayed: DisplayedUnified?) {
-        mutable.update { it.copy(notices = it.notices.copy(unifiedDisplayed = displayed)) }
+    // The shelf can show a longer instruction than the game dialog. Publish and retire them together.
+    fun setGameLaunchNotice(notice: LibraryLaunchNotice?, banner: String?) {
+        mutable.update {
+            it.copy(notices = it.notices.copy(
+                message = null, transientNotice = null, rescanWatch = null,
+                gameLaunchNotice = notice, launchBanner = banner,
+            ))
+        }
+    }
+
+    fun retireLaunchNoticeIfStale(shown: LibraryLaunchNotice, rendered: PlayWithAuthority) {
+        if (shown.authority.matches(rendered)) return
+        mutable.update {
+            if (it.gameLaunchNotice !== shown) it else it.copy(notices = it.notices.withoutLaunch())
+        }
     }
 
     fun setIntro(uri: Uri?) {
@@ -339,7 +367,7 @@ internal class LibraryBrowserViewModel(
             it.copy(
                 modals = it.modals.copy(picking = false, intro = introUri),
                 focus = it.focus.copy(cardReturn = null, detailsReturn = null, proofSearchFocus = null),
-                notices = it.notices.copy(message = null),
+                notices = it.notices.withoutLaunch().copy(message = null, transientNotice = null),
             )
         }
     }
@@ -458,10 +486,6 @@ internal class LibraryBrowserViewModel(
         mutable.update { it.copy(focus = it.focus.copy(anchorSettled = settled)) }
     }
 
-    fun setFocusedGameKey(key: String?) {
-        mutable.update { it.copy(focus = it.focus.copy(focusedGameKey = key)) }
-    }
-
     fun onOpenGameCard() {
         mutable.update { it.copy(focus = it.focus.copy(cardReturn = null, detailsReturn = null)) }
     }
@@ -470,7 +494,7 @@ internal class LibraryBrowserViewModel(
         mutable.update {
             it.copy(
                 focus = it.focus.copy(detailsReturn = null),
-                notices = it.notices.copy(gameLaunchNotice = null),
+                notices = it.notices.withoutLaunch(),
             )
         }
     }

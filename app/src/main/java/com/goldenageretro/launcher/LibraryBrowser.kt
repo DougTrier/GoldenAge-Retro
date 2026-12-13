@@ -32,11 +32,15 @@ import com.goldenageretro.launcher.apps.AndroidGameList
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.persistence.GenreSearchCoverage
 import com.goldenageretro.persistence.LibraryBrowseScope
-import com.goldenageretro.persistence.LibraryBrowseView
 import com.goldenageretro.persistence.LibraryChangeStamp
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.LibraryPageSession
+import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.ShelfChange
+import com.goldenageretro.persistence.ShelfPlatform
+import com.goldenageretro.persistence.UnifiedLibraryScope
+import com.goldenageretro.persistence.UnifiedLibrarySelection
+import com.goldenageretro.persistence.UnifiedLibraryStamp
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.flow.first
 
@@ -65,6 +69,7 @@ internal fun LibraryBrowser(
     onRestoreTaken: (LocalReturn) -> Unit = {},
     collectionProbe: ((LibraryCollectionBrowserProbe) -> Unit)? = null,
     talkHooks: TalkHooks? = null,
+    syncListedGames: (android.content.Context) -> Unit = UnifiedListedGames::start,
     onOpenEmulators: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
     onOpenFolders: () -> Unit,
@@ -110,6 +115,7 @@ internal fun LibraryBrowser(
         context = s.context, shelf = s.shelf, localOnly = s.localOnly, reload = ui.reload,
         favoriteChanges = ui.favoriteChanges, selectedCollection = selectedCollection, ordinary = ordinary,
         collectionFence = collectionFence, started = ui.started, liveResourceOnly = s::liveResourceOnly,
+        syncListedGames = syncListedGames,
     )
     val liveMeta by rememberUpdatedState(meta)
     val catalog = remember(s.choiceView, s.letter, ui.reload, ui.selectionRead) {
@@ -119,23 +125,20 @@ internal fun LibraryBrowser(
         BrowseView(s.letter, ui.reload, meta.exclusions, s.choiceView)
     }
     var retireSelectedInputs: (() -> Unit)? = null
-    fun poolKey(at: PlatformLibraryView, load: Int = vm.current.reload, genres: Int = vm.current.genreReload) =
-        Triple(at, Triple(load, vm.current.selectionRead, s.art.searchRevision), genres)
+    val poolKey = s.searchKey(ui)
     fun poolRead(at: PlatformLibraryView, operation: String = "selection", request: Long = 0L) =
         createLibraryPoolReader(s.context, at, operation, request)
     val queryContext = LibraryQueryContext(
         if (LocalSearchScope.GAMES.games) s.words.trim() else "",
-        s.choiceView.filter?.platformId, ui.reload, ui.genreReload,
+        poolKey.view.filter?.platformId, poolKey.reload, poolKey.genreReload,
     )
-    val queryOccurrence = remember(
-        queryContext, meta.exclusions, s.choiceView, ui.selectionRead, s.art.searchRevision,
-    ) {
+    val queryOccurrence = remember(queryContext, s.searchWords.isHeard, meta.exclusions, poolKey) {
         QueryOccurrence(queryContext)
     }
     val searched = rememberLibrarySearchedQuery(
         context = s.context, queryOccurrence = queryOccurrence, words = s.words, searchWords = s.searchWords,
-        exclusions = meta.exclusions, choiceView = s.choiceView, ordinary = ordinary,
-        liveHiddenRead = { liveMeta.liveHiddenRead() }, pages = s.pages, pools = s.pools, poolKey = ::poolKey,
+        exclusions = meta.exclusions, ordinary = ordinary, liveHiddenRead = { liveMeta.liveHiddenRead() },
+        pages = s.pages, pools = s.pools, poolKey = poolKey, livePoolKey = { s.searchKey(vm.current) },
         poolRead = ::poolRead, filterTurn = { vm.current.filterTurn }, collectionFence = collectionFence,
         onCollectionRefused = { checkNotNull(retireSelectedInputs).invoke() }, genreRetryGuard = s.genreRetryGuard,
         onPreparedGenreAuthority = vm::setPreparedGenreAuthority, onGenreRetryPending = vm::markGenreRetryPending,
@@ -150,10 +153,8 @@ internal fun LibraryBrowser(
     val matched = (query as? LibraryQuery.Ready)?.games
     val genreSearch = (query as? LibraryQuery.Ready)?.takeIf { it.parsed?.genreIds?.isNotEmpty() == true }
     val lastCount = rememberLibraryGenreCoverageCount(
-        context = s.context, genreSearch = genreSearch, started = ui.started, choiceView = s.choiceView,
-        reload = ui.reload, genreReload = ui.genreReload, selectionRead = ui.selectionRead,
-        artRevision = s.art.searchRevision, pools = s.pools, poolKey = { poolKey(it) }, poolRead = ::poolRead,
-        filterTurn = { vm.current.filterTurn }, liveChoice = s::liveChoice,
+        context = s.context, genreSearch = genreSearch, started = ui.started, pools = s.pools, poolKey = poolKey,
+        livePoolKey = { s.searchKey(vm.current) }, poolRead = ::poolRead, filterTurn = { vm.current.filterTurn },
     )
     val companionDisplay = LocalCompanionSurface.current?.display
     val voice = rememberTalkHold(
@@ -163,9 +164,9 @@ internal fun LibraryBrowser(
             s.platformOwner.abandonOpening(); s.jumpOwner.pause()
             if (companionDisplay == null) s.viewing = null
         },
-        enabled = { s.playWithSlot.sheet == null },
+        enabled = { !s.playWithSlot.dialogOpen },
     ) { heard ->
-        if (s.playWithSlot.sheet != null) return@rememberTalkHold
+        if (s.playWithSlot.dialogOpen) return@rememberTalkHold
         s.platformOwner.retire(); s.jumpOwner.pause(); vm.onVoiceHeard()
         s.viewing = null; s.searchWords.hear(heard); s.letter = null
     }
@@ -176,13 +177,13 @@ internal fun LibraryBrowser(
         started = ui.started, choiceView = s.choiceView, primaryLocaleTag = primaryLocaleTag, query = query,
         matchSort = s.matchSort, matchSorted = s.matchSort.titleOrder, localOnly = s.localOnly,
         selecting = ui.selecting, platformMenu = s.platformMenu, onReopenPlatformMenu = { s.platformMenu = it },
-        onSelectionStoppedMessage = vm::setMessage,
+        onSelectionStoppedMessage = vm::setMessage, refreshSelectionRead = vm::bumpSelectionRead,
     )
     LibraryBrowserCoordinator(
         theme = theme, s = s, vm = vm, ui = ui, meta = meta, liveMeta = { liveMeta }, catalog = catalog,
         browseView = browseView, collectionFence = collectionFence, ordinary = ordinary, query = query,
         queryOccurrence = queryOccurrence, matched = matched, genreSearch = genreSearch, lastCount = lastCount,
-        primaryLocaleTag = primaryLocaleTag, voice = voice, sel = sel, poolKey = ::poolKey, poolRead = ::poolRead,
+        primaryLocaleTag = primaryLocaleTag, voice = voice, sel = sel, poolKey = poolKey, poolRead = ::poolRead,
         onBindRetireSelectedInputs = { retireSelectedInputs = it }, restore = restore, landing = landing,
         onLandingTaken = onLandingTaken, onRestoreTaken = onRestoreTaken, collectionProbe = collectionProbe,
         onRandomGame = onRandomGame, onAndroidGames = onAndroidGames, onCollections = onCollections,
@@ -211,7 +212,7 @@ private fun LibraryBrowserCoordinator(
     primaryLocaleTag: String,
     voice: TalkHold,
     sel: LibrarySelectionSession,
-    poolKey: (PlatformLibraryView, Int, Int) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    poolKey: LibrarySearchKey,
     poolRead: (PlatformLibraryView, String, Long) -> suspend () -> ShelfSearch,
     onBindRetireSelectedInputs: (() -> Unit) -> Unit,
     restore: LocalReturn?,
@@ -229,19 +230,7 @@ private fun LibraryBrowserCoordinator(
     onOpenFolders: () -> Unit,
 ) {
     val shownGames = s.pages.shown(browseView)
-    fun viewCount(): Long? = s.pages.countFor(browseView) ?: when {
-        s.view == null && ordinary -> meta.unifiedAll
-        s.view == null || s.view == PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, null, s.view?.collection) ->
-            meta.platforms?.first
-        s.choiceView.scope == LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE && s.choiceView.filter == null ->
-            meta.favorites
-        s.choiceView.scope == LibraryBrowseScope.LOCAL_HIDDEN && s.choiceView.filter == null -> meta.hiddenCount
-        s.choiceView.scope == LibraryBrowseScope.LIBRARY_VISIBLE && s.choiceView.filter != null ->
-            meta.platforms?.second?.let { list ->
-                list.firstOrNull { it.platformId == s.choiceView.filter?.platformId }?.games ?: 0L
-            }
-        else -> null
-    }
+    fun viewCount() = libraryViewCount(s, browseView, ordinary, meta)
     val localeTags = s.resources.configuration.locales.toLanguageTags()
     val orderOccurrence = remember(queryOccurrence, matched, localeTags, s.matchSort.wantsOrder(query != null)) {
         if (s.matchSort.wantsOrder(query != null)) matched?.let { OrderOccurrence(queryOccurrence, it, localeTags) }
@@ -251,17 +240,18 @@ private fun LibraryBrowserCoordinator(
     val orderedMatches = (order as? MatchOrder.Ready)?.matches
     val localNav = rememberLibraryLocalNavState(
         words = s.words, searchWords = s.searchWords, searchScope = LocalSearchScope.GAMES, voice = voice,
-        reload = ui.reload, exclusions = meta.exclusions, choiceView = s.choiceView, liveWords = s::liveWords,
+        exclusions = meta.exclusions, liveWords = s::liveWords,
         liveTitleSource = {
-            TitleSource(vm.current.reload, liveMeta().excludedState.value.readyFor(vm.current.reload), s.liveChoice())
+            val key = s.searchKey(vm.current)
+            TitleSource(key, liveMeta().excludedState.value.readyFor(key.reload))
         },
-        pages = s.pages, pools = s.pools, poolKey = { c, r -> poolKey(c, r, vm.current.genreReload) },
+        pages = s.pages, pools = s.pools, poolKey = poolKey,
         poolRead = { poolRead(it, "selection", 0L) },
     )
     val lettersWithGames = rememberBrowseLettersWithGames(
-        choiceView = s.choiceView, reload = ui.reload, exclusions = meta.exclusions,
+        exclusions = meta.exclusions,
         browseLetters = s.matchSort.lettersShown && query == null, filterTurn = { vm.current.filterTurn },
-        pools = s.pools, poolKey = { c, r -> poolKey(c, r, vm.current.genreReload) },
+        pools = s.pools, poolKey = poolKey, livePoolKey = { s.searchKey(vm.current) },
         poolRead = { poolRead(it, "selection", 0L) },
     )
     val viewOccurrence = remember(browseView, queryOccurrence) { Any() }
@@ -295,10 +285,13 @@ private fun LibraryBrowserCoordinator(
         )
     }
     val currentRenderedAuthority by rememberUpdatedState(renderedAuthority)
+    ui.gameLaunchNotice?.let { shown ->
+        SideEffect { vm.retireLaunchNoticeIfStale(shown, renderedAuthority) }
+    }
     fun liveSelection(owner: LibrarySelectionOwner, authority: PlayWithAuthority): Boolean =
         vm.current.selecting && vm.current.started && liveStarted(s.lifecycle) && s.hostView.hasWindowFocus() &&
             sel.currentSelection() === owner && owner.query.order == s.matchSort.order(currentQueryState != null) &&
-            authority.matches(liveAuthority()) && !currentLocalOnly && s.playWithSlot.sheet == null &&
+            authority.matches(liveAuthority()) && !currentLocalOnly && !s.playWithSlot.dialogOpen &&
             vm.current.options == null && s.viewing == null && sel.batch.captured == null &&
             vm.current.favoriteOpening == null && vm.current.captureOpening == null
     fun endSelecting() {
@@ -308,7 +301,7 @@ private fun LibraryBrowserCoordinator(
     }
     fun showAll(replaceBrowse: Boolean = false) {
         s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause(); voice.controller.cancel()
-        s.pools.retire(poolKey(s.liveChoice(), vm.current.reload, vm.current.genreReload)); endSelecting()
+        s.pools.retire(s.searchKey(vm.current)); endSelecting()
         s.platformMenu = null; sel.batch.closeOffer(); s.viewing = null; vm.onShowAllReset()
         localNav.onClearRefused()
         if (replaceBrowse || s.view != null || s.letter != null) s.pages.release()
@@ -316,19 +309,21 @@ private fun LibraryBrowserCoordinator(
     }
     fun reloadSameView() {
         s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause(); voice.controller.cancel()
-        s.pools.retire(poolKey(s.liveChoice(), vm.current.reload, vm.current.genreReload)); endSelecting()
+        s.pools.retire(s.searchKey(vm.current)); endSelecting()
         s.platformMenu = null; sel.batch.closeOffer(); s.viewing = null; vm.onReloadSameViewReset()
         localNav.onClearRefused(); s.pages.release()
     }
-    fun libraryChanged() {
+    fun refreshLibrary(keepSearch: Boolean) {
         vm.setProofSearchFocus(null)
         SearchStabilityTrace.record {
             "view_invalidation reason=library-change reload=${vm.current.reload} genres=${vm.current.genreReload}"
         }
         val keepPicker = vm.renewPickerIfOpen()
-        if (s.liveChoice().collection != null) reloadSameView() else { showAll(replaceBrowse = true); vm.bumpReload() }
+        if (keepSearch || s.liveChoice().collection != null) reloadSameView()
+        else { showAll(replaceBrowse = true); vm.bumpReload() }
         vm.setPicking(keepPicker)
     }
+    fun libraryChanged() = refreshLibrary(keepSearch = false)
     fun liveProofFocusScope() = ProofSearchFocus.Scope(
         LibraryQueryContext(
             if (LocalSearchScope.GAMES.games) s.liveWords().trim() else "",
@@ -337,6 +332,7 @@ private fun LibraryBrowserCoordinator(
         s.liveChoice(), vm.current.gameScopeOwner, vm.current.selectionRead,
     )
     onBindRetireSelectedInputs(::libraryChanged)
+    val platformRefresh = rememberPlatformRefresh(s, vm, ui.reload, meta) { refreshLibrary(keepSearch = true) }
     val changes = rememberLibraryChangeWatch(
         s.shelf, active = !s.searching || LocalSearchScope.GAMES.library, liveActive = { !s.liveResourceOnly() },
         includeCollections = s.choiceView.collection != null, includeGenres = true,
@@ -358,15 +354,15 @@ private fun LibraryBrowserCoordinator(
             vm.setProofSearchFocus(wanted?.let { ProofSearchFocus(it, after, input) })
             if (picture.isNotEmpty()) vm.setProofSearchPreview(ProofSearchPreview(after, s.letter, input, picture))
         },
-        onChanged = ::libraryChanged,
+        liveChoice = s::liveChoice, onPlatformRefresh = platformRefresh, onChanged = ::libraryChanged,
+        keepTitleSearch = { proof ->
+            renderedAuthority.matches(liveAuthority()) && currentQueryState === query &&
+                canKeepTitleSearch(s, vm.current, sel, voice.controller.talk, query, queryOccurrence, proof)
+        },
     )
-    val unifiedSeen by AndroidGameList.unifiedPublished.collectAsState()
-    var unifiedBase by remember { mutableStateOf(unifiedSeen) }
-    LaunchedEffect(unifiedSeen) {
-        if (unifiedSeen != unifiedBase) {
-            SearchStabilityTrace.record { "source_invalidation operation=unified-publication sequence=$unifiedSeen" }
-            unifiedBase = unifiedSeen; libraryChanged()
-        }
+    ObserveUnifiedPublication {
+        s.liveChoice().localPlatformForPublication()?.let(platformRefresh)
+            ?: refreshLibrary(keepSearch = s.searchWords.hasTypedQuery)
     }
     LibraryBrowserHostWiring(
         theme = theme, s = s, vm = vm, ui = ui, meta = meta, catalog = catalog, browseView = browseView,
@@ -380,13 +376,123 @@ private fun LibraryBrowserCoordinator(
         currentBrowseView = { currentBrowseView }, currentCollectionFence = { currentCollectionFence },
         currentScreenScraperReady = { currentScreenScraperReady }, viewCount = ::viewCount,
         liveAuthority = ::liveAuthority, liveSelection = ::liveSelection, liveProofFocusScope = ::liveProofFocusScope,
-        poolKey = { at -> poolKey(at, vm.current.reload, vm.current.genreReload) }, poolRead = poolRead,
+        poolKey = poolKey, poolRead = poolRead,
         onShowAll = ::showAll, onEndSelecting = ::endSelecting, onLibraryChanged = ::libraryChanged,
         restore = restore, landing = landing, onLandingTaken = onLandingTaken, onRestoreTaken = onRestoreTaken,
         collectionProbe = collectionProbe, onRandomGame = onRandomGame, onAndroidGames = onAndroidGames,
         onCollections = onCollections, onDiscover = onDiscover, onShortcuts = onShortcuts,
         onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings, onOpenFolders = onOpenFolders,
     )
+}
+
+private fun libraryViewCount(
+    s: LibraryBrowserSession,
+    browseView: BrowseView,
+    ordinary: Boolean,
+    meta: LibraryMetadataSnapshot,
+): Long? = s.pages.countFor(browseView) ?: when {
+    s.view == null && ordinary -> meta.unifiedAll
+    s.view == null || s.view == PlatformLibraryView(LibraryBrowseScope.LIBRARY_VISIBLE, null, s.view?.collection) ->
+        meta.platforms?.first
+    s.choiceView.scope == LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE && s.choiceView.filter == null ->
+        meta.favorites
+    s.choiceView.scope == LibraryBrowseScope.LOCAL_HIDDEN && s.choiceView.filter == null -> meta.hiddenCount
+    s.choiceView.scope == LibraryBrowseScope.LIBRARY_VISIBLE && s.choiceView.filter != null ->
+        meta.platforms?.second?.let { list ->
+            list.firstOrNull { it.platformId == s.choiceView.filter?.platformId }?.games ?: 0L
+        }
+    else -> null
+}
+
+private fun canKeepTitleSearch(
+    s: LibraryBrowserSession,
+    state: LibraryBrowserUiState,
+    sel: LibrarySelectionSession,
+    talk: TalkState,
+    query: LibraryQuery?,
+    occurrence: QueryOccurrence,
+    proof: UnifiedLibraryStamp,
+): Boolean {
+    val result = query as? LibraryQuery.Ready ?: return false
+    val summary = result.unified ?: return false
+    val target = s.liveChoice().localPlatformForPublication() ?: return false
+    return result.occurrence === occurrence && s.searchWords.hasTypedQuery &&
+        result.context.words == s.liveWords().trim() && result.context.platform == target &&
+        !result.dependsOnGenres && result.games.isNotEmpty() && summary.scope == UnifiedLibraryScope.LIBRARY_VISIBLE &&
+        (summary.selection as? UnifiedLibrarySelection.RetroPlatform)?.platformId == target &&
+        !proof.updatePending && summary.stamp.sameView(proof) && state.started && s.hostView.hasWindowFocus() &&
+        !state.genreRefreshPending && !browserInputOwned(s, state, sel, talk)
+}
+
+private fun browserInputOwned(
+    s: LibraryBrowserSession,
+    ui: LibraryBrowserUiState,
+    sel: LibrarySelectionSession,
+    talk: TalkState,
+): Boolean = ui.options != null || s.viewing != null || sel.batch.offered != null ||
+    sel.batch.captured != null || s.platformMenu != null || ui.selecting || ui.picking || sel.batch.progressShown ||
+    s.playWithSlot.dialogOpen || s.playWithSlot.coreAccess != null || ui.captureOpening != null ||
+    ui.favoriteOpening != null || isTalkBusyOrAsking(talk)
+
+/** A provider publication can race a targeted scan but cannot remove a local platform. */
+internal fun PlatformLibraryView.localPlatformForPublication(): String? = filter?.platformId?.takeIf {
+    scope == LibraryBrowseScope.LIBRARY_VISIBLE && collection == null &&
+        !it.startsWith(LibraryPages.PROVIDER_KEY_PREFIX)
+}
+
+/** Only a fresh platform list may retire the exact view that was still selected when a targeted scan refreshed it. */
+internal class RescannedPlatform(val reload: Int, private val choice: PlatformLibraryView, private val target: String) {
+    fun removed(live: PlatformLibraryView, liveReload: Int, platforms: List<ShelfPlatform>): Boolean =
+        liveReload == reload && live === choice && live.localPlatformForPublication() == target &&
+            platforms.none { it.platformId == target }
+}
+
+@Composable
+private fun rememberPlatformRefresh(
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    reload: Int,
+    meta: LibraryMetadataSnapshot,
+    refresh: () -> Unit,
+): (String) -> Unit {
+    var pending by remember { mutableStateOf<RescannedPlatform?>(null) }
+    pending?.let { check ->
+        LaunchedEffect(check, reload, meta.platforms) {
+            if (pending !== check) return@LaunchedEffect
+            if (vm.current.reload != check.reload) {
+                pending = null
+                return@LaunchedEffect
+            }
+            val platforms = meta.platforms?.second?.takeIf { reload == check.reload } ?: return@LaunchedEffect
+            pending = null
+            if (check.removed(s.liveChoice(), vm.current.reload, platforms)) {
+                s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause()
+                s.grid.requestScrollToItem(0)
+                s.view = null
+                vm.onPickPlatform(null)
+            }
+        }
+    }
+    return { target ->
+        // Refresh the user's live scope, including any newer platform or query. Never reselect the menu's target.
+        refresh()
+        pending = RescannedPlatform(vm.current.reload, s.liveChoice(), target)
+    }
+}
+
+/** A new provider index retires the old cards. The initial head is already part of the opening read. */
+@Composable
+private fun ObserveUnifiedPublication(onPublished: () -> Unit) {
+    val unifiedSeen by AndroidGameList.unifiedPublished.collectAsState()
+    var unifiedBase by remember { mutableStateOf(unifiedSeen) }
+    val latest by rememberUpdatedState(onPublished)
+    LaunchedEffect(unifiedSeen) {
+        if (unifiedSeen != unifiedBase) {
+            SearchStabilityTrace.record { "source_invalidation operation=unified-publication sequence=$unifiedSeen" }
+            unifiedBase = unifiedSeen
+            latest()
+        }
+    }
 }
 
 @Composable
@@ -428,7 +534,7 @@ private fun LibraryBrowserHostWiring(
     liveAuthority: () -> PlayWithAuthority,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     liveProofFocusScope: () -> ProofSearchFocus.Scope,
-    poolKey: (PlatformLibraryView) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    poolKey: LibrarySearchKey,
     poolRead: (PlatformLibraryView, String, Long) -> suspend () -> ShelfSearch,
     onShowAll: (Boolean) -> Unit,
     onEndSelecting: () -> Unit,
@@ -450,21 +556,32 @@ private fun LibraryBrowserHostWiring(
     fun setWords(text: String) {
         s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause()
         val wasLocalOnly = s.liveLocalOnly()
+        // The same grid survives loading and IME resizing. Retire the previous search's item and pixel offset
+        // only on explicit edits. A refresh, restored query or manual scroll retains its own anchor.
+        if (text.trim() != s.liveWords().trim()) s.grid.requestScrollToItem(0)
         s.searchWords.edit(text)
         vm.onWordsEdited(wasLocalOnly != s.liveLocalOnly())
     }
     fun preparePool() {
         if (!LocalSearchScope.GAMES.games || meta.exclusions == null) return
-        val at = s.liveChoice()
-        s.pools.prepare(poolKey(at), poolRead(at, "search-entry", 0L))
+        val key = s.searchKey(vm.current)
+        s.pools.prepare(key, poolRead(key.view, "search-entry", 0L))
     }
     fun pick(next: PlatformLibraryView?) {
         s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause()
+        val changed = (next ?: ALL_VIEW) != s.liveChoice()
+        val prepare = changed && next?.localPlatformForPublication() != null && query is LibraryQuery.Ready &&
+            !query.dependsOnGenres && s.searchWords.hasTypedQuery && query.context.words == s.liveWords().trim() &&
+            query.occurrence === queryOccurrence && poolKey == s.searchKey(vm.current) && vm.current.started
+        if (changed) s.grid.requestScrollToItem(0)
         s.view = next?.takeUnless { it == ALL_VIEW }
         vm.onPickPlatform(next?.filter?.platformId?.let { PlatformIntros.video(s.context, it) })
+        // The normal query joins this same scoped read after the first redraw. Only that query
+        // can publish an answer, under its live input and revision checks.
+        if (prepare) preparePool()
     }
     fun step(by: Int) {
-        if (s.playWithSlot.sheet != null) return
+        if (s.playWithSlot.dialogOpen) return
         if (query != null) {
             val next = stepJump(s.matchSort.chosenGroup, by, orderedMatches?.initials) ?: return
             s.matchSort.choose(next); s.jumpOwner.jump(next, queryOccurrence); return
@@ -476,7 +593,7 @@ private fun LibraryBrowserHostWiring(
         val opening = vm.current.options
         if (opening !== fromOptions || !vm.current.started || !liveStarted(s.lifecycle) ||
             sel.currentSelection() == null || !opening.authority.matches(liveAuthority()) ||
-            s.playWithSlot.sheet != null || s.viewing != null || vm.current.favoriteOpening != null ||
+            s.playWithSlot.dialogOpen || s.viewing != null || vm.current.favoriteOpening != null ||
             vm.current.captureOpening != null || sel.batch.captured != null
         ) return
         s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.setSelecting(true)
@@ -507,7 +624,7 @@ private fun LibraryBrowserHostWiring(
     fun liveJump() = JumpLive(
         vm.current.started, voice.controller.captureRevision, isTalkBusyOrAsking(voice.controller.talk),
         vm.current.options != null || s.viewing != null || sel.batch.offered != null || s.platformMenu != null ||
-            vm.current.selecting || vm.current.picking || sel.batch.progressShown || s.playWithSlot.sheet != null,
+            vm.current.selecting || vm.current.picking || sel.batch.progressShown || s.playWithSlot.dialogOpen,
     )
     s.jumpOwner.configure(
         ::liveJump,
@@ -570,7 +687,7 @@ private fun LibraryBrowserRenderHost(
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     liveProofFocusScope: () -> ProofSearchFocus.Scope,
     liveJumpActive: () -> Boolean,
-    poolKey: (PlatformLibraryView) -> Triple<PlatformLibraryView, Triple<Int, Int, Long>, Int>,
+    poolKey: LibrarySearchKey,
     poolRead: (PlatformLibraryView, String, Long) -> suspend () -> ShelfSearch,
     onShowAll: (Boolean) -> Unit,
     onSetWords: (String) -> Unit,
@@ -607,14 +724,11 @@ private fun LibraryBrowserRenderHost(
         } else browseCurrent && !s.pages.loading && meta.exclusions != null),
     )
     val anchorBrowse by rememberUpdatedState(query == null)
-    val genreInputOwned = ui.options != null || s.viewing != null || sel.batch.offered != null ||
-        sel.batch.captured != null || s.platformMenu != null || ui.selecting || ui.picking || sel.batch.progressShown ||
-        s.playWithSlot.sheet != null || s.playWithSlot.coreAccess != null || ui.captureOpening != null ||
-        ui.favoriteOpening != null || isTalkBusyOrAsking(talk)
+    val genreInputOwned = browserInputOwned(s, ui, sel, talk)
     val listening = talk is TalkState.Listening || talk is TalkState.Finishing
     val jumpBlocked = !ui.started || listening || ui.options != null || s.viewing != null ||
         sel.batch.offered != null || s.platformMenu != null || ui.selecting || ui.picking || sel.batch.progressShown ||
-        s.playWithSlot.sheet != null
+        s.playWithSlot.dialogOpen
     val filterActive = s.view != null || s.letter != null || s.words.isNotBlank()
     val deckBus = LocalThorDeckBus.current
     val modalActive = (deckBus != null && deckBus.activeModal != ThorDeckModal.NONE) || s.platformMenu != null
@@ -626,7 +740,7 @@ private fun LibraryBrowserRenderHost(
         hiddenFailed = meta.hiddenRead.failedFor(ui.reload), changesUnavailable = changes.unavailable,
         ordinary = ordinary, choiceView = s.choiceView, letter = s.letter,
         browseViewCount = s.pages.countFor(browseView),
-    )
+    ).forSetup(s.context, ui.reload)
     val proofFocusCovered = genreInputOwned || ui.message != null || ui.gameLaunchNotice != null
     val previewPicture = ui.proofSearchPreview?.pictureFor(
         liveProofFocusScope(), s.letter, s.anchorInput.value, query,
@@ -652,9 +766,6 @@ private fun LibraryBrowserRenderHost(
             when (s.pages.accept(view, into, into.reload) { collectionFence?.admit(it.collection) ?: true }) {
                 LibraryBrowsePages.Accepted.CollectionRefused ->
                     if (collectionFence?.invalidate() == true) onLibraryChanged()
-                LibraryBrowsePages.Accepted.Added -> (view as? LibraryBrowseView.Page)?.summary?.unified?.let {
-                    vm.setUnifiedDisplayed(DisplayedUnified(into, it))
-                }
                 LibraryBrowsePages.Accepted.LetterMissing -> {
                     vm.setMessage(s.resources.getString(R.string.browser_no_letter, s.letter.orEmpty()))
                     s.letter = null
@@ -720,7 +831,7 @@ private fun rememberLibraryBrowserControllers(
     val playWithHost = LibraryPlayWithHost(
         context = s.context, resources = s.resources, scope = s.scope, lifecycle = s.lifecycle,
         launcher = s.launcher, providerPlay = s.providerPlay, providerChoices = s.providerChoices,
-        mixedRoutes = s.mixedRoutes, playWithSlot = s.playWithSlot, isRebuilding = s.isRebuilding,
+        mixedRoutes = s.mixedRoutes, playWithSlot = s.playWithSlot,
         isStarted = { vm.current.started }, isSelecting = { vm.current.selecting }, liveAuthority = liveAuthority,
         currentGames = { currentGames }, viewingGameId = { s.viewing }, getMessage = { vm.current.message },
         setMessage = vm::setMessage, setLaunchNotice = vm::setGameLaunchNotice,
@@ -734,7 +845,10 @@ private fun rememberLibraryBrowserControllers(
         s.context, s.resources, s.scope, s.lifecycle, s.launcher, s.providerPlay, s.providerChoices,
         s.mixedRoutes, s.playWithSlot,
     ) { LibraryPlayWithController(playWithHost) }
-    SideEffect { playWithController.host = playWithHost }
+    SideEffect {
+        playWithController.host = playWithHost
+        s.playWithSlot.retireStalePrompt()
+    }
     LaunchedEffect(viewOccurrence) {
         s.playWithSlot.sheet?.let { if (!it.authority.matches(liveAuthority())) s.stopPlayWith() }
     }
@@ -746,17 +860,22 @@ private fun rememberLibraryBrowserControllers(
     val shelfActionsHost = LibraryShelfActionsHost(
         context = s.context, resources = s.resources, shelf = s.shelf, scope = s.scope, lifecycle = s.lifecycle,
         pages = s.pages, changes = changes, batch = sel.batch, isStarted = { vm.current.started },
-        hasPlayWith = { s.playWithSlot.sheet != null }, liveAuthority = liveAuthority, liveChoice = s::liveChoice,
+        hasPlayWith = { s.playWithSlot.dialogOpen }, liveAuthority = liveAuthority, liveChoice = s::liveChoice,
         currentGames = { currentGames }, getOptions = { vm.current.options }, clearOptions = { vm.setOptions(null) },
         isModalBlockingHide = {
             s.viewing != null || vm.current.selecting || sel.batch.offered != null || s.platformMenu != null ||
                 vm.current.picking || sel.batch.progressShown
         },
         getMessage = { vm.current.message }, setMessage = vm::setMessage, bumpReload = vm::bumpReload,
-        bumpFavoriteChanges = vm::bumpFavoriteChanges, bumpSelectionRead = vm::bumpSelectionRead,
+        bumpFavoriteChanges = vm::bumpFavoriteChanges,
         onOwnChange = ::ownChange, selectionOwner = { sel.currentSelection() }, liveSelection = liveSelection,
         renderedAuthority = currentRenderedAuthority, currentQuery = currentQueryState,
-        currentBrowseView = currentBrowseView, unifiedDisplayed = { vm.current.unifiedDisplayed },
+        currentBrowseView = currentBrowseView,
+        unifiedDisplayed = {
+            val view = currentBrowseView()
+            if (view.reload != vm.current.reload) null
+            else s.pages.summaryFor(view)?.unified?.let { DisplayedUnified(view, it) }
+        },
         collectionFence = currentCollectionFence, onCollectionRefused = onLibraryChanged,
         isScreenScraperReady = currentScreenScraperReady,
     )

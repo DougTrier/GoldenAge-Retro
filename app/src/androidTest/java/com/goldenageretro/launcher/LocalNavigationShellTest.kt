@@ -397,8 +397,13 @@ class LocalNavigationShellTest {
                 // Nothing pressed: no account state read or shown on the found tile, and its page never opened.
                 val texts = ui.onNode(tile(SCREENSCRAPER)).fetchSemanticsNode().config
                     .getOrNull(SemanticsProperties.Text)?.map { text -> text.text }
-                assertEquals("${route.title}: the tile reads no account state",
-                    listOf(SCREENSCRAPER, SCREENSCRAPER_LINE), texts)
+                // The static download glyph precedes the title except in the large-text layout.
+                val expectedText = buildList {
+                    if (ui.density.fontScale < 1.5f) add("↓")
+                    add(SCREENSCRAPER)
+                    add(SCREENSCRAPER_LINE)
+                }
+                assertEquals("${route.title}: the tile reads no account state", expectedText, texts)
             }
         })
     }

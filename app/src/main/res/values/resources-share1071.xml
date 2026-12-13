@@ -23,7 +23,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="share1071_choose">Choose the file</string>
     <string name="share1071_choose_another">Choose another file</string>
     <string name="share1071_checking">Checking the file…</string>
-    <string name="share1071_ready">Goldenage %1$s: newer than this copy and signed like it.</string>
+    <string name="share1071_ready">GoldenAge %1$s (build %2$d) is newer than this copy and signed like it.</string>
+    <string name="share1071_picker_unavailable">Android could not open the file picker. Check the Files app and try again.</string>
     <string name="share1071_install">Install the update</string>
     <string name="share1071_confirming">Android is asking you to confirm the update.</string>
     <string name="share1071_installed">The update is installed.</string>

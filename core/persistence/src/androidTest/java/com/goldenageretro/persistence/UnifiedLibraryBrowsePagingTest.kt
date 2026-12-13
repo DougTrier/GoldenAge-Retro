@@ -206,6 +206,46 @@ class UnifiedLibraryBrowsePagingTest {
             reader.begin(UnifiedLibraryChoiceScope.SOURCE_ALL))
     }
 
+    @Test fun mostPlayedIsGlobalStableAcrossPagesAndLimitedToDefaultBrowse() = withStore { f ->
+        val store = f.store
+        providerGames(store, List(117) { "Boundary %03d".format(it) })
+        val titleOrder = expectedOrder(store, publish(store))
+        val history = PlayHistory(store)
+        suspend fun play(game: String, duration: Long) {
+            fun point(ms: Long) = PlayPoint(1L, ms, ms, ms, "play-order", true)
+            val session = UUID.randomUUID().toString()
+            assertTrue(history.start(PlayStart(session, game, "android", null, "test.player", point(0L))))
+            assertTrue(history.end(session, point(duration)))
+        }
+        suspend fun open() = UnifiedLibraryBrowseReader.forStore(store, "en-US", rankAllPlatforms = true)
+        suspend fun all(reader: UnifiedLibraryBrowseReader, first: UnifiedLibraryBrowseRead) =
+            drain(reader, first as UnifiedLibraryBrowseRead.Page).flatMap { page -> page.cards.map { it.entry.gameId } }
+
+        // Freeze an empty history too. The later sessions should only affect new visits.
+        val initial = open()
+        val initialPage = initial.begin()
+        val ranked = titleOrder.takeLast(50).reversed()
+        ranked.forEachIndexed { i, id -> play(id, 100_000L - i * 1000L) }
+        play(titleOrder[0], 50_000L)
+        play(titleOrder[1], 25_000L)
+        play(titleOrder[1], 25_000L)
+        assertEquals(titleOrder, all(initial, initialPage))
+        val expected = ranked + titleOrder.dropLast(50)
+        val reader = open()
+        val first = reader.begin()
+        play(titleOrder[45], 250_000L)
+        assertEquals(expected, all(reader, first))
+        val fresh = open()
+        assertEquals(listOf(titleOrder[45]) + (expected - titleOrder[45]), all(fresh, fresh.begin()))
+        val letter = open()
+        assertEquals(titleOrder, all(letter, letter.begin(letter = "B")))
+        val normal = UnifiedLibraryBrowseReader.forStore(store, "en-US")
+        assertEquals(titleOrder, all(normal, normal.begin()))
+        history.record(false, history.recording().revision)
+        val off = open()
+        assertEquals(titleOrder, all(off, off.begin()))
+    }
+
     private fun withStore(test: suspend (LibraryScanFixture) -> Unit) = runBlocking { withLibraryScanFixture(test) }
 
     private suspend fun drain(reader: UnifiedLibraryBrowseReader,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -40,6 +41,7 @@ import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,36 +51,13 @@ internal suspend fun resolveAndroidGameLocator(context: Context, game: LibraryGa
     if (GameProviderKind.ANDROID !in game.providerKinds) return null
     val app = context.applicationContext
     return try {
+        val serial = LibraryAppChoice.currentSerial(app) ?: return null
         val page = GameProviders.open(app).targets(game.gameId) as? ProviderTargetsRead.Ready ?: return null
-        page.items.mapNotNull { it.target.locator as? AndroidGameLocator }.firstOrNull()
+        page.items.mapNotNull { it.target.locator as? AndroidGameLocator }.firstOrNull { it.userSerial == serial }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         null
-    }
-}
-
-/**
- * Removes an Android app or native port from GoldenAge's visible Library and Native Ports shelf
- * without deleting the app itself (unless already uninstalled by Android).
- */
-internal suspend fun removeAndroidGameFromLibrary(
-    context: Context,
-    locator: AndroidGameLocator,
-) {
-    val app = context.applicationContext
-    withContext(Dispatchers.IO) {
-        try {
-            AndroidGameChoices(app).set(locator.packageName, locator.userSerial, add = false)
-        } catch (_: Exception) {
-        }
-        try {
-            NativePortsStore(app).hide(locator.packageName)
-        } catch (_: Exception) {
-        }
-        try {
-            AndroidGameList.read(app)
-        } catch (_: Exception) {
-        }
-        AndroidGameList.refreshUnified(app)
     }
 }
 
@@ -98,8 +77,10 @@ internal fun AndroidCardManageStrip(
     if (preview || GameProviderKind.ANDROID !in game.providerKinds) return
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val locator by produceState<AndroidGameLocator?>(null, game.gameId) {
-        value = withContext(Dispatchers.IO) { resolveAndroidGameLocator(context, game) }
+    val locator by key(game.gameId) {
+        produceState<AndroidGameLocator?>(null) {
+            value = withContext(Dispatchers.IO) { resolveAndroidGameLocator(context, game) }
+        }
     }
     val resolved = locator ?: return
     var busy by remember(game.gameId) { mutableStateOf(false) }
@@ -109,13 +90,23 @@ internal fun AndroidCardManageStrip(
 
     ObservePackageChanges { checkTick++ }
 
+    fun remove() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val saved = LibraryAppChoice.REMOVE.save(context, resolved.packageName, resolved.userSerial)
+            busy = false
+            if (saved) onRemoved() else status = context.getString(R.string.apps_library_not_saved)
+        }
+    }
+
     LaunchedEffect(pendingUninstallPkg, checkTick) {
         val pkg = pendingUninstallPkg ?: return@LaunchedEffect
+        if (pkg != resolved.packageName) return@LaunchedEffect
         val stillInstalled = withContext(Dispatchers.IO) { NativePortsCatalog.isPackageInstalled(context, pkg) }
         if (!stillInstalled) {
             pendingUninstallPkg = null
-            removeAndroidGameFromLibrary(context, resolved)
-            onRemoved()
+            remove()
         }
     }
 
@@ -133,12 +124,7 @@ internal fun AndroidCardManageStrip(
                 fill = true,
             ) { owner ->
                 if (!admitted(owner) || busy) return@OwnedAction
-                busy = true
-                scope.launch {
-                    removeAndroidGameFromLibrary(context, resolved)
-                    busy = false
-                    onRemoved()
-                }
+                remove()
             }
             OwnedAction(
                 stringResource(R.string.action_uninstall),

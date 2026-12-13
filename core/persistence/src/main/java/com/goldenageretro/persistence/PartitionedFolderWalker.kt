@@ -109,8 +109,12 @@ internal class PartitionedFolderWalker(
         const val DEFAULT_PARALLEL_WORKERS = 12
         const val MAX_SUBTREE_DEPTH = 32
         const val MAX_DIRECTORIES_PER_PARTITION = 16_384
-        const val PARTITION_ENGINE_RULES_VERSION =
-            2_000L + PlatformRecognition.FOLDER_RULES_VERSION.toLong()
+        // Only folders containing descriptors need the corrected unresolved-descriptor rules.
+        // Apply the same version check to timestamp shortcuts and to both fingerprint paths.
+        fun rulesVersion(descriptorCount: Long): Long =
+            (if (descriptorCount > 0L) 3_000L else 2_000L) + PlatformRecognition.FOLDER_RULES_VERSION.toLong()
+
+        private fun ScanPlatformPartitionRow.hasCurrentRules() = rulesVersion == rulesVersion(descriptorCount)
 
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
@@ -364,7 +368,7 @@ internal class PartitionedFolderWalker(
             val rootFp = computeFingerprint("", rootFiles, emptyList(), manualMappingsDigest)
             val prior = existingPartitions[ROOT_PARTITION_KEY]
             if (!fresh && prior != null && prior.status == "ready" &&
-                prior.fingerprint == rootFp && prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                prior.fingerprint == rootFp && prior.hasCurrentRules()
             ) {
                 unchanged += ROOT_PARTITION_KEY
             } else {
@@ -399,7 +403,7 @@ internal class PartitionedFolderWalker(
                 if (!fresh && fastMtimeSkip && prior != null && prior.status == "ready" &&
                     prior.folderMtimeMillis == folderMtime && folderMtime > 0L &&
                     prior.folderDisplayName == folderName &&
-                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                    prior.hasCurrentRules()
                 ) {
                     return@async FolderOutcome.Unchanged(partitionKey)
                 }
@@ -424,7 +428,7 @@ internal class PartitionedFolderWalker(
                 if (!fresh && prior != null && prior.status == "ready" &&
                     prior.fingerprint == subtree.fingerprint &&
                     prior.folderDisplayName == subtree.folderDisplayName &&
-                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                    prior.hasCurrentRules()
                 ) {
                     FolderOutcome.Unchanged(partitionKey)
                 } else {
@@ -514,7 +518,7 @@ internal class PartitionedFolderWalker(
                     val fp = computeFingerprint("", rootFiles, emptyList(), manualMappingsDigest)
                     val prior = existingPartitions[ROOT_PARTITION_KEY]
                     if (prior != null && prior.status == "ready" &&
-                        prior.fingerprint == fp && prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                        prior.fingerprint == fp && prior.hasCurrentRules()
                     ) {
                         unchanged += ROOT_PARTITION_KEY
                     } else {
@@ -569,7 +573,7 @@ internal class PartitionedFolderWalker(
                     // existing library entries are safely retained.
                     FolderOutcome.ProviderUnavailable
                 } else if (prior.status == "ready" && prior.fingerprint == subtree.fingerprint &&
-                    prior.rulesVersion == PARTITION_ENGINE_RULES_VERSION
+                    prior.hasCurrentRules()
                 ) {
                     FolderOutcome.Unchanged(key)
                 } else {

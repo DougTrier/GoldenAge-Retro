@@ -88,7 +88,8 @@ internal object UnifiedLibraryBrowseCounts {
         if (expectedTotal != build.gameCount) throw ObservedOutcomeInvalid()
         if (build.phase != "published" || build.activeSlot != null) throw ObservedOutcomeInvalid()
 
-        // 1. Validate full source structural totals, per-entry kind count equality, UUID shapes, birth, and choices
+        // 1. Check every entry, including rows outside the requested scope. The identity and choice
+        // predicate uses only e, i and s. One aggregate validates it alongside the structural checks.
         val invalidRow = "(${UnifiedLibraryBrowseSql.invalid}) OR ($INVALID_ENTRY)"
         val sourceCheckSql = "SELECT " +
             "COUNT(*), " +
@@ -147,11 +148,14 @@ internal object UnifiedLibraryBrowseCounts {
 
         // 3. Compute selected totals
         val selectedCondition = UnifiedLibraryBrowseSql.selected(scope, selector, collection)
+        // A retained provider target can keep a row even when its local source is excluded.
+        // Check the source again only for rows that could contribute to the respective sum.
+        val countShown = "CASE WHEN (${UnifiedLibraryBrowseSql.localShown}) THEN 1 ELSE 0 END"
         val selectedSql = "SELECT " +
             "COUNT(*), " +
-            "COALESCE(SUM(CASE WHEN e.origin='local' AND (${UnifiedLibraryBrowseSql.localShown}) " +
-            "AND ${LibraryAliasAvailability.unavailable} THEN 1 ELSE 0 END), 0), " +
-            "COALESCE(SUM(CASE WHEN e.origin='local' AND (${UnifiedLibraryBrowseSql.localShown}) AND e.platformId IS NULL THEN 1 ELSE 0 END), 0) " +
+            "COALESCE(SUM(CASE WHEN e.origin='local' AND ${LibraryAliasAvailability.unavailable} " +
+            "THEN $countShown ELSE 0 END), 0), " +
+            "COALESCE(SUM(CASE WHEN e.origin='local' AND e.platformId IS NULL THEN $countShown ELSE 0 END), 0) " +
             UnifiedLibraryBrowseSql.from +
             "WHERE e.indexId=? AND ($selectedCondition)"
 

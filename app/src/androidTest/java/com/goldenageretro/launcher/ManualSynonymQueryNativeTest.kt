@@ -42,11 +42,12 @@ class ManualSynonymQueryNativeTest {
     private val folders = listOf("manual.folders")
     private val talk = listOf("manual.library_search", "manual.voice")
     private val signing = listOf("manual.scraper", "manual.protected_account")
+    private val signIn = listOf("manual.scraper", "manual.game_media", "manual.protected_account")
     private val login = listOf("manual.protected_account", "manual.scraper")
-    private val dPad = listOf("manual.library_browse", "manual.folder_access", "manual.voice_input",
-        "manual.controller")
+    private val dPad = listOf("manual.library_browse", "manual.voice_input", "manual.controller")
     private val saved = listOf("manual.remembering", "manual.unconfirmed", "manual.unavailable",
-        "manual.library_choices", "manual.game_launch", "manual.game_media", "manual.app_sources")
+        "manual.library_choices", "manual.game_launch", "manual.game_media", "manual.library_recovery",
+        "manual.app_sources", "manual.emulator_capabilities")
 
     // 01
     @Test fun aPhraseMustBeWholeAndInOrder() {
@@ -65,9 +66,11 @@ class ManualSynonymQueryNativeTest {
         assertEquals("a word that is no phrase keeps its literal answer",
             listOf("manual.unavailable", "manual.home", "manual.leaving", "manual.arrange", "manual.library_browse",
                 "manual.library_search", "manual.library_filters", "manual.game_genres", "manual.game_media",
-                "manual.apps", "manual.android_home", "manual.bbs_call", "manual.voice_input"), ids(search, "screen"))
+                "manual.apps", "manual.android_home", "manual.bbs_call", "manual.bbs_content",
+                "manual.emulator_capabilities", "manual.voice_input"), ids(search, "screen"))
         assertEquals("layout keeps its literal answer", listOf("manual.keep", "manual.remembering",
-            "manual.not_remembered", "manual.unconfirmed", "manual.unavailable"), ids(search, "layout"))
+            "manual.not_remembered", "manual.unconfirmed", "manual.unavailable", "manual.controller"),
+            ids(search, "layout"))
     }
 
     // 03
@@ -87,12 +90,12 @@ class ManualSynonymQueryNativeTest {
             val turkish = bundled()
             assertEquals("IS IT SAVED", saved, ids(turkish, "IS IT SAVED"))
             assertEquals("LOGIN", login, ids(turkish, "LOGIN"))
-            assertEquals("SIGN IN", signing, ids(turkish, "SIGN IN"))
+            assertEquals("SIGN IN", signIn, ids(turkish, "SIGN IN"))
             assertEquals("TALK", talk, ids(turkish, "TALK"))
             // Phrase answers whose capital I would become a dotless ı under a Turkish lower case: each phrase's own
             // topic still follows the literal answer.
-            assertEquals("MISSING SCREEN", listOf("manual.apps", "manual.voice_input", "manual.unavailable"),
-                ids(turkish, "MISSING SCREEN"))
+            assertEquals("MISSING SCREEN", listOf("manual.apps", "manual.emulator_capabilities",
+                "manual.voice_input", "manual.unavailable"), ids(turkish, "MISSING SCREEN"))
             assertEquals("FIND GAMES", listOf("manual.game_genres", "manual.voice_input", "manual.scanning"),
                 ids(turkish, "FIND GAMES"))
             assertEquals("PENDING LAYOUT", listOf("manual.remembering"), ids(turkish, "PENDING LAYOUT"))
@@ -144,12 +147,13 @@ class ManualSynonymQueryNativeTest {
         val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
         val monitor = instrumentation.addMonitor(null as IntentFilter?, null, false)
         try {
-            val expected = mapOf("sign out" to signing, "sign in" to signing,
+            val expected = mapOf("sign out" to signing, "sign in" to signIn,
                 "download art" to listOf("manual.artwork"),
                 "start fresh scan" to listOf("manual.scanning", "manual.library_recovery"),
                 "remap buttons" to listOf("manual.controller"),
                 "bigger text" to listOf("manual.appearance"), "quit game" to listOf("manual.leaving"),
-                "exit game" to listOf("manual.leaving"), "return to launcher" to listOf("manual.leaving"))
+                "exit game" to listOf("manual.leaving", "manual.emulator_capabilities"),
+                "return to launcher" to listOf("manual.leaving"))
             for ((query, answer) in expected) assertEquals("'$query' only finds help", answer, ids(search, query))
             instrumentation.waitForIdleSync()
             assertEquals("no activity was started", 0, monitor.hits)
@@ -173,7 +177,7 @@ class ManualSynonymQueryNativeTest {
         assertEquals("manual manual is manual's literal answer only, not home", listOf("manual.game_media"),
             ids(search, "manual manual"))
         assertEquals("pad d is its literal answer only, not controller", listOf("manual.library_browse",
-            "manual.folder_access", "manual.voice_input"), ids(search, "pad d"))
+            "manual.voice_input"), ids(search, "pad d"))
         assertEquals("colors is a literal word of appearance", listOf("manual.appearance"), ids(search, "colors"))
         // Baseline 553: Library search no longer names a Help button (owner 397), so only the welcome holds help.
         assertEquals("help help is help's literal answer only", listOf("manual.home"), ids(search, "help help"))

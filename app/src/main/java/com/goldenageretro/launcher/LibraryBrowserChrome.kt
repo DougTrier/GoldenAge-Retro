@@ -9,10 +9,15 @@
 
 package com.goldenageretro.launcher
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
@@ -26,6 +31,8 @@ import com.goldenageretro.launcher.scrape.BatchStrip
 import com.goldenageretro.launcher.scrape.freeArtProgressLine
 import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryCaptureMode
+import com.goldenageretro.persistence.LibraryFolderReadiness
+import com.goldenageretro.persistence.LibraryFolderSelection
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import java.text.NumberFormat
@@ -74,6 +81,25 @@ internal data class LibraryBrowserStatus(
     val emptyLibraryCopy: Int,
     val activeOffer: Offer?,
 )
+
+/** A selected app shelf owns its own empty and error states, even when no game folders exist. */
+internal fun LibraryBrowserStatus.forShelf(shelf: InlineShelfResult<*>?): LibraryBrowserStatus =
+    if (shelf == null) this else copy(activeOffer = null)
+
+/** An empty app inventory can publish a view before the user has ever picked a game folder. */
+internal fun LibraryBrowserStatus.withFolders(readiness: LibraryFolderReadiness): LibraryBrowserStatus =
+    if (publishedEmptyLibrary && activeOffer == Offer.ADD_FOLDERS && readiness == LibraryFolderReadiness.NoFolders) {
+        copy(publishedEmptyLibrary = false, emptyLibraryCopy = R.string.browser_empty)
+    } else this
+
+@Composable
+internal fun LibraryBrowserStatus.forSetup(context: android.content.Context, reload: Int): LibraryBrowserStatus {
+    if (!publishedEmptyLibrary || activeOffer != Offer.ADD_FOLDERS) return this
+    val readiness = produceState<LibraryFolderReadiness>(LibraryFolderReadiness.Unavailable, context, reload) {
+        value = LibraryFolderSelection.open(context).readiness()
+    }
+    return withFolders(readiness.value)
+}
 
 /** Computes [LibraryBrowserStatus] purely so loading/failure/empty precedence is unit-testable. */
 internal fun computeLibraryBrowserStatus(
@@ -166,16 +192,24 @@ internal fun LibraryTopChrome(
                 onLetter = onPickLetter,
             )
         } else {
+            // A platform switch publishes several intermediate counts. Keep the editor and its
+            // IME connection idle while its text and presentation stay the same. Resolve actions
+            // at dispatch so an unchanged editor still sees the current pool and navigation answer.
+            val focus by rememberUpdatedState(onFocusSearch)
+            val letters by rememberUpdatedState(onShowLetters.takeIf { inlineShelfLabel == null })
+            val submit by rememberUpdatedState(onSubmitSearch)
+            val edit by rememberUpdatedState(onEditWords)
+            val showLetters: () -> Unit = remember { { letters?.invoke() } }
             SearchBox(
                 theme, words, talk, voice,
-                onFocus = onFocusSearch,
-                onLetters = onShowLetters,
-                onSubmit = onSubmitSearch,
+                onFocus = remember { { focus() } },
+                onLetters = showLetters.takeIf { inlineShelfLabel == null },
+                onSubmit = remember { { submit() } },
                 primary = searchFirst,
-                onWords = onEditWords,
+                onWords = remember { { value -> edit(value) } },
             )
         }
-        if (query != null && matchSorted && matchedNotEmpty) {
+        if (inlineShelfLabel == null && query != null && matchSorted && matchedNotEmpty) {
             RankingLine(theme, order, onRestoreRanking)
         }
         if (narrow) Box(Modifier.onSizeChanged { onPlatformHeight(it.height) }) {
@@ -194,6 +228,19 @@ internal fun LibraryTopChrome(
             )
         }
     }
+}
+
+/** A search owns the grid while the previous browse page may still have games. */
+@StringRes
+internal fun libraryControllerHint(
+    inlineShelfActive: Boolean,
+    searching: Boolean,
+    matchedCount: Int?,
+    shownGamesCount: Int,
+): Int? {
+    if (inlineShelfActive) return R.string.hint_inline_shelf
+    val displayed = if (searching) matchedCount ?: 0 else shownGamesCount
+    return R.string.hint_library_bar.takeIf { displayed > 0 }
 }
 
 /** Footer chrome hosting offers/onboarding, selection bar, batch progress strip, narrow count, and gamepad hints. */
@@ -218,7 +265,7 @@ internal fun LibraryFooterChrome(
     searching: Boolean,
     shownGamesCount: Int,
     viewTotal: Long?,
-    inlineShelfCount: Long? = null,
+    inlineShelfActive: Boolean = false,
     keyboardShown: Boolean,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     canOpenFavoriteJobs: (Any) -> Boolean,
@@ -290,18 +337,13 @@ internal fun LibraryFooterChrome(
                     }
                 }
                 if (narrow) {
-                    if (inlineShelfCount != null) {
-                        LibraryResultCount(
-                            theme, null, false, inlineShelfCount.toInt(), inlineShelfCount, numbers,
-                        )
-                    } else {
-                        LibraryResultCount(theme, matchedCount, searching, shownGamesCount, viewTotal, numbers)
-                    }
+                    LibraryResultCount(theme, matchedCount, searching, shownGamesCount, viewTotal, numbers)
                 }
             }
         }
         if (!narrow && offer == null && !selecting && !keyboardShown) {
-            GamepadHintBar(theme, stringResource(R.string.hint_library_bar))
+            val hint = libraryControllerHint(inlineShelfActive, searching, matchedCount, shownGamesCount)
+            if (hint != null) GamepadHintBar(theme, stringResource(hint))
         }
     }
 }

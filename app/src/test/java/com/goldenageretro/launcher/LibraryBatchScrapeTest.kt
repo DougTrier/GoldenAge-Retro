@@ -72,6 +72,58 @@ class LibraryBatchScrapeTest {
     }
 
     @Test
+    fun capturedChooserHoldsTheOriginalReadUntilDismissedOrHandedOff() {
+        val owner = Selection()
+        var reads = 0
+        val refresh = LibraryCaptureRefresh { reads++ }
+        fun release() = refresh.release(owner, owner, batch.captured, null)
+        refresh.request()
+        batch.offerCaptured(owner)
+        release()
+        batch.closeCaptured(Selection())
+        release()
+        assertEquals("an old chooser cannot release the current one", 0, reads)
+        batch.closeCaptured(owner)
+        release()
+        release()
+        assertEquals(1, reads)
+        refresh.request()
+        batch.offerCaptured(owner)
+        release()
+        batch.dropCaptured()
+        release()
+        assertEquals("a start or busy refusal has also consumed the chooser", 2, reads)
+    }
+
+    @Test
+    fun refusedHandoffRefreshesImmediatelyAndFavoriteCompletionWaitsForItsOwnInput() {
+        val owner = Selection()
+        var reads = 0
+        val refresh = LibraryCaptureRefresh { reads++ }
+        refresh.release(owner, owner, null, null)
+        assertEquals(0, reads)
+        refresh.request()
+        refresh.release(owner, owner, null, Selection())
+        assertEquals("unrelated work does not hold a refused start", 1, reads)
+        refresh.request()
+        refresh.release(owner, owner, null, owner)
+        assertTrue(refresh.pending)
+        assertEquals(1, reads)
+        refresh.release(owner, owner, null, null)
+        assertFalse(refresh.pending)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun aLateReleaseCannotRefreshAReplacementOrDisposedSelection() {
+        val owner = Selection()
+        val refresh = LibraryCaptureRefresh { error("stale refresh") }
+        refresh.request()
+        refresh.release(owner, Selection(), null, null)
+        refresh.release(owner, null, null, null)
+    }
+
+    @Test
     fun aStartedScrapeShowsItsProgressUntilThePanelCloses() {
         assertFalse(batch.progressShown)
         batch.started()

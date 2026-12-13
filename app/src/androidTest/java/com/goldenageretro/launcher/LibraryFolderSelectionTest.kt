@@ -22,13 +22,12 @@ class LibraryFolderSelectionTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test fun libraryOffersAnExplicitFolderChoiceWithoutLaunchingItAutomatically() {
-        // Concept R001: with no folder yet, the folders panel asks for one and Add folder is its one action. Readiness is read
-        // from the store after the first frame, so wait for the first-run panel before judging its action. The panel is
-        // Settings → Game folders since the browser became the Library (baseline 55).
+        // The heading is fixed on wide screens. On every layout both the heading and
+        // the first local folder action must be visible without an introductory scroll.
         openGameFolders(ui)
         ui.waitUntil(5_000) { ui.onAllNodesWithText("Add your games folder").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Add folder").performScrollTo().assertIsDisplayed().assertHasClickAction()
+        ui.onNodeWithText("Add your games folder").assertIsDisplayed()
+        ui.onNodeWithText("Add folder").assertIsDisplayed().assertHasClickAction()
         ui.onNodeWithText("Scan games").assertDoesNotExist()
-        ui.onNodeWithText("Add your games folder").performScrollTo().assertIsDisplayed()
     }
 }

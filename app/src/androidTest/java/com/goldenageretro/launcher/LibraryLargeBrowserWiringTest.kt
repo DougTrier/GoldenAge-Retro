@@ -12,9 +12,15 @@ package com.goldenageretro.launcher
 import android.view.KeyEvent
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,6 +36,7 @@ import com.goldenageretro.launcher.LibraryLargeUiFixture.Companion.F
 import com.goldenageretro.launcher.LibraryLargeUiFixture.Companion.PAGE
 import com.goldenageretro.launcher.LibraryLargeUiFixture.Companion.title
 import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.UnifiedLibraryRefresh
 import com.goldenageretro.theme.ThemeResolver
 import java.text.NumberFormat
 import kotlinx.coroutines.runBlocking
@@ -62,6 +69,12 @@ class LibraryLargeBrowserWiringTest {
 
         @JvmStatic @BeforeClass fun prepare() {
             shared = LibraryLargeUiFixture()
+            // Publish the same unified index a scan would, before timing any UI read.
+            val start = android.os.SystemClock.elapsedRealtime()
+            assertEquals(UnifiedLibraryRefresh.Outcome.PUBLISHED, runBlocking {
+                UnifiedLibraryRefresh.now(fixture.context)
+            })
+            println("LIBRARY_LARGE_PUBLICATION_MS=" + (android.os.SystemClock.elapsedRealtime() - start))
         }
 
         @JvmStatic @AfterClass fun release() {
@@ -102,7 +115,10 @@ class LibraryLargeBrowserWiringTest {
     private fun show() {
         ui.runOnUiThread { ui.activity.setContent {
             CompositionLocalProvider(LocalContext provides fixture.context, LocalActivityResultRegistryOwner provides ui.activity) {
-                LibraryBrowser(theme, onOpenFolders = {})
+                // Use the same insets as FoundationShell. Keep the owned corpus independent of installed games.
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    LibraryBrowser(theme, syncListedGames = {}, onOpenFolders = {})
+                }
             }
         } }
     }
@@ -121,13 +137,25 @@ class LibraryLargeBrowserWiringTest {
     private fun count(matcher: SemanticsMatcher) = ui.onAllNodes(matcher).fetchSemanticsNodes().size
     private fun titled(index: Int) = count(hasText(title(index)))
 
+    /** On a portrait phone the alphabet is lazy. Scrolling exposes keys without selecting any of them. */
+    private fun revealLetter(letter: Char) {
+        val strip = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+        if (count(strip) == 1) {
+            ui.onNode(strip).performScrollToIndex(1 + (letter - 'A'))
+            ui.waitForIdle()
+        }
+    }
+
     /** The first page is rendered: 48 of 100,000 shown, its first known title present and the 49th not yet loaded. */
     private fun firstPage() {
+        val start = android.os.SystemClock.elapsedRealtime()
         show()
         chrome.await("the owned 100,000-game first page is rendered", FIRST_READ_MS) {
             count(shown(PAGE)) == 1 && titled(0) == 1
         }
         assertEquals("the 49th known game is not loaded on the first page", 0, titled(PAGE))
+        println("LIBRARY_LARGE_FIRST_PAGE_MS=" + (android.os.SystemClock.elapsedRealtime() - start))
     }
 
     private fun store(): Triple<Long, Long, Long> = runBlocking {
@@ -149,14 +177,6 @@ class LibraryLargeBrowserWiringTest {
 
     private fun text(): String = ui.onNode(field, useUnmergedTree = true).fetchSemanticsNode()
         .config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-
-    /** Whether a node's description holds every one of [parts]: the filter line names what narrows the list. */
-    private fun described(vararg parts: String) =
-        ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription), useUnmergedTree = true)
-            .fetchSemanticsNodes().any { node ->
-                val description = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString(" ")
-                parts.all { it in description }
-            }
 
     /** Nothing opened a game: no game view's Play or Close is shown and the same activity still owns input. */
     private fun noGameActivated(original: Pair<Int, Int>, moment: String) {
@@ -218,12 +238,17 @@ class LibraryLargeBrowserWiringTest {
         // neither invented nor counted here. Unfiltered browse keeps every letter pickable by design (enabled = null), so
         // absent Q may change the browse letter; it must say there are no matches and open no game.
         val qKey = hasText("Q") and hasClickAction()
-        if (count(qKey) == 0) {
+        if (count(backToSearch) == 0) {
             // The letter row may have closed with the seek; reopen it by the same D-pad route.
             traverseTo(letters, "A–Z")
             chrome.key(KeyEvent.KEYCODE_DPAD_CENTER)
-            chrome.await("one actual Q group control") { count(qKey) == 1 }
+            chrome.await("letter strip is open") { count(backToSearch) == 1 }
         }
+        if (count(qKey) == 0) {
+            traverseTo(fKey, "F before Q")
+            repeat('Q' - 'F') { chrome.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        }
+        chrome.await("one actual Q group control") { count(qKey) == 1 }
         traverseTo(qKey, "Q")
         chrome.key(KeyEvent.KEYCODE_DPAD_CENTER)
         chrome.await("choosing absent Q says no games start with Q", FIRST_READ_MS) {
@@ -252,8 +277,7 @@ class LibraryLargeBrowserWiringTest {
         val filterWords = string(R.string.browser_filter_words, words)
         chrome.typeWords(words)
         // Owner 397 (2842c3c6) removed the filter line and Show all: the words in the field, its Clear and the query's
-        // own count of F's known games show the query (baseline 538). Everything from the letters on below is the
-        // in-query A–Z behaviour of Doug's open INV-210 (F1) decision and is left exactly as it was.
+        // own count of F's known games show the query (baseline 538).
         chrome.await("the typed fixture words are an active query over F's ${F.count} known games", FIRST_READ_MS) {
             text() == words && count(found(F.count)) == 1 && count(clear) == 1
         }
@@ -265,29 +289,35 @@ class LibraryLargeBrowserWiringTest {
         val disabled = SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)
         val qDisabled = hasText("Q") and disabled
         val fEnabled = hasText(F.letter) and hasClickAction() and !disabled
-        chrome.await("the query's known initials disable Q and leave F pickable", FIRST_READ_MS) {
-            count(qDisabled) == 1 && count(fEnabled) == 1
-        }
+        chrome.await("back to search is available") { count(backToSearch) == 1 }
+        revealLetter('Q')
+        chrome.await("the query's known initials disable Q", FIRST_READ_MS) { count(qDisabled) == 1 }
+        revealLetter('F')
+        chrome.await("F remains pickable") { count(fEnabled) == 1 }
         traverseTo(fEnabled, "F within the query")
         chrome.key(KeyEvent.KEYCODE_DPAD_CENTER)
         val sorted = hasText(string(R.string.browser_sorted_az))
-        // The letters replace the search field while they are shown; the words are proved by the visible filter line
-        // here and by the field itself once it returns below, never by reading an absent field.
+        // LetterRow shows the quoted query beside the magnifier while it replaces the field.
         chrome.await("the F match group is chosen: Title A–Z order jumps to F's first known title", FIRST_READ_MS) {
-            count(sorted) == 1 && titled(F.first) == 1 && described(filterWords)
+            count(sorted) == 1 && titled(F.first) == 1 && count(hasText(filterWords)) == 1
         }
         assertEquals("no absent-letter Q notice is shown before the disabled Q is touched", 0,
             count(hasText(string(R.string.browser_no_letter, "Q"))))
         // One real finger touch on the disabled Q control, through Android's input pipeline; nothing semantic.
+        revealLetter('Q')
         LibraryTouchMode(ui).touch(ui.onNode(qDisabled).fetchSemanticsNode(), "the disabled Q control")
         ui.waitForIdle()
         assertEquals("Q stays disabled", 1, count(qDisabled))
-        assertTrue("the query filter and its words are unchanged", described(filterWords) && count(showAll) == 1)
+        assertEquals("the visible query is unchanged", 1, count(hasText(filterWords)))
+        assertEquals("the same games still match", 1, count(found(F.count)))
+        assertEquals("the way back to search remains available", 1, count(backToSearch))
+        assertEquals("no Show all returns (owner 397)", 0, count(showAll))
         assertEquals("the chosen F group's order and jump remain", 1, count(sorted))
         assertEquals("F's first known title remains shown", 1, titled(F.first))
         assertEquals("a disabled Q starts no absent-letter seek", 0, count(hasText(string(R.string.browser_no_letter, "Q"))))
         noGameActivated(original, "after touching the disabled Q")
         // Back to the search by D-pad: the actual field reappears holding exactly the same words.
+        revealLetter('F')
         traverseTo(backToSearch, "Back to search within the query")
         chrome.key(KeyEvent.KEYCODE_DPAD_CENTER)
         chrome.await("the search field returns") { ui.onAllNodes(field, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
@@ -310,10 +340,12 @@ class LibraryLargeBrowserWiringTest {
         val words = F.stem.substringBefore(' ')
         val query = found(F.count)
         assertEquals("the case starts with no typed filter", "", text())
+        val start = android.os.SystemClock.elapsedRealtime()
         chrome.typeWords(words)
         chrome.await("the typed words narrow the list to F's ${F.count} known games, with Clear", FIRST_READ_MS) {
             text() == words && count(query) == 1 && count(clear) == 1
         }
+        println("LIBRARY_LARGE_QUERY_WITH_KEYBOARD_MS=" + (android.os.SystemClock.elapsedRealtime() - start))
         assertEquals("no Show all returns (owner 397)", 0, count(showAll))
         if (chrome.keyboardUp()) chrome.key(KeyEvent.KEYCODE_BACK)
         chrome.await("the on-screen keyboard is down before D-pad input") { !chrome.keyboardUp() }

@@ -309,8 +309,14 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
                 }
                 // Android's picker cannot be opened at RetroArch's folder (its provider cannot report a path), so the
                 // steps are said here (INV-621).
-                Copy(stringResource(R.string.emulator1049_verify_steps, state.choices.coreAccessRequests.first().label),
-                    theme, MetricRole.CAPTION, ColorRole.MUTED)
+                val onlyEdition = state.choices.coreAccessRequests.singleOrNull()
+                val steps = if (onlyEdition != null) {
+                    stringResource(R.string.emulator1049_verify_steps, onlyEdition.label)
+                } else {
+                    stringResource(R.string.emulator1049_verify_multiple)
+                }
+                Copy(steps, theme, MetricRole.CAPTION, ColorRole.MUTED)
+                Copy(stringResource(R.string.emulator1049_no_cores_folder), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
             if (showSetup) StandaloneRecovery(theme, state.choices.preferences.platformId, rendered, onRetryRead)
         }

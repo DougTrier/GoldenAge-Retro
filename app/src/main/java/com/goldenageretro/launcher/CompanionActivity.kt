@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import com.goldenageretro.hardware.Arrangement
+import com.goldenageretro.launcher.hardware.AndroidCapabilityObserver
 import com.goldenageretro.launcher.launch.startOnDisplay
 import com.goldenageretro.launcher.launch.startOnScreenThatRemains
 import java.lang.ref.WeakReference
@@ -49,8 +51,11 @@ internal class CompanionEntry(val source: View, val displayId: Int, val base: Co
     var refused by mutableStateOf(false)
     var rendered by mutableStateOf(false)
     var restingReturnRequested = false
+    var deckLostWhileStopped = false
     var sourceLaunchPending = false
     var sourceLaunchDeparted = false
+    /** An explicit Continue on this live setup window may redirect its one return to Main. */
+    var setupReturn: Arrangement? = null
     var activity = WeakReference<CompanionActivity>(null)
     val inputViews = mutableSetOf<View>()
     fun sourceAlive() = active && source.isAttachedToWindow &&
@@ -102,6 +107,61 @@ internal object CompanionEntries {
             ?.activity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
     }
 
+    /** Only a verified existing Library task can receive a transfer of controller focus. */
+    private fun focusLibraryTask(main: MainActivity) {
+        val manager = main.getSystemService(android.app.ActivityManager::class.java)
+            ?: throw IllegalStateException("The current Library task is unavailable")
+        manager.appTasks?.singleOrNull {
+            val info = it.taskInfo
+            info?.taskId == main.taskId && info.baseIntent.component == main.componentName
+        } ?: throw IllegalStateException("The current Library task is unavailable")
+        // INV-851: AppTask.moveToFront can replace the built-in display's details with Home on Android 11.
+        manager.moveTaskToFront(main.taskId, 0)
+    }
+
+    /** A touch on a live deck needs input returned, but starting Main again pauses it on every tap. */
+    fun refocusAfterTouch(main: MainActivity, deck: CompanionActivity, entry: CompanionEntry): Boolean {
+        val library = main.display?.takeIf { it.isValid } ?: return false
+        if (entry.interactive || !entry.touchable || entry.refused || !entry.restingReturnRequested ||
+            entry.returnActivity() !== deck || !entry.sourceAlive() || entry.sourceLaunchPending ||
+            entry.source.windowToken != main.window.decorView.windowToken ||
+            library.displayId != entry.source.display?.displayId || library.displayId == entry.displayId ||
+            main.isFinishing || main.isDestroyed || main.localDialogCount != 0 || main.hasControllerQuestion() ||
+            deck.lifecycle.currentState != Lifecycle.State.RESUMED ||
+            main.lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        return try {
+            focusLibraryTask(main)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    /** Return focus before removing a touched deck. Otherwise Android can focus Home on display zero,
+     * leaving neither live app window able to authorize the new details activity. */
+    fun prepareDeckDetails(main: MainActivity, owner: CompanionOccupation, displayId: Int) {
+        if (owner.localInputs.isNotEmpty() || main.localDialogCount != 0) return
+        focusFromDeck(main, owner, displayId)
+    }
+
+    private fun focusFromDeck(main: MainActivity, owner: CompanionOccupation, displayId: Int) {
+        val bound = owner.restingEntry ?: return
+        val deck = bound.returnActivity() ?: return
+        val library = main.display?.takeIf { it.isValid } ?: return
+        if (owner.details != 0 || bound.interactive || !bound.touchable || bound.refused ||
+            !bound.restingReturnRequested || bound.displayId != displayId || !bound.sourceAlive() ||
+            bound.source.windowToken != main.window.decorView.windowToken ||
+            bound.displayId == library.displayId || !deck.hasWindowFocus() ||
+            deck.lifecycle.currentState != Lifecycle.State.RESUMED ||
+            main.lifecycle.currentState != Lifecycle.State.RESUMED ||
+            main.isFinishing || main.isDestroyed || main.hasControllerQuestion()) return
+        try {
+            focusLibraryTask(main)
+        } catch (_: RuntimeException) {
+            // Do not synthesize input or open another task if the existing Library cannot take focus.
+        }
+    }
+
     /**406: an explicit Play transfers focus to its live Library before dispatch, never the companion's task. */
     fun prepareSourceLaunch(main: MainActivity): CompanionEntry? {
         val bound = focusedLaunchEntry(main) ?: return null
@@ -109,17 +169,9 @@ internal object CompanionEntries {
         bound.sourceLaunchDeparted = false
         var moved = false
         try {
-            val manager = main.getSystemService(android.app.ActivityManager::class.java)
-                ?: throw IllegalStateException("The current Library task is unavailable")
-            manager.appTasks?.singleOrNull {
-                val info = it.taskInfo
-                info?.taskId == main.taskId && info.baseIntent.component == main.componentName
-            } ?: throw IllegalStateException("The current Library task is unavailable")
             //413: a new Main Intent pauses/resumes Main before external dispatch and falsely authorizes return.
             // Move only this existing caller task; the emulator Intent still originates from the same Main.
-            // INV-851: not AppTask.moveToFront, which Android 11 runs as a start from recents: that put Home over the
-            // details on the built-in screen and removed them (recent-task-trimmed; the Odin, baseline 1161).
-            manager.moveTaskToFront(main.taskId, 0)
+            focusLibraryTask(main)
             moved = true
         } finally {
             if (!moved) {
@@ -168,6 +220,28 @@ class CompanionActivity : ComponentActivity() {
         return null
     }
 
+    /**
+     * A touch can be delivered before Android reports the deck as top-resumed. Request the same return as
+     * onTopResumedActivityChanged while both tasks are still alive. Waiting for the details composition is
+     * too late on the RG DS, where finishing the touched task can otherwise leave Home in front.
+     */
+    internal fun prepareDetailsTap(entry: CompanionEntry) {
+        if (entry.returnActivity() !== this || !hasTouchableRestingRendering() ||
+            renderings.keys.singleOrNull() !== entry || !entry.restingReturnRequested || entry.refused ||
+            !entry.sourceAlive() || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        val main = sourceMainActivity() ?: return
+        if (main.localDialogCount != 0 || main.hasControllerQuestion() ||
+            main.lifecycle.currentState != Lifecycle.State.RESUMED ||
+            main.display?.displayId == entry.displayId || (!hasWindowFocus() && !main.hasWindowFocus())) return
+        try {
+            returnToSource(entry)
+        } catch (_: android.content.ActivityNotFoundException) {
+            // The normal details path rechecks the live displays and foreground owner.
+        } catch (_: SecurityException) {
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
     // Activity.dispatchKeyEvent is a public platform callback; AndroidX restricts its own override.
     // Match MainActivity's method-local treatment of that inherited annotation.
     @android.annotation.SuppressLint("RestrictedApi")
@@ -181,8 +255,18 @@ class CompanionActivity : ComponentActivity() {
         if (hasOnlyRestingRenderings()) {
             // Tapping the touchable Lower Deck moves Android's FocusedDisplayId to Display 4; forward controller keys
             // seamlessly back to MainActivity while avoiding leaking D-pad/A behind an open local modal dialog.
-            if (hasTouchableRestingRendering() && main != null && !main.hasControllerQuestion()) {
-                if (main.localDialogCount > 0) {
+            if (hasTouchableRestingRendering() && main != null) {
+                if (main.hasControllerQuestion()) {
+                    // Android can still send the next key to this display. Only the live deck may answer
+                    // Main's question. Its owner consumes the key even if it must retire for lost focus.
+                    val deck = renderings.keys.singleOrNull()
+                    if (deck != null && deck.restingReturnRequested && !deck.refused && deck.sourceAlive() &&
+                        deck.returnActivity() === this &&
+                        deck.source.windowToken == main.window.decorView.windowToken &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        main.dispatchControllerInput(event) { true }
+                    }
+                } else if (main.localDialogCount > 0) {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         renderings.keys.firstOrNull()?.let { entry ->
                             try { returnToSource(entry) }
@@ -264,6 +348,10 @@ class CompanionActivity : ComponentActivity() {
         if (!isTopResumedActivity || firstRestingFocus != null || isFinishing || isDestroyed) return
         if (renderings.keys.any { it.interactive }) return
         val resting = renderings.keys.singleOrNull { it.restingReturnRequested && it.sourceAlive() } ?: return
+        if (resting.touchable) {
+            val main = sourceMainActivity()
+            if (main != null && CompanionEntries.refocusAfterTouch(main, this, resting)) return
+        }
         try {
             returnToSource(resting)
         } catch (_: android.content.ActivityNotFoundException) {
@@ -310,8 +398,16 @@ class CompanionActivity : ComponentActivity() {
     override fun onDestroy() {
         renderings.forEach { (bound, view) ->
             view.disposeComposition()
-            if (bound.activity.get() === this) bound.activity.clear()
-            bound.rendered = false
+            if (bound.activity.get() === this) {
+                // A covered, stopped or rotating activity still owns its task. Recover only an actual finish
+                // of a previously attached deck while its Library was away, never an intentional disposal.
+                val state = bound.source.findViewTreeLifecycleOwner()?.lifecycle?.currentState
+                bound.deckLostWhileStopped = isFinishing && !isChangingConfigurations && bound.active &&
+                    bound.touchable && !bound.interactive && bound.restingReturnRequested && !bound.refused &&
+                    state == Lifecycle.State.CREATED
+                bound.activity.clear()
+                bound.rendered = false
+            }
         }
         renderings.clear()
         restingBack.isEnabled = hasOnlyRestingRenderings()
@@ -330,12 +426,23 @@ class CompanionActivity : ComponentActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
                 .putExtra(TOKEN, entry.token), entry.displayId)
         }
-        internal fun returnToSource(entry: CompanionEntry) {
+        internal fun returnToSource(entry: CompanionEntry, saved: Arrangement? = null) {
             val display = entry.source.display?.takeIf { it.isValid } ?: return
+            val context = entry.source.context
+            val intent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val redirect = if (saved == null) null else try {
+                val observation = AndroidCapabilityObserver(context).observe()
+                val manager = context.getSystemService(android.app.ActivityManager::class.java)
+                setupLibraryDisplay(observation, display.displayId, saved)?.takeIf {
+                    it == entry.displayId && manager?.isActivityStartAllowedOnDisplay(context, it, intent) == true
+                }
+            } catch (_: RuntimeException) {
+                null
+            }
             // The Library's screen leaving inside this start is the game start's case (baseline 547): the return goes
             // once more with no screen named, to wherever Android has put the Library; any other refusal stands (559).
-            startOnScreenThatRemains(entry.source.context, Intent(entry.source.context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), display.displayId, entry::start)
+            startOnScreenThatRemains(context, intent, redirect ?: display.displayId, entry::start)
         }
 
         /** One current external-launch return; never moves an external task or uses a remembered focus grant. */

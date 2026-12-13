@@ -666,6 +666,7 @@ internal fun launchMessage(resources: Resources, outcome: LaunchOutcome, system:
  */
 internal fun formatMessage(resources: Resources, emulator: String, format: String?): String = when {
     format == null -> resources.getString(R.string.launch_unavailable)
+    format == "3ds" -> resources.getString(R.string.launch_3ds_needs_cci, emulator)
     format in RouteFormats.ARCHIVES ->
         resources.getString(R.string.launch498_cannot_open_archive, emulator, format)
     else -> resources.getString(R.string.launch498_cannot_open, emulator, format)

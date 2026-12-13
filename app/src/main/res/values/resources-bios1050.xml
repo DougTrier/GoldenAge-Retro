@@ -15,7 +15,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="bios1050_folder_none">No system folder chosen, so nothing is checked.</string>
     <string name="bios1050_choose">Choose RetroArch\'s system folder</string>
     <string name="bios1050_folder_kept">GoldenAge will check this folder before starting a RetroArch game.</string>
-    <string name="bios1050_folder_refused">Android did not give read access to that folder. Nothing was changed.</string>
+    <string name="bios1050_folder_refused">Could not use this folder. Choose the system folder set in RetroArch.</string>
     <!-- INV-630: Play refused; %1$s is the RetroArch core, %2$s the file or files, by name only. -->
     <string name="bios1050_missing">RetroArch\'s %1$s core cannot start this game without %2$s, which is not in the RetroArch system folder you chose.</string>
     <string name="bios1050_missing_one_of">RetroArch\'s %1$s core cannot start this game without a BIOS file, and none of these is in the RetroArch system folder you chose: %2$s.</string>

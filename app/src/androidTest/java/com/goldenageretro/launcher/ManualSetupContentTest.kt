@@ -85,21 +85,22 @@ class ManualSetupContentTest {
 
     // 07
     @Test fun aNewControllerIsAskedWhichButtonIsY() = manual.assertTopic(CONTROLLER_TITLE, CONTROLLER,
-        "only a new controller's X or Y is asked about" to
-            "The first time a controller Goldenage hasn’t met presses X or Y, it asks Which button is Y?")
+        "a new controller's X or Y can trigger the question" to
+            "When you press X or Y on a new controller, GoldenAge may ask “Which button is Y?”")
 
     // 08
     @Test fun theAnswerIsRememberedForThatController() = manual.assertTopic(CONTROLLER_TITLE, CONTROLLER,
-        "the answer is used at once and Goldenage tries to remember it" to
-            "Press the button marked Y: Goldenage uses your answer at once, swapping X and Y when needed, " +
-                "and tries to remember it for that controller.",
-        "a failed remember asks again next time" to
-            "If it couldn’t be remembered, the question comes back next time.")
+        "the marked button determines the swap and the answer belongs to this controller" to
+            "Press the button marked Y. GoldenAge swaps X and Y if needed and tries to remember your answer " +
+                "for that controller.",
+        "a failed save asks again next time" to "If it cannot save the answer, it asks again next time.",
+        "applying an emulator profile and saving an extra profile have different effects" to
+            "Apply controls changes the emulator’s settings. Save extra profile leaves the current controls in place.")
 
     // 09
     @Test fun notNowAsksAgainNextTime() = manual.assertTopic(CONTROLLER_TITLE, CONTROLLER,
-        "Not now keeps Android's names and asks again" to
-            "Not now uses the buttons as Android names them for now, and asks again next time.")
+        "Not now keeps Android's names for one session and asks again" to
+            "Choose Not now to use Android’s button names for this session. GoldenAge will ask again next time.")
 
     // 10
     @Test fun voiceOnlyListensWhileYIsHeld() = manual.assertTopic(VOICE_TITLE, VOICE,
@@ -139,8 +140,12 @@ class ManualSetupContentTest {
 
     // 15
     @Test fun artIsOnlyFetchedWhenChosen() = manual.assertTopic(SCRAPER_TITLE, SCRAPER,
-        "art is only fetched on an explicit choice" to
-            "Art is only fetched when you choose Get from ScreenScraper on a game, or choose Scrape all titles on a platform, review the choices and choose Get.")
+        "both the game and platform routes are named" to
+            "After sign-in, look for ScreenScraper in a game’s Settings or the Library platform menu.",
+        "the user chooses the media and details before requesting them" to
+            "Choose the media and details you want, then choose Get.",
+        "the free box art option requires no account" to
+            "Free box art from Libretro is available without an account.")
 
     // 16
     @Test fun everyScreenUsesTheBuiltInTheme() = manual.assertTopic(APPEARANCE_TITLE, APPEARANCE,

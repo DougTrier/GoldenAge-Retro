@@ -29,7 +29,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,6 +78,47 @@ class LibraryPageLayout863Test {
             assertTrue("folder name needs at least 96dp of readable width: ${label.size.width.toDp()}",
                 label.size.width.toDp() >= 96.dp)
         }
+    }
+
+    @Test fun platformStatusLeavesAllThreeActionsVisibleOnAHandheld() {
+        val target = mutableStateOf<String?>("gameboy-advance")
+        val heading = ui.activity.getString(R.string.library_head_platform_unchanged, "Game Boy Advance")
+        val buttons = listOf(R.string.first_run_open_library, R.string.scan_games, R.string.start_fresh_scan)
+            .map { ui.activity.getString(it) }
+        ui.activityRule.scenario.onActivity { activity -> activity.setContent {
+            // The Thor's second pane at the default font scale. Use the same viewport on the other test devices.
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                Pane(theme, "Your library", Modifier.requiredSize(380.dp, 292.dp), actions = {
+                    LibraryActionRow(theme) {
+                        buttons.forEachIndexed { index, label ->
+                            Action(label, theme, primary = index == 0, compact = true) {}
+                        }
+                    }
+                }) {
+                    LibraryState(theme, scanning = false, firstRun = false, stopped = false,
+                        status = LibraryScanStatus.UpToDate(7394, if (target.value == null) 0 else 308, 3),
+                        files = null,
+                        progress = ScanProgressReader.open(activity), openReview = {}, platformId = target.value)
+                }
+            }
+        } }
+        ui.waitForIdle()
+        val layouts = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText(heading).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("The scoped result must fit at the default size", layouts.single().lineCount == 1)
+        fun checkButtons() {
+            buttons.forEach { label ->
+                val node = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode()
+                val height = node.boundsInRoot.height
+                assertTrue("$label must fit without scrolling: ${node.boundsInRoot}",
+                    height >= 48f && height >= node.size.height.toFloat())
+            }
+        }
+        checkButtons()
+        ui.runOnIdle { target.value = null }
+        ui.waitForIdle()
+        ui.onNodeWithText(ui.activity.getString(R.string.library_head_up_to_date)).assertIsDisplayed()
+        checkButtons()
     }
 
     @Test fun oneGameInOneFileUsesSingularWords() {
@@ -153,10 +196,10 @@ class LibraryPageLayout863Test {
             }
         } }
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        val more = context.getString(R.string.folder_more)
+        val more = context.getString(R.string.folder_more_description, folderName)
         val note = context.getString(R.string.remove_folder_note)
-        ui.waitUntil(5_000) { ui.onAllNodesWithText(more).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText(more).performScrollTo().performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(more).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription(more).performScrollTo().performClick()
         ui.waitUntil(5_000) { ui.onAllNodesWithText(note).fetchSemanticsNodes().isNotEmpty() }
         // A synthetic oversized component exercises the real branch change, not hardware-default wide-screen fit.
         ui.runOnIdle { width.value = 640.dp }

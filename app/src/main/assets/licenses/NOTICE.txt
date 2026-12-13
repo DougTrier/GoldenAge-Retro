@@ -57,7 +57,7 @@ No game file is included.
 
 Third-party dependencies retain their own copyrights and licenses; their
 notices ship in the app (app/src/main/assets/licenses/THIRD-PARTY-NOTICES.txt).
-The source-derived SQLite module (core/sqlite) contains SQLite 3.53.4,
+The source-derived SQLite module (core/sqlite) contains SQLite 3.55.0,
 dedicated to the public domain by its authors (https://www.sqlite.org/copyright.html),
 and AndroidX SQLite 2.7.1 driver/JNI sources from the Android Open Source Project,
 licensed under Apache 2.0. Original notices and the complete Apache licence

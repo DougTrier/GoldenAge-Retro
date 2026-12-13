@@ -42,9 +42,11 @@ internal object ManualSynonymTopics {
     ) + ManualAdditionalTopics.ALL.associate { topic -> topic.id to topic.phrases }
 
     /** The phrase search over [resources]' current Manual text, or which part was refused and why. */
-    fun catalog(resources: Resources): ManualSynonymCatalog =
-        when (val topics = ManualSearchTopics.catalog(resources)) {
-            is ManualCatalog.Ready -> ManualSynonymSearch.build(topics.index, ENGLISH)
-            is ManualCatalog.Invalid -> ManualSynonymCatalog.TopicsInvalid(topics.reason)
-        }
+    fun catalog(resources: Resources): ManualSynonymCatalog = fromLiteral(ManualSearchTopics.catalog(resources))
+
+    /** Share the caller's checked, localized index when it also needs the original topics. */
+    fun fromLiteral(topics: ManualCatalog): ManualSynonymCatalog = when (topics) {
+        is ManualCatalog.Ready -> ManualSynonymSearch.build(topics.index, ENGLISH)
+        is ManualCatalog.Invalid -> ManualSynonymCatalog.TopicsInvalid(topics.reason)
+    }
 }

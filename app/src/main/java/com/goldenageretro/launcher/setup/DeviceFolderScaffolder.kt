@@ -12,6 +12,7 @@ package com.goldenageretro.launcher.setup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 
 /** Outcome of an opt-in additive platform folder creation pass (Design Rule #1 safe). */
 data class ScaffoldOutcome(
@@ -47,33 +48,35 @@ internal object DeviceFolderScaffolder {
     fun createMissingInSafTree(
         context: Context,
         treeUri: Uri,
-        desiredFolders: List<String> = DEFAULT_PLATFORM_FOLDERS,
     ): ScaffoldOutcome {
+        val desiredFolders = DEFAULT_PLATFORM_FOLDERS
+        val resolver = context.contentResolver
+        val unavailable = ScaffoldOutcome(emptyList(), emptyList(), desiredFolders)
+        if (treeUri.scheme != "content" || !DocumentsContract.isTreeUri(treeUri)) return unavailable
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
         val existing = mutableSetOf<String>()
-        val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-        val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
-            ?: return ScaffoldOutcome(created = emptyList(), alreadyPresent = emptyList(), failed = desiredFolders)
+        val projection = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val folders = mutableSetOf<String>()
+        val cursor = resolver.query(childrenUri, projection, null, null, null) ?: return unavailable
         cursor.use {
+            if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+            ) return unavailable
             while (it.moveToNext()) {
-                val name = it.getString(0)
-                if (!name.isNullOrBlank()) existing += name
+                val name = it.getString(0)?.trim()?.lowercase() ?: continue
+                existing += name
+                if (it.getString(1) == Document.MIME_TYPE_DIR) folders += name
             }
         }
         val missing = planMissingFolders(existing, desiredFolders)
-        val already = desiredFolders.filterNot { it in missing }
+        val already = desiredFolders.filter { it in folders }
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
         val created = mutableListOf<String>()
-        val failed = mutableListOf<String>()
+        val failed = desiredFolders.filterTo(mutableListOf()) { it in existing && it !in folders }
         for (folder in missing) {
             val uri = try {
-                DocumentsContract.createDocument(
-                    context.contentResolver,
-                    parentUri,
-                    DocumentsContract.Document.MIME_TYPE_DIR,
-                    folder,
-                )
+                DocumentsContract.createDocument(resolver, parentUri, Document.MIME_TYPE_DIR, folder)
             } catch (_: Exception) {
                 null
             }

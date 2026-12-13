@@ -162,6 +162,10 @@ class EmulatorCoreAccessPresentationTest {
         // Both request label and "Verify cores" text are displayed
         ui.onNodeWithText("RetroArch (64-bit)").assertIsDisplayed()
         ui.onNodeWithText(text(R.string.emulator281_verify_cores)).assertIsDisplayed()
+        assertTrue(ui.onAllNodesWithText(text(R.string.emulator1049_verify_steps, request.label))
+            .fetchSemanticsNodes().isNotEmpty())
+        assertTrue(present(R.string.emulator1049_no_cores_folder))
+        assertFalse(present(R.string.emulator1049_verify_multiple))
 
         // No automatic route pick or access callback triggered on render
         assertNull("Rendering never auto-triggers core access", coreAccessRequest)
@@ -214,6 +218,10 @@ class EmulatorCoreAccessPresentationTest {
         // Both labels displayed
         ui.onNodeWithText("RetroArch (64-bit)").assertIsDisplayed()
         ui.onNodeWithText("RetroArch (32-bit)").assertIsDisplayed()
+        assertTrue(present(R.string.emulator1049_verify_multiple))
+        assertTrue(present(R.string.emulator1049_no_cores_folder))
+        assertTrue(ui.onAllNodesWithText(text(R.string.emulator1049_verify_steps, req64.label))
+            .fetchSemanticsNodes().isEmpty())
 
         // Relative vertical order: 64-bit row above 32-bit row
         val y64 = ui.onNodeWithText("RetroArch (64-bit)").fetchSemanticsNode().positionInRoot.y

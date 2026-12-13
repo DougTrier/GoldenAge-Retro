@@ -16,7 +16,7 @@
     {
       "name": "libsqliteJni.so",
       "symtab": false,
-      "reason": "Source-derived :core:sqlite, pinned SQLite3.53.4/AndroidX2.7.1. All four compiled distributable copies are deliberately stripped; full symbol files remain outside packaging. Source/build/resolved-AAR/native hashes are verified separately. This143 reviewed packaging choice requires qualification on the resulting release candidate; historical stock2.7.1 payloads retained .symtab and do not qualify the replacement."
+      "reason": "Source-derived :core:sqlite, pinned SQLite3.55.0/AndroidX2.7.1. All four compiled distributable copies are deliberately stripped; full symbol files remain outside packaging. Source/build/resolved-AAR/native hashes are verified separately. This143 reviewed packaging choice requires qualification on the resulting release candidate; historical stock2.7.1 payloads retained .symtab and do not qualify the replacement."
     }
   ],
   "expected_abis": [

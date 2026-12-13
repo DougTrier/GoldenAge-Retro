@@ -111,6 +111,22 @@ class ManualMenu871Test {
         ui.runOnIdle { assertEquals(true, chosen); assertEquals(0, toggles); assertEquals(0, closes) }
     }
 
+    @Test fun fourThreeBookPlacementUsesTheSafeWindowAcrossTheToolbarHeightBoundary() {
+        val width = 635.dp
+        // The two page allocations straddle the old breakpoint as a row of controls wraps.
+        assertTrue(inlinesManualBookActions(theme, width, 307.dp, 1f))
+        assertFalse(inlinesManualBookActions(theme, width, 336.dp, 1f))
+        fun inlineForWindow(height: Int, keyboard: Boolean = false) =
+            inlinesManualBookActions(theme, width, manualBookArea(theme, height.dp, keyboard), 1f)
+        // 1024 x 768 at 1.5 density, with 24 dp above and below the app.
+        assertTrue(inlineForWindow(464))
+        assertTrue(inlineForWindow(360))
+        assertFalse(inlineForWindow(800))
+        assertTrue(inlineForWindow(800, keyboard = true))
+        assertFalse(inlineForWindow(800))
+        assertFalse(inlinesManualBookActions(theme, 400.dp, manualBookArea(theme, 800.dp, true), 1f))
+    }
+
     private fun text(id: Int) = ui.activity.getString(id)
     private fun open() {
         ui.onNodeWithText(ui.activity.getString(R.string.workspace871_more, text(R.string.panels_on))).performClick()

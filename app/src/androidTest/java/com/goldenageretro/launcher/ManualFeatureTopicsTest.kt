@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +23,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ManualFeatureTopicsTest {
     private val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+
+    @Test fun phrasesUseTheCheckedLiteralTopicsAndPreserveRefusals() {
+        val literal = ManualSearchTopics.catalog(resources) as ManualCatalog.Ready
+        val phrases = ManualSynonymTopics.fromLiteral(literal) as ManualSynonymCatalog.Ready
+        val leaving = literal.index.topics.single { it.id == "manual.leaving" }
+        val matches = phrases.search.search("quit game") as ManualSearchResult.Matches
+        assertSame(leaving, matches.topics.single { it.id == leaving.id })
+        val refused = ManualCatalog.Invalid(ManualCatalogProblem.DUPLICATE_ID)
+        assertEquals(ManualSynonymCatalog.TopicsInvalid(refused.reason), ManualSynonymTopics.fromLiteral(refused))
+    }
 
     @Test fun eachPageHasOneTopicInThisOrder() {
         assertEquals(listOf("manual.recordings", "manual.transfer", "manual.backup", "manual.look",

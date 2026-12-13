@@ -14,6 +14,10 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Xml
 import java.io.InputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -56,6 +60,9 @@ internal data class GameMedia(val title: String?, val description: String?, val 
 internal class FrontEndMedia(private val resolver: ContentResolver) {
     private data class FolderKey(val tree: Uri, val parent: String)
     private var folderRevision = 0L
+    // Game cards from one folder often appear together. Share the first listing without
+    // holding the cache lock across provider calls or retaining locks for every folder.
+    private val folderReads = Array(FOLDER_CACHE) { Mutex() }
     private val folders = object : LinkedHashMap<FolderKey, Folder>(FOLDER_CACHE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FolderKey, Folder>?) = size > FOLDER_CACHE
     }
@@ -130,20 +137,36 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         return entry?.genre
     }
 
-    /** The media for the game at [documentId] in the granted [treeUri], or null when there is none. */
-    fun find(treeUri: Uri, documentId: String): GameMedia? {
-        val slash = documentId.lastIndexOf('/')
-        if (slash <= 0) return null
-        val parent = documentId.substring(0, slash)
-        val fileName = documentId.substring(slash + 1)
-        val key = FolderKey(treeUri, parent)
-        val revision = synchronized(folders) { folderRevision }
-        val folder = synchronized(folders) { folders[key] } ?: read(treeUri, parent).also { found ->
+    /** Concurrent requests for the same folder share a listing until the next cache invalidation. */
+    private suspend fun folder(key: FolderKey): Folder {
+        val revision = synchronized(folders) {
+            folders[key]?.let { return it }
+            folderRevision
+        }
+        val gate = folderReads[(key.hashCode() and Int.MAX_VALUE) % folderReads.size]
+        return gate.withLock {
+            synchronized(folders) {
+                if (folderRevision != revision) throw kotlinx.coroutines.CancellationException("Media folders changed")
+                folders[key]?.let { return@withLock it }
+            }
+            currentCoroutineContext().ensureActive()
+            val found = read(key.tree, key.parent)
+            currentCoroutineContext().ensureActive()
             synchronized(folders) {
                 if (folderRevision != revision) throw kotlinx.coroutines.CancellationException("Media folders changed")
                 folders[key] = found
             }
+            found
         }
+    }
+
+    /** The media for the game at [documentId] in the granted [treeUri], or null when there is none. */
+    suspend fun find(treeUri: Uri, documentId: String): GameMedia? {
+        val slash = documentId.lastIndexOf('/')
+        if (slash <= 0) return null
+        val parent = documentId.substring(0, slash)
+        val fileName = documentId.substring(slash + 1)
+        val folder = folder(FolderKey(treeUri, parent))
         // The exact file name first (the scraper's own match); then the game's title, for the same game under another
         // file name, such as "Burnout Dominator.iso" scraped on a PC and "Burnout Dominator (USA).cso" on the Odin.
         val title = titleKey(fileName)

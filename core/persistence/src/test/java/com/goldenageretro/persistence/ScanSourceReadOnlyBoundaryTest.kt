@@ -31,11 +31,13 @@ class ScanSourceReadOnlyBoundaryTest {
 
     private fun offendersInText(name: String, text: String, rule: Regex): List<String> {
         val lines = text.lines()
+        val approved = ALLOWED.filter { it.first == name }.map { it.second }.toMutableList()
         return rule.findAll(text).mapNotNull { match ->
             val startLine = text.substring(0, match.range.first).count { it == '\n' }
             val endLine = text.substring(0, match.range.last + 1).count { it == '\n' }
             val span = lines.subList(startLine, (endLine + 1).coerceAtMost(lines.size)).joinToString("\n")
-            val allowed = ALLOWED.any { (path, snippet) -> name == path && snippet in span }
+            // Each document writer is pinned to one full statement in one file, never a substring or wildcard.
+            val allowed = if (rule == DOCUMENT_WRITE) approved.remove(span.trim()) else approved.any { it in span }
             if (!allowed) "$name:${startLine + 1}: ${lines[startLine].trim()}" else null
         }.toList()
     }
@@ -61,7 +63,18 @@ class ScanSourceReadOnlyBoundaryTest {
         )
     }
 
-    /** INV-01 (T01): no shipping code calls a Storage Access Framework or ContentResolver write API on a document. */
+    @Test fun approvedWriteIsLimitedToOneExactCallInItsReviewedFile() {
+        val name = "app/src/main/java/com/goldenageretro/launcher/appearance/AppearancePicturesAndPackages.kt"
+        val line = "resolver.openOutputStream(uri, \"w\")?.use {"
+        assertTrue(offendersInText(name, line, DOCUMENT_WRITE).isEmpty())
+        val extraWrite = "$line resolver.openOutputStream(other)"
+        assertTrue(offendersInText(name, extraWrite, DOCUMENT_WRITE).isNotEmpty())
+        assertTrue(offendersInText(name, "$line\n$line", DOCUMENT_WRITE).size == 1)
+        assertTrue(offendersInText(name, line.replace("uri", "source"), DOCUMENT_WRITE).size == 1)
+        assertTrue(offendersInText(SOURCE_READERS.first(), line, DOCUMENT_WRITE).size == 1)
+    }
+
+    /** INV-01 (T01): no shipping code calls an unreviewed document write API. */
     @Test fun shippingCodeHasNoDocumentWriteCall() {
         assumeTrue("no source tree on this machine", root != null)
         val found = offenders(shipping(), DOCUMENT_WRITE)
@@ -103,18 +116,34 @@ class ScanSourceReadOnlyBoundaryTest {
         /** Reviewed exceptions: (file, exact text). The app's own `filesDir/games` folder is created, never a source. */
         val ALLOWED = listOf(
             "core/persistence/src/main/java/com/goldenageretro/persistence/OwnedGameStorage.kt" to "internal.mkdir()",
+            // Device Setup only creates missing, built-in platform directories under an explicitly picked tree.
+            "app/src/main/java/com/goldenageretro/launcher/setup/DeviceFolderScaffolder.kt" to
+                "DocumentsContract.createDocument(resolver, parentUri, Document.MIME_TYPE_DIR, folder)",
+            // Only built-in emulator control profiles and their backups under a separate user grant (INV-914/915).
+            // Replacements are bounded, checked for changes, read back, and rolled back on a failed write.
+            "app/src/main/java/com/goldenageretro/launcher/controls/EmulatorSafVault.kt" to
+                "val created = DocumentsContract.createDocument(resolver, parentUri, Document.MIME_TYPE_DIR, dir)",
+            "app/src/main/java/com/goldenageretro/launcher/controls/EmulatorSafVault.kt" to
+                "val created = DocumentsContract.createDocument(context.contentResolver, parentUri, " +
+                    "mimeType, fileName)",
+            "app/src/main/java/com/goldenageretro/launcher/controls/EmulatorSafVault.kt" to
+                "context.contentResolver.openOutputStream(targetUri, \"wt\")?.use { out ->",
+            // Obtainium export writes only the new pending Downloads row returned by this export's insert.
+            "app/src/main/java/com/goldenageretro/launcher/update/ObtainiumPackExporter.kt" to
+                "val stream = resolver.openOutputStream(uri) ?: throw IOException(\"Could not write Downloads file.\")",
             // This URI comes directly from inserting a new pending Downloads row and recording its ownership.
             "app/src/main/java/com/goldenageretro/launcher/storage/OwnedDownloads.kt" to
                 "resolver.openOutputStream(uri, \"w\")?.close() ?: return null",
             // Each writes only the new MediaStore Downloads entry it inserted itself a moment before, under
             // Download/Goldenage, never a game source or any existing file (INV-158; baselines 591, 596, 597).
             "app/src/main/java/com/goldenageretro/launcher/controls/ControlsGuidance.kt" to
-                "resolver.openOutputStream(uri, \"w\")?.use { it.write(bytes) }",
+                "resolver.openOutputStream(uri, \"w\")?.use { it.write(bytes) } ?: throw IOException(\"no stream\")",
             "app/src/main/java/com/goldenageretro/launcher/appearance/AppearancePicturesAndPackages.kt" to
                 "resolver.openOutputStream(uri, \"w\")?.use {",
             // A platform's own apps and cores shared as a file (baseline 1090): its own new Download/Goldenage/Platforms row.
             "app/src/main/java/com/goldenageretro/launcher/launch/CustomRoutes1090.kt" to
-                "resolver.openOutputStream(uri, \"w\")?.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }",
+                "resolver.openOutputStream(uri, \"w\")?.use { it.write(json.toString().toByteArray(Charsets.UTF_8))" +
+                    " } ?: throw IOException(\"no stream\")",
             // Backup export writes only its new pending Downloads row and syncs it before publication.
             "app/src/main/java/com/goldenageretro/launcher/backup/Backup.kt" to
                 "val descriptor = resolver.openFileDescriptor(uri, \"w\") ?: throw IOException(\"no backup descriptor\")",
@@ -142,7 +171,7 @@ class ScanSourceReadOnlyBoundaryTest {
             "app/src/main/java/com/goldenageretro/launcher/transfer/TransferMedia.kt" to
                 "resolver.openFileDescriptor(uri, \"rw\")?.use { it.fileDescriptor.sync(); true } == true",
             "app/src/main/java/com/goldenageretro/launcher/transfer/ShareReceive.kt" to
-                "resolver.openOutputStream(target, \"w\")",
+                "resolver.openOutputStream(target, \"w\")?.use { output ->",
             // Save a copy of Goldenage's own app file (baseline 1062, INV-661): a new Download/Goldenage entry it
             // inserted itself a moment before, as Backup's; never a game source or any existing file.
             "app/src/main/java/com/goldenageretro/launcher/share/AppPackage.kt" to

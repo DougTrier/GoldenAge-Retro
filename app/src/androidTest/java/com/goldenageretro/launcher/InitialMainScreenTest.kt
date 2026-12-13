@@ -13,9 +13,13 @@ import android.app.ActivityOptions
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.SystemClock
+import android.view.Display
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,9 +38,11 @@ import com.goldenageretro.persistence.DisplayArrangementResult
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /**406: real Main task placement, without replacing its composition or injecting a routing result. */
 @RunWith(AndroidJUnit4::class)
@@ -164,6 +170,85 @@ class InitialMainScreenTest {
         until("single-screen Main lost focus") { focusedMain(android.view.Display.DEFAULT_DISPLAY, task) }
         until("normal single-screen Library did not finish startup") { libraryReady() }
         assertEquals(1, manager.displays.size)
+    }
+
+    @Test fun returningLibraryPanelWaitsForTheLauncherIconBeforeRestoringBothRoles() {
+        assumeTrue("Single-panel emulator fixture only", manager.displays.size == 1)
+        val geometry = "832x624/208"
+        assertTrue(OverlayScreens.isOverlay(manager.getDisplay(overlay(geometry))))
+        val initial = UsableSurfaces.usable(AndroidCapabilityObserver(context).observe())
+        val primary = initial.single { it.isDefault }.sessionId
+        val labels = mapOf(
+            Label.One to DisplaySignature.of(initial.single { it.isDefault }),
+            Label.Two to DisplaySignature.of(initial.single { !it.isDefault }),
+        )
+        val saved = Arrangement(labels, PhysicalLayout.Vertical(Label.Two, Label.One),
+            ContentRoles(gamesOn = Label.Two, libraryOn = Label.Two))
+        val key = digest()
+        val store = runBlocking { DisplayArrangements.open(context) }
+        val receipt = runBlocking {
+            val encoded = ArrangementCodec.encode(saved)
+            val prior = store.read(key)
+            if (prior == null) {
+                assertTrue(store.confirm(key, encoded, null, 0, UUID.randomUUID()) is DisplayArrangementResult.Recorded)
+            }
+            checkNotNull(store.read(key)).also { assertEquals("Never replace another choice", encoded, it.encoded) }
+        }
+
+        OverlayScreens.remove()
+        val task = launch()
+        until("Library did not start on the only available display") { focusedMain(primary, task) && libraryReady() }
+        val returned = overlay(geometry)
+        assertEquals(key, digest())
+        val screens = AndroidCapabilityObserver(context).observe()
+        assertEquals(returned, setupLibraryDisplay(screens, primary, saved))
+        assertTrue(manager.getDisplay(returned).flags and Display.FLAG_PRESENTATION != 0)
+        // Secondary Home may take focus. A component-only return does not authorize launcher placement.
+        shell("am start -W --display $primary -n ${context.packageName}/${MainActivity::class.java.name}")
+        until("Library did not retain its fallback task") { focusedMain(primary, task) && libraryReady() }
+        assertLocalAfterResolution(returned)
+        assertTrue(focusedMain(primary, task))
+        assertEquals(receipt, runBlocking { store.read(key) })
+
+        val icon = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(icon, ActivityOptions.makeBasic().setLaunchDisplayId(primary).toBundle())
+        until("Icon did not restore the saved Library and opposite deck with one Main task") {
+            focusedMain(returned, task) && CompanionLaunches.screen(context, icon) == primary
+        }
+        assertEquals(receipt, runBlocking { store.read(key) })
+    }
+
+    /** Observe a fresh production read after both panels are live, without replacing Main's real composition. */
+    private fun assertLocalAfterResolution(returned: Int) {
+        val resolved = AtomicReference<CompanionSurface?>()
+        lateinit var probe: ComposeView
+        checkNotNull(scenario).onActivity { main ->
+            probe = ComposeView(main).apply {
+                setContent {
+                    val surface = rememberCompanionSurface()
+                    SideEffect { if (surface.resolved) resolved.set(surface) }
+                }
+            }
+            main.addContentView(probe, ViewGroup.LayoutParams(1, 1))
+        }
+        try {
+            until("The live pair never resolved") { resolved.get() != null }
+            assertNull("Saved Library is unavailable to the deck", checkNotNull(resolved.get()).display)
+            assertNull(CompanionLaunches.screen(context, Intent(context, MainActivity::class.java)))
+            var occupied = false
+            instrumentation.runOnMainSync {
+                occupied = WindowInspector.getGlobalWindowViews().any {
+                    it.display?.displayId == returned && it.isAttachedToWindow && it.isShown
+                }
+            }
+            assertFalse("The deck occupied the saved Library", occupied)
+        } finally {
+            instrumentation.runOnMainSync {
+                (probe.parent as? ViewGroup)?.removeView(probe)
+                probe.disposeComposition()
+            }
+        }
     }
 
     @Test fun largerColdMainKeepsRestingSmallerDefaultWithoutInput() {

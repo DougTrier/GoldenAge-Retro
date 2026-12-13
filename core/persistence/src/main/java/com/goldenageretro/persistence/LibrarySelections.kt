@@ -109,6 +109,20 @@ class LibrarySelections internal constructor(private val store: DurableStore) {
         return store.assetTransaction { meta -> LibrarySelectionRows.snapshot(this, meta, context) }
     }
 
+    /** The count and visible ticks must describe one draft, even while another page commits. */
+    suspend fun readVisible(
+        context: LibrarySelectionContext,
+        ids: List<UUID>,
+    ): Pair<LibrarySelectionSnapshot, Set<UUID>> {
+        context.encoded()
+        require(ids.size <= 144 && ids.distinct().size == ids.size)
+        currentCoroutineContext().ensureActive()
+        return store.assetTransaction { meta ->
+            val draft = LibrarySelectionRows.snapshot(this, meta, context)
+            draft to LibrarySelectionCopyRows.visible(this, meta, draft, ids)
+        }
+    }
+
     /** Exact generation/revision-bound keyset paging, with at most48 targets and one lookahead in memory. */
     suspend fun page(expected: LibrarySelectionSnapshot, after: LibrarySelectionCursor? = null): LibrarySelectionPage {
         expected.context.encoded()

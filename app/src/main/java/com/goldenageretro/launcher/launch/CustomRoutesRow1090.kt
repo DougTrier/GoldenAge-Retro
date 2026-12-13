@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.goldenageretro.launcher.BindSettingsDeckDialog
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.Panel
@@ -154,6 +155,7 @@ private fun FileAppChooser(theme: Theme, onPick: (String, String) -> Unit, onClo
         value = withContext(Dispatchers.IO) { runCatching { CustomRoutes.fileApps(context) }.getOrDefault(emptyList()) }
     }
     Dialog(onDismissRequest = onClose) {
+        BindSettingsDeckDialog()
         Panel(theme) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Copy(stringResource(R.string.custom1090_choose_app), theme, MetricRole.HEAD, ColorRole.ACCENT)

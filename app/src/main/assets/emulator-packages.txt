@@ -74,6 +74,10 @@ com.nanodata.armsx
 com.nesbox.tic
 com.omnidroid
 com.panda3ds.pandroid
+com.pentawire.Emu2600XL
+com.pentawire.emumdxl
+com.pentawire.emupcexl
+com.pentawire.emusmsxl
 com.phobos.emulator
 com.pixelrespawn.linkboy
 com.portableandroid.classicboyLite
@@ -96,6 +100,7 @@ com.seleuco.mame4d2024
 com.seleuco.mame4droid
 com.simongellis.vvb
 com.sky.SkyEmu
+com.sohiso.echoleco.free
 com.virtualapplications.play
 com.vsmileemu.android
 com.winlator
@@ -193,11 +198,14 @@ com.opendoorstudios.ds4droid
 com.supernds.free
 com.swordfish.lemuroid
 cz.pstehlik.colleen
+de.joergjahnke.c64.android
 dev.neofodere.agba
 io.github.borked3ds.android
 io.github.kyannon.gbads
 net.rpcsx
+org.citron.citron_emu
 org.dolphinemu.handheld
 org.easyrpg.player
+org.gamerytb.citra_emu
 org.touchhle.android
 org.yuzu.yuzu_emu

@@ -45,11 +45,14 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Present files shown per system before "and N more". */
 private const val SHOWN = 3
@@ -66,9 +69,10 @@ internal fun BiosPage(theme: Theme) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var allowed by remember { mutableStateOf(Environment.isExternalStorageManager()) }
-    var result by remember { mutableStateOf<BiosScan.Result?>(null) }
+    var inventory by remember { mutableStateOf(BiosInventory()) }
     var library by remember { mutableStateOf<List<Pair<String, Long>>?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var scanFailed by remember { mutableStateOf(false) }
     var looked by remember { mutableIntStateOf(0) }
     var showUnrecognised by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf<String?>(null) }
@@ -79,13 +83,19 @@ internal fun BiosPage(theme: Theme) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { allowed = Environment.isExternalStorageManager() }
     }
     LaunchedEffect(refresh) {
-        withContext(Dispatchers.IO) {
-            runCatching { BiosCatalog.load(context) }
-            result = BiosScanStore.read(context)
-            folder = RetroArchSystemFolder.folder(context)
-            library = (LibrarySearchInput.platforms(context) as? LibraryPlatformRead.Ready)?.groups
+        val (previous, chosen, groups) = withContext(Dispatchers.IO) {
+            try {
+                BiosCatalog.load(context)
+            } catch (_: IOException) {
+                // A fresh scan retries loading the table before it can replace the saved inventory.
+            }
+            val systems = (LibrarySearchInput.platforms(context) as? LibraryPlatformRead.Ready)?.groups
                 ?.mapNotNull { g -> g.platformId?.let { it to g.games } }
+            Triple(BiosScanStore.read(context), RetroArchSystemFolder.folder(context), systems)
         }
+        inventory = inventory.withStored(previous)
+        folder = chosen
+        library = groups
     }
     // Android's own access screen, opened from this activity as the folder sheet does; its answer is read on return.
     val access = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -93,25 +103,39 @@ internal fun BiosPage(theme: Theme) {
     }
     val browser = remember { AndroidStorageFolderBrowser(context) }
     val pickFolder = rememberFolderSelection(theme, browser, initialUri = RetroArchSystemFolder.initialUri) { picked ->
-        val kept = picked.data?.let { RetroArchSystemFolder.set(context, it) } ?: false
+        val kept = withContext(Dispatchers.IO) {
+            picked.data?.let { RetroArchSystemFolder.set(context, it) } ?: false
+        }
         folderSaid = if (kept) R.string.bios1050_folder_kept else R.string.bios1050_folder_refused
         refresh++
         kept
     }
     fun scan() {
         if (scanning) return
-        scanning = true; looked = 0
+        scanning = true
+        scanFailed = false
+        looked = 0
         scope.launch {
-            val done = withContext(Dispatchers.IO) {
-                runCatching { BiosCatalog.load(context) }
-                val roots = SharedStorageAccess.locations(context).map { it.directory }
-                val active = currentCoroutineContext()
-                BiosScan.scan(roots, BiosCatalog, System.currentTimeMillis(), { active.isActive }) { looked = it }
-                    .also { BiosScanStore.write(context, it) }
+            try {
+                inventory = withContext(Dispatchers.IO) {
+                    BiosCatalog.load(context)
+                    val roots = SharedStorageAccess.locations(context).map { it.directory }
+                    val active = currentCoroutineContext()
+                    BiosScan.scanAndSave(roots, BiosCatalog, { active.isActive }, { looked = it }) { result ->
+                        BiosScanStore.write(context, result) { active.ensureActive() }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                scanFailed = true
+                allowed = Environment.isExternalStorageManager()
+            } finally {
+                scanning = false
             }
-            result = done; scanning = false
         }
     }
+    val result = inventory.result
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Panel(theme) {
             Copy(stringResource(R.string.bios1051_title), theme, MetricRole.HEAD, ColorRole.ACCENT)
@@ -127,11 +151,17 @@ internal fun BiosPage(theme: Theme) {
             }
             when {
                 scanning -> Copy(stringResource(R.string.bios1051_scanning, looked), theme, MetricRole.CAPTION, ColorRole.MUTED)
-                result != null -> result?.let { r ->
+                result != null -> result.let { r ->
                     Copy(stringResource(if (r.complete) R.string.bios1051_last_scan else R.string.bios1051_last_scan_partial,
                         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.at)), r.files),
                         theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
+            }
+            if (scanFailed) {
+                Copy(stringResource(R.string.bios1051_scan_failed), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+            }
+            if (!inventory.saved) {
+                Copy(stringResource(R.string.bios1051_not_saved), theme, MetricRole.CAPTION, ColorRole.ACCENT)
             }
         }
         val shown = result
@@ -144,7 +174,8 @@ internal fun BiosPage(theme: Theme) {
                 rows.forEach { row ->
                     Copy(SearchLibrary.systemName(row.platformId), theme, weight = 600)
                     if (row.present.isEmpty()) {
-                        Copy(stringResource(R.string.bios1051_not_found), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+                        val message = if (shown.complete) R.string.bios1051_not_found else R.string.bios1051_not_checked
+                        Copy(stringResource(message), theme, MetricRole.CAPTION, ColorRole.ACCENT)
                     } else {
                         row.present.take(SHOWN).forEach { f ->
                             Copy(stringResource(R.string.bios1051_present, f.name, f.path.substringBeforeLast('/')), theme,

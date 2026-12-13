@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +41,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.InlineShelfError
+import com.goldenageretro.launcher.InlineShelfResult
 import com.goldenageretro.launcher.ManualGlassBadge
 import com.goldenageretro.launcher.NARROW_CARD
 import com.goldenageretro.launcher.R
@@ -49,9 +50,7 @@ import com.goldenageretro.launcher.glass
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Standalone discovery modal entrypoint kept for shell-level routing. */
 @Composable
@@ -69,46 +68,29 @@ internal fun NativePortsInlinePane(
     theme: Theme,
     narrow: Boolean,
     gap: Dp,
-    searchQuery: String,
-    onCountChanged: (Long) -> Unit,
+    results: InlineShelfResult<InstalledNativePort>,
+    onReload: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val store = remember(context) { NativePortsStore(context) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var installedPorts by remember { mutableStateOf<List<InstalledNativePort>?>(null) }
+    val filteredPorts = results.items
     var status by remember { mutableStateOf("") }
     var showGetPorts by rememberSaveable { mutableStateOf(false) }
     var showAddApps by rememberSaveable { mutableStateOf(false) }
     var managingPkg by rememberSaveable { mutableStateOf<String?>(null) }
-    val managingPort = remember(managingPkg, installedPorts) {
-        managingPkg?.let { pkg -> installedPorts?.firstOrNull { it.packageName == pkg } }
+    val managingPort = remember(managingPkg, filteredPorts) {
+        managingPkg?.let { pkg -> filteredPorts?.firstOrNull { it.packageName == pkg } }
     }
 
-    ObservePackageChanges { refreshTick++ }
-
-    LaunchedEffect(refreshTick) {
-        val loaded = withContext(Dispatchers.IO) { NativePortsCatalog.listInstalledPorts(context, store) }
-        installedPorts = loaded
-        onCountChanged(loaded.size.toLong())
-        val activePkg = managingPkg
-        if (activePkg != null && loaded.none { it.packageName == activePkg }) {
-            managingPkg = null
-        }
-    }
-
-    val filteredPorts = remember(installedPorts, searchQuery) {
-        val list = installedPorts ?: return@remember null
-        val q = searchQuery.trim()
-        if (q.isEmpty()) list else list.filter {
-            it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
-        }
+    LaunchedEffect(results) {
+        if (filteredPorts != null && managingPort == null) managingPkg = null
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
         NativePortsShelfBar(
             theme = theme,
-            count = installedPorts?.size,
+            count = results.total,
             status = status,
             onGetPorts = { status = ""; showGetPorts = true },
             onAddApps = { status = ""; showAddApps = true },
@@ -121,6 +103,7 @@ internal fun NativePortsInlinePane(
                 else -> 2
             }
             when {
+                results.failed -> InlineShelfError(theme, onReload)
                 filteredPorts == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Copy(
@@ -129,7 +112,7 @@ internal fun NativePortsInlinePane(
                         )
                     }
                 }
-                installedPorts.orEmpty().isEmpty() -> {
+                results.total == 0 -> {
                     NativePortsEmptyCard(
                         theme = theme,
                         onGetPorts = { showGetPorts = true },
@@ -138,7 +121,10 @@ internal fun NativePortsInlinePane(
                 }
                 filteredPorts.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Copy("No native ports match \"$searchQuery\".", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                        Copy(
+                            stringResource(R.string.inline_shelf_no_results, results.query),
+                            theme, MetricRole.CAPTION, ColorRole.MUTED,
+                        )
                     }
                 }
                 else -> {
@@ -177,14 +163,14 @@ internal fun NativePortsInlinePane(
     }
 
     if (showGetPorts) {
-        GetNativePortsDialog(theme = theme, onDismiss = { showGetPorts = false; refreshTick++ })
+        GetNativePortsDialog(theme = theme, onDismiss = { showGetPorts = false; onReload() })
     }
     if (showAddApps) {
         AddNativePortAppsDialog(
             theme = theme,
             store = store,
-            onChanged = { msg -> status = msg; refreshTick++ },
-            onDismiss = { showAddApps = false; refreshTick++ },
+            onChanged = { msg -> status = msg; onReload() },
+            onDismiss = { showAddApps = false; onReload() },
         )
     }
     managingPort?.let { port ->
@@ -204,12 +190,14 @@ internal fun NativePortsInlinePane(
             },
             onRemove = {
                 managingPkg = null
-                store.unpinOrHide(port.packageName, port.autoDetected)
-                scope.launch(Dispatchers.IO) {
-                    NativePortsCatalog.syncPortToUnifiedLibrary(context, port.packageName, include = false)
+                status = context.getString(R.string.action_removing)
+                scope.launch {
+                    val removed = LibraryAppChoice.REMOVE.save(context, port.packageName)
+                    status = context.getString(
+                        if (removed) R.string.apps_removed_from_library else R.string.apps_library_not_saved,
+                    )
+                    onReload()
                 }
-                status = "Removed ${port.label} from GoldenAge (app stays installed)."
-                refreshTick++
             },
             onUninstall = {
                 managingPkg = null

@@ -142,6 +142,10 @@ object NavigationSearch {
             is NavigationQueryAdmission.Admitted -> findNormalized(catalog, admitted.normalized, strongGameTitle)
         }
 
+    /** Recognize explicit navigation with the matcher's exact rules, before consulting any catalog. */
+    fun isDirectRequest(admitted: NavigationQueryAdmission.Admitted): Boolean =
+        directTarget(admitted.normalized) != null
+
     private fun findNormalized(catalog: NavigationCatalog, text: String, strongGameTitle: Boolean): NavigationResult {
         val target = if (strongGameTitle) null else directTarget(text)
         return if (target == null) search(catalog, text) else direct(catalog, target)

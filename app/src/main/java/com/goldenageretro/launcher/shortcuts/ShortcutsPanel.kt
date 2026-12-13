@@ -72,18 +72,13 @@ internal fun GameShortcutsPanel(theme: Theme, onClose: () -> Unit) {
             val stored = GameShortcuts.stored(context)
             unreadable = stored is StoredList.Unreadable
             kept = stored.rows
-            offered = GameShortcuts.offered(context).filter { o -> kept.none { it.packageName == o.packageName && it.shortcutId == o.shortcutId } }
+            offered = GameShortcuts.offered(context).filter { candidate -> kept.none { it.sameAs(candidate) } }
         }
     }
     // Every edit is a read-modify-write of the file off the main thread; an unreadable list is never changed (INV-854).
     fun edit(failed: Int, change: () -> ListEdit) {
         scope.launch {
-            status = when (withContext(Dispatchers.IO) { change() }) {
-                ListEdit.SAVED -> null
-                ListEdit.UNREADABLE -> R.string.shortcuts_unreadable
-                ListEdit.REFUSED, ListEdit.NOT_SAVED -> failed
-                ListEdit.UNCONFIRMED -> R.string.shortcuts_unconfirmed
-            }
+            status = shortcutEditFailure(withContext(Dispatchers.IO) { change() }, failed)
             refresh++
         }
     }
@@ -130,4 +125,12 @@ internal fun GameShortcutsPanel(theme: Theme, onClose: () -> Unit) {
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
         }
     }
+}
+
+/** Null means the shortcut edit was confirmed on disk. Both shortcut surfaces use the same failure copy. */
+internal fun shortcutEditFailure(result: ListEdit, failed: Int): Int? = when (result) {
+    ListEdit.SAVED -> null
+    ListEdit.UNREADABLE -> R.string.shortcuts_unreadable
+    ListEdit.REFUSED, ListEdit.NOT_SAVED -> failed
+    ListEdit.UNCONFIRMED -> R.string.shortcuts_unconfirmed
 }

@@ -73,9 +73,11 @@ class SettingsTileSearchTest {
             }
             assertTrue("$destination's tile is on the Settings page", shown(context.getString(destination.label)))
         }
-        // Twenty since October 14: the ten tiles appended on October 13 and 14 are always exposed; twenty-one with BIOS
-        // files (baseline 1051), twenty-two with Share Goldenage (baseline 1062).
-        assertEquals("every setting destination is exposed with a library and review", 22, exposed.size)
+        // The guided device setup tile followed BIOS files and Share Goldenage. Updates is build-dependent.
+        val searchable = SettingsTileKey.entries.filterNot { it == SettingsTileKey.UPDATES }
+        assertEquals("every searchable tile has its own destination", searchable.size, exposed.size)
+        assertEquals(searchable.map { checkNotNull(it.destination) }.toSet(), exposed.toSet())
+        assertTrue(LocalNavigationDestination.DEVICE_SETUP_TILE in exposed)
     }
 
     private fun awaitCategoryDialog882() {

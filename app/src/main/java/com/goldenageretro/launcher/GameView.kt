@@ -88,6 +88,7 @@ internal fun GameView(
     launchStatus: String? = null,
     installHelp: EmulatorInstallHelp? = null,
     copyAndPlay: Boolean = false,
+    launchPrompt: (@Composable () -> Unit)? = null,
 ) {
     val held = remember(game.gameId) { GameViewHeld.of(game.gameId.toString()) }
     val mediaState = remember(game.gameId) { GameMediaState(held.tab, held.reading, held.expanded) }
@@ -95,11 +96,24 @@ internal fun GameView(
     DisposableEffect(game.gameId) {
         onDispose { if (!isRebuilding()) GameViewHeld.drop(game.gameId.toString()) }
     }
-    CompanionGameDetails {
+    GameDetailsLease(playWithOpen, launchPrompt) { inputBlocked ->
         GameDetailsContent(
-            theme, game, art, onPlay, onFavorite, onClose, onPlayWith, playWithOpen, playWithOwner,
+            theme, game, art, onPlay, onFavorite, onClose, onPlayWith, inputBlocked, playWithOwner,
             playWithReturn, onLaunch, launchStatus, installHelp, mediaState, copyAndPlay,
         )
+    }
+}
+
+/** A prompt opened by Play belongs to the very same dialog stack, including a local display fallback. */
+@Composable
+internal fun GameDetailsLease(
+    playWithOpen: Boolean,
+    launchPrompt: (@Composable () -> Unit)?,
+    content: @Composable (inputBlocked: Boolean) -> Unit,
+) {
+    CompanionGameDetails {
+        content(playWithOpen || launchPrompt != null)
+        launchPrompt?.invoke()
     }
 }
 

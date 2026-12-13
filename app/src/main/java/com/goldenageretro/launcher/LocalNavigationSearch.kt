@@ -16,8 +16,11 @@ import com.goldenageretro.hardware.NavigationQueryAdmission
 import com.goldenageretro.hardware.NavigationRefusal
 import com.goldenageretro.hardware.NavigationResult
 import com.goldenageretro.hardware.NavigationRoute
+import com.goldenageretro.hardware.NavigationSearch
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * What a search looks through (baseline 248): everything, or only games, pages, settings or help. Games is the
@@ -53,7 +56,7 @@ private fun localRefusal(reason: NavigationRefusal): LocalRefusal = when (reason
 
 /** What admitting words for a local lookup gave: the words unchanged, nothing to look up, or why not. */
 internal sealed interface LocalAdmission {
-    data class Admitted(val text: String) : LocalAdmission
+    data class Admitted(val text: String, val direct: Boolean) : LocalAdmission
     data object Blank : LocalAdmission
     data class Refused(val reason: LocalRefusal) : LocalAdmission
 }
@@ -70,7 +73,7 @@ internal object LocalQueryAdmission {
     fun admit(raw: String): LocalAdmission = when (val admitted = NavigationQueryAdmission.admit(raw)) {
         NavigationQueryAdmission.Blank -> LocalAdmission.Blank
         is NavigationQueryAdmission.Refused -> LocalAdmission.Refused(localRefusal(admitted.reason))
-        is NavigationQueryAdmission.Admitted -> LocalAdmission.Admitted(raw)
+        is NavigationQueryAdmission.Admitted -> LocalAdmission.Admitted(raw, NavigationSearch.isDirectRequest(admitted))
     }
 }
 
@@ -138,13 +141,21 @@ internal sealed interface LocalProjectionBuild {
 internal class LocalProjection private constructor(
     val generation: Long,
     val places: LocalNavigationCatalog,
-    /** The Manual's search, or null when its shipped catalog was refused (Help then says so). */
-    val manual: ManualSynonymSearch?,
-    private val topics: Map<String, String>,
+    private val manualSnapshot: ManualSearch.Snapshot,
     private val labels: Map<String, String>,
 ) {
+    private val help = lazy {
+        (ManualSynonymTopics.fromLiteral(manualSnapshot.catalog()) as? ManualSynonymCatalog.Ready)?.search
+    }
+    internal val helpInitialized: Boolean get() = help.isInitialized()
+
+    /** Index only this projection's immutable text. Concurrent Help requests wait on workers, never in the UI. */
+    suspend fun searchHelp(text: String): ManualSearchResult? = withContext(Dispatchers.Default) {
+        help.value?.search(text)
+    }
+
     /** The shipped title of topic [id], or null when it is not a current shipped topic. */
-    fun topicTitle(id: String): String? = topics[id]
+    fun topicTitle(id: String): String? = manualSnapshot.topics.firstOrNull { it.id == id }?.title
 
     /** The shipped label of [destination], as this build read it. */
     fun label(destination: LocalNavigationDestination): String? = labels[destination.key]
@@ -157,12 +168,9 @@ internal class LocalProjection private constructor(
                 ?.snapshot ?: return LocalProjectionBuild.Unavailable
             // The same shipped labels 128's catalog froze; a missing one already refused the build above.
             val labels = LocalNavigationDestination.entries.associate { it.key to resources.getString(it.label) }
-            val manual = (ManualSynonymTopics.catalog(resources) as? ManualSynonymCatalog.Ready)?.search
-            val literal = (ManualSearchTopics.catalog(resources) as? ManualCatalog.Ready)?.index
-            val topics = literal?.topics.orEmpty().associate { it.id to it.title }
+            val snapshot = ManualSearchTopics.snapshot(resources)
             return LocalProjectionBuild.Ready(LocalProjection(generations.incrementAndGet(), places,
-                manual.takeIf { literal != null }, Collections.unmodifiableMap(topics),
-                Collections.unmodifiableMap(labels)))
+                snapshot, Collections.unmodifiableMap(labels)))
         }
     }
 }
@@ -175,7 +183,7 @@ internal class LocalProjection private constructor(
 internal object LocalLookups {
     const val MAX_ROWS = 48
 
-    fun interpret(projection: LocalProjection, result: NavigationResult, text: String, scope: LocalSearchScope):
+    suspend fun interpret(projection: LocalProjection, result: NavigationResult, text: String, scope: LocalSearchScope):
         LocalLookup = when (result) {
         is NavigationResult.Search -> hits(projection, result.hits, text, scope)
         is NavigationResult.GoTo -> row(projection, result.route)?.let { LocalLookup.GoTo(it) } ?: LocalLookup.Missing
@@ -184,22 +192,22 @@ internal object LocalLookups {
         is NavigationResult.Unavailable -> LocalLookup.Refused(localRefusal(result.reason))
     }
 
-    private fun hits(projection: LocalProjection, found: List<NavigationHit>, text: String, scope: LocalSearchScope):
-        LocalLookup.Hits {
+    private suspend fun hits(
+        projection: LocalProjection, found: List<NavigationHit>, text: String, scope: LocalSearchScope,
+    ): LocalLookup.Hits {
         val rows = found.mapNotNull { row(projection, it.route) }
         val pagesWanted = scope == LocalSearchScope.ALL || scope == LocalSearchScope.PAGES
         val settingsWanted = scope == LocalSearchScope.ALL || scope == LocalSearchScope.SETTINGS
         val helpWanted = scope == LocalSearchScope.ALL || scope == LocalSearchScope.HELP
         val pages = if (pagesWanted) rows.filter { it.place is LocalPlace.Page } else emptyList()
         val settings = if (settingsWanted) rows.filter { it.place is LocalPlace.Setting } else emptyList()
-        val manual = projection.manual
-        val answer = if (helpWanted) manual?.search(text) else null
+        val answer = if (helpWanted) projection.searchHelp(text) else null
         val help = (answer as? ManualSearchResult.Matches)?.topics.orEmpty()
             .map { LocalRow(LocalPlace.Help(it.id, it.title), it.title) }
         val shownPages = pages.take(MAX_ROWS)
         val shownSettings = settings.take(MAX_ROWS - shownPages.size)
         val shownHelp = help.take(MAX_ROWS - shownPages.size - shownSettings.size)
-        return LocalLookup.Hits(shownPages, shownSettings, shownHelp, helpUnavailable = helpWanted && manual == null)
+        return LocalLookup.Hits(shownPages, shownSettings, shownHelp, helpUnavailable = helpWanted && answer == null)
     }
 
     /** The row for [route] when 128's catalog resolves it exactly to an exposed destination; otherwise null. */

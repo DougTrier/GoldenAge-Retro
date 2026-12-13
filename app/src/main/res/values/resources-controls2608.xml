@@ -11,6 +11,7 @@ SPDX-License-Identifier: Apache-2.0
     <!-- IMP-26.08: Controls for this game, and button mapping kits. -->
     <string name="controls_open">Controls</string>
     <string name="controls_title">Controls for this game</string>
+    <string name="controls_manage_hint">Close the emulator. In GoldenAge, open Settings → %1$s → %2$s to review controller profiles. Reopen the emulator and test the buttons.</string>
     <string name="controls_reading">Finding this game\'s emulator…</string>
     <string name="controls_no_route">Choose an emulator with Play with first; its own settings hold this game\'s controls.</string>
     <string name="controls_no_guide">This emulator sets its controls in its own settings. Goldenage has no guide for it yet.</string>

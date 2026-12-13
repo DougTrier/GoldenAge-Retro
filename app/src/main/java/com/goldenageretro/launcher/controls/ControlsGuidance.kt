@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.controls
 
+import com.goldenageretro.launcher.BindSettingsDeckDialog
 import com.goldenageretro.launcher.storage.BoundedRead
 import com.goldenageretro.launcher.storage.ListEdit
 import com.goldenageretro.launcher.storage.OwnedDownloads
@@ -49,9 +50,9 @@ import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.ink
-import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.launch.LaunchTarget
+import com.goldenageretro.launcher.launch.OptionsOutcome
 import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -71,7 +72,7 @@ import java.io.IOException
  * checked on a device, so it reads as not checked for any version (INV-149).
  */
 internal data class ControlsGuide(val name: String, val checkedVersion: String?, val game: String, val system: String,
-    val everything: String, val importNote: String, val source: String)
+    val everything: String, val importNote: String, val source: String, val setupNote: String)
 
 /** A shipped mapping kit: for one emulator on one device model, checked with one emulator version. */
 internal data class MappingKit(val packageName: String, val emulator: String, val model: String, val checkedVersion: String,
@@ -84,9 +85,8 @@ internal sealed interface GuideVersion {
 }
 
 /**
- * The shipped guidance table and kit index, read from the app's own assets. The launcher only explains: it never
- * writes, replaces or redirects an emulator's controls, settings or files (INV-147), and a game's route is never changed
- * here (INV-148).
+ * The shipped guidance table and kit index, read from the app's own assets. This dialog only explains the controls.
+ * It cannot apply a profile (INV-147) or change a game's route (INV-148).
  */
 internal object ControlsGuidance {
     @Volatile private var guides: Map<String, ControlsGuide>? = null
@@ -103,7 +103,7 @@ internal object ControlsGuidance {
                 val guide = ControlsGuide(entry.getString("name"),
                     if (entry.isNull("checkedVersion")) null else entry.getString("checkedVersion"),
                     entry.optString("game"), entry.optString("system"), entry.optString("everything"),
-                    entry.optString("importNote"), entry.optString("source"))
+                    entry.optString("importNote"), entry.optString("source"), entry.optString("setupNote"))
                 val packages = entry.getJSONArray("packages")
                 for (p in 0 until packages.length()) put(packages.getString(p), guide)
             }
@@ -125,17 +125,20 @@ internal object ControlsGuidance {
 
     fun installedVersion(context: Context, packageName: String): String? = try {
         context.packageManager.getPackageInfo(packageName, 0).versionName
-    } catch (_: PackageManager.NameNotFoundException) { null }
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
 
     fun version(guide: ControlsGuide, installed: String?): GuideVersion =
         if (guide.checkedVersion != null && guide.checkedVersion == installed) GuideVersion.Checked(guide.checkedVersion)
         else GuideVersion.NotChecked(installed)
 
-    /** The emulator package of [gameId]'s current Play with route, or null when it has none yet. */
+    /** Only the package Play would use without asking for a choice (INV-819). */
     suspend fun emulatorOf(context: Context, gameId: String, platformId: String): String? {
-        val options = GameLauncher.open(context).use { it.options(LaunchTarget(gameId, platformId)) }
-        val routeId = controlsRouteOf(options) ?: return null
-        return EmulatorRoutes.offered().firstOrNull { it.id == routeId }?.packageName
+        val read = GameLauncher.open(context).use { it.readOptions(LaunchTarget(gameId, platformId)) }
+        return (read as? OptionsOutcome.Ready)?.choices?.directPlayOption?.packageName
     }
 }
 
@@ -192,14 +195,6 @@ internal class KitNotes(context: Context) {
     }
 }
 
-/**
- * The emulator whose controls a game's Controls shows (INV-819, baseline 1135): the one recorded for it, otherwise the
- * only one installed that opens it, which Play hands the game to without asking (its single route). On the Thor,
- * Pikmin 2 and Mario Kart 8 Deluxe played with Eden while Controls said "Choose an emulator with Play with first".
- */
-internal fun controlsRouteOf(options: List<com.goldenageretro.launcher.launch.RouteOption>): String? =
-    (options.firstOrNull { it.current } ?: options.singleOrNull())?.routeId
-
 /** What the Controls dialog found for the game. */
 private sealed interface ControlsState {
     data object Reading : ControlsState
@@ -218,9 +213,9 @@ private sealed interface ControlsState {
 internal fun ControlsForGameDialog(theme: Theme, gameId: String, platformId: String, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<ControlsState>(ControlsState.Reading) }
-    var kitStatus by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(gameId) {
+    var state by remember(gameId, platformId) { mutableStateOf<ControlsState>(ControlsState.Reading) }
+    var kitStatus by remember(gameId, platformId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(gameId, platformId) {
         state = withContext(Dispatchers.IO) {
             val packageName = try { ControlsGuidance.emulatorOf(context, gameId, platformId) }
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
@@ -235,6 +230,7 @@ internal fun ControlsForGameDialog(theme: Theme, gameId: String, platformId: Str
         }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BindSettingsDeckDialog()
         Column(Modifier.widthIn(max = 600.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
@@ -246,7 +242,8 @@ internal fun ControlsForGameDialog(theme: Theme, gameId: String, platformId: Str
                 is ControlsState.NoGuide -> Copy(stringResource(R.string.controls_no_guide), theme, MetricRole.CAPTION)
                 is ControlsState.Guide -> {
                     val guide = shown.guide
-                    Copy(guide.name, theme, MetricRole.BODY, ColorRole.TEXT, weight = 600)
+                    val target = EmulatorMappingProfiles.specForPlatform(shown.packageName, platformId)
+                    Copy(target?.label ?: guide.name, theme, MetricRole.BODY, ColorRole.TEXT, weight = 600)
                     Copy(when (val version = shown.version) {
                         is GuideVersion.Checked -> stringResource(R.string.controls_checked, version.version)
                         is GuideVersion.NotChecked -> version.installed?.let { stringResource(R.string.controls_not_checked_version, it) }
@@ -255,6 +252,17 @@ internal fun ControlsForGameDialog(theme: Theme, gameId: String, platformId: Str
                     if (guide.game.isNotBlank()) { Copy(stringResource(R.string.controls_this_game), theme, MetricRole.CAPTION, ColorRole.MUTED); Copy(guide.game, theme) }
                     if (guide.system.isNotBlank()) { Copy(stringResource(R.string.controls_this_system), theme, MetricRole.CAPTION, ColorRole.MUTED); Copy(guide.system, theme) }
                     if (guide.everything.isNotBlank()) { Copy(stringResource(R.string.controls_every_game), theme, MetricRole.CAPTION, ColorRole.MUTED); Copy(guide.everything, theme) }
+                    val installed = when (val version = shown.version) {
+                        is GuideVersion.Checked -> version.version
+                        is GuideVersion.NotChecked -> version.installed
+                    }
+                    if (target != null && !EmulatorMappingProfiles.canRequestControllerTree(target, installed)) {
+                        Copy(stringResource(R.string.controls_dolphin_older), theme, MetricRole.CAPTION)
+                    } else if (target != null) {
+                        if (guide.setupNote.isNotBlank()) Copy(guide.setupNote, theme, MetricRole.CAPTION)
+                        Copy(stringResource(R.string.controls_manage_hint, stringResource(R.string.emulators_hub_title),
+                            stringResource(R.string.emulators_hub_manage)), theme, MetricRole.CAPTION)
+                    }
                     if (shown.kits.isNotEmpty()) {
                         if (shown.noteDue) Copy(stringResource(R.string.controls_kit_ready, guide.name), theme, MetricRole.CAPTION, ColorRole.ACCENT)
                         if (guide.importNote.isNotBlank()) Copy(guide.importNote, theme, MetricRole.CAPTION)

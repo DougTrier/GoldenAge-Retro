@@ -86,6 +86,9 @@ sealed interface LibraryScanStatus {
     /** The current durable-store generation changed; no scan result is inferred. */
     data object StoreChanged : LibraryScanStatus
 
+    /** A targeted walk cannot publish new folder choices for systems it did not visit. */
+    data object FolderScopeChanged : LibraryScanStatus
+
     /**
      * Every folder listing and every user decision match the published library exactly, so nothing was rebuilt
      * (IMPLEMENTATION-BASELINE-32). Counts are the published library's own.
@@ -174,9 +177,13 @@ class LibraryScanController private constructor(
      * drives only the one-directory continuation the core returns. Retry delay ends this action;
      * it is never awaited or scheduled here.
      */
-    suspend fun scanGames(fresh: Boolean = false): LibraryScanStatus = exclusiveAction {
+    suspend fun scanGames(fresh: Boolean = false): LibraryScanStatus = scanGames(fresh) { true }
+
+    /** Stop may have arrived between the foreground owner's first check and controller initialization. */
+    suspend fun scanGames(fresh: Boolean, stillRequested: () -> Boolean): LibraryScanStatus = exclusiveAction {
         stopRequested.set(false)
         stopPressed.set(false)
+        if (!stillRequested()) return@exclusiveAction LibraryScanStatus.Stopped
         freshRequested = fresh
         // Which selected folders lie inside others is re-proved before the folders are captured (baseline 34).
         coverage?.invoke()
@@ -222,11 +229,15 @@ class LibraryScanController private constructor(
      * Walks and commits ONLY the SQLite partition(s) belonging to [platformId], skipping every other
      * platform without touching them. Falls back to [scanGames] when no partitioned scanner is attached.
      */
-    suspend fun scanPlatform(platformId: String): LibraryScanStatus = exclusiveAction {
-        val warpFactory = warpScannerFactory ?: return@exclusiveAction scanSelectedRoots()
+    suspend fun scanPlatform(platformId: String): LibraryScanStatus = scanPlatform(platformId) { true }
+
+    /** Check after clearing the previous action's flags, before accessing any folders or provider. */
+    suspend fun scanPlatform(platformId: String, stillRequested: () -> Boolean): LibraryScanStatus = exclusiveAction {
         stopRequested.set(false)
         stopPressed.set(false)
+        if (!stillRequested()) return@exclusiveAction LibraryScanStatus.Stopped
         freshRequested = false
+        val warpFactory = warpScannerFactory ?: return@exclusiveAction scanSelectedRoots()
         coverage?.invoke()
         stopBackgroundMaintenance()
         val scanner = warpFactory()

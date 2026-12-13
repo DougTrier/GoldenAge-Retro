@@ -15,16 +15,18 @@ import androidx.sqlite.SQLiteStatement
 internal object UnifiedLibraryBrowseSql {
     // Current local membership is independent of the historical presentation origin. Retained provider targets
     // keep a game when its local root is removed; remote discovery omission does not delete a target.
-    val from = " FROM unified_library_entry e " +
+    val tables = "unified_library_entry e " +
         "LEFT JOIN game_identity i ON i.gameId=e.gameId " +
         "LEFT JOIN library_game_state s ON s.gameId=e.gameId " +
         "LEFT JOIN library_browse_entry le ON le.gameId=e.gameId AND le.browseId=" +
         "(SELECT browseId FROM library_browse_head WHERE scopeKind='local_library') " +
         "LEFT JOIN scan_generation g ON g.generationId=le.sourceGenerationId " +
         "LEFT JOIN library_root r ON r.rootId=g.rootId "
+    val from = " FROM $tables"
     // No copy shown once keeps a removed or unticked original shown in 1.33.0.0 (baseline 622 off, 2026-11-25).
     val localShown = "(le.gameId IS NOT NULL AND (r.availability IS NULL OR r.availability<>'removed') " +
-        "AND le.gameId NOT IN (${LibraryFolderScopeQueries.UNTICKED_GAMES})) " +
+        "AND CASE WHEN EXISTS (SELECT 1 FROM library_root_include) THEN " +
+        "le.gameId NOT IN (${LibraryFolderScopeQueries.UNTICKED_GAMES}) ELSE 1 END) " +
         "AND NOT (${LibraryPendingSources1202.localEntry})"
     const val RETAINED = "EXISTS (SELECT 1 FROM game_provider_target t WHERE t.gameId=e.gameId)"
     val member = "i.gameId IS NOT NULL AND i.kind IN ('local_library','provider_library') AND " +

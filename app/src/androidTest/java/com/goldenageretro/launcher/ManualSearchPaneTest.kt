@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import android.app.Instrumentation
 import android.content.IntentFilter
 import android.view.KeyEvent
+import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performSemanticsAction
@@ -28,9 +29,11 @@ import com.goldenageretro.launcher.ManualSearchHarness.Companion.TOO_LONG
 import com.goldenageretro.launcher.ManualSearchHarness.Companion.found
 import com.goldenageretro.launcher.ManualSearchHarness.Companion.noResults
 import com.goldenageretro.launcher.ManualSearchHarness.Companion.title
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,19 +43,43 @@ import org.junit.runner.RunWith
  * keyboard; typed words show the engine's literal results first and an exact phrase's topic after them, in order;
  * nothing matching offers every topic; a query too long to search says so; a result opens its article and Back returns
  * to it; Clear returns to reading; nothing selects a setting or leaves the page; each row is one whole target reached
- * by the D-pad. Expected answers come from the host reference model (`analysis/review178model.py`); since baselines
- * 259 and 284 the Manual holds thirty-five topics, and baseline 533 re-derived the answers over all of them.
+ * by the D-pad. Expected answers pin the literal and phrase rankings across all sixty bundled topics.
  */
 @RunWith(AndroidJUnit4::class)
 class ManualSearchPaneTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
-    private val manual = ManualSearchHarness(ui)
+    private val manual = ManualSearchHarness(ui, checkReaderTouches = true)
     private val screen = SCREEN.map(::title)
     private val talk = TALK.map(::title)
+    private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
+    private var originalTouchMode: Boolean? = null
+
+    /** Retire the activity's startup shell before the case opens its own real, disposable Manual place. */
+    @Before fun openManual() {
+        originalTouchMode = ui.runOnUiThread { ui.activity.window.decorView.isInTouchMode }
+        ui.activityRule.scenario.onActivity { it.setContent { } }
+        ui.waitForIdle()
+        instrumentation.setInTouchMode(true)
+        val slot = ManualSearchHarness.workspace("manual-search-pane")
+        manual.show(keeper = manual.keeper(slot), workspace = slot)
+    }
+
+    @After fun releaseManual() {
+        try {
+            // Retire the field, its IME connection and the reading observer before the keeper they use.
+            ui.activityRule.scenario.onActivity { it.setContent { } }
+            ui.waitForIdle()
+        } finally {
+            try {
+                manual.dispose()
+            } finally {
+                originalTouchMode?.let { instrumentation.setInTouchMode(it) }
+            }
+        }
+    }
 
     // 01
     @Test fun focusAloneOpensNoKeyboardAndTypesNothing() {
-        manual.show()
         manual.keyboardMode()
         try {
             ui.onNode(manual.byId(manual.fieldBox().id)).performSemanticsAction(SemanticsActions.RequestFocus)
@@ -69,7 +96,6 @@ class ManualSearchPaneTest {
 
     // 02
     @Test fun typedWordsShowTheLiteralResultsInOrder() {
-        manual.show()
         manual.type("screen")
         manual.expect("every result") { manual.drawn(found(SCREEN.size)) }
         assertEquals("literal ranking, as the engine orders it", screen, manual.rowTitles())
@@ -77,7 +103,6 @@ class ManualSearchPaneTest {
 
     // 03
     @Test fun anExactPhraseAddsItsTopicAfterTheLiteralOnes() {
-        manual.show()
         manual.type("layout not saved")
         manual.expect("two results") { manual.drawn(found(2)) }
         assertEquals("the literal topic, then the phrase's", listOf(title("manual.unavailable"),
@@ -86,7 +111,6 @@ class ManualSearchPaneTest {
 
     // 04
     @Test fun nothingMatchingOffersEveryTopicToOpen() {
-        manual.show()
         manual.type("wifi transfer")
         manual.expect("the no-results page") { manual.drawn(noResults("wifi transfer")) }
         assertTrue("it suggests what to do", manual.drawn(NO_RESULTS_HINT))
@@ -95,7 +119,6 @@ class ManualSearchPaneTest {
 
     // 05
     @Test fun aQueryTooLongToSearchSaysSoAndIsNotNoResults() {
-        manual.show()
         manual.type("x".repeat(513))
         manual.expect("the too-long message") { manual.drawn(TOO_LONG) }
         assertFalse("it is not 'no results'", manual.drawn(NO_RESULTS_HINT))
@@ -104,7 +127,6 @@ class ManualSearchPaneTest {
 
     // 06
     @Test fun aResultOpensItsArticleAndBackReturnsToIt() {
-        manual.show()
         manual.type("screen")
         manual.expect("the results") { manual.drawn(found(SCREEN.size)) }
         manual.open(title("manual.arrange"))
@@ -118,7 +140,6 @@ class ManualSearchPaneTest {
 
     // 07
     @Test fun aTopicOpenedFromNoResultsGoesBackToTheTopics() {
-        manual.show()
         manual.type("wifi transfer")
         manual.expect("no results") { manual.drawn(noResults("wifi transfer")) }
         manual.open(title("manual.leaving"))
@@ -129,7 +150,6 @@ class ManualSearchPaneTest {
 
     // 08
     @Test fun clearReturnsToReadingWithTheSearchEmpty() {
-        manual.show()
         manual.type("talk")
         manual.expect("its two results") { manual.drawn(found(2)) }
         manual.clear()
@@ -141,12 +161,20 @@ class ManualSearchPaneTest {
 
     // 09
     @Test fun openingHelpLeavesSettingsAlone() {
-        manual.show()
         val settingsBefore = manual.drawn("Settings pane") to manual.drawn("Settings")
         manual.type("screen")
         manual.expect("the results") { manual.drawn(found(SCREEN.size)) }
         manual.open(title("manual.arrange"))
+        manual.expect("the article") { manual.drawn(BACK_TO_RESULTS) }
         manual.back()
+        manual.expect("back at the search results") { manual.drawn(found(SCREEN.size)) }
+        // Narrow layouts temporarily hide the pane switch while the software keyboard occupies its space.
+        if (manual.keyboardUp()) {
+            manual.key(KeyEvent.KEYCODE_BACK)
+            manual.await("the keyboard closes") { !manual.keyboardUp() }
+        }
+        manual.expect("the pane switch returns") { manual.drawn("Settings pane") == settingsBefore.first }
+        assertEquals("the search stays in the Manual", "screen", manual.query())
         assertEquals("the Settings pane or its switch is as it was", settingsBefore,
             manual.drawn("Settings pane") to manual.drawn("Settings"))
         manual.assertNothingDispatched("after searching and reading")
@@ -154,8 +182,6 @@ class ManualSearchPaneTest {
 
     // 10
     @Test fun searchingAndReadingStartNothing() {
-        val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
-        manual.show()
         val monitor = instrumentation.addMonitor(null as IntentFilter?, null, false)
         try {
             manual.type("sign out")
@@ -174,7 +200,6 @@ class ManualSearchPaneTest {
 
     // 11
     @Test fun eachResultIsOneWholeTarget() {
-        manual.show()
         manual.type("screen")
         manual.expect("the results") { manual.drawn(found(SCREEN.size)) }
         manual.await("typing opened the real keyboard") { manual.keyboardUp() }
@@ -188,7 +213,6 @@ class ManualSearchPaneTest {
 
     // 12
     @Test fun theDPadReachesAResultOpensItAndComesBack() {
-        manual.show()
         manual.type("talk")
         manual.expect("its two results") { manual.drawn(found(2)) }
         manual.await("typing opened the real keyboard") { manual.keyboardUp() }

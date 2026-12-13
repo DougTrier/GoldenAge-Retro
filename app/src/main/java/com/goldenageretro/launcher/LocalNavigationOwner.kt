@@ -28,7 +28,6 @@ import com.goldenageretro.hardware.NavigationOrigin
 import com.goldenageretro.hardware.NavigationRequestState
 import com.goldenageretro.hardware.NavigationRequests
 import com.goldenageretro.hardware.NavigationResult
-import com.goldenageretro.hardware.NavigationSearch
 import com.goldenageretro.hardware.NavigationTicket
 import kotlinx.coroutines.delay
 
@@ -160,6 +159,34 @@ internal class LocalSearchOwner {
         state = done.state
         return (done as? NavigationCompletion.Delivered)?.result
     }
+
+    /** The Library only presents explicit navigation. Voice search also presents ranked pages, settings and help. */
+    suspend fun lookup(
+        asked: LocalOccurrence,
+        settle: Boolean,
+        directOnly: Boolean,
+        evidence: suspend (LocalOccurrence) -> TitleEvidence,
+    ): LocalAnswer? {
+        if (!owns(asked)) return null
+        val direct = when (val admitted = LocalQueryAdmission.admit(asked.text)) {
+            LocalAdmission.Blank -> return null
+            is LocalAdmission.Refused -> return LocalAnswer(asked, LocalLookup.Refused(admitted.reason), heard = false)
+            is LocalAdmission.Admitted -> admitted.direct
+        }
+        val ticket = begin(asked.projection, asked.session) ?: return null
+        if (directOnly && !direct) {
+            // Consume the voice session even when the words only name a game, so replay cannot navigate.
+            state = NavigationRequests.cancel(state)
+            return null
+        }
+        val heard = ticket.origin == NavigationOrigin.HEARD
+        if (settle && !heard) delay(LOCAL_SETTLE_MS)
+        val strong = direct && asked.scope == LocalSearchScope.ALL && evidence(asked) != TitleEvidence.NOT_A_TITLE
+        val result = complete(ticket, asked.projection, asked.text, strong) ?: return null
+        if (directOnly && result is NavigationResult.Search) return null
+        val lookup = LocalLookups.interpret(asked.projection, result, asked.text, asked.scope)
+        return if (owns(asked)) LocalAnswer(asked, lookup, heard) else null
+    }
 }
 
 /**
@@ -201,8 +228,10 @@ internal class LocalLookupView(val occurrence: LocalOccurrence?, val answer: Loc
  * answer is delivered once, for its own occurrence, and stops being shown the moment the screen is hidden or left.
  */
 @Composable
-internal fun rememberLocalLookup(text: String, scope: LocalSearchScope, session: Long?, evidenceSource: Any?,
-    settle: Boolean, evidence: suspend (LocalOccurrence) -> TitleEvidence): LocalLookupView {
+internal fun rememberLocalLookup(
+    text: String, scope: LocalSearchScope, session: Long?, evidenceSource: Any?,
+    settle: Boolean, directOnly: Boolean = false, evidence: suspend (LocalOccurrence) -> TitleEvidence,
+): LocalLookupView {
     val shell = LocalShellNavigation.current
     val projection = shell?.projection
     val owner = remember { LocalSearchOwner() }
@@ -223,31 +252,13 @@ internal fun rememberLocalLookup(text: String, scope: LocalSearchScope, session:
     val words = text.trim()
     val epoch = owner.epoch
     val visible = owner.visible && !owner.retired
-    val occurrence = remember(words, scope, projection, session, evidenceSource, epoch, visible) {
+    val occurrence = remember(words, scope, projection, session, evidenceSource, epoch, visible, directOnly) {
         owner.made(if (words.isEmpty() || !scope.local || projection == null || !visible) null
             else LocalOccurrence(words, scope, projection, session, evidenceSource))
     }
     val answer by produceState<LocalAnswer?>(null, occurrence) {
         val asked = occurrence ?: return@produceState
-        when (val admitted = LocalQueryAdmission.admit(asked.text)) {
-            LocalAdmission.Blank -> return@produceState
-            is LocalAdmission.Refused -> {
-                value = LocalAnswer(asked, LocalLookup.Refused(admitted.reason), heard = false)
-                return@produceState
-            }
-            is LocalAdmission.Admitted -> Unit
-        }
-        val ticket = owner.begin(asked.projection, asked.session) ?: return@produceState
-        val heard = ticket.origin == NavigationOrigin.HEARD
-        if (settle && !heard) delay(LOCAL_SETTLE_MS)
-        // Only an explicit go-to can be changed by a title, and only the All scope may read games to check one.
-        val direct = when (NavigationSearch.findScalars(asked.projection.places.catalog, asked.text)) {
-            is NavigationResult.GoTo, is NavigationResult.Ambiguous, NavigationResult.Missing -> true
-            else -> false
-        }
-        val strong = direct && asked.scope == LocalSearchScope.ALL && evidence(asked) != TitleEvidence.NOT_A_TITLE
-        val result = owner.complete(ticket, asked.projection, asked.text, strong) ?: return@produceState
-        value = LocalAnswer(asked, LocalLookups.interpret(asked.projection, result, asked.text, asked.scope), heard)
+        owner.lookup(asked, settle, directOnly, evidence)?.let { value = it }
     }
     val unavailable = words.isNotEmpty() && scope.local && shell != null && projection == null
     val current = answer?.takeIf { occurrence != null && it.occurrence === occurrence && owner.owns(occurrence) }
