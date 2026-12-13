@@ -38,6 +38,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -80,8 +82,15 @@ internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: B
     val card = loaded?.takeIf { it.first === artOwner }?.second
     val name = stringResource(R.string.voice_hold)
     val play = stringResource(R.string.card_play_game, game.title)
+    val cardShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
+    val goldBorder = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFFFFF4BD), Color(0xFFE6B44C), Color(0xFF9A6312), Color(0xFFF6D274), Color(0xFFFFEA9F)),
+        )
+    }
     Column(
-        modifier.background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
+        modifier.background(theme.glass(), cardShape)
+            .border(2.dp, goldBorder, cardShape)
             // Touching the card plays its game: choose in the list, then touch the card (Doug, 2026-09-27).
             .pointerInput(game.gameId, onPlay) { detectTapGestures(onTap = { onPlay() }) }
             // Screen readers play it the same way a touch does.

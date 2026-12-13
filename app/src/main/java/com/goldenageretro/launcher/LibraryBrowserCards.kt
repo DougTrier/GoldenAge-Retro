@@ -196,13 +196,14 @@ internal fun ShelfCardFrame(
     val cardFill = if (set(ElementProperty.FILL)) {
         style.fill?.let { Color(theme.surfaceFill(it)) } ?: theme.glass()
     } else theme.glass()
-    val restEdge = if (set(ElementProperty.BORDER)) {
+    val customBorder = set(ElementProperty.BORDER)
+    val restEdge = if (customBorder) {
         Color(style.border ?: theme.color(ColorRole.SURFACE))
     } else theme.ink(ColorRole.SURFACE).copy(alpha = 0.35f)
     val selectionPress = selectionOccurrence?.let { rememberOwnedPress(it) { onOpen() } }
     val borderWidth = if (focused || active) {
         (theme.metric(MetricRole.OUTLINE) + 1).dp
-    } else theme.metric(MetricRole.OUTLINE).dp
+    } else maxOf(2.2.dp, theme.metric(MetricRole.OUTLINE).dp)
     val edgeState = rememberAnimatedColor(
         when {
             focused || active -> theme.ink(ColorRole.FOCUS)
@@ -213,8 +214,21 @@ internal fun ShelfCardFrame(
     val surfaceState = rememberAnimatedColor(
         if (focused || active) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
     )
+    val frameModifier = if (customBorder) {
+        Modifier.tileFrame(shape, borderWidth, edgeState, surfaceState)
+    } else {
+        Modifier.goldCardFrame(
+            shape = shape,
+            width = borderWidth,
+            focusedOrActive = focused || active,
+            ticked = ticked == true,
+            focusColor = theme.ink(ColorRole.FOCUS),
+            accentColor = theme.ink(ColorRole.ACCENT),
+            fill = surfaceState,
+        )
+    }
     Column(modifier.fillMaxWidth()
-        .tileFrame(shape, borderWidth, edgeState, surfaceState)
+        .then(frameModifier)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
         .onFocusChanged { focused = it.isFocused }
         // Long press, or Select on a controller, opens the game's options (Doug, 2026-09-27: Hide).
@@ -256,6 +270,7 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
     ) {
         Box(Modifier.weight(1f).fillMaxWidth().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f),
             RoundedCornerShape(9.dp))
+            .border(0.8.dp, Color(0x4DE6B44C), RoundedCornerShape(9.dp))
             .onSizeChanged { width.intValue = it.width }, contentAlignment = Alignment.Center) {
             ShelfCardArtwork(theme, game, art, width, card, title, system, proofRender)
             if (active) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)
