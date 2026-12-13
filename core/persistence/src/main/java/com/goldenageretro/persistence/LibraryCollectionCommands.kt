@@ -32,7 +32,10 @@ internal object LibraryCollectionCommands {
         if (!exactFields(command)) return null
         val validName = when (command.action) {
             CollectionAction.CREATE -> command.name?.let(::validName) ?: return null
-            CollectionAction.NAME -> command.name?.takeIf(::boundedRaw)?.let(::validName) ?: return null
+            CollectionAction.NAME -> {
+                val raw = command.name?.takeIf(::boundedRaw) ?: return null
+                validName(raw)
+            }
             else -> null
         }
         return FrozenCollectionCommand(command, digest(command), validName)

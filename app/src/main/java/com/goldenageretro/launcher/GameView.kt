@@ -548,7 +548,7 @@ private fun GameDetailsResponsiveLayout(
     actionsContent: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier) {
-        if (maxWidth < 600.dp) {
+        if (maxWidth < 600.dp && maxHeight > maxWidth) {
             val scroll = rememberScrollState()
             val artHeight = (maxHeight * 0.34f).coerceIn(160.dp, 260.dp)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
