@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.setup
 
 import android.content.Context
 import android.content.Intent
+import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import java.io.File
@@ -50,7 +51,7 @@ data class StorageDiscoverySnapshot(
  * a selectable folder instead of hitting Android's "Can't use this folder" root screen.
  */
 internal object DeviceStorageProbe {
-    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+    internal const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
     val ROM_FOLDER_NAMES = listOf("ROMs", "Roms", "roms", "Games", "games", "Emulation/roms", "Emulation")
     val BIOS_FOLDER_NAMES = listOf("BIOS", "bios", "Bios Files", "BIOS Files", "Emulation/bios")
@@ -75,11 +76,35 @@ internal object DeviceStorageProbe {
             }
         }
 
-    fun discover(context: Context): StorageDiscoverySnapshot {
+    fun discover(context: Context): StorageDiscoverySnapshot = discoverFromDrives(drives(context))
+
+    /** Picker hints only. Never enumerate files or look for BIOS, artwork or keys during Library startup. */
+    fun gameHints(context: Context): List<DetectedFolderCandidate> =
+        drives(context, mountedOnly = true).mapNotNull(::gameHint).distinctBy { it.volumeId.lowercase() }
+            .sortedByDescending { it.isPrimaryDrive }
+
+    internal fun gameHint(drive: DetectedDrive): DetectedFolderCandidate? {
+        if (!drive.volumeId.matches(Regex("[a-zA-Z0-9_-]+")) ||
+            drive.isPrimary != drive.volumeId.equals("primary", ignoreCase = true)) return null
+        val root = drive.rootDir ?: return null
+        // Games takes precedence over the empty ROMs folder some devices ship with.
+        // Scoped storage can hide even an existing directory. DocumentsUI resolves the hint.
+        val hint = listOf("Games", "games", "ROMs", "Roms", "roms", "Emulation/roms").firstOrNull { path ->
+            val child = File(root, path)
+            try { child.isDirectory && child.canonicalFile == File(root.canonicalFile, path) }
+            catch (_: java.io.IOException) { false }
+            catch (_: SecurityException) { false }
+        } ?: "Games"
+        return DetectedFolderCandidate(drive.label, drive.volumeId, hint, drive.isPrimary)
+    }
+
+    private fun drives(context: Context, mountedOnly: Boolean = false): List<DetectedDrive> {
         val sm = context.getSystemService(StorageManager::class.java)
-            ?: return StorageDiscoverySnapshot(emptyList(), emptyList(), emptyList())
+            ?: return emptyList()
         val drives = ArrayList<DetectedDrive>()
         for (vol in sm.storageVolumes) {
+            if (mountedOnly && vol.state != Environment.MEDIA_MOUNTED &&
+                vol.state != Environment.MEDIA_MOUNTED_READ_ONLY) continue
             val dir = vol.directory ?: continue
             val isPrimary = vol.isPrimary
             val volumeId = if (isPrimary) "primary" else (vol.uuid ?: dir.name)
@@ -87,7 +112,7 @@ internal object DeviceStorageProbe {
             val label = if (!isPrimary && rawLabel.equals("disk", ignoreCase = true)) "SD Card" else rawLabel
             drives += DetectedDrive(volumeId = volumeId, label = label, isPrimary = isPrimary, rootDir = dir)
         }
-        return discoverFromDrives(drives)
+        return drives
     }
 
     internal fun discoverFromDrives(drives: List<DetectedDrive>): StorageDiscoverySnapshot {

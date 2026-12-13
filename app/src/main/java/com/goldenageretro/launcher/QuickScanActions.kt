@@ -1,0 +1,115 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.goldenageretro.launcher.setup.DetectedFolderCandidate
+import com.goldenageretro.launcher.setup.DeviceStorageProbe
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () -> Unit,
+    compact: Boolean = false, optional: @Composable () -> Unit = {}) {
+    val context = LocalContext.current
+    val plan = quick.plan
+    val scan by ScanSession.folders.collectAsState()
+    val hints by produceState<List<DetectedFolderCandidate>?>(null, quick) {
+        if (quick.matches(context, emptySet())) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    if (folderPickerComponent(context, quick.folders.requestIntent()) == null) emptyList()
+                    else DeviceStorageProbe.gameHints(context)
+                } catch (_: RuntimeException) { emptyList() }
+            }
+        } else value = emptyList()
+    }
+    val drives = hints.orEmpty()
+    val retry = plan.retry
+    val owner = scan.owner
+    // Keep permission actions out of the focus order until their drive and screen positions are known.
+    if (hints == null && owner == null && retry == null && plan.pick == null) return
+    ManualGlassCard(theme, Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val label = when {
+                owner != null -> R.string.library_head_scanning
+                plan.pick != null -> R.string.quick_scan_wait
+                retry != null -> R.string.quick_scan_partial
+                plan.failed -> R.string.quick_scan_failed
+                plan.token != null || drives.isEmpty() -> R.string.browser_check_folders
+                else -> R.string.quick_scan_title
+            }
+            if (!compact || label != R.string.quick_scan_title) {
+                Copy(stringResource(label), theme, MetricRole.CAPTION, ColorRole.TEXT, weight = 700)
+            }
+            val scroll = if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+            FlowRow(Modifier.fillMaxWidth().then(scroll),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when {
+                    owner != null -> if (plan.token == owner) {
+                        Action(stringResource(R.string.stop_scan), theme) { ScanSession.stop(context, owner) }
+                    }
+                    plan.pick != null -> Unit
+                    else -> {
+                        if (retry != null) {
+                            Action(stringResource(R.string.quick_scan_continue), theme, primary = true) {
+                                plan.resume()
+                            }
+                        } else if (plan.token == null) {
+                            if (drives.size == 2) {
+                                Action(stringResource(R.string.quick_scan_both), theme, primary = true) {
+                                    plan.begin(drives)
+                                }
+                            }
+                            for (drive in drives) {
+                                val name = when {
+                                    drive.isPrimaryDrive -> stringResource(R.string.quick_scan_internal)
+                                    drives.size == 2 -> stringResource(R.string.quick_scan_external)
+                                    else -> drive.driveLabel
+                                }
+                                Action(stringResource(R.string.quick_scan_drive, name), theme,
+                                    primary = drives.size == 1) {
+                                    plan.begin(listOf(drive))
+                                }
+                            }
+                        }
+                        val checkFolders = retry != null || plan.token != null || drives.isEmpty()
+                        val button = if (checkFolders) R.string.browser_check_folders else R.string.quick_scan_manual
+                        Action(stringResource(button), theme, action = onOpenFolders)
+                    }
+                }
+            }
+            if (!compact && owner == null && plan.pick == null) {
+                if (retry == null && drives.isNotEmpty() && plan.token == null) {
+                    Copy(stringResource(R.string.quick_scan_description), theme, MetricRole.CAPTION, ColorRole.MUTED)
+                }
+                optional()
+            }
+        }
+    }
+}

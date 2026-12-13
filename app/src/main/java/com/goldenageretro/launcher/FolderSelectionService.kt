@@ -62,7 +62,7 @@ internal fun accessiblePickedTree(context: Context, result: Intent, writable: Bo
 internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser, writable: Boolean = false,
     cancel: () -> Unit = {}, resolve: ((Intent) -> ComponentName?)? = null, initialUri: android.net.Uri? = null, note: String? = null,
     rejectedSelection: () -> Unit = {}, coreFolder: Boolean = false, useAppBrowser: Boolean = false,
-    accept: suspend (Intent) -> Boolean): () -> Unit {
+    systemOnly: Boolean = false, accept: suspend (Intent) -> Boolean): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val admission by rememberUpdatedState(accept)
@@ -113,7 +113,13 @@ internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser
                 resolve?.invoke(request) ?: if (resolve == null) folderPickerComponent(context, request) else null
             },
                 launch = { picker.launch(request.setComponent(it)) })
-            if (route != FolderPickerRoute.System) fallback = route
+            if (route != FolderPickerRoute.System) {
+                // Guided per-drive scans require a real SAF tree. Never escalate to special access.
+                if (systemOnly) {
+                    pending = false
+                    rejection()
+                } else fallback = route
+            }
         }
     }
 }

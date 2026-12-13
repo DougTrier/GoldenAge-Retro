@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<resources>
+    <string name="quick_scan_title">Where are your games?</string>
+    <string name="quick_scan_both">Scan both drives</string>
+    <string name="quick_scan_drive">Scan %1$s</string>
+    <string name="quick_scan_hint">A Select · D-Pad Navigate</string>
+    <string name="quick_scan_internal">internal storage</string>
+    <string name="quick_scan_external">external storage</string>
+    <string name="quick_scan_manual">Choose another folder</string>
+    <string name="quick_scan_description">Approve one game folder per drive for read access. Scanning starts after the last approval.</string>
+    <string name="quick_scan_wait">Waiting for folder access…</string>
+    <string name="quick_scan_partial">First folder saved. Choose a folder on the second drive to scan both.</string>
+    <string name="quick_scan_continue">Choose second folder</string>
+    <string name="quick_scan_failed">Couldn’t start the scan. Check the drive and folder access.</string>
+</resources>

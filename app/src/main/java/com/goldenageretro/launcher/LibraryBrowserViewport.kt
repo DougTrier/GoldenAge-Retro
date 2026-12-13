@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -99,7 +101,10 @@ internal fun LibraryBrowserViewportShell(
     val reportFloor = LocalPageFloor.current
     val density = LocalDensity.current
     val topUnit = if (narrow) maxOf(reserve, with(density) { platformTall.toDp() }) else reserve
-    val fullBleedOnboarding = activeOffer == Offer.ADD_FOLDERS && !publishedEmptyLibrary &&
+    val quick = LocalQuickScan.current
+    val quickInProgress = quick != null && (quick.plan.pick != null || quick.plan.retry != null ||
+        (quick.plan.token != null && quick.plan.token == ScanSession.folders.collectAsState().value.owner))
+    val fullBleedOnboarding = (quickInProgress || (activeOffer == Offer.ADD_FOLDERS && !publishedEmptyLibrary)) &&
         onOpenEmulators != null && wordsBlank && !lettersMode && !selecting && !picking
     val footerNeeded = !fullBleedOnboarding && (narrow || activeOffer != null || selecting ||
         hasActiveBatchStrip || (!narrow && !keyboardShown))
@@ -119,7 +124,7 @@ internal fun LibraryBrowserViewportShell(
     val openInstalled: @Composable () -> Unit = {
         InstalledShelfLinks(
             theme, platformPanelData, platformPanelActions,
-            onSetup = if (publishedEmptyLibrary) LocalOpenDeviceSetup.current else null,
+            onSetup = if (publishedEmptyLibrary && !fullBleedOnboarding) LocalOpenDeviceSetup.current else null,
         )
     }
     if (fullBleedOnboarding) {
@@ -131,16 +136,35 @@ internal fun LibraryBrowserViewportShell(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Keep the primary folder action above optional shelf links on short displays.
-                    LibraryEmptyOnboarding(
+                    if (quick != null) {
+                        QuickScanActions(theme, quick, onOpenFolders) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                LocalOpenDeviceSetup.current?.let {
+                                    Action(stringResource(R.string.device_setup_title), theme,
+                                        compact = true, action = it)
+                                }
+                                Action(stringResource(R.string.onboarding_step2_action), theme, compact = true,
+                                    action = onOpenEmulators)
+                                onOpenSettings?.let {
+                                    Action(stringResource(R.string.onboarding_step3_action), theme,
+                                        compact = true, action = it)
+                                }
+                            }
+                        }
+                    } else LibraryEmptyOnboarding(
                         theme = theme,
                         onOpenFolders = onOpenFolders,
                         onOpenEmulators = onOpenEmulators,
                         onOpenSettings = onOpenSettings,
                     )
-                    openInstalled()
+                    if (!quickInProgress) openInstalled()
                 }
             }
-            GamepadHintBar(theme, stringResource(R.string.hint_onboarding_bar))
+            val hint = if (quick != null) R.string.quick_scan_hint else R.string.hint_onboarding_bar
+            GamepadHintBar(theme, stringResource(hint))
         }
     } else {
         CompositionLocalProvider(
@@ -184,7 +208,15 @@ internal fun LibraryBrowserViewportShell(
                         true
                     },
                 chromeGap, if (keyboardShown) 0.dp else bodyReserve,
-                top = topChrome,
+                top = {
+                    if (quick != null && platformPanelActions.onDeviceSetup != null &&
+                        wordsBlank && !lettersMode && !picking && !selecting && !nativePortsSelected) {
+                        Column {
+                            topChrome()
+                            QuickScanActions(theme, quick, onOpenFolders, compact = true)
+                        }
+                    } else topChrome()
+                },
                 body = {
                     if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (nativePortsSelected && nativePortsContent != null) nativePortsContent()

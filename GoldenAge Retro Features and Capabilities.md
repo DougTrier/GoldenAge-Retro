@@ -54,9 +54,11 @@ them. Compatible emulators handle gameplay.
 - **Android apps page.** Browse installed launchable apps with their icons, open them, and reach Android's app
   management actions. The list responds to installations and removals.
 - **Remembered place.** Return to the game, page or settings area you were using instead of starting over.
-- **First-run guidance.** Choose your game folders and run a scan when ready. GoldenAge explains that games and
-  emulators are supplied separately. When a scan finishes, **Open Library** takes you to the result, including
-  an explanation and a way back to Game folders if there are no games to show.
+- **First scan from Library.** Choose internal storage, removable storage or both. Android opens its folder
+  picker with a suggested location. Approve one game folder per drive for read access. GoldenAge starts
+  scanning after the last approval and displays the results in Library. Canceling the second picker keeps
+  the first folder without starting a scan. Use **Choose another folder** for manual setup in Game folders.
+  Games and emulators are supplied separately.
 
 ## Game library and scanning
 

@@ -477,6 +477,8 @@ private fun FoundationShellSurface(
                         Page.LIBRARY -> if (libraryPaused) PausedLibrary(theme) else {
                             librarySession.SaveableStateProvider(Page.LIBRARY.name) {
                                 CompositionLocalProvider(
+                                    LocalQuickScan provides rememberQuickScan(theme,
+                                        settingsDeps.folders?.takeIf { settingsDeps.scans != null }),
                                     LocalOpenDeviceSetup provides { router.openSettingsSection("device-setup") },
                                     LocalOpenNativePorts provides { router.nativePortsOpen = true },
                                 ) {
