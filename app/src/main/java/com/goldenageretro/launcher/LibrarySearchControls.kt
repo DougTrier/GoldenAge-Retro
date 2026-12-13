@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,9 +21,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +38,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,12 +52,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,6 +69,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
@@ -76,11 +85,16 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.goldenageretro.hardware.TalkFailure
@@ -94,6 +108,7 @@ import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.ThemeLabel
 import com.goldenageretro.theme.TypeRole
 import java.text.NumberFormat
+import java.util.Locale
 
 /** Launch guard reason when a game entry does not yet have a recognized platform. */
 internal object PlayBlock {
@@ -435,6 +450,121 @@ internal fun LibraryNaturalHeight(units: HeaderUnits?, role: Any, content: @Comp
     }
 }
 
+private val GOLD_RIM_IDLE = listOf(
+    Color(0xFFF6D97A),
+    Color(0xFFC5891F),
+    Color(0xFF915C0D),
+    Color(0xFFE7B64C),
+    Color(0xFFFBE79C),
+)
+private val GOLD_RIM_ACTIVE = listOf(
+    Color(0xFFFFF4BD),
+    Color(0xFFF5C451),
+    Color(0xFFD9941E),
+    Color(0xFFFFE082),
+    Color(0xFFFFF9D6),
+)
+private val SPRITE_MIN_HEIGHT = 38.dp
+private val SPRITE_MAX_HEIGHT = 60.dp
+private const val SPRITE_MAX_STRETCH = 1.15f
+private const val OVAL_LEFT_WEIGHT = 0.706f
+private const val OVAL_WELL_WEIGHT = 0.234f
+private const val OVAL_RIGHT_WEIGHT = 0.060f
+
+/**
+ * Formats platform game counts for the compact right-side oval counter window:
+ * exact up to 9,999 (auto-scaled inside the oval), compact `12.4K` / `125K` / `1.2M` at 10,000+.
+ */
+internal fun formatOvalCount(games: Long): String {
+    if (games <= 0L) return "0"
+    if (games < 10_000L) return NumberFormat.getIntegerInstance().format(games)
+    if (games < 1_000_000L) {
+        val tenths = (games + 50L) / 100L
+        if (tenths >= 10_000L) return "1M"
+        if (tenths >= 1_000L) return "${(games + 500L) / 1_000L}K"
+        val whole = tenths / 10L
+        val frac = tenths % 10L
+        return if (frac == 0L) "${whole}K" else String.format(Locale.US, "%d.%dK", whole, frac)
+    }
+    val tenthsM = (games + 50_000L) / 100_000L
+    if (tenthsM >= 1_000L) return "${(games + 500_000L) / 1_000_000L}M"
+    val wholeM = tenthsM / 10L
+    val fracM = tenthsM % 10L
+    return if (fracM == 0L) "${wholeM}M" else String.format(Locale.US, "%d.%dM", wholeM, fracM)
+}
+
+private fun fitOvalFontSizePx(
+    text: String,
+    measurer: TextMeasurer,
+    family: FontFamily,
+    maxWidthPx: Int,
+    maxHeightPx: Int,
+    density: Density,
+): Float {
+    if (maxWidthPx <= 0 || maxHeightPx <= 0) return 12f
+    val maxPx = (maxHeightPx * 0.56f).coerceIn(10f, 44f)
+    val minPx = (maxHeightPx * 0.22f).coerceIn(7f, maxPx)
+    var lo = minPx
+    var hi = maxPx
+    var best = minPx
+    repeat(8) {
+        val mid = (lo + hi) * 0.5f
+        val measured = measurer.measure(
+            text = text,
+            style = TextStyle(
+                fontSize = with(density) { mid.toSp() },
+                fontFamily = family,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (measured.size.width <= maxWidthPx && measured.size.height <= maxHeightPx && !measured.didOverflowWidth) {
+            best = mid
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    return best
+}
+
+@Composable
+private fun OvalCountText(
+    text: String,
+    theme: Theme,
+    ink: Long,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val body = theme.typography(TypeRole.BODY)
+    val family = fontFamily(body)
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val maxW = constraints.maxWidth
+        val maxH = constraints.maxHeight
+        val fittedPx = remember(text, maxW, maxH, density.density, density.fontScale, family) {
+            fitOvalFontSizePx(text, measurer, family, maxW, maxH, density)
+        }
+        BasicText(
+            text = text,
+            style = TextStyle(
+                color = Color(ink),
+                fontSize = with(density) { fittedPx.toSp() },
+                fontFamily = family,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
 @Composable
 internal fun PlatformRow(
     theme: Theme,
@@ -455,6 +585,120 @@ internal fun PlatformRow(
         elementShape(theme, style.round)
     } else RoundedCornerShape(10.dp)
     val accentArgb = PlatformButtonPalette.accentArgb(accentKey) ?: theme.color(ColorRole.ACCENT)
+    val sprite = rememberPlatformButtonSprite(accentKey)
+    val exactCountText = games?.let { NumberFormat.getIntegerInstance().format(it) }
+    val ovalCountText = games?.let { formatOvalCount(it) }
+    val rowModifier = Modifier.fillMaxWidth()
+        .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: 0.dp))
+        .onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent {
+            if (onMore == null || it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) {
+                return@onPreviewKeyEvent false
+            }
+            if (it.type == KeyEventType.KeyUp) onMore()
+            true
+        }
+        .combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
+        .semantics {
+            this.selected = selected
+            if (sprite != null) {
+                contentDescription = if (exactCountText != null) "$name, $exactCountText" else name
+            }
+        }
+    LibraryNaturalHeight(naturalHeights, naturalRole) {
+        if (sprite != null) {
+            PlatformSpriteRow(
+                theme = theme,
+                sprite = sprite,
+                countText = ovalCountText,
+                selected = selected,
+                focused = focused,
+                accent = Color(accentArgb),
+                modifier = rowModifier,
+            )
+        } else {
+            PlatformProceduralRow(
+                theme = theme,
+                name = name,
+                countText = ovalCountText,
+                selected = selected,
+                focused = focused,
+                accentArgb = accentArgb,
+                customFill = customFill,
+                customBorder = customBorder,
+                shape = shape,
+                modifier = rowModifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlatformSpriteRow(
+    theme: Theme,
+    sprite: ImageBitmap,
+    countText: String?,
+    selected: Boolean,
+    focused: Boolean,
+    accent: Color,
+    modifier: Modifier,
+) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val nativeAspect = (sprite.width.toFloat() / sprite.height.toFloat()).coerceIn(2.5f, 6.5f)
+        val bezelHeight = (maxWidth / nativeAspect).coerceIn(SPRITE_MIN_HEIGHT, SPRITE_MAX_HEIGHT)
+        val bezelWidth = minOf(maxWidth, bezelHeight * nativeAspect * SPRITE_MAX_STRETCH)
+        val bezelShape = RoundedCornerShape((bezelHeight * 0.24f).coerceIn(8.dp, 14.dp))
+        val ringModifier = when {
+            focused -> Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), bezelShape)
+            selected -> Modifier.border(1.5.dp, accent.copy(alpha = 0.95f), bezelShape)
+            else -> Modifier
+        }
+        Box(
+            Modifier.width(bezelWidth)
+                .height(bezelHeight)
+                .clip(bezelShape)
+                .then(ringModifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = sprite,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize().alpha(if (selected || focused) 1f else 0.92f),
+            )
+            if (countText != null) {
+                Row(
+                    Modifier.fillMaxSize().clearAndSetSemantics {},
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.weight(OVAL_LEFT_WEIGHT))
+                    OvalCountText(
+                        text = countText,
+                        theme = theme,
+                        ink = if (focused) theme.color(ColorRole.FOCUS) else 0xFFFFF8E1L,
+                        modifier = Modifier.weight(OVAL_WELL_WEIGHT).height(bezelHeight * 0.64f),
+                    )
+                    Spacer(Modifier.weight(OVAL_RIGHT_WEIGHT))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatformProceduralRow(
+    theme: Theme,
+    name: String,
+    countText: String?,
+    selected: Boolean,
+    focused: Boolean,
+    accentArgb: Long,
+    customFill: Boolean,
+    customBorder: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    modifier: Modifier,
+) {
+    val style = theme.element(ThemeElement.PLATFORM_ROW)
     val accent = Color(accentArgb)
     val surfaceArgb = style.fill ?: theme.color(ColorRole.INSET)
     val readableAccent = com.goldenageretro.theme.ThemeColor.readable(accentArgb, surfaceArgb, 4.5)
@@ -463,88 +707,74 @@ internal fun PlatformRow(
         selected -> readableAccent
         else -> style.content ?: theme.color(ColorRole.TEXT)
     }
-    val backgroundModifier = if (customFill) {
+    val fillModifier = if (customFill) {
         val rest = style.fill?.let { Color(it) } ?: theme.ink(ColorRole.INSET).copy(alpha = 0.72f)
         Modifier.background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f) else rest, shape)
     } else {
         val baseInset = theme.ink(ColorRole.INSET)
-        val gradient = if (selected) {
-            Brush.horizontalGradient(
-                listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.14f), baseInset.copy(alpha = 0.84f)),
-            )
-        } else {
-            Brush.horizontalGradient(
-                listOf(accent.copy(alpha = 0.18f), baseInset.copy(alpha = 0.78f), baseInset.copy(alpha = 0.72f)),
-            )
-        }
+        val gradient = Brush.verticalGradient(
+            if (selected || focused) {
+                listOf(accent.copy(alpha = 0.34f), baseInset.copy(alpha = 0.88f), accent.copy(alpha = 0.28f))
+            } else {
+                listOf(accent.copy(alpha = 0.22f), baseInset.copy(alpha = 0.86f), accent.copy(alpha = 0.16f))
+            },
+        )
         Modifier.background(gradient, shape)
     }
-    val borderWidth = when {
-        focused -> theme.metric(MetricRole.OUTLINE).dp
-        selected -> 1.5.dp
-        else -> 1.dp
+    val borderModifier = when {
+        focused -> Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), shape)
+        customBorder -> Modifier.border(if (selected) 1.5.dp else 1.dp, Color(style.border ?: accentArgb), shape)
+        else -> Modifier.border(
+            if (selected) 2.dp else 1.5.dp,
+            Brush.verticalGradient(if (selected) GOLD_RIM_ACTIVE else GOLD_RIM_IDLE),
+            shape,
+        )
     }
-    val borderColor = when {
-        focused -> theme.ink(ColorRole.FOCUS)
-        customBorder -> Color(style.border ?: accentArgb)
-        selected -> accent.copy(alpha = 0.90f)
-        else -> accent.copy(alpha = 0.42f)
-    }
-    LibraryNaturalHeight(naturalHeights, naturalRole) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         Row(
             Modifier.fillMaxWidth()
-                .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: 0.dp))
-                .then(backgroundModifier)
-                .border(borderWidth, borderColor, shape)
-                .onFocusChanged { focused = it.isFocused }
-                .onPreviewKeyEvent {
-                    if (onMore == null || it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) {
-                        return@onPreviewKeyEvent false
-                    }
-                    if (it.type == KeyEventType.KeyUp) onMore()
-                    true
-                }
-                .combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
-                .semantics { this.selected = selected }
-                .padding(start = 5.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                .heightIn(min = SPRITE_MIN_HEIGHT)
+                .then(fillModifier)
+                .then(borderModifier)
+                .padding(start = 6.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier.clearAndSetSemantics {}
-                    .width(3.dp)
+                    .width(3.5.dp)
                     .height(22.dp)
                     .background(
                         if (focused) theme.ink(ColorRole.FOCUS)
-                        else accent.copy(alpha = if (selected) 1f else 0.85f),
+                        else accent.copy(alpha = if (selected) 1f else 0.90f),
                         RoundedCornerShape(2.dp),
                     ),
             )
             Box(Modifier.weight(1f)) {
                 Copy(
                     name, theme, MetricRole.CAPTION, ink = ink,
-                    weight = if (selected || focused) 700 else 600, maxLines = 1, scale = SIDEBAR_TEXT,
+                    weight = if (selected || focused) 600 else null, maxLines = 1, scale = SIDEBAR_TEXT,
                 )
             }
-            if (games != null) {
-                val badgeShape = RoundedCornerShape(6.dp)
+            if (countText != null) {
+                val ovalShape = RoundedCornerShape(50)
                 Box(
-                    Modifier.background(
-                        accent.copy(alpha = if (selected || focused) 0.28f else 0.16f),
-                        badgeShape,
-                    )
+                    Modifier.width(38.dp)
+                        .height(23.dp)
+                        .background(Color(0xD6050914), ovalShape)
                         .border(
-                            1.dp,
-                            accent.copy(alpha = if (selected || focused) 0.72f else 0.36f),
-                            badgeShape,
-                        )
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                            1.2.dp,
+                            if (focused) theme.ink(ColorRole.FOCUS)
+                            else accent.copy(alpha = if (selected) 0.95f else 0.72f),
+                            ovalShape,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Copy(
-                        NumberFormat.getIntegerInstance().format(games), theme, MetricRole.CAPTION,
-                        ink = if (selected || focused) ink else readableAccent,
-                        weight = 700, maxLines = 1, scale = 0.82f,
+                    OvalCountText(
+                        text = countText,
+                        theme = theme,
+                        ink = if (focused) theme.color(ColorRole.FOCUS) else 0xFFFFF8E1L,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }

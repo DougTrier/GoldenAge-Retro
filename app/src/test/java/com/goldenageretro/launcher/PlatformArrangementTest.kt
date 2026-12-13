@@ -42,4 +42,38 @@ class PlatformArrangementTest {
         assertEquals("the last cannot go down", shown, PlatformArrangement.moved(shown, "gb", Move.Down))
         assertEquals("an unknown key changes nothing", shown, PlatformArrangement.moved(shown, "psx", Move.Top))
     }
+
+    @Test fun nonPlatformMenuButtonsMoveFreelyAlongsidePlatforms() {
+        val unified = listOf(
+            SidebarMenuKeys.ALL,
+            SidebarMenuKeys.RANDOM,
+            SidebarMenuKeys.ANDROID,
+            SidebarMenuKeys.NATIVE_PORTS,
+            SidebarMenuKeys.PC_STEAM,
+            SidebarMenuKeys.COLLECTIONS,
+            SidebarMenuKeys.DISCOVER,
+            "nintendo-3ds",
+            "switch",
+        )
+        // Move a console platform up past Discover, and move Random game down past Android
+        val afterConsoleUp = PlatformArrangement.moved(unified, "nintendo-3ds", Move.Up)
+        assertEquals(SidebarMenuKeys.DISCOVER, afterConsoleUp[7])
+        assertEquals("nintendo-3ds", afterConsoleUp[6])
+
+        val afterRandomDown = PlatformArrangement.moved(afterConsoleUp, SidebarMenuKeys.RANDOM, Move.Down)
+        assertEquals(SidebarMenuKeys.ANDROID, afterRandomDown[1])
+        assertEquals(SidebarMenuKeys.RANDOM, afterRandomDown[2])
+
+        val afterSteamTop = PlatformArrangement.moved(afterRandomDown, SidebarMenuKeys.PC_STEAM, Move.Top)
+        assertEquals(SidebarMenuKeys.PC_STEAM, afterSteamTop[0])
+        assertEquals(SidebarMenuKeys.ALL, afterSteamTop[1])
+
+        // Hide Discover from the unified list while keeping All platforms non-hideable
+        assertEquals(false, SidebarMenuKeys.canHide(SidebarMenuKeys.ALL))
+        assertEquals(true, SidebarMenuKeys.canHide(SidebarMenuKeys.RANDOM))
+        assertEquals(true, SidebarMenuKeys.canHide(SidebarMenuKeys.DISCOVER))
+        val arranged = PlatformArrangement.arrange(unified, { it }, State(afterSteamTop, setOf(SidebarMenuKeys.DISCOVER)))
+        assertEquals(listOf(SidebarMenuKeys.DISCOVER), arranged.hidden)
+        assertEquals(unified.size - 1, arranged.shown.size)
+    }
 }

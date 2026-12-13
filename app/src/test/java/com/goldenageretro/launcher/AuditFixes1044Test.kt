@@ -192,10 +192,10 @@ class AuditFixes1044Test {
             until = "phase 4: the Library's state holder (Q07)")
         val panel = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowserPlatformPanel.kt",
             until = "phase 4: the Library's state holder (Q07)")
-        // Spacing aside (the row moved into the list in baseline 1151), the All row's count is still the unified total.
+        // Spacing aside (the row moved into the unified movable list), the All row's count is still the unified total.
         assertTrue("the All row's count is the unified total", panel.replace(Regex("\\s+"), " ")
-            .contains("?: stringResource(R.string.browser_all_platforms), unifiedAll.takeIf { ordinary }"))
-        assertTrue("never the local retro total", !panel.contains("platforms?.first.takeIf { ordinary }"))
+            .contains("?: stringResource(R.string.browser_all_platforms), games = data.unifiedAll.takeIf { data.ordinary }"))
+        assertTrue("never the local retro total", !panel.contains("platforms?.first.takeIf"))
         assertTrue("the caption's fallback for All is the unified total",
             browser.contains("s.view == null && ordinary -> meta.unifiedAll"))
         val rows = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/UnifiedProviderRows.kt",
@@ -206,8 +206,8 @@ class AuditFixes1044Test {
 
     /**
      * A-24, INV-610 (as amended 2026-11-05, Doug: "Favorites should be locked everything else scrolls"): only Favorites
-     * is pinned in the platform panel; Hidden and All platforms lead the scrolling list, then the other places. Pinned,
-     * they filled the Thor's panel (Oct 25): no platform row was drawn and the count beneath was cut in half.
+     * is pinned in the platform panel; Hidden, All platforms, utility places, and platforms all scroll together in one
+     * movable LazyColumn.
      */
     @Test fun otherPlacesScrollWithThePlatformsInsteadOfBeingPinned() {
         val source = SourceRule.wiring("src/main/java/com/goldenageretro/launcher/LibraryBrowserPlatformPanel.kt",
@@ -216,17 +216,17 @@ class AuditFixes1044Test {
             .substringBefore("if (!sheet)")
         val list = panel.substringAfter("LazyColumn(")
         val pinned = panel.substringBefore("LazyColumn(")
-        for (place in listOf("LibraryPanels(theme)", "R.string.reel_title", "R.string.android_games_title",
-            "R.string.collections_title", "R.string.discover_title", "R.string.shortcuts_title")) {
-            assertTrue("$place is not pinned", !pinned.contains(place))
-            assertTrue("$place opens from the list", list.substringBefore("items(").contains(place))
-        }
-        assertTrue("they follow the views", list.contains("item(key = ROW_PLACES)"))
+        val rowsBuilder = source.substringAfter("private fun buildSidebarRows(")
         assertTrue("Favorites stays pinned", pinned.contains("R.string.browser_favorites_row"))
-        for (moved in listOf("R.string.browser_hidden_row", "R.string.browser_all_platforms")) {
-            assertTrue("$moved is not pinned", !pinned.contains(moved))
-            assertTrue("$moved leads the list (INV-479)", list.substringBefore("item(key = ROW_PLACES)").contains(moved))
+        assertTrue("LibraryPanels opens from the list", list.contains("LibraryPanels(theme)"))
+        assertTrue("LibraryPanels is not pinned", !pinned.contains("LibraryPanels(theme)"))
+        for (place in listOf("R.string.browser_hidden_row", "R.string.browser_all_platforms",
+            "R.string.reel_title", "R.string.android_games_title", "R.string.native_ports_title",
+            "R.string.shortcuts_title", "R.string.collections_title", "R.string.discover_title")) {
+            assertTrue("$place is not pinned", !pinned.contains(place))
+            assertTrue("$place is built into the unified scrolling list", rowsBuilder.contains(place))
         }
+        assertTrue("unified arranged rows render inside LazyColumn", list.contains("items(arranged.shown"))
         assertTrue("no platform count over the sidebar", !pinned.contains("it.second.size"))
     }
 

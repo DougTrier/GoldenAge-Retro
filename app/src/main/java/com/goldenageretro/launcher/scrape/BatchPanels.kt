@@ -447,11 +447,37 @@ private fun RemoveArtRow(theme: Theme, name: String, games: List<LibraryGamePrev
 }
 
 /**
- * A platform's place in the Library's list (INV-826): [hidden] when it is off the list, [first] and [last] when it is
+ * A sidebar entry's place in the Library's list (INV-826): [hidden] when it is off the list, [first] and [last] when it is
  * already there; [onChange] is given a move, or null to take it off the list or put it back.
  */
-internal class PlatformArrange(val hidden: Boolean, val first: Boolean, val last: Boolean,
-    val onChange: (com.goldenageretro.launcher.PlatformArrangement.Move?) -> Unit)
+internal class PlatformArrange(
+    val hidden: Boolean,
+    val first: Boolean,
+    val last: Boolean,
+    val canHide: Boolean = true,
+    val onChange: (com.goldenageretro.launcher.PlatformArrangement.Move?) -> Unit,
+)
+
+/** Focused arrange dialog for non-platform sidebar buttons (move up/down/top, hide/show in list). */
+@Composable
+internal fun SidebarArrangeDialog(
+    theme: Theme,
+    name: String,
+    arrange: PlatformArrange,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        MenuCard(theme, onDismiss) {
+            Copy(name, theme, MetricRole.TITLE, weight = 700)
+            Column(Modifier.focusRequester(first), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ArrangeRows(theme, arrange)
+            }
+            Copy(stringResource(R.string.batch_menu_keys), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        }
+    }
+}
 
 /** Move up, Move down, Move to the top, and Hide from the list or Show in the list; a move that changes nothing is not offered. */
 @Composable
@@ -467,7 +493,7 @@ private fun ArrangeRows(theme: Theme, arrange: PlatformArrange) {
         if (!arrange.first) row("⤒", R.string.arrange_top, null) { arrange.onChange(com.goldenageretro.launcher.PlatformArrangement.Move.Top) }
         if (!arrange.first) row("↑", R.string.arrange_up, null) { arrange.onChange(com.goldenageretro.launcher.PlatformArrangement.Move.Up) }
         if (!arrange.last) row("↓", R.string.arrange_down, null) { arrange.onChange(com.goldenageretro.launcher.PlatformArrangement.Move.Down) }
-        row("–", R.string.arrange_hide, R.string.arrange_hide_line) { arrange.onChange(null) }
+        if (arrange.canHide) row("–", R.string.arrange_hide, R.string.arrange_hide_line) { arrange.onChange(null) }
     } else row("+", R.string.arrange_show, R.string.arrange_show_line) { arrange.onChange(null) }
 }
 

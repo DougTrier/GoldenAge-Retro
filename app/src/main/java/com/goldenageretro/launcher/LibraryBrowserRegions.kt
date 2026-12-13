@@ -823,12 +823,15 @@ private fun LibraryBrowserModalsRegion(
         onHideFromOptions = shelfActions::hideFromOptions,
         onCoreAccessMessage = { vm.setMessage(s.resources.getString(it)) },
     )
+    val openNativePortsPresent = (platformPanelActions.onOpenNativePorts ?: LocalOpenNativePorts.current) != null
     s.platformMenu?.let { id ->
         LibraryPlatformMenuModal(
             theme = theme, context = s.context, resources = s.resources, scope = s.scope, numbers = s.numbers,
             id = id, reload = ui.reload, exclusions = meta.exclusions, excluded = meta.excludedState.value,
             choiceView = s.choiceView, liveChoice = s::liveChoice, collectionFence = collectionFence,
-            platformsList = meta.platformsRead.last?.second.orEmpty(), arrangement = s.arrangement, batch = sel.batch,
+            platformsList = meta.platformsRead.last?.second.orEmpty(), arrangement = s.arrangement,
+            shownSidebarKeys = sidebarShownArrangeKeys(platformPanelData, platformPanelActions, openNativePortsPresent),
+            batch = sel.batch,
             screenScraperReady = sel.screenScraperReady, shelf = s.shelf, changes = changes, onOwnChange = onOwnChange,
             onMessage = vm::setMessage, onTransientMessage = vm::showTransientMessage, onReload = vm::bumpReload,
             onRescanStarted = vm::startRescanWatch, onDismiss = { s.platformMenu = null },

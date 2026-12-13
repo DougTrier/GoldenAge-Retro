@@ -22,8 +22,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.goldenageretro.launcher.scrape.BatchProgress
 import com.goldenageretro.launcher.scrape.BatchScrape
+import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryChangeStamp
 import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryPlatformFilter
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.persistence.ShelfChange
@@ -32,6 +34,7 @@ import com.goldenageretro.persistence.ShelfWrite
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeLabel
 import java.text.NumberFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +47,7 @@ import com.goldenageretro.launcher.scrape.CapturedScrapeInput
 import com.goldenageretro.launcher.scrape.MenuCard
 import com.goldenageretro.launcher.scrape.PlatformArrange
 import com.goldenageretro.launcher.scrape.PlatformMenu
+import com.goldenageretro.launcher.scrape.SidebarArrangeDialog
 import com.goldenageretro.theme.ThemeResolver
 
 /**
@@ -66,6 +70,7 @@ internal fun LibraryPlatformMenuModal(
     collectionFence: LibraryCollectionInputFence?,
     platformsList: List<ShelfPlatform>,
     arrangement: PlatformArrangement.State,
+    shownSidebarKeys: List<String>? = null,
     batch: LibraryBatchScrape<BatchScrapeOffer, CapturedScrapeOffer>,
     screenScraperReady: Boolean,
     shelf: LibraryShelf,
@@ -77,6 +82,33 @@ internal fun LibraryPlatformMenuModal(
     onRescanStarted: (RescanWatch) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val shownKeys = shownSidebarKeys ?: PlatformArrangement.arrange(
+        platformsList.filter { it.platformId != null },
+        { it.platformId },
+        arrangement,
+    ).shown.mapNotNull { it.platformId }
+    if (SidebarMenuKeys.isMenuKey(id)) {
+        val menuTitle = sidebarMenuItemTitle(theme, id, choiceView)
+        SidebarArrangeDialog(
+            theme = theme,
+            name = menuTitle,
+            arrange = PlatformArrange(
+                hidden = id in arrangement.hidden,
+                first = shownKeys.firstOrNull() == id,
+                last = shownKeys.lastOrNull() == id,
+                canHide = SidebarMenuKeys.canHide(id),
+            ) { change ->
+                onDismiss()
+                val kept = when (change) {
+                    null -> PlatformArrangement.setHidden(context, id, id !in arrangement.hidden)
+                    else -> PlatformArrangement.move(context, shownKeys, id, change)
+                }
+                if (!kept) onMessage(resources.getString(R.string.arrange_not_saved))
+            },
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val name = if (id == ALL_MENU) stringResource(R.string.browser_all_platforms) else SearchLibrary.systemName(id)
     val menuView = remember(id, reload, exclusions, choiceView, collectionFence?.proof) {
         MenuView(id, reload, exclusions, choiceView, collectionFence?.proof)
@@ -99,29 +131,23 @@ internal fun LibraryPlatformMenuModal(
         }
     }
     val viewPlatform = if (id == ALL_MENU) null else id
-    val arrangedNow = PlatformArrangement.arrange(
-        platformsList.filter { it.platformId != null },
-        { it.platformId },
-        arrangement,
-    )
-    val shownKeys = arrangedNow.shown.mapNotNull { it.platformId }
+    val arrangeKey = viewPlatform ?: SidebarMenuKeys.ALL
     PlatformMenu(
         theme = theme,
         name = name,
         games = menuTarget(),
-        arrange = viewPlatform?.let { platform ->
-            PlatformArrange(
-                hidden = platform in arrangement.hidden,
-                first = shownKeys.firstOrNull() == platform,
-                last = shownKeys.lastOrNull() == platform,
-            ) { change ->
-                onDismiss()
-                val kept = when (change) {
-                    null -> PlatformArrangement.setHidden(context, platform, platform !in arrangement.hidden)
-                    else -> PlatformArrangement.move(context, shownKeys, platform, change)
-                }
-                if (!kept) onMessage(resources.getString(R.string.arrange_not_saved))
+        arrange = PlatformArrange(
+            hidden = arrangeKey in arrangement.hidden,
+            first = shownKeys.firstOrNull() == arrangeKey,
+            last = shownKeys.lastOrNull() == arrangeKey,
+            canHide = SidebarMenuKeys.canHide(arrangeKey),
+        ) { change ->
+            onDismiss()
+            val kept = when (change) {
+                null -> PlatformArrangement.setHidden(context, arrangeKey, arrangeKey !in arrangement.hidden)
+                else -> PlatformArrangement.move(context, shownKeys, arrangeKey, change)
             }
+            if (!kept) onMessage(resources.getString(R.string.arrange_not_saved))
         },
         view = theme.view(viewPlatform),
         ownsView = viewPlatform?.let(theme::ownsView) ?: false,
@@ -291,4 +317,28 @@ internal fun LibraryBatchModalsHost(
             onClose = { batch.hideProgress(); BatchScrape.dismiss() },
         )
     }
+}
+
+@Composable
+private fun sidebarMenuItemTitle(
+    theme: Theme,
+    id: String,
+    choiceView: PlatformLibraryView,
+): String = when (id) {
+    SidebarMenuKeys.HIDDEN -> stringResource(R.string.browser_hidden_row)
+    SidebarMenuKeys.ALL -> theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms)
+    SidebarMenuKeys.DEVICE_SETUP -> stringResource(R.string.device_setup_title)
+    SidebarMenuKeys.RANDOM -> stringResource(R.string.reel_title)
+    SidebarMenuKeys.ANDROID -> stringResource(R.string.android_games_title)
+    SidebarMenuKeys.NATIVE_PORTS -> stringResource(R.string.native_ports_title)
+    SidebarMenuKeys.PC_STEAM -> stringResource(R.string.shortcuts_title)
+    SidebarMenuKeys.COLLECTIONS -> stringResource(R.string.collections_title)
+    SidebarMenuKeys.DISCOVER -> stringResource(R.string.discover_title)
+    else -> platformViewName(
+        PlatformLibraryView(
+            LibraryBrowseScope.LIBRARY_VISIBLE,
+            LibraryPlatformFilter(id),
+            choiceView.collection,
+        ),
+    )
 }

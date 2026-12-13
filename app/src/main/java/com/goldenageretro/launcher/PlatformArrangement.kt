@@ -95,3 +95,25 @@ internal object PlatformArrangement {
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
+
+/**
+ * Canonical [PlatformArrangement] keys for non-platform sidebar entries so every scrolling button on the
+ * left menu (All platforms, Random game, Android, Native Ports, PC & Steam, Collections, Discover, etc.)
+ * can move up, down, or to the top alongside console platforms without colliding with platform IDs.
+ */
+internal object SidebarMenuKeys {
+    const val PREFIX = "menu:"
+    const val HIDDEN = "menu:hidden"
+    const val ALL = "menu:all"
+    const val DEVICE_SETUP = "menu:device-setup"
+    const val RANDOM = "menu:random"
+    const val ANDROID = "menu:android"
+    const val NATIVE_PORTS = "menu:native-ports"
+    const val PC_STEAM = "menu:pc-steam"
+    const val COLLECTIONS = "menu:collections"
+    const val DISCOVER = "menu:discover"
+
+    fun isMenuKey(id: String): Boolean = id.startsWith(PREFIX) || id.startsWith("provider:")
+
+    fun canHide(key: String): Boolean = key != ALL && key != HIDDEN
+}
