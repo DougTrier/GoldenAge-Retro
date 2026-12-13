@@ -26,13 +26,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -189,6 +192,7 @@ internal fun DeckChip(
     val sprite = rememberPlatformButtonSprite(spriteKey, enabled = polished)
     if (sprite != null) {
         val pillShape = RoundedCornerShape(9.dp)
+        val naturalAspect = (sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()).coerceIn(1.6f, 6.8f)
         Box(
             modifier.defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
                 .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
@@ -200,8 +204,12 @@ internal fun DeckChip(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val spriteSize = if (spriteFillWidth) Modifier.fillMaxWidth().height(38.dp)
-            else Modifier.width(104.dp).height(34.dp)
+            val spriteSize = if (spriteFillWidth) {
+                Modifier.heightIn(max = 42.dp).aspectRatio(naturalAspect, matchHeightConstraintsFirst = true)
+            } else {
+                Modifier.widthIn(max = 128.dp).heightIn(max = 34.dp)
+                    .aspectRatio(naturalAspect, matchHeightConstraintsFirst = true)
+            }
             Box(
                 spriteSize
                     .clip(pillShape)
@@ -301,52 +309,12 @@ internal fun DeckTile(
     if (sprite != null) {
         val pillShape = RoundedCornerShape(10.dp)
         val a11y = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }).joinToString(" — ")
-        if (spritePreserveAspect) {
-            val spriteWidth = (50f * (sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()))
-                .coerceIn(180f, 340f).dp
-            Box(
-                modifier.defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
-                    .height(50.dp)
-                    .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
-                    .onFocusChanged { focused = it.isFocused }
-                    .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = fireClick)
-                    .semantics {
-                        this.selected = selected
-                        contentDescription = a11y
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.width(spriteWidth).height(50.dp)
-                        .clip(pillShape)
-                        .then(
-                            if (focused || selected) {
-                                Modifier.border(if (focused) 2.2.dp else 1.8.dp, theme.ink(ColorRole.FOCUS), pillShape)
-                            } else Modifier,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        bitmap = sprite,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-            return
-        }
+        val naturalAspect = (sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()).coerceIn(1.6f, 6.8f)
         Box(
             modifier.defaultMinSize(minHeight = theme.metric(MetricRole.ACTION).dp)
                 .height(50.dp)
                 .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
                 .onFocusChanged { focused = it.isFocused }
-                .clip(pillShape)
-                .then(
-                    if (focused || selected) {
-                        Modifier.border(if (focused) 2.2.dp else 1.8.dp, theme.ink(ColorRole.FOCUS), pillShape)
-                    } else Modifier,
-                )
                 .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = fireClick)
                 .semantics {
                     this.selected = selected
@@ -354,12 +322,24 @@ internal fun DeckTile(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                bitmap = sprite,
-                contentDescription = null,
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+                Modifier.heightIn(max = 50.dp)
+                    .aspectRatio(naturalAspect, matchHeightConstraintsFirst = true)
+                    .clip(pillShape)
+                    .then(
+                        if (focused || selected) {
+                            Modifier.border(if (focused) 2.2.dp else 1.8.dp, theme.ink(ColorRole.FOCUS), pillShape)
+                        } else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = sprite,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         return
     }
@@ -528,7 +508,11 @@ private fun ColumnScope.LibraryLowerDeck(theme: Theme, bus: ThorDeckBus) {
 
 @Composable
 private fun LibraryLowerDeckPolishedBody(theme: Theme, state: LibraryDeckControls, bus: ThorDeckBus) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         PlatformRow(
             theme = theme,
             name = stringResource(R.string.browser_all_platforms),
@@ -556,7 +540,11 @@ private fun LibraryLowerDeckPolishedBody(theme: Theme, state: LibraryDeckControl
             ) { bus.librarySlot.act { it.onToggleLetters() } }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (state.hasRandom) {
             PlatformRow(
                 theme = theme,
@@ -593,7 +581,11 @@ private fun LibraryLowerDeckPolishedBody(theme: Theme, state: LibraryDeckControl
             weight = 600, maxLines = 1, scale = 0.88f)
         PlatformChipStrip(theme, state.platforms, bus)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (state.hasAndroidGames) {
             PlatformRow(
                 theme = theme,
@@ -646,7 +638,11 @@ private fun LibraryLowerDeckClassicBody(
             Modifier.weight(1f), subtitle = stringResource(R.string.deck_quick_seek),
             selected = state.lettersMode) { bus.librarySlot.act { it.onToggleLetters() } }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (state.hasRandom) {
             DeckTile(theme, "◎", stringResource(R.string.reel_title),
                 Modifier.weight(1f), subtitle = stringResource(R.string.deck_slot_sub)) {
@@ -859,15 +855,21 @@ private fun ColumnScope.RandomLowerDeck(theme: Theme, state: ThorRandomDeckState
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         DeckTile(theme, "◎",
             stringResource(if (state.spinning) R.string.deck_random_spinning else R.string.deck_random_spin),
-            Modifier.weight(1.4f), subtitle = stringResource(R.string.deck_random_spin_sub),
-            accent = !state.spinning, spriteKey = if (state.spinning) null else "ui-spin-reels") {
+            Modifier.weight(1.35f), subtitle = stringResource(R.string.deck_random_spin_sub),
+            accent = !state.spinning, spriteKey = if (state.spinning) null else "ui-spin-reels",
+            spritePreserveAspect = true) {
             if (!state.spinning) bus.randomSlot.act { it.onSpin() }
         }
-        DeckTile(theme, "✕", stringResource(R.string.deck_exit), Modifier.weight(0.8f),
-            subtitle = stringResource(R.string.deck_random_exit_sub), spriteKey = "ui-exit") {
+        DeckTile(theme, "✕", stringResource(R.string.deck_exit), Modifier.weight(1f),
+            subtitle = stringResource(R.string.deck_random_exit_sub), spriteKey = "ui-exit",
+            spritePreserveAspect = true) {
             bus.randomSlot.act { it.onExit() }
         }
     }

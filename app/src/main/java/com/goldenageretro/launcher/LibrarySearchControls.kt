@@ -516,7 +516,7 @@ private val GOLD_RIM_ACTIVE = listOf(
     Color(0xFFFFF9D6),
 )
 private val SPRITE_MIN_HEIGHT = 38.dp
-private val SPRITE_MAX_HEIGHT = 60.dp
+private val SPRITE_MAX_HEIGHT = 46.dp
 private const val SPRITE_MAX_STRETCH = 1.15f
 private const val OVAL_LEFT_WEIGHT = 0.706f
 private const val OVAL_WELL_WEIGHT = 0.234f
