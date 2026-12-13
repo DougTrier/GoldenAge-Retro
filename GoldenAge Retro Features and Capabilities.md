@@ -251,7 +251,7 @@ Customize a few details or build a substantially different presentation while ke
 | Library presentation | List, grid and carousel choices, including platform-specific selections |
 | Game presentation | Local covers, logos, fan art, screenshots and cartridge/case overlays |
 | App icons | Installed app icons, compatible icon packs and supported personal icon choices |
-| Button style & haptics | Polished Neon-Gold metallic bezels (with optional local button sprites in `<externalFilesDir>/platform-buttons/`) or Classic minimal text, plus independent UI Haptics (`Off`/`Light`/`Medium`/`Strong`), Arcade Rumble, and 120 ms tactile button motion |
+| Button style & haptics | Built-in Polished Neon-Gold metallic arcade button sprites (with optional local overrides in `<externalFilesDir>/platform-buttons/`) or Classic minimal text, plus independent UI Haptics (`Off`/`Light`/`Medium`/`Strong`), Arcade Rumble, and 120 ms tactile button motion |
 | Motion and sound | Optional launch animations, cover/disc spin, local platform intro videos, background music and UI sounds |
 
 - **Basic and detailed editing.** Start with straightforward controls and open more detail when you want it.
