@@ -54,6 +54,7 @@ import com.goldenageretro.persistence.EndpointRefusal
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,6 +75,7 @@ internal fun CustomProviderPage(theme: Theme) {
     var check by remember { mutableStateOf<CustomCheck?>(null) }
     var test by remember { mutableStateOf<CustomTest?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     // One Remove at a time: a second press while one runs is ignored, never a second forget.
     var removing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<Int?>(null) }
@@ -113,30 +115,41 @@ internal fun CustomProviderPage(theme: Theme) {
                     if (busy) return@Action
                     busy = true; test = null
                     scope.launch {
-                        val https = AppProviderPauses.client(context)
-                        val typed = key.trim().ifEmpty { null }
-                        test = withContext(Dispatchers.IO) {
-                            try {
-                                if (source.keyHeader == null || typed != null) CustomProviders.test(context, https, source, typed)
-                                else CustomProviders.withKey(context, source) { saved -> CustomProviders.test(context, https, source, saved) }
-                                    ?: CustomTest.KeyUnavailable
-                            } catch (_: Exception) { CustomTest.Unreachable }
+                        try {
+                            val https = AppProviderPauses.client(context)
+                            val typed = key.trim().ifEmpty { null }
+                            test = withContext(Dispatchers.IO) {
+                                try {
+                                    if (source.keyHeader == null || typed != null) CustomProviders.test(context, https, source, typed)
+                                    else CustomProviders.withKey(context, source) { saved -> CustomProviders.test(context, https, source, saved) }
+                                        ?: CustomTest.KeyUnavailable
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) { CustomTest.Unreachable }
+                            }
+                        } finally {
+                            busy = false
                         }
-                        busy = false
                     }
                 }
                 Action(stringResource(R.string.custom_save), theme, compact = true, primary = true) {
                     val source = checked() ?: return@Action
+                    if (saving) return@Action
+                    saving = true
                     val typed = key
                     scope.launch {
-                        // The key is kept only beside a saved definition (13-01).
-                        val saving = CustomProviders.saveWithKey(context, source, typed)
-                        if (saving == CustomProviders.Saving.SAVED && key == typed) key = ""
-                        status = when (saving) {
-                            CustomProviders.Saving.SAVED -> R.string.custom_saved
-                            CustomProviders.Saving.KEY_UNCONFIRMED -> R.string.custom_saved_key_unconfirmed
-                            CustomProviders.Saving.NOT_SAVED -> R.string.custom_not_saved
-                            CustomProviders.Saving.UNCONFIRMED -> R.string.custom_unconfirmed
+                        try {
+                            // The key is kept only beside a saved definition (13-01).
+                            val savedOutcome = CustomProviders.saveWithKey(context, source, typed)
+                            if (savedOutcome == CustomProviders.Saving.SAVED && key == typed) key = ""
+                            status = when (savedOutcome) {
+                                CustomProviders.Saving.SAVED -> R.string.custom_saved
+                                CustomProviders.Saving.KEY_UNCONFIRMED -> R.string.custom_saved_key_unconfirmed
+                                CustomProviders.Saving.NOT_SAVED -> R.string.custom_not_saved
+                                CustomProviders.Saving.UNCONFIRMED -> R.string.custom_unconfirmed
+                            }
+                        } finally {
+                            saving = false
                         }
                     }
                 }

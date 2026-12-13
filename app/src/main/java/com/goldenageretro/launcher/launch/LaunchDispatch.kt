@@ -99,10 +99,11 @@ internal fun startOnScreenThatRemains(
     }
 }
 
-/** Whether the screen [displayId] is still there, as Android reports it now. */
-private fun displayPresent(context: Context, displayId: Int): Boolean =
-    context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(displayId)
-        ?.isValid == true
+/** Whether the screen [displayId] is still there and awake, as Android reports it now. */
+private fun displayPresent(context: Context, displayId: Int): Boolean {
+    val display = context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(displayId)
+    return display != null && display.isValid && display.state != android.view.Display.STATE_OFF
+}
 
 /** Android's start of [intent], on the screen [displayId] when one is named. */
 internal fun startOnDisplay(context: Context, intent: Intent, displayId: Int?) {

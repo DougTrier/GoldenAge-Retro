@@ -253,9 +253,10 @@ class CompanionActivity : ComponentActivity() {
         }
         val main = sourceMainActivity()
         if (hasOnlyRestingRenderings()) {
-            // Tapping the touchable Lower Deck moves Android's FocusedDisplayId to Display 4; forward controller keys
-            // seamlessly back to MainActivity while avoiding leaking D-pad/A behind an open local modal dialog.
-            if (hasTouchableRestingRendering() && main != null) {
+            // Tapping the touchable Lower Deck or landing on a non-touchable Cover Wall can leave Android's
+            // FocusedDisplayId on the companion; forward controller keys seamlessly back to MainActivity while
+            // avoiding leaking D-pad/A behind an open local modal dialog (DEF-22).
+            if (main != null) {
                 if (main.hasControllerQuestion()) {
                     // Android can still send the next key to this display. Only the live deck may answer
                     // Main's question. Its owner consumes the key even if it must retire for lost focus.
@@ -359,7 +360,15 @@ class CompanionActivity : ComponentActivity() {
         }
     }
 
+    private var companionVisible by mutableStateOf(true)
+
+    override fun onStart() {
+        super.onStart()
+        companionVisible = true
+    }
+
     override fun onStop() {
+        companionVisible = false
         firstRestingFocus?.let { it.refused = true; finish() }
         firstRestingFocus = null
         super.onStop()
@@ -373,7 +382,7 @@ class CompanionActivity : ComponentActivity() {
             id = View.generateViewId()
             setParentCompositionContext(bound.parent)
             setContent {
-                if (bound.active) CompositionLocalProvider(LocalContext provides CompanionContext(bound.base, this@CompanionActivity),
+                if (bound.active && companionVisible) CompositionLocalProvider(LocalContext provides CompanionContext(bound.base, this@CompanionActivity),
                     LocalCompanionEntry provides bound) { bound.content() }
             }
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {

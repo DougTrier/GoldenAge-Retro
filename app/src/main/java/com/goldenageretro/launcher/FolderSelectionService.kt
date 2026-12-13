@@ -15,6 +15,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -26,9 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.goldenageretro.persistence.StorageFolderBrowser
-import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +69,6 @@ internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser
     val rejection by rememberUpdatedState(rejectedSelection)
     var fallback by remember { mutableStateOf<FolderPickerRoute?>(null) }
     var pending by remember { mutableStateOf(false) }
-    var rejected by remember { mutableStateOf(false) }
     val lifetime = remember { booleanArrayOf(true) }
     DisposableEffect(Unit) { onDispose { lifetime[0] = false } }
     suspend fun admit(result: Intent, system: Boolean): Boolean {
@@ -86,14 +84,16 @@ internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser
             if (result.resultCode != Activity.RESULT_OK) { pending = false; cancelled() }
             else scope.launch {
                 try {
-                    rejected = result.data?.let { !admit(it, true) } ?: true
-                    if (rejected && lifetime[0]) rejection()
+                    val rejected = result.data?.let { !admit(it, true) } ?: true
+                    if (rejected && lifetime[0]) {
+                        rejection()
+                        Toast.makeText(context, R.string.storage_selection_rejected, Toast.LENGTH_SHORT).show()
+                    }
                 }
                 finally { pending = false }
             }
         }
     }
-    if (rejected) Copy(stringResource(R.string.storage_selection_rejected), theme, color = ColorRole.ACCENT)
     fallback?.let { reason ->
         StorageFolderSheet(theme, browser, reason, choose = { folder ->
             val selected = browser.selection(folder)
@@ -104,7 +104,7 @@ internal fun rememberFolderSelection(theme: Theme, browser: StorageFolderBrowser
     }
     return {
         if (!pending && lifetime[0]) {
-            rejected = false; pending = true
+            pending = true
             val request = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or
                 if (writable) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)

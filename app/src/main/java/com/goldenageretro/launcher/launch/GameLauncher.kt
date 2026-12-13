@@ -380,25 +380,25 @@ internal class GameLauncher(
             }
             // Android accepted the start: from here the game was sent, whatever the prepared or scheduler does.
             val sentAt = sessions?.now()
-            returnRecorded = try {
-                withContext(Dispatchers.IO) { launches.dispatched(prepared.launchId) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                false
-            }
-            // A session starts only at a dispatch the prepared acknowledged, so its return can end it (INV-34).
-            if (returnRecorded && sentAt != null) {
-                sessions.started(prepared.launchId, target.gameId, system, ready.title, route.packageName, sentAt)
-            }
-            // RetroArch 1.22 and later closes itself when a different game arrives while one runs, and expects the front-end
-            // to send the game again (its source: "exit cleanly and let launcher restart us"). The same request is sent once
-            // more: RetroArch ignores it when it is already running this game, and starts it when it has just closed
-            // (EMULATOR-CONTRACTS.md; INV-183). Nothing is ever killed. Only an acknowledged dispatch is repeated: an
-            // unrecorded one is never sent again (baseline 249).
-            if (returnRecorded && route.handoff is Handoff.RetroArchCore && RetroArchVersion.relaunches(version)) {
-                scheduleRepeat(ticket, caller, route, version, target.gameId, source, checked.keptCopy, intent,
-                    choices.preferences, checked.fingerprint, trial, screen)
+            withContext(NonCancellable) {
+                returnRecorded = try {
+                    withContext(Dispatchers.IO) { launches.dispatched(prepared.launchId) }
+                } catch (_: Exception) {
+                    false
+                }
+                // A session starts only at a dispatch the prepared acknowledged, so its return can end it (INV-34).
+                if (returnRecorded && sentAt != null) {
+                    sessions.started(prepared.launchId, target.gameId, system, ready.title, route.packageName, sentAt)
+                }
+                // RetroArch 1.22 and later closes itself when a different game arrives while one runs, and expects the front-end
+                // to send the game again (its source: "exit cleanly and let launcher restart us"). The same request is sent once
+                // more: RetroArch ignores it when it is already running this game, and starts it when it has just closed
+                // (EMULATOR-CONTRACTS.md; INV-183). Nothing is ever killed. Only an acknowledged dispatch is repeated: an
+                // unrecorded one is never sent again (baseline 249).
+                if (returnRecorded && route.handoff is Handoff.RetroArchCore && RetroArchVersion.relaunches(version)) {
+                    scheduleRepeat(ticket, caller, route, version, target.gameId, source, checked.keptCopy, intent,
+                        choices.preferences, checked.fingerprint, trial, screen)
+                }
             }
             LaunchOutcome.Sent(name, returnRecorded)
         } catch (cancelled: CancellationException) {

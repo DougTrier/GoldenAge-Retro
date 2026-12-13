@@ -15,7 +15,7 @@ This source update lands nine production hardening fixes uncovered during an end
 - **Persistence Cancellation & Slot-Cleanup Hardening (`NavigationQueue.kt`, `WriterScheduler.kt`, `PartitionedLibraryPublisher.kt`):**
   - Unregistered `CheckpointRegistration` in `NavigationQueue.open()` when `restoration.bind(initial)` returns `false`, preventing permanent slot/permit leaks.
   - Drained and failed all remaining queued `foreground` and `navigation` items in `WriterScheduler` if the worker coroutine is cancelled, preventing permanent `await()` hangs.
-  - Deferred `CancellationException` rethrow in `PartitionedLibraryPublisher.stop()` until all active `CancellationSignal` instances have been cancelled.
+  - Deferred `CancellationException` rethrow in `PartitionedLibraryScanner.stop()` until all active `CancellationSignal` instances have been cancelled.
 
 ## Qualification
 

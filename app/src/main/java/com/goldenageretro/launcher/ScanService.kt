@@ -121,7 +121,13 @@ class ScanService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             while (isActive) {
                 delay(UPDATE_MILLIS)
-                val progress = runCatching { reader.read() }.getOrNull() ?: continue
+                val progress = try {
+                    reader.read()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } ?: continue
                 val next = notification(this@ScanService, progress, token)
                 withContext(Dispatchers.Main.immediate) {
                     if (starts.current(token, ScanSession.owner)) manager.notify(ID, next)
@@ -172,7 +178,17 @@ class ScanService : Service() {
                 PendingIntent.FLAG_IMMUTABLE)
             val numbers = NumberFormat.getIntegerInstance()
             val text = progress?.takeUnless { it.awaitingObservations() }?.let {
-                context.getString(R.string.scan_notification_counts, numbers.format(it.filesChecked), numbers.format(it.foldersChecked))
+                val files = context.resources.getQuantityString(
+                    R.plurals.scan_notification_files,
+                    it.filesChecked.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    numbers.format(it.filesChecked),
+                )
+                val folders = context.resources.getQuantityString(
+                    R.plurals.scan_notification_folders,
+                    it.foldersChecked.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    numbers.format(it.foldersChecked),
+                )
+                context.getString(R.string.scan_notification_counts, files, folders)
             } ?: context.getString(R.string.scan_notification_starting)
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_scan_notification)

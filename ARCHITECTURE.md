@@ -107,8 +107,7 @@ That is the rule. These places knowingly depart from it, each for a stated reaso
 - **The BBS's Android bridge** (`AndroidBbs`) holds `AndroidBbs.lock` while a screen's call waits up to ten seconds for
   the BBS's worker (`view`, the SYSOP's decisions, Settings' writes). Those calls are blocking by contract and run off
   the main thread. The service's own lifecycle never takes that lock to turn off or to refuse a turn-on (INV-885).
-- **Turning the BBS on** opens its small saved state on the main thread, under that lock, in `BbsService`; no screen
-  can be waiting on a worker then.
+- **Turning the BBS on** promotes the foreground service immediately on the main thread and opens the BBS's saved identity and engine on a dedicated off-main-thread starter worker (`goldenage-bbs-starter`) under `AndroidBbs.lock`; `onDestroy` remains lock-free with respect to `AndroidBbs.lock` and cleanly discards any engine that finishes starting after service shutdown (INV-885).
 
 **Legacy network game copies.** This release sets `keptCopiesOffered` to false. The Storage screen calls
 `GameCopies.earlier` on an I/O worker and shows the recorded paths read-only. Play uses the network source

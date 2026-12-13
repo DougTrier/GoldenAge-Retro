@@ -128,13 +128,27 @@ private fun liveCompanionPair(context: Context, host: View, manager: DisplayMana
         return null
     }
     val usable = UsableSurfaces.usable(observation)
-    if (usable.size != 2 || usable.none { it.sessionId == primary }) return null
-    val other = usable.singleOrNull { it.sessionId != primary } ?: return null
-    val display = manager?.getDisplay(other.sessionId) ?: return null
-    // Android omits the presentation-category flag on the built-in default when Main is on the larger display.
-    if (!display.isValid || (display.displayId != Display.DEFAULT_DISPLAY &&
-            display.flags and Display.FLAG_PRESENTATION == 0)) return null
-    return CompanionPair(observation, primary, display, Arrangement.configurationKey(usable.map(DisplaySignature::of)))
+    val primaryObs = usable.firstOrNull { it.sessionId == primary } ?: return null
+    if (usable.size < 2) return null
+    val candidates = usable.filter { it.sessionId != primary }.mapNotNull { obs ->
+        val display = manager?.getDisplay(obs.sessionId) ?: return@mapNotNull null
+        // Android omits the presentation-category flag on the built-in default when Main is on the larger display.
+        if (!display.isValid || display.state == Display.STATE_OFF) return@mapNotNull null
+        if (display.displayId != Display.DEFAULT_DISPLAY &&
+            display.flags and Display.FLAG_PRESENTATION == 0) return@mapNotNull null
+        obs to display
+    }
+    val chosen = if (usable.size == 2) candidates.singleOrNull() else {
+        candidates.maxByOrNull { (obs, _) ->
+            val mode = (obs.currentMode as? com.goldenageretro.hardware.Observed.Known)?.value
+            if (mode != null && mode.widthPx > 0 && mode.heightPx > 0) {
+                mode.widthPx.toLong() * mode.heightPx
+            } else 0L
+        }
+    } ?: return null
+    val pairUsable = if (usable.size == 2) usable else listOf(primaryObs, chosen.first)
+    return CompanionPair(observation, primary, chosen.second,
+        Arrangement.configurationKey(pairUsable.map(DisplaySignature::of)))
 }
 
 /**

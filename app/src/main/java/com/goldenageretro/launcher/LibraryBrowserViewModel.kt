@@ -372,6 +372,10 @@ internal class LibraryBrowserViewModel(
         }
     }
 
+    fun setIntroVideo(introUri: Uri?) {
+        mutable.update { it.copy(modals = it.modals.copy(intro = introUri)) }
+    }
+
     fun onPlayWithPrepare() {
         mutable.update {
             it.copy(

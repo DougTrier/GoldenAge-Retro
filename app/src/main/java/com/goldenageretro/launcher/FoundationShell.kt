@@ -112,7 +112,9 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeLabel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal enum class Page { BBS, LIBRARY, APPS, SETTINGS, MANUAL }
 
@@ -202,13 +204,17 @@ internal fun FoundationShell(
     }
     val appContext = LocalContext.current.applicationContext
     val shellActivity = LocalActivity.current as? MainActivity
-    val captureShortcut = remember(router.pageName, router.section) { CaptureShortcut(appContext).read() }
+    var captureShortcut by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(appContext, router.pageName, router.section) {
+        captureShortcut = withContext(Dispatchers.IO) { CaptureShortcut(appContext).read() }
+    }
     val librarySession = rememberSaveableStateHolder()
     val page = router.page
     val setupStore = remember(appContext) { DeviceSetupStore(appContext) }
     var previousSection by remember { mutableStateOf(router.section) }
     LaunchedEffect(Unit) {
-        if (setupStore.pendingResumeCheckpoint() != null) {
+        val pending = withContext(Dispatchers.IO) { setupStore.pendingResumeCheckpoint() }
+        if (pending != null) {
             router.openSettingsSection("device-setup")
         }
     }
@@ -218,7 +224,7 @@ internal fun FoundationShell(
                 (router.returnToDeviceSetup && router.section in ShellRouterState.DEVICE_SETUP_SUBSECTIONS)
             )
         if (previousSection == "device-setup" && !inSetupFlow) {
-            setupStore.clearResumeCheckpoint()
+            withContext(Dispatchers.IO) { setupStore.clearResumeCheckpoint() }
         }
         previousSection = if (inSetupFlow) "device-setup" else if (page == Page.SETTINGS) router.section else ""
     }

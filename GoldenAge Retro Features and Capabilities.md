@@ -503,7 +503,7 @@ information.
 
 ## Device and release verification
 
-Signed build 29 was verified on AYN Thor, Android 13. The installed APK checksum and About version matched. A normal rescan removed metadata/save/cache cards without changing source files or checked saves; hidden-game choices remained intact and injected controller navigation responded. The [current qualification](docs/releases/build29.md#qualification) gives the exact scope. The consolidated emulator list retains earlier verified results without implying every edition was retested on this APK.
+Signed build 38 was verified on physical handheld hardware (Retroid Pocket Flip 2, Retroid Pocket 5, and AYN Thor, Android 13) alongside full host JVM, lint, and strict SBOM/manifest checks. The [current qualification](docs/releases/build38.md#qualification) gives the exact scope. The consolidated emulator list retains earlier verified results without implying every edition was retested on this APK.
 
 ## Open-source foundations
 

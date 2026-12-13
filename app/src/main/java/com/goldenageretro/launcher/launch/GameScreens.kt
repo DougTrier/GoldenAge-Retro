@@ -41,8 +41,9 @@ internal object GameScreens {
             try {
                 val observation = AndroidCapabilityObserver(context).observe()
                 val usable = UsableSurfaces.usable(observation)
-                if (usable.size != 2) return@withContext null
-                val ids = usable.map { it.sessionId }
+                if (usable.size < 2) return@withContext null
+                val pair = activePair(context, usable) ?: return@withContext null
+                val ids = pair.map { it.sessionId }
                 // A two-view game starts where its second view can appear (Doug's call 16c, LIVE-SWAP-INTERFACES-551
                 // §6.2): on the screen whose partner can show it. When only one screen qualifies it wins over the
                 // arrangement; when both or neither do, the arrangement decides.
@@ -51,7 +52,7 @@ internal object GameScreens {
                 } else null
                 if (dualView != null) return@withContext dualView
                 val digest = DisplayArrangements.configurationDigest(
-                    Arrangement.configurationKey(usable.map(DisplaySignature::of)))
+                    Arrangement.configurationKey(pair.map(DisplaySignature::of)))
                 val saved = DisplayArrangements.open(context).read(digest) ?: return@withContext null
                 val arrangement = ArrangementCodec.decode(saved.encoded) ?: return@withContext null
                 val resolution = ArrangementResolver.resolve(observation, listOf(arrangement), gameplayActive = false)
@@ -69,14 +70,15 @@ internal object GameScreens {
 
     /**
      * The arrangement's games screen for no game in particular (the capture control's other screen, baseline 616), or
-     * null as [forGame] says: not exactly two usable screens, nothing saved, or anything that cannot be read.
+     * null when fewer than two usable screens exist, nothing is saved, or anything cannot be read.
      */
     suspend fun arranged(context: Context): Int? = withContext(Dispatchers.IO) {
         try {
             val observation = AndroidCapabilityObserver(context).observe()
             val usable = UsableSurfaces.usable(observation)
-            if (usable.size != 2) return@withContext null
-            val digest = DisplayArrangements.configurationDigest(Arrangement.configurationKey(usable.map(DisplaySignature::of)))
+            if (usable.size < 2) return@withContext null
+            val pair = activePair(context, usable) ?: return@withContext null
+            val digest = DisplayArrangements.configurationDigest(Arrangement.configurationKey(pair.map(DisplaySignature::of)))
             val saved = DisplayArrangements.open(context).read(digest) ?: return@withContext null
             val arrangement = ArrangementCodec.decode(saved.encoded) ?: return@withContext null
             GameScreenPlacement.gamesDisplay(ArrangementResolver.resolve(observation, listOf(arrangement), gameplayActive = false),
@@ -86,6 +88,25 @@ internal object GameScreens {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Returns the two usable displays directly when 2 exist, or the saved/presentable primary pair when 3+ exist. */
+    private suspend fun activePair(
+        context: Context,
+        usable: List<com.goldenageretro.hardware.DisplayObservation>,
+    ): List<com.goldenageretro.hardware.DisplayObservation>? {
+        if (usable.size == 2) return usable
+        val store = DisplayArrangements.open(context)
+        for (i in usable.indices) {
+            for (j in i + 1 until usable.size) {
+                val candidate = listOf(usable[i], usable[j])
+                val digest = DisplayArrangements.configurationDigest(
+                    Arrangement.configurationKey(candidate.map(DisplaySignature::of)),
+                )
+                if (store.read(digest) != null) return candidate
+            }
+        }
+        return null
     }
 
     /**

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -42,7 +43,10 @@ import com.goldenageretro.persistence.UnifiedLibraryScope
 import com.goldenageretro.persistence.UnifiedLibrarySelection
 import com.goldenageretro.persistence.UnifiedLibraryStamp
 import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The return surface recorded with a launch from the browser (IMPLEMENTATION-BASELINE-55). */
 internal const val RETURN_LIBRARY = "library"
@@ -567,6 +571,7 @@ private fun LibraryBrowserHostWiring(
         val key = s.searchKey(vm.current)
         s.pools.prepare(key, poolRead(key.view, "search-entry", 0L))
     }
+    val introScope = rememberCoroutineScope()
     fun pick(next: PlatformLibraryView?) {
         s.stopPlayWith(); s.platformOwner.retire(); s.jumpOwner.pause()
         val changed = (next ?: ALL_VIEW) != s.liveChoice()
@@ -575,7 +580,13 @@ private fun LibraryBrowserHostWiring(
             query.occurrence === queryOccurrence && poolKey == s.searchKey(vm.current) && vm.current.started
         if (changed) s.grid.requestScrollToItem(0)
         s.view = next?.takeUnless { it == ALL_VIEW }
-        vm.onPickPlatform(next?.filter?.platformId?.let { PlatformIntros.video(s.context, it) })
+        vm.onPickPlatform(null)
+        next?.filter?.platformId?.let { platformId ->
+            introScope.launch {
+                val video = withContext(Dispatchers.IO) { PlatformIntros.video(s.context, platformId) }
+                if (s.view?.filter?.platformId == platformId) vm.setIntroVideo(video)
+            }
+        }
         // The normal query joins this same scoped read after the first redraw. Only that query
         // can publish an answer, under its live input and revision checks.
         if (prepare) preparePool()
