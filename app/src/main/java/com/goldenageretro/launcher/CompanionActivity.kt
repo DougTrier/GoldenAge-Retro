@@ -315,12 +315,24 @@ class CompanionActivity : ComponentActivity() {
         }
         surface = FrameLayout(this)
         setContentView(surface)
+        applyCompanionNavigationBarPolicy()
         onBackPressedDispatcher.addCallback(this, restingBack)
         attach(bound)
     }
 
+    private fun applyCompanionNavigationBarPolicy() {
+        val hide = sourceMainActivity()?.hasGamepadButtons != false
+        val controller = window.insetsController ?: return
+        if (hide) {
+            controller.systemBarsBehavior =
+                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(android.view.WindowInsets.Type.systemBars())
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyCompanionNavigationBarPolicy()
         CompanionEntries.noteFocusChanged()
         val bound = firstRestingFocus
         if (hasFocus && bound != null) {

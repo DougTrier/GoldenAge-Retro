@@ -90,6 +90,19 @@ class MainActivity : ComponentActivity() {
                     false
                 }
             }
+            applyNavigationBarPolicy(hasGamepadButtons)
+        }
+    }
+
+    /** On controller-equipped handhelds, hide both Android status and nav bars with swipe-to-reveal so the UI fills the entire screen. */
+    private fun applyNavigationBarPolicy(hideForHandheld: Boolean) {
+        val controller = window.insetsController ?: return
+        if (hideForHandheld) {
+            controller.systemBarsBehavior =
+                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(android.view.WindowInsets.Type.systemBars())
+        } else {
+            controller.show(android.view.WindowInsets.Type.systemBars())
         }
     }
 
@@ -517,6 +530,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         CompanionEntries.noteFocusChanged()
         if (hasFocus) {
+            applyNavigationBarPolicy(hasGamepadButtons)
             homeEntryTransfer?.consider()
             HomeEntries.focused(this)
         }

@@ -367,7 +367,7 @@ internal fun LibraryCardFooter(
 ) {
     val gap = theme.tight() / 1.5f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 280.dp) {
+        if (maxWidth < 230.dp) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(STACK_GAP)) {
                 Column(Modifier.fillMaxWidth()) {
                     ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)

@@ -83,7 +83,7 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
     val style = theme.element(ThemeElement.PANEL)
     val shape = elementShape(theme, style.round)
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-        .padding(horizontal = 18.dp, vertical = 10.dp)) {
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
         val deckBg = theme.ink(ColorRole.SURFACE).copy(alpha = (style.opacity ?: 0.44f).coerceAtMost(0.75f))
         val deckBorder = theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f)
         Column(Modifier.fillMaxSize().clip(shape).background(deckBg, shape).border(1.dp, deckBorder, shape)

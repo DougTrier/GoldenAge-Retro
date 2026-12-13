@@ -422,7 +422,11 @@ private fun FoundationShellSurface(
         val cinemaOpen = thorDeckBus.cinemaMedia != null
         val focusManager = LocalFocusManager.current
         LaunchedEffect(cinemaOpen) { if (cinemaOpen) focusManager.clearFocus(force = true) }
-        val pageInset = if (page == Page.BBS) padding / 3 else padding
+        val pageInset = when (page) {
+            Page.BBS -> padding / 3
+            Page.LIBRARY -> (padding / 4).coerceAtMost(6.dp)
+            else -> (padding / 2).coerceAtMost(10.dp)
+        }
         ShellViewports(
             Modifier.fillMaxSize()
                 .then(if (cinemaOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
@@ -458,8 +462,8 @@ private fun FoundationShellSurface(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(
                     start = pageInset, end = pageInset,
-                    bottom = if (page == Page.MANUAL) 0.dp else pageInset,
-                    top = if (page == Page.MANUAL) 0.dp else padding / 2,
+                    bottom = if (page == Page.MANUAL) 0.dp else 2.dp,
+                    top = 0.dp,
                 ),
             gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
             least = theme.metric(MetricRole.ACTION).dp,
@@ -471,7 +475,8 @@ private fun FoundationShellSurface(
                 val keyboardOpen = rememberKeyboardShown()
                 if (headerKept(page == Page.BBS, keyboardOpen)) {
                     ShellHeaderBar(
-                        theme, page, router, gap, padding - pageInset,
+                        theme, page, router, gap,
+                        if (page == Page.BBS) padding - pageInset else 0.dp,
                         updateForeground, updateResumed, updateNotice, appContext,
                     )
                 }
