@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -441,27 +442,60 @@ internal fun PlatformRow(
     games: Long?,
     selected: Boolean,
     naturalHeights: HeaderUnits? = null,
+    accentKey: String? = null,
     onMore: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val naturalRole = remember { Any() }
     val style = theme.element(ThemeElement.PLATFORM_ROW)
+    val customFill = theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.FILL) != null
+    val customBorder = theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.BORDER) != null
     val shape = if (theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.ROUND) != null) {
         elementShape(theme, style.round)
-    } else RoundedCornerShape(8.dp)
-    val ink = if (selected || focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT)
-    val rest = style.fill?.let { Color(it) } ?: theme.ink(ColorRole.SURFACE).copy(alpha = 0f)
+    } else RoundedCornerShape(10.dp)
+    val accentArgb = PlatformButtonPalette.accentArgb(accentKey) ?: theme.color(ColorRole.ACCENT)
+    val accent = Color(accentArgb)
+    val surfaceArgb = style.fill ?: theme.color(ColorRole.INSET)
+    val readableAccent = com.goldenageretro.theme.ThemeColor.readable(accentArgb, surfaceArgb, 4.5)
+    val ink = when {
+        focused -> com.goldenageretro.theme.ThemeColor.readable(theme.color(ColorRole.FOCUS), surfaceArgb, 4.5)
+        selected -> readableAccent
+        else -> style.content ?: theme.color(ColorRole.TEXT)
+    }
+    val backgroundModifier = if (customFill) {
+        val rest = style.fill?.let { Color(it) } ?: theme.ink(ColorRole.INSET).copy(alpha = 0.72f)
+        Modifier.background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f) else rest, shape)
+    } else {
+        val baseInset = theme.ink(ColorRole.INSET)
+        val gradient = if (selected) {
+            Brush.horizontalGradient(
+                listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.14f), baseInset.copy(alpha = 0.84f)),
+            )
+        } else {
+            Brush.horizontalGradient(
+                listOf(accent.copy(alpha = 0.18f), baseInset.copy(alpha = 0.78f), baseInset.copy(alpha = 0.72f)),
+            )
+        }
+        Modifier.background(gradient, shape)
+    }
+    val borderWidth = when {
+        focused -> theme.metric(MetricRole.OUTLINE).dp
+        selected -> 1.5.dp
+        else -> 1.dp
+    }
+    val borderColor = when {
+        focused -> theme.ink(ColorRole.FOCUS)
+        customBorder -> Color(style.border ?: accentArgb)
+        selected -> accent.copy(alpha = 0.90f)
+        else -> accent.copy(alpha = 0.42f)
+    }
     LibraryNaturalHeight(naturalHeights, naturalRole) {
         Row(
             Modifier.fillMaxWidth()
                 .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: 0.dp))
-                .background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.12f) else rest, shape)
-                .border(
-                    if (focused) theme.metric(MetricRole.OUTLINE).dp else 0.dp,
-                    theme.ink(ColorRole.FOCUS).copy(alpha = if (focused) 1f else 0f),
-                    shape,
-                )
+                .then(backgroundModifier)
+                .border(borderWidth, borderColor, shape)
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent {
                     if (onMore == null || it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) {
@@ -472,21 +506,47 @@ internal fun PlatformRow(
                 }
                 .combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
                 .semantics { this.selected = selected }
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 5.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                Modifier.clearAndSetSemantics {}
+                    .width(3.dp)
+                    .height(22.dp)
+                    .background(
+                        if (focused) theme.ink(ColorRole.FOCUS)
+                        else accent.copy(alpha = if (selected) 1f else 0.85f),
+                        RoundedCornerShape(2.dp),
+                    ),
+            )
             Box(Modifier.weight(1f)) {
                 Copy(
                     name, theme, MetricRole.CAPTION, ink = ink,
-                    weight = if (selected) 600 else null, maxLines = 1, scale = SIDEBAR_TEXT,
+                    weight = if (selected || focused) 700 else 600, maxLines = 1, scale = SIDEBAR_TEXT,
                 )
             }
             if (games != null) {
-                Copy(
-                    NumberFormat.getIntegerInstance().format(games), theme, MetricRole.CAPTION,
-                    if (selected) ColorRole.FOCUS else ColorRole.MUTED, maxLines = 1, scale = SIDEBAR_TEXT,
-                )
+                val badgeShape = RoundedCornerShape(6.dp)
+                Box(
+                    Modifier.background(
+                        accent.copy(alpha = if (selected || focused) 0.28f else 0.16f),
+                        badgeShape,
+                    )
+                        .border(
+                            1.dp,
+                            accent.copy(alpha = if (selected || focused) 0.72f else 0.36f),
+                            badgeShape,
+                        )
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Copy(
+                        NumberFormat.getIntegerInstance().format(games), theme, MetricRole.CAPTION,
+                        ink = if (selected || focused) ink else readableAccent,
+                        weight = 700, maxLines = 1, scale = 0.82f,
+                    )
+                }
             }
         }
     }

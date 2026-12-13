@@ -200,6 +200,7 @@ internal fun LibraryPlatformPanel(
         name: String,
         games: Long?,
         selected: Boolean,
+        accentKey: String? = null,
         naturalHeights: HeaderUnits = data.sidebarRowHeights,
         onMore: (() -> Unit)? = null,
         onClick: () -> Unit,
@@ -207,6 +208,7 @@ internal fun LibraryPlatformPanel(
         PlatformRow(
             theme, name, games, selected,
             naturalHeights = if (sheet) null else naturalHeights,
+            accentKey = accentKey,
             onMore = onMore?.let { action -> { if (current()) action() } },
         ) {
             if (current()) onClick()
@@ -229,7 +231,7 @@ internal fun LibraryPlatformPanel(
             if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
             RoundedCornerShape(theme.metric(MetricRole.CORNER).dp),
         ).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (sheet) Copy(stringResource(R.string.browser_platforms), theme, weight = 700)
         val favView = PlatformLibraryView(LibraryBrowseScope.LOCAL_FAVORITES_VISIBLE, null, choiceView.collection)
@@ -238,6 +240,7 @@ internal fun LibraryPlatformPanel(
             theme.label(ThemeLabel.FAVORITES) ?: stringResource(R.string.browser_favorites_row),
             data.favorites,
             !inlineShelfActive && choiceView == favView,
+            accentKey = "favorites",
             naturalHeights = data.sidebarPinnedHeights,
             onMore = actions.onOpenFavoriteJobs,
         ) { actions.onPick(favView) }
@@ -245,66 +248,44 @@ internal fun LibraryPlatformPanel(
         LazyColumn(
             Modifier.weight(1f).clipToBounds().fadeWhenMoreBelow(platformList),
             state = platformList,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             item(key = ROW_VIEWS) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (data.hiddenCount == null || data.hiddenCount != 0L || choiceView == hidView) {
                         EntryRow(
                             stringResource(R.string.browser_hidden_row), data.hiddenCount,
                             !inlineShelfActive && choiceView == hidView,
+                            accentKey = "hidden",
                         ) { actions.onPick(hidView) }
                     }
                     EntryRow(
                         theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms),
                         unifiedAll.takeIf { ordinary },
                         !inlineShelfActive && data.view == null,
+                        accentKey = "all",
                         onMore = actions.onOpenAllMenu,
                     ) { actions.onPick(null) }
                     actions.onDeviceSetup?.let { open ->
-                        EntryRow(stringResource(R.string.device_setup_title), null, false) { open() }
+                        EntryRow(stringResource(R.string.device_setup_title), null, false, accentKey = "device-setup") {
+                            open()
+                        }
                     }
                 }
             }
             item(key = ROW_PLACES) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false) { onClick() } }
-                    actions.onRandomGame?.let { open ->
-                        EntryRow(stringResource(R.string.reel_title), null, false) { open() }
-                    }
-                    actions.onAndroidGames?.let { open ->
-                        val hasAndroidCards = androidProviderCount != null && androidProviderCount > 0L
-                        EntryRow(
-                            stringResource(R.string.android_games_title),
-                            androidProviderCount.takeIf { hasAndroidCards },
-                            !inlineShelfActive && choiceView == androidCardView,
-                        ) {
-                            if (hasAndroidCards) actions.onPick(androidCardView) else open()
-                        }
-                    }
-                    val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
-                    openNativePorts?.let { open ->
-                        EntryRow(
-                            stringResource(R.string.native_ports_title),
-                            data.nativePortsCount?.takeIf { it > 0L },
-                            data.nativePortsSelected,
-                        ) { open() }
-                    }
-                    val openPcSteam = actions.onOpenPcSteam ?: actions.onShortcuts
-                    openPcSteam?.let { open ->
-                        EntryRow(
-                            stringResource(R.string.shortcuts_title),
-                            data.pcSteamCount?.takeIf { it > 0L },
-                            data.pcSteamSelected,
-                        ) { open() }
-                    }
-                    actions.onCollections?.let { open ->
-                        EntryRow(stringResource(R.string.collections_title), null, false) { open() }
-                    }
-                    actions.onDiscover?.let { open ->
-                        EntryRow(stringResource(R.string.discover_title), null, false) { open() }
-                    }
-                }
+                LibraryPlatformPlacesColumn(
+                    theme = theme,
+                    data = data,
+                    actions = actions,
+                    inlineShelfActive = inlineShelfActive,
+                    choiceView = choiceView,
+                    androidCardView = androidCardView,
+                    androidProviderCount = androidProviderCount,
+                    entryRow = { name, games, selected, accentKey, onClick ->
+                        EntryRow(name, games, selected, accentKey = accentKey, onClick = onClick)
+                    },
+                )
             }
             val list = data.platformsList
             if (list != null || data.platformsUnavailable) {
@@ -322,6 +303,7 @@ internal fun LibraryPlatformPanel(
                         platformViewName(rowView),
                         entry.games.takeIf { data.platformsKnown },
                         !inlineShelfActive && choiceView == rowView,
+                        accentKey = entry.platformId ?: "unclassified",
                         onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                     ) {
                         if (actions.canPickLocalPlatform()) actions.onPick(rowView)
@@ -339,6 +321,7 @@ internal fun LibraryPlatformPanel(
                     EntryRow(
                         platformViewName(rowView), count,
                         !inlineShelfActive && choiceView == rowView,
+                        accentKey = key,
                     ) { actions.onPick(rowView) }
                 }
                 if (arranged.hidden.isNotEmpty()) {
@@ -350,6 +333,7 @@ internal fun LibraryPlatformPanel(
                             ),
                             arranged.hidden.size.toLong(),
                             false,
+                            accentKey = "hidden",
                         ) { actions.onToggleHiddenPlatforms() }
                     }
                     if (data.hiddenPlatformsOpen) {
@@ -366,6 +350,7 @@ internal fun LibraryPlatformPanel(
                                 platformViewName(rowView),
                                 entry.games.takeIf { data.platformsKnown },
                                 !inlineShelfActive && choiceView == rowView,
+                                accentKey = entry.platformId ?: "unclassified",
                                 onMore = entry.platformId?.let { pid -> { actions.onOpenPlatformMenu(pid) } },
                             ) { actions.onPick(rowView) }
                         }
@@ -375,6 +360,58 @@ internal fun LibraryPlatformPanel(
         }
         if (!sheet) {
             LibrarySidebarCountFooter(theme, data)
+        }
+    }
+}
+
+@Composable
+private fun LibraryPlatformPlacesColumn(
+    theme: Theme,
+    data: LibraryPlatformPanelData,
+    actions: LibraryPlatformPanelActions,
+    inlineShelfActive: Boolean,
+    choiceView: PlatformLibraryView,
+    androidCardView: PlatformLibraryView,
+    androidProviderCount: Long?,
+    entryRow: @Composable (String, Long?, Boolean, String?, () -> Unit) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        LibraryPanels(theme) { label, onClick -> entryRow(label, null, false, label, onClick) }
+        actions.onRandomGame?.let { open -> entryRow(stringResource(R.string.reel_title), null, false, "random", open) }
+        actions.onAndroidGames?.let { open ->
+            val hasAndroidCards = androidProviderCount != null && androidProviderCount > 0L
+            entryRow(
+                stringResource(R.string.android_games_title),
+                androidProviderCount.takeIf { hasAndroidCards },
+                !inlineShelfActive && choiceView == androidCardView,
+                "android",
+            ) { if (hasAndroidCards) actions.onPick(androidCardView) else open() }
+        }
+        val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
+        openNativePorts?.let { open ->
+            entryRow(
+                stringResource(R.string.native_ports_title),
+                data.nativePortsCount?.takeIf { it > 0L },
+                data.nativePortsSelected,
+                "native-ports",
+                open,
+            )
+        }
+        val openPcSteam = actions.onOpenPcSteam ?: actions.onShortcuts
+        openPcSteam?.let { open ->
+            entryRow(
+                stringResource(R.string.shortcuts_title),
+                data.pcSteamCount?.takeIf { it > 0L },
+                data.pcSteamSelected,
+                "pc-steam",
+                open,
+            )
+        }
+        actions.onCollections?.let { open ->
+            entryRow(stringResource(R.string.collections_title), null, false, "collections", open)
+        }
+        actions.onDiscover?.let { open ->
+            entryRow(stringResource(R.string.discover_title), null, false, "discover", open)
         }
     }
 }
