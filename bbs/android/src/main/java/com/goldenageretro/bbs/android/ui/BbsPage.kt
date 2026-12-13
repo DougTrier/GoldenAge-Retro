@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
@@ -169,15 +170,19 @@ internal fun BbsPageContent(theme: Theme) {
     }
     val shown = view
     val onDeckState = LocalBbsUiHost.current.onDeckState
-    val frameShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp * 0.75f)
+    val frameShape = RoundedCornerShape(6.dp)
+    val innerShape = RoundedCornerShape(4.dp)
     DisposableEffect(onDeckState) { onDispose { onDeckState?.invoke(null) } }
     val termRole = if (shown?.green == true) ColorRole.TERMINAL_GREEN else ColorRole.TERMINAL_TEXT
     androidx.compose.runtime.CompositionLocalProvider(LocalTermText provides termRole) {
+    val frameInk = theme.ink(LocalTermText.current)
     Column(Modifier.fillMaxSize().testTag(FRAME_TAG)
-        .background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.94f), frameShape)
-        .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current).copy(alpha = 0.55f), frameShape)
-        .padding(theme.metric(MetricRole.GAP).dp / 2),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
+        .background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.96f), frameShape)
+        .border(1.5.dp, frameInk.copy(alpha = 0.72f), frameShape)
+        .padding(4.dp)
+        .border(0.8.dp, frameInk.copy(alpha = 0.28f), innerShape)
+        .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (shown == null) { Term(stringResource(R.string.bbs_reading), theme); return@Column }
         if (shown.storageProblem != null) {
             Term(stringResource(R.string.bbs_storage_unavailable), theme, size = MetricRole.HEAD, bold = true)
@@ -309,15 +314,30 @@ internal fun ColumnScope.BbsNavigation(theme: Theme, section: Section, enabled: 
             if (wide) menu = false
             else if (menu) runCatching { firstFocus.requestFocus() }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            if (wide) Column(Modifier.width(132.dp).fillMaxSize().weight(0.19f, fill = false)
-                .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(gap / 2)) {
-                choices.forEach { (destination, label) ->
-                    TermButton(stringResource(label), theme, Modifier.fillMaxWidth(),
-                        selected = section == destination) { navigate(destination) }
+        val ruleColor = theme.ink(LocalTermText.current).copy(alpha = 0.35f)
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (wide) {
+                Column(
+                    Modifier.width(138.dp).fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    choices.forEach { (destination, label) ->
+                        val active = section == destination
+                        TermButton(
+                            label = stringResource(label),
+                            theme = theme,
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = active,
+                            compact = true,
+                            fillWidth = true,
+                            prefix = if (active) ">" else " ",
+                        ) { navigate(destination) }
+                    }
                 }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(ruleColor))
             }
-            Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(gap)) {
                     TermButton(stringResource(if (menu) R.string.bbs_nav_close else R.string.bbs_nav_menu), theme,
@@ -359,8 +379,14 @@ internal fun ColumnScope.More(theme: Theme, onBack: () -> Unit, onOpen: (Section
         verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
         listOf(Section.BOARDS to R.string.bbs_boards, Section.VOICE to R.string.bbs_voice,
             Section.DEVICES to R.string.bbs_devices, Section.MANAGE to R.string.bbs_manage,
-            Section.HOTLINE to R.string.hotline_quick_dial).forEach { (destination, label) ->
-            TermButton(stringResource(label), theme, Modifier.fillMaxWidth()) { onOpen(destination) }
+            Section.HOTLINE to R.string.hotline_quick_dial).forEachIndexed { idx, (destination, label) ->
+            TermButton(
+                label = stringResource(label),
+                theme = theme,
+                modifier = Modifier.fillMaxWidth(),
+                fillWidth = true,
+                prefix = "[${idx + 1}]",
+            ) { onOpen(destination) }
         }
     }
 }

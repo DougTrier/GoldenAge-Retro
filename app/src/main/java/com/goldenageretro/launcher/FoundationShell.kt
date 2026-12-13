@@ -587,50 +587,67 @@ private fun ShellHeaderBar(
         val narrow = maxWidth < NARROW || (windowHeight < NARROW && maxWidth < NARROW * headerScale)
         val short = !narrow && windowHeight < SHORT_WINDOW
         val brandUnit = rememberHeaderUnit(BRAND_UNIT)
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
-            verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
-        ) {
-            Box(Modifier.align(Alignment.CenterVertically).onSizeChanged { brandUnit(it.height) }) {
-                BrandTitle(
-                    stringResource(R.string.brand_wordmark), theme,
-                    scale = if (narrow) NARROW_BRAND else if (short) SHORT_BRAND else 1f,
-                )
-            }
-            Spacer(Modifier.weight(1f))
+        val polishedTabs = rememberPolishedButtons() && !theme.hasElementOverride(com.goldenageretro.theme.ThemeElement.TAB)
+        val brandScale = when {
+            narrow -> NARROW_BRAND
+            polishedTabs && maxWidth < 680.dp -> 0.46f
+            polishedTabs && maxWidth < 800.dp -> 0.54f
+            polishedTabs && maxWidth < 960.dp -> 0.60f
+            polishedTabs -> 0.70f
+            short -> SHORT_BRAND
+            else -> 1f
+        }
+        val tabLayout = if (!narrow && polishedTabs) {
+            val brandEst = (365f * brandScale).dp
+            val tabGap = 6.dp
+            val availForTabs = (maxWidth - brandEst - 56.dp - tabGap * 6).coerceAtLeast(320.dp)
+            val pillW = (availForTabs / 5f).coerceIn(66.dp, 128.dp)
+            val pillH = (pillW / 2.85f).coerceIn(28.dp, 38.dp)
+            HeaderTabLayout(pillW, pillH)
+        } else null
+        CompositionLocalProvider(LocalHeaderTabLayout provides tabLayout) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else if (polishedTabs) 6.dp else gap),
                 verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
-                itemVerticalAlignment = Alignment.Top,
             ) {
-                // The record dot, left of the BBS (INV-559): recording is one press away.
-                RecordDot(theme) { router.openSettingsSection("recordings") }
-                HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, ThemeLabel.TAB_BBS) {
-                    router.openBbsTab()
+                Box(Modifier.align(Alignment.CenterVertically).onSizeChanged { brandUnit(it.height) }) {
+                    BrandTitle(stringResource(R.string.brand_wordmark), theme, scale = brandScale)
                 }
-                HeaderTab(stringResource(R.string.library), theme, Page.LIBRARY, page, narrow, ThemeLabel.TAB_LIBRARY) {
-                    router.selectTab(Page.LIBRARY)
-                }
-                HeaderTab(stringResource(R.string.apps), theme, Page.APPS, page, narrow, ThemeLabel.TAB_APPS) {
-                    router.selectTab(Page.APPS)
-                }
-                HeaderTab(stringResource(R.string.manual), theme, Page.MANUAL, page, narrow, ThemeLabel.TAB_MANUAL) {
-                    router.selectTab(Page.MANUAL)
-                }
-                UpdateNoticeHeader(
-                    theme, updateForeground, updateResumed, updateNotice,
-                    onUpdate = { release ->
-                        router.selectTab(Page.SETTINGS, "updates")
-                        UpdateController.fromNotice(appContext, release)
-                    },
-                    onDismiss = { release, never ->
-                        UpdateNotices.dismiss(appContext, release.version.code, never)
-                    },
+                Spacer(Modifier.weight(1f))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else if (polishedTabs) 6.dp else gap),
+                    verticalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else gap),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HeaderTab(
-                        stringResource(R.string.settings), theme, Page.SETTINGS, page, narrow, ThemeLabel.TAB_SETTINGS,
-                    ) { router.selectTab(Page.SETTINGS) }
+                    // The record dot, left of the BBS (INV-559): recording is one press away.
+                    RecordDot(theme) { router.openSettingsSection("recordings") }
+                    HeaderTab(stringResource(R.string.bbs_tab), theme, Page.BBS, page, narrow, ThemeLabel.TAB_BBS) {
+                        router.openBbsTab()
+                    }
+                    HeaderTab(stringResource(R.string.library), theme, Page.LIBRARY, page, narrow, ThemeLabel.TAB_LIBRARY) {
+                        router.selectTab(Page.LIBRARY)
+                    }
+                    HeaderTab(stringResource(R.string.apps), theme, Page.APPS, page, narrow, ThemeLabel.TAB_APPS) {
+                        router.selectTab(Page.APPS)
+                    }
+                    HeaderTab(stringResource(R.string.manual), theme, Page.MANUAL, page, narrow, ThemeLabel.TAB_MANUAL) {
+                        router.selectTab(Page.MANUAL)
+                    }
+                    UpdateNoticeHeader(
+                        theme, updateForeground, updateResumed, updateNotice,
+                        onUpdate = { release ->
+                            router.selectTab(Page.SETTINGS, "updates")
+                            UpdateController.fromNotice(appContext, release)
+                        },
+                        onDismiss = { release, never ->
+                            UpdateNotices.dismiss(appContext, release.version.code, never)
+                        },
+                    ) {
+                        HeaderTab(
+                            stringResource(R.string.settings), theme, Page.SETTINGS, page, narrow, ThemeLabel.TAB_SETTINGS,
+                        ) { router.selectTab(Page.SETTINGS) }
+                    }
                 }
             }
         }

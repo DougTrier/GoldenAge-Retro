@@ -82,6 +82,7 @@ internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: B
     val card = loaded?.takeIf { it.first === artOwner }?.second
     val name = stringResource(R.string.voice_hold)
     val play = stringResource(R.string.card_play_game, game.title)
+    val polished = rememberPolishedButtons()
     val cardShape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
     val goldBorder = remember {
         Brush.linearGradient(
@@ -90,7 +91,7 @@ internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: B
     }
     Column(
         modifier.background(theme.glass(), cardShape)
-            .border(2.dp, goldBorder, cardShape)
+            .then(if (polished) Modifier.border(2.dp, goldBorder, cardShape) else Modifier)
             // Touching the card plays its game: choose in the list, then touch the card (Doug, 2026-09-27).
             .pointerInput(game.gameId, onPlay) { detectTapGestures(onTap = { onPlay() }) }
             // Screen readers play it the same way a touch does.

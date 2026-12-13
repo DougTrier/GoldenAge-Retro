@@ -383,7 +383,10 @@ internal fun LibraryBrowserViewportAndModals(
             deckBus = deckBus, s = s, vm = vm, ui = ui, meta = meta, playWithController = playWithController,
             renderedAuthority = renderedAuthority, liveAuthority = liveAuthority, cards = cardsData, sel = sel,
             viewCount = viewCount, inlineShelf = inlineShelf, activeInlineLabel = activeInlineLabel,
-            activeInlineCount = activeInlineCount, onPickAndLeaveInline = onPickAndLeaveInline,
+            activeInlineCount = activeInlineCount,
+            nativePortsCount = ports.total?.toLong(),
+            pcSteamCount = pc.total?.toLong(),
+            onPickAndLeaveInline = onPickAndLeaveInline,
             onOpenInlineShelf = openInlineShelf, onSetWords = onSetWords, onPreparePool = onPreparePool,
             onRandomGame = onRandomGame, onCollections = onCollections, onDiscover = onDiscover,
             onAndroidGames = onAndroidGames,
@@ -475,6 +478,8 @@ private fun LibraryDeckBridge(
     inlineShelf: LibraryInlineShelfState,
     activeInlineLabel: String?,
     activeInlineCount: Long?,
+    nativePortsCount: Long?,
+    pcSteamCount: Long?,
     onPickAndLeaveInline: (PlatformLibraryView?) -> Unit,
     onOpenInlineShelf: (LibraryInlineShelf) -> Unit,
     onSetWords: (String) -> Unit,
@@ -503,7 +508,8 @@ private fun LibraryDeckBridge(
     val androidView = PlatformLibraryView(
         LibraryBrowseScope.LIBRARY_VISIBLE, LibraryPlatformFilter(androidKey), s.choiceView.collection,
     )
-    val hasAndroidCards = meta.providerRows.any { (key, count) -> key == androidKey && count > 0 }
+    val androidCount = meta.providerRows.firstOrNull { it.first == androidKey }?.second?.takeIf { it > 0L }
+    val hasAndroidCards = androidCount != null
     val query = cards.query
     // A filter tap can retire the displayed game before the next layout and deck publication.
     val displayedLetter = s.letter
@@ -535,6 +541,9 @@ private fun LibraryDeckBridge(
             else -> viewCount()
         },
         words = s.words, favoritesCount = meta.favorites,
+        androidCount = androidCount,
+        nativePortsCount = nativePortsCount?.takeIf { it > 0L },
+        pcSteamCount = pcSteamCount?.takeIf { it > 0L },
         lettersMode = s.matchSort.lettersShown && inlineShelf.active == null,
         platformViewName = { platformViewName(it) },
         onOpenGame = { g ->

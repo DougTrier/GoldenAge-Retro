@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.content.Intent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -99,12 +101,22 @@ internal fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(mark).background(
-                theme.ink(ColorRole.RECORD),
-                if (stopping) RoundedCornerShape(mark / 6) else CircleShape,
-            ),
-        )
+        val jewel = rememberPlatformButtonSprite(if (stopping) "stop-dot" else "rec-dot")
+        if (jewel != null) {
+            Image(
+                bitmap = jewel,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(38.dp),
+            )
+        } else {
+            Box(
+                Modifier.size(mark).background(
+                    theme.ink(ColorRole.RECORD),
+                    if (stopping) RoundedCornerShape(mark / 6) else CircleShape,
+                ),
+            )
+        }
         // The menu opens just below the dot, attached to it: it never joins the header row, so the tabs never move.
         val deckBus = LocalThorDeckBus.current
         fun startLive() {

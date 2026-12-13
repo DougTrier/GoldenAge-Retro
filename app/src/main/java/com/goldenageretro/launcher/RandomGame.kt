@@ -194,10 +194,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     val app = context.applicationContext
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state = remember { RandomGamePanelState() }
     val vm = rememberScreenViewModel(
@@ -271,7 +271,8 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         scope.launch {
             executeRandomGameSpin(
                 slot = slot, admittedSpin = admittedSpin, state = state, resources = resources, scope = scope,
-                drums = drums, art = art, handle = handle, reduceMotion = reduceMotion, haptics = haptics,
+                drums = drums, art = art, handle = handle, reduceMotion = reduceMotion,
+                hostView = hostView, context = context,
                 sounds = { sounds },
             )
         }

@@ -30,6 +30,7 @@ internal object PlatformButtonPalette {
         "provider:steam" to 0xFF66C0F4L,
         "collections" to 0xFF2DD4BFL,
         "discover" to 0xFFA78BFAL,
+        "jump-az" to 0xFFF5C451L,
         "device-setup" to 0xFFFBBF24L,
         "unclassified" to 0xFF94A3B8L,
 

@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.goldenageretro.launcher.fadeWhenMoreBelow
+import com.goldenageretro.launcher.goldDialogFrame
+import com.goldenageretro.launcher.rememberPolishedButtons
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.InsetRow
@@ -255,9 +257,20 @@ internal fun MenuCard(theme: Theme, onDismiss: () -> Unit, dismissLabel: Int = R
         val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
         val spacing = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)
         val width = if (maxWidth < NARROW) (maxWidth - margin * 2).coerceAtLeast(0.dp) else maxWidth * MENU_WIDTH
+        val polished = rememberPolishedButtons()
+        val customDialogBorder = theme.elementValue(com.goldenageretro.theme.ThemeElement.DIALOG,
+            com.goldenageretro.theme.ElementProperty.BORDER) != null
+        val dialogFrame = if (polished && !customDialogBorder) {
+            Modifier.goldDialogFrame(shape, theme.ink(ColorRole.SURFACE))
+        } else {
+            val edge = theme.element(com.goldenageretro.theme.ThemeElement.DIALOG).border?.let {
+                androidx.compose.ui.graphics.Color(it)
+            } ?: theme.ink(ColorRole.MUTED).copy(alpha = 0.25f)
+            Modifier.background(theme.ink(ColorRole.SURFACE), shape)
+                .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
+        }
         Column(Modifier.width(width).heightIn(max = (maxHeight - margin * 2).coerceAtLeast(0.dp))
-            .background(theme.ink(ColorRole.SURFACE), shape)
-            .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), shape)
+            .then(dialogFrame)
             .padding(margin), verticalArrangement = spacing) {
             // A menu longer than the screen fades at its foot, so it is plain that more is below (INV-817).
             val scroll = rememberScrollState()
@@ -516,8 +529,16 @@ internal fun BatchProgressPanel(theme: Theme, run: BatchProgress, choices: Strin
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val running = run.state == BatchState.RUNNING
     Dialog(onDismissRequest = onKeepBrowsing, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxWidth(PANEL_WIDTH).background(theme.ink(ColorRole.SURFACE), RoundedCornerShape(16.dp))
-            .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), RoundedCornerShape(16.dp)).padding(16.dp),
+        val progressShape = RoundedCornerShape(16.dp)
+        val polished = rememberPolishedButtons()
+        val progressFrame = if (polished) {
+            Modifier.goldDialogFrame(progressShape, theme.ink(ColorRole.SURFACE))
+        } else {
+            Modifier.background(theme.ink(ColorRole.SURFACE), progressShape)
+                .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.25f), progressShape)
+        }
+        Column(Modifier.fillMaxWidth(PANEL_WIDTH).then(progressFrame)
+            .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Copy(stringResource(if (running) R.string.batch_title else R.string.batch_title_done, run.label), theme, color = ColorRole.ACCENT,
                 weight = 700, maxLines = 1)

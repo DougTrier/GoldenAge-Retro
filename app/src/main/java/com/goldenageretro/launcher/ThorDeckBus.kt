@@ -82,12 +82,18 @@ internal data class ThorLibraryDeckState(
     val onOpenNativePorts: () -> Unit,
     val onOpenShortcuts: (() -> Unit)?,
     @StringRes val searchStatus: Int? = null,
+    val androidCount: Long? = null,
+    val nativePortsCount: Long? = null,
+    val pcSteamCount: Long? = null,
 ) {
     fun sameData(other: ThorLibraryDeckState): Boolean =
         selectedView == other.selectedView && libraryCount == other.libraryCount &&
         viewName == other.viewName && searchWords == other.searchWords && shownCount == other.shownCount &&
             searchStatus == other.searchStatus && totalCount == other.totalCount &&
             favoritesCount == other.favoritesCount &&
+            androidCount == other.androidCount &&
+            nativePortsCount == other.nativePortsCount &&
+            pcSteamCount == other.pcSteamCount &&
             lettersMode == other.lettersMode && platforms == other.platforms &&
             (onOpenRandom != null) == (other.onOpenRandom != null) &&
             (onOpenCollections != null) == (other.onOpenCollections != null) &&

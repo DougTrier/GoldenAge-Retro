@@ -193,7 +193,8 @@ internal suspend fun executeRandomGameSpin(
     art: GameArt,
     handle: Animatable<Float, AnimationVector1D>,
     reduceMotion: Boolean,
-    haptics: HapticFeedback,
+    hostView: android.view.View,
+    context: Context,
     sounds: () -> SlotSounds?,
 ) {
     fun shownOn(reel: Reel, landed: SpinResult.Landed): String = when (reel) {
@@ -244,17 +245,23 @@ internal suspend fun executeRandomGameSpin(
                             if (pos != row) {
                                 row = pos
                                 sounds()?.play(SlotCue.Tick, volume = 0.28f + Random.nextFloat() * 0.14f)
+                                if (reel == Reel.Title) {
+                                    HapticFeedbackEngine.emit(hostView, context, HapticCue.SLOT_SPIN_TICK)
+                                }
                             }
                         }
                         drum.rolling = false
                         sounds()?.play(SlotCue.Clunk, volume = 0.9f)
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        HapticFeedbackEngine.emit(hostView, context, HapticCue.SLOT_REEL_STOP)
                         drum.position.animateTo(landing, spring(dampingRatio = 0.42f, stiffness = 520f))
                     }
                 }
             }
         }
-        if (landed != null) sounds()?.play(SlotCue.Chime, volume = 0.7f)
+        if (landed != null) {
+            sounds()?.play(SlotCue.Chime, volume = 0.7f)
+            HapticFeedbackEngine.emit(hostView, context, HapticCue.SLOT_JACKPOT)
+        }
         slot.settle(shown)
     } finally {
         slot.cancelSpin()

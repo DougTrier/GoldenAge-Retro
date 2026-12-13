@@ -147,3 +147,149 @@ internal fun Modifier.goldCardFrame(
         }
     }
 }
+
+/**
+ * Brushed metallic gold double-bevel frame for popup dialogs, menus, and the Thor Command Deck container,
+ * matching the Library game card frames with a subtle warm top sheen.
+ */
+internal fun Modifier.goldDialogFrame(
+    shape: Shape,
+    fill: Color,
+    borderWidth: Dp = 2.2.dp,
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val outerPx = borderWidth.toPx().coerceIn(0f, size.minDimension / 2f)
+    val outerInset = outerPx / 2f
+    val outerOrigin = Offset(outerInset, outerInset)
+    val outerExtent = Size(size.width - outerPx, size.height - outerPx)
+    val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+    val outerCorner = CornerRadius((radius - outerInset).coerceAtLeast(0f))
+
+    val innerStrokePx = 1.dp.toPx()
+    val innerInset = outerPx + innerStrokePx * 0.65f
+    val innerOrigin = Offset(innerInset, innerInset)
+    val innerExtent = Size((size.width - innerInset * 2f).coerceAtLeast(0f), (size.height - innerInset * 2f).coerceAtLeast(0f))
+    val innerCorner = CornerRadius((radius - innerInset).coerceAtLeast(0f))
+
+    val goldBrush = Brush.linearGradient(
+        colorStops = GOLD_FRAME_STOPS,
+        start = Offset.Zero,
+        end = Offset(size.width, size.height),
+    )
+    val innerBevelBrush = Brush.linearGradient(
+        colorStops = GOLD_INNER_HIGHLIGHT,
+        start = Offset.Zero,
+        end = Offset(0f, size.height),
+    )
+    val topSheenBrush = Brush.verticalGradient(
+        colorStops = GOLD_TOP_SHEEN,
+        startY = 0f,
+        endY = size.height,
+    )
+    val outerStroke = Stroke(width = outerPx)
+    val innerStroke = Stroke(width = innerStrokePx)
+
+    onDrawWithContent {
+        drawOutline(outline, color = fill)
+        drawOutline(outline, brush = topSheenBrush)
+        drawContent()
+        if (outerPx > 0f) {
+            drawRoundRect(goldBrush, outerOrigin, outerExtent, outerCorner, style = outerStroke)
+            if (innerExtent.width > 0f && innerExtent.height > 0f) {
+                drawRoundRect(innerBevelBrush, innerOrigin, innerExtent, innerCorner, style = innerStroke)
+            }
+        }
+    }
+}
+
+private val DECK_BUTTON_NAVY_STOPS = arrayOf(
+    0.00f to Color(0xFF1D3158),
+    0.48f to Color(0xFF101D38),
+    1.00f to Color(0xFF0A1224),
+)
+private val DECK_BUTTON_ACCENT_STOPS = arrayOf(
+    0.00f to Color(0xFF3E290F),
+    0.50f to Color(0xFF241608),
+    1.00f to Color(0xFF140B04),
+)
+private val DECK_BUTTON_ACTIVE_STOPS = arrayOf(
+    0.00f to Color(0xFF153D4F),
+    0.52f to Color(0xFF0D283A),
+    1.00f to Color(0xFF091A28),
+)
+private val DECK_BUTTON_GLOSS = arrayOf(
+    0.00f to Color(0x2EFFFFFF),
+    0.46f to Color(0x0AFFFFFF),
+    0.47f to Color(0x00FFFFFF),
+)
+
+/**
+ * Glossy Neon-Gold arcade button bezel for Command Center chips, tiles, and Help & Resources cards
+ * when Polished mode is active and no custom user sprite PNG overrides the slot.
+ */
+internal fun Modifier.goldDeckButtonFrame(
+    shape: Shape,
+    selectedOrFocused: Boolean,
+    accent: Boolean,
+    focusColor: Color,
+    borderWidth: Dp = 1.6.dp,
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val outerPx = borderWidth.toPx().coerceIn(0f, size.minDimension / 2f)
+    val outerInset = outerPx / 2f
+    val outerOrigin = Offset(outerInset, outerInset)
+    val outerExtent = Size(size.width - outerPx, size.height - outerPx)
+    val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+    val outerCorner = CornerRadius((radius - outerInset).coerceAtLeast(0f))
+
+    val innerStrokePx = 0.85.dp.toPx()
+    val innerInset = outerPx + innerStrokePx * 0.6f
+    val innerOrigin = Offset(innerInset, innerInset)
+    val innerExtent = Size(
+        (size.width - innerInset * 2f).coerceAtLeast(0f),
+        (size.height - innerInset * 2f).coerceAtLeast(0f),
+    )
+    val innerCorner = CornerRadius((radius - innerInset).coerceAtLeast(0f))
+
+    val bgStops = when {
+        selectedOrFocused -> DECK_BUTTON_ACTIVE_STOPS
+        accent -> DECK_BUTTON_ACCENT_STOPS
+        else -> DECK_BUTTON_NAVY_STOPS
+    }
+    val bgBrush = Brush.verticalGradient(colorStops = bgStops, startY = 0f, endY = size.height)
+    val glossBrush = Brush.verticalGradient(colorStops = DECK_BUTTON_GLOSS, startY = 0f, endY = size.height)
+    val goldBrush = Brush.linearGradient(
+        colorStops = GOLD_FRAME_STOPS,
+        start = Offset.Zero,
+        end = Offset(size.width, size.height),
+    )
+    val innerBevelBrush = Brush.linearGradient(
+        colorStops = GOLD_INNER_HIGHLIGHT,
+        start = Offset.Zero,
+        end = Offset(0f, size.height),
+    )
+    val outerStroke = Stroke(width = outerPx)
+    val innerStroke = Stroke(width = innerStrokePx)
+    val glowStroke = Stroke(width = outerPx + 2.dp.toPx())
+    val activeInnerGold = Color(0xBBFFE89E)
+
+    onDrawWithContent {
+        drawOutline(outline, brush = bgBrush)
+        drawOutline(outline, brush = glossBrush)
+        drawContent()
+        if (outerPx > 0f) {
+            if (selectedOrFocused) {
+                drawRoundRect(focusColor.copy(alpha = 0.28f), outerOrigin, outerExtent, outerCorner, style = glowStroke)
+                drawRoundRect(focusColor, outerOrigin, outerExtent, outerCorner, style = outerStroke)
+                if (innerExtent.width > 0f && innerExtent.height > 0f) {
+                    drawRoundRect(activeInnerGold, innerOrigin, innerExtent, innerCorner, style = innerStroke)
+                }
+            } else {
+                drawRoundRect(goldBrush, outerOrigin, outerExtent, outerCorner, style = outerStroke)
+                if (innerExtent.width > 0f && innerExtent.height > 0f) {
+                    drawRoundRect(innerBevelBrush, innerOrigin, innerExtent, innerCorner, style = innerStroke)
+                }
+            }
+        }
+    }
+}

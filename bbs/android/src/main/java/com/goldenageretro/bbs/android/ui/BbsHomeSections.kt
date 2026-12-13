@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -157,51 +158,109 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
         else R.string.bbs_hang_up), theme, primary = true, onClick = onHangUp)
 }
 
-/** A terminal button, as drawn: an outline in the text colour, filled (text on the screen colour) while focused. */
+/** A classic CRT terminal button: crisp sharp bevel, subtle phosphor tint, inverted highlight when focused/selected. */
 @Composable
-internal fun TermButton(label: String, theme: Theme, modifier: Modifier = Modifier,
-    primary: Boolean = false, enabled: Boolean = true, centred: Boolean = false,
-    selected: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
+internal fun TermButton(
+    label: String,
+    theme: Theme,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    centred: Boolean = false,
+    selected: Boolean = false,
+    compact: Boolean = false,
+    fillWidth: Boolean = false,
+    prefix: String? = null,
+    onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val text = LocalTermText.current
-    val fill = if (focused || selected) text else ColorRole.TERMINAL
-    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp / 2)
-    val visualHeight = theme.metric(if (compact) MetricRole.COMPACT else MetricRole.ACTION).dp
+    val active = focused || selected
+    val shape = RoundedCornerShape(4.dp)
+    val visualHeight = if (compact) 40.dp else maxOf(42.dp, theme.metric(MetricRole.COMPACT).dp)
     val touchHeight = maxOf(48.dp, visualHeight)
     val touchWidth = maxOf(48.dp, theme.metric(MetricRole.ACTION).dp)
-    Box(modifier.defaultMinSize(minWidth = touchWidth, minHeight = touchHeight)
-        .then(if (primary) LocalBbsUiHost.current.primaryFocus else Modifier)
-        .onFocusChanged { focused = it.isFocused }
-        .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
-        .clickable(enabled = enabled, interactionSource = null, indication = null,
-            role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp, minHeight = visualHeight)
-                .background(theme.ink(fill), shape).border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(text), shape)
-                .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
-            contentAlignment = Alignment.Center,
+    val bgColor = when {
+        active -> theme.ink(text)
+        primary -> theme.ink(text).copy(alpha = 0.14f)
+        else -> theme.ink(text).copy(alpha = 0.05f)
+    }
+    val borderColor = when {
+        focused -> theme.ink(ColorRole.FOCUS)
+        selected || primary -> theme.ink(text)
+        else -> theme.ink(text).copy(alpha = 0.55f)
+    }
+    val borderWidth = if (focused || primary) 1.5.dp else 1.dp
+    Box(
+        modifier.defaultMinSize(minWidth = touchWidth, minHeight = touchHeight)
+            .then(if (primary) LocalBbsUiHost.current.primaryFocus else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
+            .clickable(
+                enabled = enabled,
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val innerMod = if (fillWidth) Modifier.fillMaxWidth() else Modifier
+        Row(
+            innerMod.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp, minHeight = visualHeight)
+                .background(bgColor, shape)
+                .border(borderWidth, borderColor, shape)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = if (prefix != null && !centred) Arrangement.spacedBy(8.dp) else Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val type = theme.typography(TypeRole.BODY)
-            androidx.compose.foundation.text.BasicText(label, style = TextStyle(
-                color = theme.ink(if (focused || selected) ColorRole.TERMINAL else text)
-                    .copy(alpha = if (enabled) 1f else 0.6f),
-                fontSize = theme.metric(MetricRole.BODY).sp,
-                fontFamily = LocalBbsUiHost.current.fontFamily(type),
-                fontWeight = FontWeight(if (selected) 700 else type.weight),
-                textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text
-                    .style.TextAlign.Unspecified))
+            val ink = theme.ink(if (active) ColorRole.TERMINAL else text).copy(alpha = if (enabled) 1f else 0.55f)
+            if (prefix != null) {
+                Box(Modifier.clearAndSetSemantics {}) {
+                    androidx.compose.foundation.text.BasicText(
+                        prefix,
+                        style = TextStyle(
+                            color = if (active) ink else theme.ink(text).copy(alpha = 0.70f),
+                            fontSize = (theme.metric(MetricRole.CAPTION) * 0.92f).sp,
+                            fontFamily = LocalBbsUiHost.current.fontFamily(type),
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            androidx.compose.foundation.text.BasicText(
+                label,
+                style = TextStyle(
+                    color = ink,
+                    fontSize = (theme.metric(MetricRole.BODY) * if (compact) 0.90f else 0.95f).sp,
+                    fontFamily = LocalBbsUiHost.current.fontFamily(type),
+                    fontWeight = FontWeight(if (active || primary) 700 else 600),
+                    textAlign = if (centred || prefix == null) {
+                        androidx.compose.ui.text.style.TextAlign.Center
+                    } else {
+                        androidx.compose.ui.text.style.TextAlign.Start
+                    },
+                ),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
 internal fun Boxed(theme: Theme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp / 2)
-    Column(modifier.background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.72f), shape)
-        .border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(LocalTermText.current).copy(alpha = 0.50f), shape)
-        .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
-        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3), content = content)
+    val shape = RoundedCornerShape(4.dp)
+    val ink = theme.ink(LocalTermText.current)
+    Column(
+        modifier.background(ink.copy(alpha = 0.04f), shape)
+            .border(1.dp, ink.copy(alpha = 0.42f), shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,104 +270,153 @@ internal fun ColumnScope.Home(theme: Theme, view: AndroidBbs.View, refused: Bool
     onDevices: () -> Unit, onConnect: () -> Unit, onChat: () -> Unit, onVoice: () -> Unit, onBoards: () -> Unit,
         onFiles: () -> Unit,
     onHotline: () -> Unit) {
-    // The Abuse Hotline sits at the right edge of the title row, one press from the BBS's first screen (Doug,
-    // 2026-11-03:
-    // "Where it reads GoldenAge Retro BBS, to the right edge of that screen there is a Abuse hotline button"; INV-758).
-    // On a screen too narrow for both on one line it is the last of the choices below instead: a row of its own under
-    // the title pushed Manage my BBS out of the frame on a phone held upright (Doug, 2026-11-07: "Join the choices";
-    // INV-309, INV-876, baseline 1171).
+    val termInk = theme.ink(LocalTermText.current)
+    // Masthead banner: board name, subtitle, and Abuse Hotline seated cleanly at the right edge (INV-758, INV-876).
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val besideTitle = hotlineBesideTitle(maxWidth, theme)
         val title: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Term(view.name, theme, size = MetricRole.TITLE, bold = true, centred = true)
-                Term(stringResource(R.string.bbs_private), theme, centred = true)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = if (besideTitle) Alignment.Start else Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Term(view.name, theme, size = MetricRole.HEAD, bold = true, centred = !besideTitle)
+                Term(stringResource(R.string.bbs_private), theme, size = MetricRole.CAPTION, centred = !besideTitle)
             }
         }
-        if (besideTitle) Box(Modifier.fillMaxWidth()) {
+        if (besideTitle) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.weight(1f)) { title() }
+                TermButton(stringResource(R.string.hotline_quick_dial), theme, compact = true, onClick = onHotline)
+            }
+        } else {
             title()
-            TermButton(stringResource(R.string.hotline_quick_dial), theme,
-                modifier = Modifier.align(Alignment.CenterEnd),
-                onClick = onHotline)
-        } else title()
+        }
     }
-    // Only the switch and its truthful state stay fixed; counts and timestamps never squeeze navigation to zero height.
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
-        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-        Term(stringResource(if (view.on) R.string.bbs_state_on else R.string.bbs_state_off), theme, bold = true,
-            modifier = Modifier.align(Alignment.CenterVertically))
-        TermButton(stringResource(if (view.on) R.string.bbs_turn_off else R.string.bbs_turn_on), theme,
-            primary = true, onClick = onSwitch)
+    Box(Modifier.fillMaxWidth().height(1.dp).background(termInk.copy(alpha = 0.35f)))
+    // Unified Modem Power & Status Strip: fixed above scroll so the switch and state stay immediately visible.
+    Boxed(theme, Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Term(
+                    stringResource(if (view.on) R.string.bbs_state_on else R.string.bbs_state_off),
+                    theme, bold = true,
+                )
+                if (!view.on) {
+                    Term(stringResource(R.string.bbs_off_note), theme, size = MetricRole.CAPTION)
+                } else if (!view.network) {
+                    Term(stringResource(R.string.bbs_network_lost), theme, size = MetricRole.CAPTION, bold = true)
+                }
+            }
+            TermButton(
+                stringResource(if (view.on) R.string.bbs_turn_off else R.string.bbs_turn_on),
+                theme, primary = true, compact = true, onClick = onSwitch,
+            )
+        }
     }
     val connected = if (view.network) view.connected else emptyList()
-    // The choices and the activity scroll together, so on a short screen (the Flip 2 at 1080 lines) the activity keeps
-    // a readable height instead of collapsing to nothing (found on the real Odin-Flip call).
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 2)) {
-    if (refused) Term(stringResource(R.string.bbs_start_refused), theme, bold = true)
-    // The fixed switch says Off; the explanation below it scrolls with the choices on a short screen (INV-140).
-    if (!view.on) Term(stringResource(R.string.bbs_off_note), theme)
-    // No network: said under the switch, and nobody is listed as connected while nobody can be reached (QA-09.16).
-    if (view.on && !view.network) Term(stringResource(R.string.bbs_network_lost), theme, bold = true)
-    Diagnostics(theme, view)
-    // Wraps rather than pushing a choice off a narrow screen (INV-44).
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val scaledWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = when {
-            scaledWidth >= 600.dp -> 3
-            scaledWidth >= 420.dp -> 2
-            else -> 1
-        }
-        val actions = listOf(R.string.bbs_chat to onChat, R.string.bbs_files to onFiles,
-            R.string.bbs_connect to onConnect, R.string.bbs_boards to onBoards,
-            R.string.bbs_voice to onVoice, R.string.bbs_manage to onManage,
-            R.string.bbs_devices to onDevices) +
-            if (!hotlineBesideTitle(maxWidth, theme)) listOf(R.string.hotline_quick_dial to onHotline) else emptyList()
-        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            actions.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-                    row.forEach { (label, action) -> TermButton(stringResource(label), theme, Modifier.weight(1f),
-                        compact = columns >= 3, onClick = action) }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    // The choices and activity scroll together so short screens never clip content (INV-309).
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (refused) Term(stringResource(R.string.bbs_start_refused), theme, bold = true)
+        Diagnostics(theme, view)
+        // Uniform equal-width terminal menu grid with classic [1]..[7] keycap prefixes (INV-44).
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scaledWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = when {
+                scaledWidth >= 560.dp -> 3
+                scaledWidth >= 380.dp -> 2
+                else -> 1
+            }
+            val actions = listOf(
+                R.string.bbs_chat to onChat,
+                R.string.bbs_files to onFiles,
+                R.string.bbs_connect to onConnect,
+                R.string.bbs_boards to onBoards,
+                R.string.bbs_voice to onVoice,
+                R.string.bbs_manage to onManage,
+                R.string.bbs_devices to onDevices,
+            ) + if (!hotlineBesideTitle(maxWidth, theme)) listOf(R.string.hotline_quick_dial to onHotline) else emptyList()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                actions.chunked(columns).forEachIndexed { rowIdx, row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { colIdx, (label, action) ->
+                            val num = rowIdx * columns + colIdx + 1
+                            TermButton(
+                                label = stringResource(label),
+                                theme = theme,
+                                modifier = Modifier.weight(1f),
+                                compact = columns >= 3,
+                                fillWidth = true,
+                                prefix = "[$num]",
+                                onClick = action,
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
-    }
-
-    Boxed(theme, Modifier.fillMaxWidth()) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
-            verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            Term(view.number?.let { stringResource(R.string.bbs_number,
-                it) } ?: stringResource(R.string.bbs_no_number), theme,
-                modifier = Modifier.align(Alignment.CenterVertically))
-            Term(if (view.on) stringResource(R.string.bbs_friends_on, view.friendsOn,
-                view.limit) else stringResource(R.string.bbs_friends_none),
-                theme, modifier = Modifier.align(Alignment.CenterVertically))
-            Term(stringResource(R.string.bbs_missed, view.missed.size), theme,
-                modifier = Modifier.align(Alignment.CenterVertically))
-            Term(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()), theme,
-                modifier = Modifier.align(Alignment.CenterVertically))
-        }
-    }
-    if (view.on && view.hostReceivingUnavailable)
-        Term(stringResource(R.string.bbs_relay_host_receiving_unavailable), theme)
-    // Who is on and who called, only when there is someone to list: the count sits in the line above, so an empty box
-    // never pushes past the bottom of a 1080-line screen (Doug, on the Flip 2: "it is clipped and does not fit";
-    // INV-309).
-    if (connected.isNotEmpty() || view.missed.isNotEmpty()) Boxed(theme, Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp / 3)) {
-            if (connected.isNotEmpty()) {
-                Term(stringResource(R.string.bbs_connected), theme, bold = true)
-                connected.forEach { Term("● $it", theme) }
-            }
-            if (view.missed.isNotEmpty()) Term(stringResource(R.string.bbs_missed, view.missed.size), theme,
-                bold = true)
-            view.missed.forEach {
-                val at = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.lastAt))
-                Term("${it.name}  ${it.number}  $at", theme)
+        Boxed(theme, Modifier.fillMaxWidth()) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Term(
+                    view.number?.let { stringResource(R.string.bbs_number, it) }
+                        ?: stringResource(R.string.bbs_no_number),
+                    theme, size = MetricRole.CAPTION, bold = true,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                Term(
+                    if (view.on) stringResource(R.string.bbs_friends_on, view.friendsOn, view.limit)
+                    else stringResource(R.string.bbs_friends_none),
+                    theme, size = MetricRole.CAPTION,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                Term(
+                    stringResource(R.string.bbs_missed, view.missed.size),
+                    theme, size = MetricRole.CAPTION,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                Term(
+                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()),
+                    theme, size = MetricRole.CAPTION,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
         }
-    }
+        if (view.on && view.hostReceivingUnavailable) {
+            Term(stringResource(R.string.bbs_relay_host_receiving_unavailable), theme, size = MetricRole.CAPTION)
+        }
+        if (connected.isNotEmpty() || view.missed.isNotEmpty()) {
+            Boxed(theme, Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (connected.isNotEmpty()) {
+                        Term(stringResource(R.string.bbs_connected), theme, bold = true)
+                        connected.forEach { Term("● $it", theme, size = MetricRole.CAPTION) }
+                    }
+                    if (view.missed.isNotEmpty()) {
+                        Term(stringResource(R.string.bbs_missed, view.missed.size), theme, bold = true)
+                    }
+                    view.missed.forEach {
+                        val at = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.lastAt))
+                        Term("${it.name}  ${it.number}  $at", theme, size = MetricRole.CAPTION)
+                    }
+                }
+            }
+        }
     }
 }
 

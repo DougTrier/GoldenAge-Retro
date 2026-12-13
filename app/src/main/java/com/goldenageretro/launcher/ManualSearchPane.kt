@@ -488,6 +488,7 @@ internal fun manualFieldStyle(theme: Theme): TextStyle {
 @Composable
 internal fun SearchBand(theme: Theme, query: String, status: ManualKeepStatus, reading: ManualReading,
     onQuery: (String) -> Unit, onClear: () -> Unit,
+    modifier: Modifier = Modifier,
     label: Int = R.string.manual_search_name, hint: Int = R.string.manual_search_hint,
     onTyping: (Boolean) -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
@@ -501,7 +502,7 @@ internal fun SearchBand(theme: Theme, query: String, status: ManualKeepStatus, r
     val waiting = status == ManualKeepStatus.Queued || status == ManualKeepStatus.Pending
     val state = stringResource(if (waiting) R.string.manual_place_pending else R.string.manual_place_kept)
     val shape = RoundedCornerShape(12.dp)
-    Row(Modifier.onSizeChanged(rememberManualFloorListener(ROLE_BAND))
+    Row(modifier.onSizeChanged(rememberManualFloorListener(ROLE_BAND))
         .fillMaxWidth().defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp)
         .background(theme.ink(ColorRole.INSET), shape)
         .border(theme.metric(MetricRole.OUTLINE).dp, outline(theme, focused), shape)

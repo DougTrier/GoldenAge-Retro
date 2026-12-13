@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,7 +58,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -196,6 +201,7 @@ internal fun ShelfCardFrame(
     val cardFill = if (set(ElementProperty.FILL)) {
         style.fill?.let { Color(theme.surfaceFill(it)) } ?: theme.glass()
     } else theme.glass()
+    val polished = rememberPolishedButtons()
     val customBorder = set(ElementProperty.BORDER)
     val restEdge = if (customBorder) {
         Color(style.border ?: theme.color(ColorRole.SURFACE))
@@ -203,7 +209,9 @@ internal fun ShelfCardFrame(
     val selectionPress = selectionOccurrence?.let { rememberOwnedPress(it) { onOpen() } }
     val borderWidth = if (focused || active) {
         (theme.metric(MetricRole.OUTLINE) + 1).dp
-    } else maxOf(2.2.dp, theme.metric(MetricRole.OUTLINE).dp)
+    } else if (polished && !customBorder) {
+        maxOf(2.2.dp, theme.metric(MetricRole.OUTLINE).dp)
+    } else theme.metric(MetricRole.OUTLINE).dp
     val edgeState = rememberAnimatedColor(
         when {
             focused || active -> theme.ink(ColorRole.FOCUS)
@@ -214,7 +222,7 @@ internal fun ShelfCardFrame(
     val surfaceState = rememberAnimatedColor(
         if (focused || active) cardFill.copy(alpha = (cardFill.alpha + 0.08f).coerceAtMost(1f)) else cardFill,
     )
-    val frameModifier = if (customBorder) {
+    val frameModifier = if (customBorder || !polished) {
         Modifier.tileFrame(shape, borderWidth, edgeState, surfaceState)
     } else {
         Modifier.goldCardFrame(
@@ -268,9 +276,10 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
         theme, modifier, primary, active, ticked, selectionOccurrence,
         stringResource(R.string.browser_open_game, selectionName), onOptions, onOpen,
     ) {
+        val polishedArtMat = rememberPolishedButtons()
         Box(Modifier.weight(1f).fillMaxWidth().background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.35f),
             RoundedCornerShape(9.dp))
-            .border(0.8.dp, Color(0x4DE6B44C), RoundedCornerShape(9.dp))
+            .then(if (polishedArtMat) Modifier.border(0.8.dp, Color(0x4DE6B44C), RoundedCornerShape(9.dp)) else Modifier)
             .onSizeChanged { width.intValue = it.width }, contentAlignment = Alignment.Center) {
             ShelfCardArtwork(theme, game, art, width, card, title, system, proofRender)
             if (active) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)
@@ -425,6 +434,16 @@ internal fun LibraryCardFooter(
 internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label: String,
     modifier: Modifier, description: String? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
+    val polished = rememberPolishedButtons()
+    val cue = when {
+        element == ThemeElement.PLAY_BUTTON -> HapticCue.LAUNCH_GAME
+        element == ThemeElement.FAVORITE_BUTTON && mark != "★" -> HapticCue.FAVORITE_ADD
+        else -> HapticCue.BUTTON_CLICK
+    }
     // Its element's values where the person set them (baseline 1052); otherwise the card's own faint look, unchanged.
     val style = theme.element(element)
     fun set(property: ElementProperty) = theme.elementValue(element, property) != null
@@ -445,23 +464,64 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
     val labelInk = if (focused) {
         com.goldenageretro.theme.ThemeColor.readable(theme.color(ColorRole.FOCUS), style.fill ?: theme.color(ColorRole.SURFACE), 4.5)
     } else style.content ?: theme.color(ColorRole.TEXT)
+    val spriteKey = when (element) {
+        ThemeElement.PLAY_BUTTON -> "ui-play"
+        ThemeElement.FAVORITE_BUTTON -> if (mark == "★") "ui-favorited" else "ui-favorite"
+        else -> null
+    }
+    val customLabelOverride = when (element) {
+        ThemeElement.PLAY_BUTTON -> theme.label(com.goldenageretro.theme.ThemeLabel.PLAY) != null
+        ThemeElement.FAVORITE_BUTTON -> theme.label(com.goldenageretro.theme.ThemeLabel.FAVORITE) != null
+        else -> false
+    }
+    val sprite = rememberPlatformButtonSprite(
+        spriteKey,
+        enabled = !theme.hasElementOverride(element) && !customLabelOverride,
+    )
     Box(
         modifier.defaultMinSize(minHeight = touchHeight)
+            .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
+                HapticFeedbackEngine.emit(view, context, cue)
+                onClick()
+            }
+            .semantics {
+                if (description != null) contentDescription = description
+                else if (sprite != null) contentDescription = label
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.then(buttonWidth).heightIn(min = visualHeight)
-                .background(fill, shape)
-                .border(theme.metric(MetricRole.OUTLINE).dp / 2, edge, shape)
-                .then(if (description != null) Modifier.clearAndSetSemantics {} else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Copy(mark, theme, MetricRole.CAPTION, ink = markInk, maxLines = 1)
-            Copy(label, theme, MetricRole.CAPTION, maxLines = 1, scale = 0.85f, ink = labelInk)
+        if (sprite != null) {
+            val spriteShape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier.width(96.dp)
+                    .height(30.dp)
+                    .then(
+                        if (focused) Modifier.border(2.dp, theme.ink(ColorRole.FOCUS), spriteShape)
+                        else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = sprite,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            Column(
+                Modifier.then(buttonWidth).heightIn(min = visualHeight)
+                    .background(fill, shape)
+                    .border(theme.metric(MetricRole.OUTLINE).dp / 2, edge, shape)
+                    .then(if (description != null) Modifier.clearAndSetSemantics {} else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Copy(mark, theme, MetricRole.CAPTION, ink = markInk, maxLines = 1)
+                Copy(label, theme, MetricRole.CAPTION, maxLines = 1, scale = 0.85f, ink = labelInk)
+            }
         }
     }
 }

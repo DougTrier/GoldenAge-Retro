@@ -20,6 +20,34 @@ class Ps3TitleDirectoryTest {
             "primary:Games/First/PS3_GAME/USRDIR/EBOOT.BIN"))
         assertEquals("primary:Games/Second", EmulatorRoutes.ps3DirectoryId("primary:Games/Second",
             "primary:Games/Second/USRDIR/EBOOT.BIN"))
+        assertEquals(
+            "primary:Games/ps3/Dead or Alive 5 (USA)",
+            EmulatorRoutes.ps3DirectoryId("primary:Games/ps3", "primary:Games/ps3/Dead or Alive 5 (USA).ps3folder"),
+        )
+    }
+
+    @Test fun ps3FolderStubResolvesDiscAndPsnEbootInsideSiblingTitleDir() {
+        val root = java.nio.file.Files.createTempDirectory("ps3-eboot-test").toFile()
+        try {
+            val discTitle = java.io.File(root, "Dead or Alive 5 (USA)")
+            val discEboot = java.io.File(discTitle, "PS3_GAME/USRDIR/EBOOT.BIN").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))
+            }
+            assertEquals(discEboot.path, EmulatorRoutes.resolvePs3EbootInTitleDir(discTitle))
+
+            val psnTitle = java.io.File(root, "After Burner Climax (USA)")
+            val psnEboot = java.io.File(psnTitle, "USRDIR/EBOOT.BIN").apply {
+                parentFile?.mkdirs()
+                writeBytes(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))
+            }
+            assertEquals(psnEboot.path, EmulatorRoutes.resolvePs3EbootInTitleDir(psnTitle))
+
+            val emptyTitle = java.io.File(root, "EmptyTitle").apply { mkdirs() }
+            assertNull(EmulatorRoutes.resolvePs3EbootInTitleDir(emptyTitle))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test fun aBootFileNeverNamesAnUngrantedParentOrUnrelatedGame() {

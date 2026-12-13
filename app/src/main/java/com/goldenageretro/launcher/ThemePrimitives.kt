@@ -12,6 +12,8 @@ package com.goldenageretro.launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -120,6 +124,11 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     compact: Boolean = false, description: String? = null, element: ThemeElement? = null,
     action: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
+    val polished = rememberPolishedButtons()
     // Styled as its element (baseline 1052): a named one such as the Play button, else a primary or plain button.
     val style = theme.element(element ?: if (primary) ThemeElement.PRIMARY_BUTTON else ThemeElement.BUTTON)
     val shape = elementShape(theme, style.round)
@@ -131,10 +140,14 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     val outlineWidth = theme.metric(MetricRole.OUTLINE).dp
     Box(
         modifier.defaultMinSize(minWidth = touch, minHeight = touch)
+            .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             // The drawn focus ring is the focus indication; the default one would shade the whole, larger touch area.
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action)
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
+                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                action()
+            }
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
         contentAlignment = Alignment.Center,
     ) {

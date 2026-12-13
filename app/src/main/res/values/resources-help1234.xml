@@ -37,9 +37,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="help_resources_notice">These resources belong to their authors and organizations. GoldenAge Retro is independent and is not affiliated with or endorsed by them. Firmware and emulator instructions may change.</string>
     <string name="help_resources_general">General Android guidance</string>
     <string name="help_resources_general_hint">A current device-specific guide is not available here. These guides cover general Android setup.</string>
-    <string name="help_resources_testbed">Testbed handhelds</string>
+    <string name="help_resources_testbed">Retro / Android Handhelds</string>
     <string name="help_resources_phone_tv">Phone &amp; TV guides</string>
-    <string name="help_resources_more_devices">More Android handhelds</string>
     <string name="help_resources_companion">Open on smaller screen</string>
     <string name="help_resources_android_settings">Open Android settings on larger screen</string>
     <string name="help_resources_companion_hint">Open the guide on the smaller screen and Android settings on the larger one. Use the viewer’s playback controls and Back to close it. Your saved screen arrangement stays the same.</string>

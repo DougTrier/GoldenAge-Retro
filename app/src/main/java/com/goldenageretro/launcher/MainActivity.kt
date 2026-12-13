@@ -305,6 +305,20 @@ class MainActivity : ComponentActivity() {
         com.goldenageretro.launcher.appearance.UiSounds.kindFor(event)?.let {
             com.goldenageretro.launcher.appearance.UiSounds.play(this, it)
         }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    HapticFeedbackEngine.emit(window?.decorView, this, HapticCue.DPAD_NAV)
+                }
+                KeyEvent.KEYCODE_BUTTON_B,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    HapticFeedbackEngine.emit(window?.decorView, this, HapticCue.BACK_CANCEL)
+                }
+            }
+        }
         return dispatchControllerInput(event) { super.dispatchKeyEvent(it) }
     }
 
@@ -549,6 +563,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        HapticFeedbackEngine.cancelPending()
         initialMainPlacement.retire()
         retireControllerQuestion()
         verification.retire()

@@ -33,4 +33,31 @@ SPDX-License-Identifier: Apache-2.0
     <string name="pc_steam_uninstall_unavailable">Android did not offer an uninstall prompt for %1$s.</string>
     <string name="folder_storage_sd">SD</string>
     <string name="folder_storage_internal">INT</string>
+    <string name="look_button_style_polished">Buttons: Polished Neon-Gold</string>
+    <string name="look_button_style_classic">Buttons: Classic minimal text</string>
+    <string name="haptics_ui_off">UI Haptics: Off</string>
+    <string name="haptics_ui_light">UI Haptics: Light</string>
+    <string name="haptics_ui_medium">UI Haptics: Medium</string>
+    <string name="haptics_ui_strong">UI Haptics: Strong</string>
+    <string name="haptics_arcade_on">Arcade Rumble: On</string>
+    <string name="haptics_arcade_off">Arcade Rumble: Off</string>
+    <plurals name="haptics_hw_device_and_controller">
+        <item quantity="one">Haptic motor ready · %1$d rumble controller connected · emulator rumble stays emulator-controlled.</item>
+        <item quantity="other">Haptic motor ready · %1$d rumble controllers connected · emulator rumble stays emulator-controlled.</item>
+    </plurals>
+    <string name="haptics_hw_device_only">Built-in haptic motor ready · emulator rumble stays emulator-controlled.</string>
+    <string name="haptics_hw_tv_fallback">TV / no vibration motor detected · haptics fall back silently.</string>
+    <string name="help_resources_reading_badge">READING RESOURCE</string>
+    <string name="help_resources_actions_badge">OPEN THIS RESOURCE</string>
+    <string name="help_resources_dual_screen_badge">DUAL-SCREEN OPTIONS</string>
+    <string name="help_resources_open_item_hint">Open ›</string>
+    <string name="help_resources_read_item_hint">Read ›</string>
+    <plurals name="help_resources_item_count">
+        <item quantity="one">%1$d guide</item>
+        <item quantity="other">%1$d guides</item>
+    </plurals>
+    <plurals name="help_resources_device_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
 </resources>

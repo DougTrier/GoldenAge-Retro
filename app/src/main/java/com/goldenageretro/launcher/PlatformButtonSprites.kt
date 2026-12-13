@@ -14,14 +14,58 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.goldenageretro.persistence.SearchLibrary
+import com.goldenageretro.theme.ElementProperty
+import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * User preference toggling between Polished Neon-Gold buttons/frames (with optional local sprite packs)
+ * and Classic minimal text buttons. Persisted immediately with no Save button and live-recomposed.
+ */
+internal object PlatformButtonStyle {
+    private const val PREFS = "platform-button-style"
+    private const val KEY_POLISHED = "polished"
+
+    private var cached by mutableStateOf<Boolean?>(null)
+
+    fun isPolished(context: Context): Boolean {
+        cached?.let { return it }
+        val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_POLISHED, true)
+        cached = loaded
+        return loaded
+    }
+
+    fun setPolished(context: Context, polished: Boolean): Boolean {
+        val kept = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_POLISHED, polished)
+            .commit()
+        if (kept) cached = polished
+        return kept
+    }
+
+    internal fun resetForTest() {
+        cached = null
+    }
+}
+
+@Composable
+internal fun rememberPolishedButtons(): Boolean = PlatformButtonStyle.isPolished(LocalContext.current)
+
+/** True when the user explicitly customized any style property of [element] via the on-device or Web Theme Editor. */
+internal fun Theme.hasElementOverride(element: ThemeElement): Boolean =
+    ElementProperty.entries.any { elementValue(element, it) != null }
 
 /**
  * Loads optional user-supplied platform button graphics from app-private external storage
@@ -32,7 +76,7 @@ internal object PlatformButtonSprites {
     private const val FOLDER = "platform-buttons"
     private const val MAX_FILE_BYTES = 2L * 1024L * 1024L
     private const val MAX_DECODE_DIM = 1024
-    private const val CACHE_ENTRIES = 64
+    private const val CACHE_ENTRIES = 160
     private val SAFE_KEY = Regex("^[a-z0-9][a-z0-9_-]{0,47}$")
 
     private data class CachedEntry(val stamp: Long, val bitmap: ImageBitmap?)
@@ -99,7 +143,9 @@ internal object PlatformButtonSprites {
 }
 
 @Composable
-internal fun rememberPlatformButtonSprite(accentKey: String?): ImageBitmap? {
+internal fun rememberPlatformButtonSprite(accentKey: String?, enabled: Boolean = true): ImageBitmap? {
+    val polished = rememberPolishedButtons()
+    if (!enabled || !polished || accentKey.isNullOrBlank()) return null
     val context = LocalContext.current
     val initial = PlatformButtonSprites.peekCached(context, accentKey)
     val loaded by produceState(initialValue = initial, key1 = accentKey, key2 = context) {

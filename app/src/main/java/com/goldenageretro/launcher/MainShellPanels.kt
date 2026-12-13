@@ -9,18 +9,25 @@
 
 package com.goldenageretro.launcher
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,15 +35,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +78,11 @@ import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.ThemeLabel
 
+/** Optional responsive pill sizing provided by [ShellHeaderBar] when polished sprite tabs fill the top bar. */
+internal data class HeaderTabLayout(val pillWidth: Dp, val pillHeight: Dp)
+
+internal val LocalHeaderTabLayout = compositionLocalOf<HeaderTabLayout?> { null }
+
 /** Header navigation tab shared across the top launcher bar. */
 @Composable
 internal fun HeaderTab(
@@ -78,24 +96,71 @@ internal fun HeaderTab(
 ) {
     val current = role == page
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
+    val polished = rememberPolishedButtons()
     val style = theme.element(ThemeElement.TAB)
-    val shown = theme.label(themeLabel) ?: label
+    val customLabel = theme.label(themeLabel)
+    val shown = customLabel ?: label
     val ink = if (current || focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT)
     val barWidth by rememberAnimatedDp(MotionTokens.tabUnderlineTarget(current || focused))
     val unit = rememberHeaderUnit(role)
+    val allowSprite = customLabel == null && !theme.hasElementOverride(ThemeElement.TAB)
+    val sprite = rememberPlatformButtonSprite("tab-${role.name.lowercase()}", enabled = allowSprite)
+    val tabLayout = LocalHeaderTabLayout.current
     Column(
         Modifier.onSizeChanged { unit(it.height) }.onFocusChanged { focused = it.isFocused }
-            .semantics { selected = current; if (shown != label) contentDescription = label }
-            .clickable(role = Role.Tab, onClick = onClick)
+            .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
+            .semantics {
+                selected = current
+                if (sprite != null || shown != label) contentDescription = shown
+            }
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Tab) {
+                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                onClick()
+            }
             .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp))
-            .then(style.fill?.let { Modifier.background(Color(it), elementShape(theme,
-                style.round)) } ?: Modifier)
-            .padding(horizontal = if (narrow) 4.dp else theme.tight() / 3),
+            .then(
+                if (sprite == null) {
+                    style.fill?.let { Modifier.background(Color(it), elementShape(theme, style.round)) } ?: Modifier
+                } else Modifier,
+            )
+            .padding(horizontal = if (sprite != null) 0.dp else if (narrow) 4.dp else theme.tight() / 3),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Copy(shown, theme, ink = ink, weight = if (current) 600 else null, maxLines = 1,
-            scale = if (narrow) NARROW_TAB else 1f)
+        if (sprite != null) {
+            val pillHeight = tabLayout?.pillHeight ?: if (narrow) 24.dp else 32.dp
+            val pillWidth = tabLayout?.pillWidth ?: if (narrow) 64.dp else 88.dp
+            val pillShape = RoundedCornerShape(9.dp)
+            Box(
+                Modifier.width(pillWidth)
+                    .height(pillHeight)
+                    .clip(pillShape)
+                    .then(
+                        if (current || focused) {
+                            Modifier.border(
+                                if (focused) 2.dp else 1.5.dp,
+                                theme.ink(ColorRole.FOCUS),
+                                pillShape,
+                            )
+                        } else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = sprite,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize().alpha(if (current || focused) 1f else 0.90f),
+                )
+            }
+        } else {
+            Copy(shown, theme, ink = ink, weight = if (current) 600 else null, maxLines = 1,
+                scale = if (narrow) NARROW_TAB else 1f)
+        }
         Box(Modifier.padding(top = 2.dp).height(3.dp).width(barWidth).background(theme.ink(ColorRole.FOCUS)))
     }
 }

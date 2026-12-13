@@ -279,7 +279,11 @@ internal fun OwnedAction(
     onPress: (Any) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val press = rememberOwnedPress(occurrence, inFront = inFront, onPress = onPress)
+    val host = LocalView.current
+    val press = rememberOwnedPress(occurrence, inFront = inFront) { token ->
+        HapticFeedbackEngine.emit(host, host.context, HapticCue.BUTTON_CLICK)
+        onPress(token)
+    }
     val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)
     val edge = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT)
     val touch = theme.metric(MetricRole.ACTION).dp

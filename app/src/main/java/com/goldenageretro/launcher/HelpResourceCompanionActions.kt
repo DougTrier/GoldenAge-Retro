@@ -17,10 +17,16 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import com.goldenageretro.theme.ColorRole
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,9 +80,17 @@ internal fun HelpResourceCompanionActions(theme: Theme, owner: Any, onLayoutRead
                 }
             }
         }
-        Copy(stringResource(R.string.help_resources_companion_hint), theme, MetricRole.CAPTION)
-        OwnedAction(stringResource(R.string.help_resources_companion), theme, owner) { request(false) }
-        OwnedAction(stringResource(R.string.help_resources_android_settings), theme, owner) { request(true) }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(theme.ink(ColorRole.MUTED).copy(alpha = 0.24f)))
+        ManualGlassBadge(theme, stringResource(R.string.help_resources_dual_screen_badge), accent = false)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OwnedAction(stringResource(R.string.help_resources_companion), theme, owner) { request(false) }
+            OwnedAction(stringResource(R.string.help_resources_android_settings), theme, owner) { request(true) }
+        }
+        Copy(stringResource(R.string.help_resources_companion_hint), theme, MetricRole.CAPTION, ColorRole.MUTED)
     }
 }
 

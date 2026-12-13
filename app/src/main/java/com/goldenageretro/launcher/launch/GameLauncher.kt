@@ -581,7 +581,9 @@ internal class GameLauncher(
                 when {
                     (route.handoff as? Handoff.ViewData)?.titleDirectory == true ->
                         LaunchOutcome.Reason.NeedsTitleFolder
-                    (route.handoff as? Handoff.ExtraLink)?.ps3Directory == true -> LaunchOutcome.Reason.NeedsPs3Folder
+                    (route.handoff as? Handoff.ExtraLink)?.ps3Directory == true ||
+                        (route.id == "armsx3.eboot" && RouteFormats.extension(handDocument) == "ps3folder") ->
+                        LaunchOutcome.Reason.NeedsPs3Folder
                     route.id in setOf("eka2l1.file", "eka2l1-dualstick.file") ->
                         LaunchOutcome.Reason.NeedsSymbianLaunchFile
                     (route.handoff as? Handoff.ViewData)?.requiredExtension == "jar" ->

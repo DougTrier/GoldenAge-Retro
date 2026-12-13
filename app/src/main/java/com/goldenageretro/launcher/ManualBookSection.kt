@@ -27,6 +27,8 @@ internal fun ManualBookSection(theme: Theme, resources: Boolean, onSection: (Boo
     embedded: Boolean = false, categoryRequest: HelpResourceCategoryRequest? = null,
     onCategoriesLoaded: (List<ManualDeckEntry>) -> Unit = {},
     onActiveCategoryChanged: (String?, String?) -> Unit = { _, _ -> },
+    inlineHeaderSearch: Boolean = false,
+    onHeaderSearchChanged: (HelpResourceHeaderSearch?) -> Unit = {},
     compactInput: Boolean = false,
     instructions: @Composable () -> Unit) {
     val sections = rememberSaveableStateHolder()
@@ -45,7 +47,9 @@ internal fun ManualBookSection(theme: Theme, resources: Boolean, onSection: (Boo
         if (resources) sections.SaveableStateProvider("resources") {
             HelpResourcesPane(theme, active, onActive, onInputActive, embedded = embedded,
                 categoryRequest = categoryRequest, onCategoriesLoaded = onCategoriesLoaded,
-                onActiveCategoryChanged = onActiveCategoryChanged) { onSection(false) }
+                onActiveCategoryChanged = onActiveCategoryChanged,
+                inlineHeaderSearch = inlineHeaderSearch,
+                onHeaderSearchChanged = onHeaderSearchChanged) { onSection(false) }
         } else sections.SaveableStateProvider("instructions") { instructions() }
     }
 }

@@ -222,6 +222,7 @@ private fun ManualWorkspaceBody(
     // On a narrow screen the stacked controls can obscure even the search box. Keep every viewport
     // and the field mounted. Neither the query nor the height that the controls themselves change gates this.
     var searchTyping by remember(reading) { mutableStateOf(false) }
+    var resourceHeaderSearch by remember { mutableStateOf<HelpResourceHeaderSearch?>(null) }
     val compactInput = narrow && !resources && state.active == WorkspacePane.MANUAL &&
         searchTyping && rememberKeyboardShown()
     ManualViewport945(
@@ -268,6 +269,7 @@ private fun ManualWorkspaceBody(
                                 openTopicTitle = openTopicTitle, linkedSettingLabel = linkedSettingLabel,
                                 openLinkedSetting = openLinkedSetting, state = state,
                                 dualSettingsOpen = dualSettingsOpen, toggleDualSettings = toggleDualSettings,
+                                resourceSearch = if (resources) resourceHeaderSearch else null,
                             )
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -278,6 +280,8 @@ private fun ManualWorkspaceBody(
                                 compactInput = compactInput,
                                 categoryRequest = deckCategoryRequest, onCategoriesLoaded = onCategoriesLoaded,
                                 onActiveCategoryChanged = onActiveCategoryChanged,
+                                inlineHeaderSearch = dualScreen,
+                                onHeaderSearchChanged = { resourceHeaderSearch = it },
                             ) {
                                 val horizPad = if (dualScreen) 24.dp else 18.dp
                                 Column(
@@ -339,18 +343,35 @@ private fun ManualDualScreenHeader(
     state: ManualWorkspaceState,
     dualSettingsOpen: Boolean,
     toggleDualSettings: () -> Unit,
+    resourceSearch: HelpResourceHeaderSearch? = null,
 ) {
     val badgeLabel = stringResource(if (resources) R.string.manual_badge_resources else R.string.manual_badge_guide)
     val breadcrumb = if (resources) resourceBreadcrumb ?: stringResource(R.string.help_resources)
     else openTopicTitle ?: stringResource(R.string.help_instructions)
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ManualGlassBadge(theme, badgeLabel, accent = resources)
-        Box(Modifier.weight(1f)) {
+        if (resourceSearch != null) {
             Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+            SearchBand(
+                theme = theme,
+                query = resourceSearch.query,
+                status = resourceSearch.status,
+                reading = resourceSearch.reading,
+                onQuery = resourceSearch.onQuery,
+                onClear = resourceSearch.onClear,
+                label = R.string.help_resources_search,
+                hint = R.string.help_resources_search_hint,
+                modifier = Modifier.weight(1f),
+                onTyping = resourceSearch.onTyping,
+            )
+        } else {
+            Box(Modifier.weight(1f)) {
+                Copy(breadcrumb, theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1)
+            }
         }
         if (linkedSettingLabel != null && openLinkedSetting != null) {
             ManualGlassChip(

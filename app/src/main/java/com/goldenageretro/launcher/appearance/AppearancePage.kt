@@ -42,14 +42,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.HapticCue
+import com.goldenageretro.launcher.HapticFeedbackEngine
+import com.goldenageretro.launcher.HapticIntensity
 import com.goldenageretro.launcher.OwnedAction
+import com.goldenageretro.launcher.PlatformButtonStyle
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.rememberArcadeRumbleEnabled
+import com.goldenageretro.launcher.rememberPolishedButtons
+import com.goldenageretro.launcher.rememberUiHapticIntensity
 import com.goldenageretro.launcher.scrape.SignInField
 import com.goldenageretro.launcher.tight
 import com.goldenageretro.theme.BuiltInLooks
@@ -129,6 +137,70 @@ internal fun AppearancePage(theme: Theme) {
 }
 
 @Composable
+private fun AppearanceStyleAndHapticsBar(theme: Theme, openComputer: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val polishedButtons = rememberPolishedButtons()
+    val hapticIntensity = rememberUiHapticIntensity()
+    val arcadeRumble = rememberArcadeRumbleEnabled()
+    val hapticView = LocalView.current
+    val hapticCaps = remember(context) { HapticFeedbackEngine.probeCapabilities(context) }
+    AppearanceButtons872(theme) {
+        Action(stringResource(R.string.theme_color_title), theme, compact = true, action = openComputer)
+        Action(
+            stringResource(
+                if (polishedButtons) R.string.look_button_style_polished
+                else R.string.look_button_style_classic,
+            ),
+            theme,
+            compact = true,
+        ) {
+            PlatformButtonStyle.setPolished(context, !polishedButtons)
+        }
+        Action(
+            stringResource(
+                when (hapticIntensity) {
+                    HapticIntensity.OFF -> R.string.haptics_ui_off
+                    HapticIntensity.LIGHT -> R.string.haptics_ui_light
+                    HapticIntensity.MEDIUM -> R.string.haptics_ui_medium
+                    HapticIntensity.STRONG -> R.string.haptics_ui_strong
+                },
+            ),
+            theme,
+            compact = true,
+        ) {
+            val next = hapticIntensity.next()
+            HapticFeedbackEngine.setUiIntensity(context, next)
+            if (next != HapticIntensity.OFF) {
+                HapticFeedbackEngine.emit(hapticView, context, HapticCue.PLATFORM_SWITCH)
+            }
+        }
+        Action(
+            stringResource(
+                if (arcadeRumble) R.string.haptics_arcade_on else R.string.haptics_arcade_off,
+            ),
+            theme,
+            compact = true,
+        ) {
+            val next = !arcadeRumble
+            HapticFeedbackEngine.setArcadeRumbleEnabled(context, next)
+            if (next) {
+                HapticFeedbackEngine.emit(hapticView, context, HapticCue.SLOT_REEL_STOP)
+            }
+        }
+    }
+    Copy(
+        when {
+            !hapticCaps.canPulse -> stringResource(R.string.haptics_hw_tv_fallback)
+            hapticCaps.rumbleControllers > 0 -> pluralStringResource(
+                R.plurals.haptics_hw_device_and_controller, hapticCaps.rumbleControllers, hapticCaps.rumbleControllers,
+            )
+            else -> stringResource(R.string.haptics_hw_device_only)
+        },
+        theme, MetricRole.CAPTION, ColorRole.MUTED,
+    )
+}
+
+@Composable
 private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -198,7 +270,7 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
                     Action(stringResource(R.string.look_cancel_trial), theme, compact = true) { Appearance.cancelTrial() }
                 }
             }
-            Action(stringResource(R.string.theme_color_title), theme, compact = true, action = openComputer)
+            AppearanceStyleAndHapticsBar(theme, openComputer)
             if (Appearance.unreadable()) {
                 Copy(stringResource(R.string.look_unreadable), theme, MetricRole.CAPTION, ColorRole.ACCENT)
             }

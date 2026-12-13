@@ -141,7 +141,7 @@ internal data class RouteFormats(val supported: Set<String> = emptySet(), val un
     }
 
     companion object {
-        private val EXTENSION = Regex("[a-z0-9]{1,8}")
+        private val EXTENSION = Regex("[a-z0-9]{1,9}")
         val UNKNOWN = RouteFormats()
 
         /** Archives: a refused one can be extracted, which the message says. */
@@ -569,18 +569,29 @@ internal object EmulatorRoutes {
         }
     } catch (invalid: IllegalArgumentException) { null }
 
-    /** Only a known unpacked PS3 boot-file shape names a title root; arbitrary BIN files do not name a parent. */
+    /** Only a known unpacked PS3 boot-file or `.ps3folder` stub names a title root; arbitrary BIN files do not. */
     internal fun ps3DirectoryId(treeId: String, documentId: String): String? {
         val tree = StorageId.parse(treeId) ?: return null
         val game = StorageId.parse(documentId) ?: return null
-        if (tree.volume != game.volume || game.folders.lastOrNull() != "EBOOT.BIN") return null
+        if (tree.volume != game.volume) return null
         val parts = game.folders
-        val levels = when {
-            parts.takeLast(3) == listOf("PS3_GAME", "USRDIR", "EBOOT.BIN") -> 3
-            parts.takeLast(2) == listOf("USRDIR", "EBOOT.BIN") -> 2
+        val last = parts.lastOrNull() ?: return null
+        val title = when {
+            last.endsWith(".ps3folder", ignoreCase = true) -> {
+                val folderName = last.dropLast(".ps3folder".length)
+                if (folderName.isEmpty()) return null
+                parts.dropLast(1) + folderName
+            }
+            last == "EBOOT.BIN" -> {
+                val levels = when {
+                    parts.takeLast(3) == listOf("PS3_GAME", "USRDIR", "EBOOT.BIN") -> 3
+                    parts.takeLast(2) == listOf("USRDIR", "EBOOT.BIN") -> 2
+                    else -> return null
+                }
+                parts.dropLast(levels)
+            }
             else -> return null
         }
-        val title = parts.dropLast(levels)
         if (title.isEmpty() || title.size < tree.folders.size || title.take(tree.folders.size) != tree.folders) {
             return null
         }
@@ -593,6 +604,24 @@ internal object EmulatorRoutes {
         val title = ps3DirectoryId(treeId, documentId)
         if (title == null) null else if (title == treeId) folderPath(tree) else devicePath(tree, title)
     } catch (_: IllegalArgumentException) { null }
+
+    /**
+     * Resolves a `.ps3folder` library stub to the real `EBOOT.BIN` inside its sibling unpacked PS3 title directory
+     * (supporting both disc `PS3_GAME/USRDIR/EBOOT.BIN` and PSN `USRDIR/EBOOT.BIN` layouts).
+     */
+    internal fun resolvePs3EbootInTitleDir(titleDir: java.io.File): String? {
+        val disc = java.io.File(titleDir, "PS3_GAME/USRDIR/EBOOT.BIN")
+        if (disc.isFile) return disc.path
+        val psn = java.io.File(titleDir, "USRDIR/EBOOT.BIN")
+        if (psn.isFile) return psn.path
+        return null
+    }
+
+    private fun ps3EbootPath(treeUri: String, documentId: String): String? {
+        val dirPath = ps3DirectoryPath(treeUri, documentId) ?: return null
+        val dir = java.io.File(dirPath)
+        return resolvePs3EbootInTitleDir(dir)
+    }
 
     /**
      * The request for one game. The emulator opens in its own task (Doug, 2026-09-27): the Goldenage icon always opens
@@ -619,7 +648,11 @@ internal object EmulatorRoutes {
         }
         return when (val handoff = route.handoff) {
             is Handoff.ViewData -> if (handoff.path) {
-                val file = devicePath(treeUri.toUri(), documentId) ?: return null
+                val file = if (route.id == "armsx3.eboot" && RouteFormats.extension(documentId) == "ps3folder") {
+                    ps3EbootPath(treeUri, documentId) ?: return null
+                } else {
+                    devicePath(treeUri.toUri(), documentId) ?: return null
+                }
                 val value = if (handoff.bare) file.toUri() else Uri.fromFile(java.io.File(file))
                 base.setAction(handoff.action).setData(value).apply {
                     handoff.systemExtra?.let { extra ->

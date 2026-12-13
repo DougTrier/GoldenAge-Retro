@@ -11,17 +11,21 @@ package com.goldenageretro.launcher
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -32,13 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,6 +53,17 @@ import com.goldenageretro.persistence.ManualPlace
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
+
+/** Live search state hosted in the dual-screen Manual top header bar between the badge and Split Settings. */
+internal class HelpResourceHeaderSearch(
+    val query: String,
+    val status: ManualKeepStatus,
+    val reading: ManualReading,
+    val onQuery: (String) -> Unit,
+    val onClear: () -> Unit,
+    val onTyping: (Boolean) -> Unit,
+)
 
 /** Resources are mounted only in their own book section; no index or store opens during ordinary startup. */
 @Composable
@@ -53,6 +71,8 @@ internal fun HelpResourcesPane(theme: Theme, active: Boolean, onActive: () -> Un
     embedded: Boolean = false, categoryRequest: HelpResourceCategoryRequest? = null,
     onCategoriesLoaded: (List<ManualDeckEntry>) -> Unit = {},
     onActiveCategoryChanged: (String?, String?) -> Unit = { _, _ -> },
+    inlineHeaderSearch: Boolean = false,
+    onHeaderSearchChanged: (HelpResourceHeaderSearch?) -> Unit = {},
     onInstructions: () -> Unit) {
     val assets = LocalContext.current.assets
     var loaded by remember(assets) { mutableStateOf<HelpResourcesLoad?>(null) }
@@ -62,10 +82,11 @@ internal fun HelpResourcesPane(theme: Theme, active: Boolean, onActive: () -> Un
         val ready = loaded as? HelpResourcesLoad.Ready ?: return@LaunchedEffect
         onCategoriesLoaded(ready.catalog.categories.map { ManualDeckEntry(it.id, it.title) })
     }
+    DisposableEffect(Unit) { onDispose { onHeaderSearchChanged(null) } }
     // Loading and recovery are not measurements of the saved article.
     val viewport = if (loaded is HelpResourcesLoad.Ready) Modifier.manualReading(reading)
         else Modifier.verticalScroll(rememberScrollState())
-    val paddingModifier = if (embedded) Modifier.padding(horizontal = 20.dp, vertical = 10.dp) else Modifier
+    val paddingModifier = if (embedded) Modifier.padding(horizontal = 18.dp, vertical = 6.dp) else Modifier
     Box(Modifier.fillMaxSize().then(viewport).then(paddingModifier)) {
         when (val found = loaded) {
             null -> if (embedded) Copy(stringResource(R.string.help_resources_loading), theme)
@@ -81,6 +102,7 @@ internal fun HelpResourcesPane(theme: Theme, active: Boolean, onActive: () -> Un
             }
             is HelpResourcesLoad.Ready ->
                 ReadyResources(theme, found.catalog, reading, active, embedded, categoryRequest,
+                    inlineHeaderSearch, onHeaderSearchChanged,
                     onActive, onInputActive, onActiveCategoryChanged, onInstructions)
         }
     }
@@ -97,6 +119,8 @@ private class HelpResourceContent(val model: HelpResourcePlace, val view: HelpRe
 @Composable
 private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading: ManualReading, active: Boolean,
     embedded: Boolean, categoryRequest: HelpResourceCategoryRequest?,
+    inlineHeaderSearch: Boolean,
+    onHeaderSearchChanged: (HelpResourceHeaderSearch?) -> Unit,
     onActive: () -> Unit, onInputActive: () -> Unit,
     onActiveCategoryChanged: (String?, String?) -> Unit, onInstructions: () -> Unit) {
     val context = LocalContext.current
@@ -143,11 +167,26 @@ private fun ReadyResources(theme: Theme, catalog: HelpResourcesCatalog, reading:
     }
     val modifier = Modifier.helpResourceBackModifier(frame, active, typing, actions) { typing }
     val content = HelpResourceContent(model, view, reading, frame, rows, actions)
-    HelpResourceContents(theme, content, status.status, notice, modifier, embedded) {
+    val onTypingChange: (Boolean) -> Unit = {
         val began = it && !typing
         typing = it
         if (began) onInputActive()
     }
+    SideEffect {
+        onHeaderSearchChanged(
+            if (inlineHeaderSearch && view.resource == null) {
+                HelpResourceHeaderSearch(
+                    query = view.place.query,
+                    status = status.status,
+                    reading = reading,
+                    onQuery = model::type,
+                    onClear = model::clear,
+                    onTyping = onTypingChange,
+                )
+            } else null,
+        )
+    }
+    HelpResourceContents(theme, content, status.status, notice, modifier, embedded, inlineHeaderSearch, onTypingChange)
 }
 
 /** Registers the original gesture and owned-key paths without adding a focus target or changing their lifetimes. */
@@ -167,7 +206,8 @@ private fun Modifier.helpResourceBackModifier(frame: HelpResourceFrame, active: 
 
 @Composable
 private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, status: ManualKeepStatus,
-    notice: ManualRestoreNotice, modifier: Modifier, embedded: Boolean, onTyping: (Boolean) -> Unit) {
+    notice: ManualRestoreNotice, modifier: Modifier, embedded: Boolean, inlineHeaderSearch: Boolean,
+    onTyping: (Boolean) -> Unit) {
     val model = content.model
     val view = content.view
     val reading = content.reading
@@ -176,15 +216,19 @@ private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, sta
     val actions = content.actions
     Column(modifier, verticalArrangement = Arrangement.spacedBy(theme.tight())) {
         if (view.resource == null) {
-            if (embedded) {
+            if (embedded && inlineHeaderSearch) {
+                PlaceCaption(theme, reading, status, notice)
+            } else if (embedded) {
                 SearchBand(theme, view.place.query, status, reading, model::type, model::clear,
-                    R.string.help_resources_search, R.string.help_resources_search_hint, onTyping = onTyping)
+                    label = R.string.help_resources_search, hint = R.string.help_resources_search_hint,
+                    onTyping = onTyping)
                 PlaceCaption(theme, reading, status, notice)
                 Box(Modifier.fillMaxWidth().height(1.dp)
                     .background(theme.ink(ColorRole.FOCUS).copy(alpha = 0.18f)))
             } else Panel(theme) {
                 SearchBand(theme, view.place.query, status, reading, model::type, model::clear,
-                    R.string.help_resources_search, R.string.help_resources_search_hint, onTyping = onTyping)
+                    label = R.string.help_resources_search, hint = R.string.help_resources_search_hint,
+                    onTyping = onTyping)
                 PlaceCaption(theme, reading, status, notice)
             }
         }
@@ -210,10 +254,7 @@ private fun HelpResourceContents(theme: Theme, content: HelpResourceContent, sta
 private fun HelpResourceBody(theme: Theme, model: HelpResourcePlace, view: HelpResourceView,
     frame: HelpResourceFrame, rows: HelpResourceRows, actions: HelpResourceActions, embedded: Boolean) {
     val inner: @Composable () -> Unit = {
-        Copy(view.title ?: stringResource(R.string.help_resources), theme, MetricRole.HEAD, ColorRole.ACCENT)
-        if (!view.home) OwnedAction(stringResource(R.string.help_resources_back), theme, frame) {
-            actions.owned(it, actions.back)
-        }
+        HelpResourceHeaderStrip(theme, view, frame, actions)
         val resource = view.resource
         when {
             resource != null -> HelpResourceArticle(theme, view.catalog, resource, frame, actions) {
@@ -234,8 +275,76 @@ private fun HelpResourceBody(theme: Theme, model: HelpResourcePlace, view: HelpR
     }
     if (embedded) {
         Column(Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(theme.tight())) { inner() }
+            verticalArrangement = Arrangement.spacedBy(12.dp)) { inner() }
     } else Panel(theme) { inner() }
+}
+
+@Composable
+private fun HelpResourceHeaderStrip(
+    theme: Theme,
+    view: HelpResourceView,
+    frame: HelpResourceFrame,
+    actions: HelpResourceActions,
+) {
+    val rootTitle = stringResource(R.string.help_resources)
+    val categoryTitle = view.catalog.categories.firstOrNull { it.id == view.category }?.title
+    val resourceCategoryTitle = view.resource?.let { res ->
+        view.catalog.categories.firstOrNull { it.id == res.category }?.title
+    }
+    val breadcrumb = buildList {
+        add(rootTitle)
+        val cat = categoryTitle ?: resourceCategoryTitle
+        if (!cat.isNullOrBlank() && cat != view.title) add(cat)
+        view.device?.title?.takeIf { it != view.title }?.let { add(it) }
+    }.joinToString(" › ")
+    val countLabel = when {
+        view.resource != null -> null
+        view.home -> null
+        view.devices -> pluralStringResource(
+            R.plurals.help_resources_device_count, view.catalog.devices.size, view.catalog.devices.size,
+        )
+        else -> pluralStringResource(
+            R.plurals.help_resources_item_count, view.matches.size, view.matches.size,
+        )
+    }
+    val shape = RoundedCornerShape(10.dp)
+    val bg = theme.ink(ColorRole.INSET).copy(alpha = 0.72f)
+    val borderColor = if (view.resource != null) {
+        theme.ink(ColorRole.ACCENT).copy(alpha = 0.55f)
+    } else {
+        theme.ink(ColorRole.FOCUS).copy(alpha = 0.30f)
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (view.resource != null) {
+            ManualGlassBadge(theme, stringResource(R.string.help_resources_reading_badge), accent = true)
+        }
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Copy(view.title ?: rootTitle, theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
+            if (!view.home && breadcrumb.isNotBlank()) {
+                Copy("· $breadcrumb", theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.85f)
+            }
+        }
+        if (countLabel != null) {
+            ManualGlassBadge(theme, countLabel, accent = false)
+        }
+        if (!view.home) {
+            OwnedAction(stringResource(R.string.help_resources_back), theme, frame, compact = true) {
+                actions.owned(it, actions.back)
+            }
+        }
+    }
 }
 
 @Composable
@@ -244,20 +353,44 @@ private fun HelpResourceArticle(theme: Theme, catalog: HelpResourcesCatalog, res
     val context = LocalContext.current
     val host = LocalView.current
     var message by remember(frame) { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-        HelpResourceDetail(theme, resource, frame) { token, youtube -> actions.owned(token) {
-            actions.hideInput()
-            message = helpResourceOpenMessage(HelpResourceLaunch.open(context, catalog, resource, youtube), youtube)
-        } }
-        HelpResourceCompanionActions(theme, frame, onLayoutReady,
-            onUnavailable = { token -> actions.owned(token) { message = R.string.help_resources_companion_failed } }
-        ) { token, pair, settings -> actions.owned(token) {
-            val source = host.display?.displayId
-            val opened = source != null && HelpResourceDisplays.open(context, catalog, resource, pair, source, settings)
-            message = if (opened) R.string.help_resources_companion_requested
-                else R.string.help_resources_companion_failed
-        } }
-        message?.let { Copy(stringResource(it), theme, color = ColorRole.ACCENT) }
+    val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.PANEL)
+    val cardShape = RoundedCornerShape(12.dp)
+    val actionBoxModifier = if (polished) {
+        Modifier.fillMaxWidth().clip(cardShape)
+            .goldDialogFrame(cardShape, theme.ink(ColorRole.INSET).copy(alpha = 0.86f), borderWidth = 1.6.dp)
+            .padding(14.dp)
+    } else {
+        Modifier.fillMaxWidth().clip(cardShape)
+            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.82f), cardShape)
+            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.35f), cardShape)
+            .padding(14.dp)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HelpResourceOverviewCard(theme, resource)
+        Column(actionBoxModifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ManualGlassBadge(theme, stringResource(R.string.help_resources_actions_badge), accent = true)
+            HelpResourceActionButtons(theme, resource, frame) { token, youtube -> actions.owned(token) {
+                actions.hideInput()
+                val outcome = HelpResourceLaunch.open(context, catalog, resource, youtube)
+                if (outcome != HelpResourceLaunchResult.REQUESTED) {
+                    HapticFeedbackEngine.emit(host, context, HapticCue.ERROR_INVALID)
+                }
+                message = helpResourceOpenMessage(outcome, youtube)
+            } }
+            HelpResourceCompanionActions(theme, frame, onLayoutReady,
+                onUnavailable = { token -> actions.owned(token) {
+                    HapticFeedbackEngine.emit(host, context, HapticCue.ERROR_INVALID)
+                    message = R.string.help_resources_companion_failed
+                } }
+            ) { token, pair, settings -> actions.owned(token) {
+                val source = host.display?.displayId
+                val opened = source != null && HelpResourceDisplays.open(context, catalog, resource, pair, source, settings)
+                if (!opened) HapticFeedbackEngine.emit(host, context, HapticCue.ERROR_INVALID)
+                message = if (opened) R.string.help_resources_companion_requested
+                    else R.string.help_resources_companion_failed
+            } }
+            message?.let { Copy(stringResource(it), theme, color = ColorRole.ACCENT, weight = 600) }
+        }
     }
 }
 

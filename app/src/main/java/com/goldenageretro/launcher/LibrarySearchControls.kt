@@ -19,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,7 +74,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.stringResource
@@ -260,16 +264,23 @@ internal fun SearchActions(
 ) {
     WrapRow(gap = 10.dp, lineGap = STACK_GAP) {
         if (words.isNotEmpty()) {
-            Action(
-                stringResource(R.string.browser_clear), theme, compact = true,
-                action = { onWords("") },
-            )
+            SearchSpriteOrAction(
+                spriteKey = "ui-clear",
+                label = stringResource(R.string.browser_clear),
+                description = stringResource(R.string.browser_clear),
+                theme = theme,
+                widthDp = 82,
+            ) { onWords("") }
         }
         // The inline app shelves support text filtering. Letter jumps and voice act on the underlying game grid.
         if (onLetters == null) return@WrapRow
-        Action(
-            stringResource(R.string.browser_letters), theme, compact = true,
-            description = stringResource(R.string.browser_letters_name), action = onLetters,
+        SearchSpriteOrAction(
+            spriteKey = "ui-az-chip",
+            label = stringResource(R.string.browser_letters),
+            description = stringResource(R.string.browser_letters_name),
+            theme = theme,
+            widthDp = 74,
+            onClick = onLetters,
         )
         // Hold Y to talk, or touch/press and hold here (INV-51: no controller needed).
         val talkName = stringResource(R.string.voice_hold)
@@ -327,6 +338,46 @@ internal fun SearchActions(
                     if (talkFocused) ColorRole.FOCUS else ColorRole.ACCENT,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchSpriteOrAction(
+    spriteKey: String,
+    label: String,
+    description: String,
+    theme: Theme,
+    widthDp: Int,
+    onClick: () -> Unit,
+) {
+    val sprite = rememberPlatformButtonSprite(spriteKey)
+    if (sprite == null) {
+        Action(label, theme, compact = true, description = description, action = onClick)
+        return
+    }
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.defaultMinSize(minHeight = maxOf(48.dp, theme.metric(MetricRole.ACTION).dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.width(widthDp.dp)
+                .height(30.dp)
+                .clip(shape)
+                .then(if (focused) Modifier.border(2.dp, theme.ink(ColorRole.FOCUS), shape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = sprite,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -571,25 +622,35 @@ internal fun PlatformRow(
     name: String,
     games: Long?,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     naturalHeights: HeaderUnits? = null,
     accentKey: String? = null,
     onMore: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
     val naturalRole = remember { Any() }
     val style = theme.element(ThemeElement.PLATFORM_ROW)
+    val polished = rememberPolishedButtons()
     val customFill = theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.FILL) != null
     val customBorder = theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.BORDER) != null
+    val customRowOverride = theme.hasElementOverride(ThemeElement.PLATFORM_ROW) ||
+        (accentKey == "all" && theme.label(ThemeLabel.ALL_PLATFORMS) != null) ||
+        (accentKey == "favorites" && theme.label(ThemeLabel.FAVORITES) != null)
     val shape = if (theme.elementValue(ThemeElement.PLATFORM_ROW, ElementProperty.ROUND) != null) {
         elementShape(theme, style.round)
     } else RoundedCornerShape(10.dp)
     val accentArgb = PlatformButtonPalette.accentArgb(accentKey) ?: theme.color(ColorRole.ACCENT)
-    val sprite = rememberPlatformButtonSprite(accentKey)
+    val sprite = rememberPlatformButtonSprite(accentKey, enabled = !customRowOverride)
     val exactCountText = games?.let { NumberFormat.getIntegerInstance().format(it) }
     val ovalCountText = games?.let { formatOvalCount(it) }
-    val rowModifier = Modifier.fillMaxWidth()
+    val rowModifier = modifier.fillMaxWidth()
         .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: 0.dp))
+        .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
         .onFocusChanged { focused = it.isFocused }
         .onPreviewKeyEvent {
             if (onMore == null || it.nativeKeyEvent.keyCode != KeyEvent.KEYCODE_BUTTON_SELECT) {
@@ -598,7 +659,16 @@ internal fun PlatformRow(
             if (it.type == KeyEventType.KeyUp) onMore()
             true
         }
-        .combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
+        .combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Button,
+            onLongClick = onMore,
+            onClick = {
+                HapticFeedbackEngine.emit(view, context, HapticCue.PLATFORM_SWITCH)
+                onClick()
+            },
+        )
         .semantics {
             this.selected = selected
             if (sprite != null) {
@@ -623,6 +693,7 @@ internal fun PlatformRow(
                 countText = ovalCountText,
                 selected = selected,
                 focused = focused,
+                polished = polished,
                 accentArgb = accentArgb,
                 customFill = customFill,
                 customBorder = customBorder,
@@ -645,8 +716,13 @@ private fun PlatformSpriteRow(
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val nativeAspect = (sprite.width.toFloat() / sprite.height.toFloat()).coerceIn(2.5f, 6.5f)
-        val bezelHeight = (maxWidth / nativeAspect).coerceIn(SPRITE_MIN_HEIGHT, SPRITE_MAX_HEIGHT)
-        val bezelWidth = minOf(maxWidth, bezelHeight * nativeAspect * SPRITE_MAX_STRETCH)
+        val compactSlot = maxWidth <= 190.dp
+        val bezelHeight = if (compactSlot) {
+            SPRITE_MIN_HEIGHT
+        } else {
+            (maxWidth / nativeAspect).coerceIn(SPRITE_MIN_HEIGHT, SPRITE_MAX_HEIGHT)
+        }
+        val bezelWidth = if (compactSlot) maxWidth else minOf(maxWidth, bezelHeight * nativeAspect * SPRITE_MAX_STRETCH)
         val bezelShape = RoundedCornerShape((bezelHeight * 0.24f).coerceIn(8.dp, 14.dp))
         val ringModifier = when {
             focused -> Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), bezelShape)
@@ -692,6 +768,7 @@ private fun PlatformProceduralRow(
     countText: String?,
     selected: Boolean,
     focused: Boolean,
+    polished: Boolean,
     accentArgb: Long,
     customFill: Boolean,
     customBorder: Boolean,
@@ -704,8 +781,41 @@ private fun PlatformProceduralRow(
     val readableAccent = com.goldenageretro.theme.ThemeColor.readable(accentArgb, surfaceArgb, 4.5)
     val ink = when {
         focused -> com.goldenageretro.theme.ThemeColor.readable(theme.color(ColorRole.FOCUS), surfaceArgb, 4.5)
-        selected -> readableAccent
+        selected -> if (polished) readableAccent else theme.color(ColorRole.FOCUS)
         else -> style.content ?: theme.color(ColorRole.TEXT)
+    }
+    if (!polished) {
+        val classicFill = when {
+            customFill -> style.fill?.let { Color(it) } ?: Color.Transparent
+            selected -> theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f)
+            else -> Color.Transparent
+        }
+        val classicBorder = when {
+            focused -> Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS), shape)
+            customBorder -> Modifier.border(1.dp, Color(style.border ?: accentArgb), shape)
+            else -> Modifier
+        }
+        Row(
+            modifier.background(classicFill, shape).then(classicBorder)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                Copy(
+                    name, theme, MetricRole.CAPTION, ink = ink,
+                    weight = if (selected || focused) 600 else null, maxLines = 1, scale = SIDEBAR_TEXT,
+                )
+            }
+            if (countText != null) {
+                Copy(
+                    countText, theme, MetricRole.CAPTION,
+                    ink = if (selected || focused) ink else theme.color(ColorRole.MUTED),
+                    maxLines = 1, scale = SIDEBAR_TEXT,
+                )
+            }
+        }
+        return
     }
     val fillModifier = if (customFill) {
         val rest = style.fill?.let { Color(it) } ?: theme.ink(ColorRole.INSET).copy(alpha = 0.72f)
