@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <string name="native_ports_pin_hint">Pin any installed native port or recompilation to launch it from Native Ports.</string>
+    <string name="native_ports_reading_apps">Reading installed apps…</string>
+    <string name="native_ports_no_user_apps">No user-installed apps available.</string>
+    <string name="native_ports_kind_auto">Native Port</string>
+    <string name="native_ports_kind_pinned">Pinned Port</string>
+    <string name="native_ports_copy_rom_path">Copy ROMs path:</string>
+    <string name="native_ports_drive_internal">Internal</string>
+    <string name="native_ports_drive_sd">SD</string>
+    <string name="native_ports_badge_installed">APP INSTALLED</string>
+    <string name="native_ports_badge_working">WORKING…</string>
+    <string name="native_ports_action_open_app">Open App</string>
+    <string name="native_ports_action_website">Website</string>
+    <string name="native_ports_action_install_app">Install App</string>
+    <string name="native_ports_action_open">Open</string>
+    <string name="native_ports_action_open_site">Open Site</string>
+    <string name="pc_steam_install_moonlight">Install Moonlight to stream %1$s.</string>
+    <string name="pc_steam_host_unpaired">%1$s is no longer paired.</string>
+    <string name="pc_steam_moonlight_refused">Android refused to launch Moonlight for %1$s.</string>
+    <string name="pc_steam_could_not_open">Could not open %1$s.</string>
+    <string name="pc_steam_opened_app_info">Opened App Info for %1$s.</string>
+    <string name="pc_steam_could_not_open_app_info">Could not open App Info.</string>
+    <string name="pc_steam_confirm_uninstall">Confirm uninstall for %1$s in Android.</string>
+    <string name="pc_steam_uninstall_unavailable">Android did not offer an uninstall prompt for %1$s.</string>
+    <string name="folder_storage_sd">SD</string>
+    <string name="folder_storage_internal">INT</string>
+</resources>

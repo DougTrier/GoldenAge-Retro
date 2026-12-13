@@ -12,6 +12,7 @@ package com.goldenageretro.launcher.appearance
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -20,9 +21,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,13 +47,16 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
@@ -94,15 +100,18 @@ internal fun ThemeSlider(theme: Theme, label: String, value: Float, range: Close
     }
     val span = range.endInclusive - range.start
     val fraction = if (span <= 0f) 0f else (now - range.start) / span
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val sliderHeight = maxOf(48.dp, theme.metric(MetricRole.COMPACT).dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Copy("$label: ${shown(now)}", theme, MetricRole.CAPTION, if (focused) ColorRole.FOCUS else ColorRole.TEXT)
-        BoxWithConstraints(Modifier.fillMaxWidth().height(theme.metric(MetricRole.COMPACT).dp)
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = sliderHeight).height(sliderHeight)
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val delta = if (isRtl) -step else step
                 when (it.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { set(now - step); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { set(now + step); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> { set(now - delta); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { set(now + delta); true }
                     else -> false
                 }
             }
@@ -113,19 +122,24 @@ internal fun ThemeSlider(theme: Theme, label: String, value: Float, range: Close
                 progressBarRangeInfo = ProgressBarRangeInfo(now, range)
                 setProgress { target -> set(target); true }
             }, contentAlignment = Alignment.CenterStart) {
-            val width = constraints.maxWidth.toFloat()
+            val width = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val trackWidth = maxWidth
             val knob = theme.metric(MetricRole.COMPACT).dp * 0.6f
+            fun fractionFor(rawX: Float): Float {
+                val raw = (rawX / width).coerceIn(0f, 1f)
+                return if (isRtl) 1f - raw else raw
+            }
             Box(Modifier.fillMaxWidth().fillMaxHeight()
-                .pointerInput(range, step) {
-                    detectTapGestures { offset -> set(range.start + span * (offset.x / width).coerceIn(0f, 1f)) }
+                .pointerInput(range, step, isRtl) {
+                    detectTapGestures { offset -> set(range.start + span * fractionFor(offset.x)) }
                 }
-                .pointerInput(range, step) {
-                    detectHorizontalDragGestures { change, _ -> set(range.start + span * (change.position.x / width).coerceIn(0f, 1f)) }
+                .pointerInput(range, step, isRtl) {
+                    detectHorizontalDragGestures { change, _ -> set(range.start + span * fractionFor(change.position.x)) }
                 }, contentAlignment = Alignment.CenterStart) {
+                val defaultStops = listOf(theme.ink(ColorRole.MUTED), theme.ink(ColorRole.ACCENT))
+                val resolvedTrack = track ?: Brush.horizontalGradient(if (isRtl) defaultStops.reversed() else defaultStops)
                 Box(Modifier.fillMaxWidth().height(10.dp)
-                    .background(track ?: Brush.horizontalGradient(listOf(theme.ink(ColorRole.MUTED), theme.ink(ColorRole.ACCENT))),
-                        RoundedCornerShape(5.dp))
+                    .background(resolvedTrack, RoundedCornerShape(5.dp))
                     .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.5f), RoundedCornerShape(5.dp)))
                 Box(Modifier.offset(x = (trackWidth - knob) * fraction).size(knob)
                     .background(theme.ink(ColorRole.TEXT), CircleShape)
@@ -188,20 +202,24 @@ internal fun ColourPicker(theme: Theme, label: String, colour: Long, showCode: B
     }
 }
 
-/** One swatch: a colour square a press chooses; its colour code is its accessible name. */
+/** One swatch: a colour square a press chooses; its colour code is its accessible name (DEF-03/04). */
 @Composable
 private fun Swatch(theme: Theme, colour: Long, onPick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val side = theme.metric(MetricRole.ACTION).dp * 0.75f
-    Box(Modifier.width(side).height(side).onFocusChanged { focused = it.isFocused }
-        .onKeyEvent {
-            val confirm = it.nativeKeyEvent.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A)
-            if (confirm && it.type == KeyEventType.KeyUp) { onPick(); true } else confirm
-        }
-        .focusable()
-        .pointerInput(colour) { detectTapGestures { onPick() } }
-        .semantics { contentDescription = ThemeColor.hex(colour) }
-        .background(Color(colour), RoundedCornerShape(8.dp))
-        .border(if (focused) theme.metric(MetricRole.OUTLINE).dp else 1.dp,
-            if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED), RoundedCornerShape(8.dp)))
+    val hex = ThemeColor.hex(colour)
+    Box(
+        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, onClickLabel = hex, onClick = onPick)
+            .semantics { contentDescription = hex },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.width(side).height(side)
+                .background(Color(colour), RoundedCornerShape(8.dp))
+                .border(if (focused) theme.metric(MetricRole.OUTLINE).dp else 1.dp,
+                    if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.MUTED), RoundedCornerShape(8.dp)),
+        )
+    }
 }

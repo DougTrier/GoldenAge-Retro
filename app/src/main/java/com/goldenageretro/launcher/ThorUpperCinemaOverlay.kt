@@ -43,9 +43,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.apps.liveStarted
@@ -173,7 +175,8 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action("◀", theme, compact = true, description = prevDescription) {
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                Action(if (rtl) "▶" else "◀", theme, compact = true, description = prevDescription) {
                     bus.cinemaSlot.act { it.onStep(-1) }
                 }
                 LazyRow(
@@ -188,7 +191,7 @@ internal fun ThorUpperCinemaOverlay(theme: Theme, bus: ThorDeckBus) {
                         }
                     }
                 }
-                Action("▶", theme, compact = true, description = nextDescription) {
+                Action(if (rtl) "◀" else "▶", theme, compact = true, description = nextDescription) {
                     bus.cinemaSlot.act { it.onStep(1) }
                 }
             }

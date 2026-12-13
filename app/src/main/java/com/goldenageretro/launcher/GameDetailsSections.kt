@@ -351,9 +351,10 @@ internal fun GameDetailsMediaColumn(
     onExpandKind: (MediaKind) -> Unit,
     onPictureChanged: () -> Unit,
     modifier: Modifier = Modifier,
+    fillHeight: Boolean = true,
 ) {
     val fullScreenLabel = stringResource(R.string.view401_full_screen)
-    Column(modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(if (fillHeight) modifier.fillMaxHeight() else modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier.weight(1f).fillMaxWidth()
                 .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
@@ -451,11 +452,16 @@ internal fun GameDetailsRightColumn(
                 Constraints(minWidth = width, maxWidth = width, maxHeight = (height - bottom.height).coerceAtLeast(0)),
             )
             val remaining = (height - bottom.height - head.height).coerceAtLeast(0)
-            val desiredDetails = if (!media?.description.isNullOrBlank()) {
+            val hasDescription = !media?.description.isNullOrBlank()
+            val desiredDetails = if (hasDescription) {
                 minOf(76.dp.roundToPx(), remaining / 3)
-            } else 0
+            } else {
+                minOf(36.dp.roundToPx(), remaining / 5)
+            }
             val cap = (remaining - desiredDetails).coerceAtLeast(0)
-            val middleCap = minOf((viewport * 0.58f).roundToPx(), cap).coerceAtLeast(0)
+            val middleCap = if (hasDescription) {
+                minOf((viewport * 0.66f).roundToPx(), cap).coerceAtLeast(0)
+            } else cap
             val middle = controls.single().measure(
                 Constraints(minWidth = width, maxWidth = width, maxHeight = middleCap),
             )
@@ -472,7 +478,7 @@ internal fun GameDetailsRightColumn(
 }
 
 @Composable
-private fun GameDetailsHeading(theme: Theme, title: String, system: String, subtitle: String?) {
+internal fun GameDetailsHeading(theme: Theme, title: String, system: String, subtitle: String?) {
     Column(Modifier.fillMaxWidth().testTag(GAME_HEADING), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Copy(title, theme, MetricRole.HEAD, weight = 700, maxLines = 2, scale = VIEW_TITLE)
         Copy(
@@ -483,11 +489,17 @@ private fun GameDetailsHeading(theme: Theme, title: String, system: String, subt
 }
 
 @Composable
-private fun GameDetailsMetadataPane(theme: Theme, game: LibraryGamePreview, media: GameMedia?) {
+internal fun GameDetailsMetadataPane(
+    theme: Theme,
+    game: LibraryGamePreview,
+    media: GameMedia?,
+    scrollable: Boolean = true,
+) {
     val detailsScroll = rememberScrollState()
     Box(Modifier.fillMaxWidth().clipToBounds()) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(detailsScroll).padding(bottom = 8.dp),
+            Modifier.fillMaxWidth()
+                .then(if (scrollable) Modifier.verticalScroll(detailsScroll).padding(bottom = 8.dp) else Modifier),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val details = listOfNotNull(media?.year, media?.publisher).joinToString(" · ")
@@ -506,7 +518,7 @@ private fun GameDetailsMetadataPane(theme: Theme, game: LibraryGamePreview, medi
                 }
             }
         }
-        if (detailsScroll.canScrollForward) {
+        if (scrollable && detailsScroll.canScrollForward) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MORE_BELOW_FADE)
                     .background(Brush.verticalGradient(
@@ -561,6 +573,7 @@ internal fun GameDetailsControlsPane(
     onSetReportOpen: (Boolean) -> Unit,
     onPictureChanged: () -> Unit,
     onWebsiteRefused: (Boolean) -> Unit,
+    scrollable: Boolean = true,
 ) {
     val controlsScroll = rememberScrollState()
     val steam = game.platformId?.let(SearchLibrary::canonicalSystem) == "windows"
@@ -574,7 +587,7 @@ internal fun GameDetailsControlsPane(
     )
     Box(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(controlsScroll),
+            Modifier.fillMaxWidth().then(if (scrollable) Modifier.verticalScroll(controlsScroll) else Modifier),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             GenreEntry(
@@ -630,7 +643,7 @@ internal fun GameDetailsControlsPane(
                 viewOccurrence = viewOccurrence, admitted = admitted, onWebsiteRefused = onWebsiteRefused,
             )
         }
-        if (controlsScroll.canScrollForward) {
+        if (scrollable && controlsScroll.canScrollForward) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MORE_BELOW_FADE).testTag(MORE_BELOW_TAG)
                     .background(Brush.verticalGradient(

@@ -226,7 +226,8 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
                 val scroll = key((sheet.state as? LibraryPlayWithState.Review)?.option?.routeId) {
                     rememberScrollState()
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                Column(Modifier.weight(1f, fill = false).fadeWhenMoreBelow(scroll).verticalScroll(scroll)
+                    .padding(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(theme.tight())) {
                     if (!pinTitle) heading()
                     if (sheet.quick) Copy(stringResource(R.string.play_with_quick), theme)

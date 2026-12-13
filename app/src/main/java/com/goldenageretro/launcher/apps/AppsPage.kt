@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -470,7 +471,7 @@ internal fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, ico
     val shape = RoundedCornerShape(14.dp)
     val open = stringResource(R.string.apps_open, name)
     val actionsName = stringResource(R.string.apps_actions_for, name)
-    Column(Modifier.fillMaxWidth().height(TILE_HEIGHT).background(theme.glass(), shape)
+    Column(Modifier.fillMaxWidth().heightIn(min = TILE_HEIGHT).background(theme.glass(), shape)
         .border(if (focused) theme.metric(MetricRole.OUTLINE).dp else 1.dp,
             if (focused) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.TEXT).copy(alpha = 0.16f), shape)
         .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
@@ -506,7 +507,9 @@ internal fun AppTile(theme: Theme, app: AppEntry, management: AppManagement, ico
         if (picture != null) Image(picture, contentDescription = null, modifier = Modifier.size(ICON))
         else Box(Modifier.size(ICON).background(theme.ink(ColorRole.SURFACE), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
-            Copy(name.take(1).uppercase(), theme, weight = 600, maxLines = 1)
+            val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+            val initial = if (name.isEmpty()) "" else String(Character.toChars(name.codePointAt(0))).uppercase(locale)
+            Copy(initial, theme, weight = 600, maxLines = 1)
         }
         Box(Modifier.padding(horizontal = 6.dp)) {
             Copy(name, theme, MetricRole.CAPTION, if (focused) ColorRole.FOCUS else ColorRole.TEXT, maxLines = 1,

@@ -262,9 +262,9 @@ internal fun PcSteamInlinePane(
                 val locator = MoonlightGameLocator(item.host.libraryId, MoonlightApplication.VerifiedId(item.appId))
                 status = when (MoonlightStarts.start(context, locator)) {
                     MoonlightStart.Sent -> ""
-                    MoonlightStart.NoMoonlight -> "Install Moonlight to stream ${item.appName}."
-                    MoonlightStart.NoHost -> "${item.host.name} is no longer paired."
-                    MoonlightStart.Refused -> "Android refused to launch Moonlight for ${item.appName}."
+                    MoonlightStart.NoMoonlight -> context.getString(R.string.pc_steam_install_moonlight, item.appName)
+                    MoonlightStart.NoHost -> context.getString(R.string.pc_steam_host_unpaired, item.host.name)
+                    MoonlightStart.Refused -> context.getString(R.string.pc_steam_moonlight_refused, item.appName)
                 }
             }
             is PcSteamCardItem.Shortcut -> {
@@ -276,7 +276,8 @@ internal fun PcSteamInlinePane(
                 }
             }
             is PcSteamCardItem.LauncherApp -> {
-                status = if (PcSteamCatalog.launchApp(context, item)) "" else "Could not open ${item.label}."
+                status = if (PcSteamCatalog.launchApp(context, item)) ""
+                else context.getString(R.string.pc_steam_could_not_open, item.label)
             }
         }
     }
@@ -364,7 +365,8 @@ internal fun PcSteamInlinePane(
             onAppInfo = { pkg ->
                 managingKey = null
                 val ok = NativePortsCatalog.openAppInfo(context, pkg)
-                status = if (ok) "Opened App Info for ${item.title}." else "Could not open App Info."
+                status = if (ok) context.getString(R.string.pc_steam_opened_app_info, item.title)
+                else context.getString(R.string.pc_steam_could_not_open_app_info)
             },
             onRemoveShortcut = { shortcut ->
                 managingKey = null
@@ -379,8 +381,8 @@ internal fun PcSteamInlinePane(
             onUninstall = { pkg ->
                 managingKey = null
                 val ok = NativePortsCatalog.uninstallNativePort(context, pkg)
-                status = if (ok) "Confirm uninstall for ${item.title} in Android."
-                else "Android did not offer an uninstall prompt for ${item.title}."
+                status = if (ok) context.getString(R.string.pc_steam_confirm_uninstall, item.title)
+                else context.getString(R.string.pc_steam_uninstall_unavailable, item.title)
             },
             onDismiss = { managingKey = null },
         )

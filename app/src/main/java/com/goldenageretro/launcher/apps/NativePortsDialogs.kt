@@ -326,7 +326,7 @@ internal fun AddNativePortAppsDialog(
             )
         }
         Copy(
-            status.ifEmpty { "Pin any installed native port or recompilation to launch it from Native Ports." },
+            status.ifEmpty { stringResource(R.string.native_ports_pin_hint) },
             theme, MetricRole.CAPTION, if (status.isNotEmpty()) ColorRole.FOCUS else ColorRole.MUTED,
             scale = 0.84f, maxLines = 2,
         )
@@ -334,10 +334,10 @@ internal fun AddNativePortAppsDialog(
         when {
             candidates.failed -> InlineShelfError(theme) { refreshTick++ }
             items == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Copy("Reading installed apps...", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                Copy(stringResource(R.string.native_ports_reading_apps), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
             items.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Copy("No user-installed apps available.", theme, MetricRole.CAPTION, ColorRole.MUTED)
+                Copy(stringResource(R.string.native_ports_no_user_apps), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
             else -> {
                 val shape = elementShape(theme, theme.element(ThemeElement.BUTTON).round)
@@ -429,8 +429,11 @@ internal fun ManageNativePortDialog(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Copy(port.label, theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1, scale = 0.84f)
+                val kindLabel = stringResource(
+                    if (port.autoDetected) R.string.native_ports_kind_auto else R.string.native_ports_kind_pinned,
+                )
                 val meta = buildString {
-                    append(if (port.autoDetected) "Native Port" else "Pinned Port")
+                    append(kindLabel)
                     port.versionName?.let { append(" · v").append(it.removePrefix("v")) }
                 }
                 Copy(meta, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.84f, maxLines = 1)
@@ -485,9 +488,11 @@ private fun CopyRomPathFooter(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Copy("Copy ROMs path:", theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f)
+        Copy(stringResource(R.string.native_ports_copy_rom_path), theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.80f)
         romFolders.forEach { folder ->
-            val drive = if (folder.isPrimaryDrive) "Internal" else "SD"
+            val drive = stringResource(
+                if (folder.isPrimaryDrive) R.string.native_ports_drive_internal else R.string.native_ports_drive_sd,
+            )
             Action("$drive/${folder.relativePath}", theme, compact = true, action = { onCopy(folder) })
         }
     }
@@ -531,24 +536,26 @@ private fun NativePortSiteRow(
             ) {
                 Copy(site.name, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, scale = 0.86f, maxLines = 1)
                 ManualGlassBadge(theme, site.badge, accent = site.standalonePlayReady)
-                if (companionInstalled) ManualGlassBadge(theme, "APP INSTALLED", accent = false)
+                if (companionInstalled) {
+                    ManualGlassBadge(theme, stringResource(R.string.native_ports_badge_installed), accent = false)
+                }
             }
             Copy(site.summary, theme, MetricRole.CAPTION, ColorRole.MUTED, scale = 0.78f, maxLines = 2)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (site.companionPackage != null) {
                 if (companionInstalled) {
-                    Action("Open App", theme, primary = isFirst, compact = true, action = onOpenCompanion)
-                    Action("Website", theme, compact = true, action = onOpenSite)
+                    Action(stringResource(R.string.native_ports_action_open_app), theme, primary = isFirst, compact = true, action = onOpenCompanion)
+                    Action(stringResource(R.string.native_ports_action_website), theme, compact = true, action = onOpenSite)
                 } else if (!busy) {
-                    Action("Install App", theme, primary = isFirst, compact = true, action = onInstallCompanion)
-                    Action("Website", theme, compact = true, action = onOpenSite)
+                    Action(stringResource(R.string.native_ports_action_install_app), theme, primary = isFirst, compact = true, action = onInstallCompanion)
+                    Action(stringResource(R.string.native_ports_action_website), theme, compact = true, action = onOpenSite)
                 } else if (busyHere) {
-                    ManualGlassBadge(theme, "WORKING...", accent = true)
+                    ManualGlassBadge(theme, stringResource(R.string.native_ports_badge_working), accent = true)
                 }
             } else {
                 Action(
-                    if (hasBottomScreen) "Open" else "Open Site",
+                    stringResource(if (hasBottomScreen) R.string.native_ports_action_open else R.string.native_ports_action_open_site),
                     theme, primary = isFirst, compact = true, action = onOpenSite,
                 )
             }

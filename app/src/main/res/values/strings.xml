@@ -83,7 +83,15 @@ SPDX-License-Identifier: Apache-2.0
     <string name="scan_channel_description">Shows Goldenage Retro scanning your game folders, with a Stop button.</string>
     <string name="scan_notification_title">Goldenage Retro is scanning your games</string>
     <string name="scan_notification_starting">Updating your library…</string>
-    <string name="scan_notification_counts">%1$s files checked in %2$s folders</string>
+    <plurals name="scan_notification_files">
+        <item quantity="one">%1$s file checked</item>
+        <item quantity="other">%1$s files checked</item>
+    </plurals>
+    <plurals name="scan_notification_folders">
+        <item quantity="one">%1$s folder</item>
+        <item quantity="other">%1$s folders</item>
+    </plurals>
+    <string name="scan_notification_counts">%1$s in %2$s</string>
     <string name="advanced">Advanced</string>
     <string name="clear_title">Clear games database</string>
     <string name="clear_removes">Removes your game list and scan progress. Your game files are never touched.</string>

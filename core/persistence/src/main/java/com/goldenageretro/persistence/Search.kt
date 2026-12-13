@@ -109,17 +109,34 @@ object SearchInterpreter {
     private val START = listOf("play", "start", "launch", "open", "run")
     private val FIND = listOf("search for", "look for", "where is", "show me", "search", "find", "show")
 
-    /** Lower case, NFKC, apostrophes and punctuation removed, "&" read as "and", spaces collapsed. */
+    private fun isLatinDiacritic(cp: Int): Boolean =
+        cp in 0x0300..0x036F || cp in 0x1AB0..0x1AFF || cp in 0x1DC0..0x1DFF
+
+    /** Lower case, NFKC, Latin diacritics folded, code-point safe, "&" read as "and", spaces collapsed (DEF-05). */
     fun normalise(text: String): String {
-        val folded = Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace("&", " and ")
+        val decomposed = Normalizer.normalize(Normalizer.normalize(text, Normalizer.Form.NFKC), Normalizer.Form.NFD)
+        val stripped = buildString(decomposed.length) {
+            var i = 0
+            while (i < decomposed.length) {
+                val cp = decomposed.codePointAt(i)
+                i += Character.charCount(cp)
+                if (!isLatinDiacritic(cp)) appendCodePoint(cp)
+            }
+        }
+        val folded = Normalizer.normalize(stripped, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace("&", " and ")
         return buildString(folded.length) {
             var gap = false
-            for (c in folded) {
-                if (c.isLetterOrDigit()) {
+            var i = 0
+            while (i < folded.length) {
+                val cp = folded.codePointAt(i)
+                i += Character.charCount(cp)
+                if (Character.isLetterOrDigit(cp)) {
                     if (gap) append(' ')
-                    append(c)
+                    appendCodePoint(cp)
                     gap = false
-                } else if (c != '\'' && c != '’') gap = isNotEmpty()
+                } else if (cp != '\''.code && cp != '’'.code) {
+                    gap = isNotEmpty()
+                }
             }
         }
     }
@@ -312,9 +329,27 @@ object SearchMatcher {
         else -> PreparedTitle(query).score(title)
     }
 
+    private fun isCjkCodePoint(cp: Int): Boolean =
+        Character.isIdeographic(cp) ||
+            cp in 0x3040..0x30FF || // Hiragana & Katakana
+            cp in 0x31F0..0x31FF || // Katakana Phonetic Extensions
+            cp in 0xAC00..0xD7AF || // Hangul Syllables
+            cp in 0xFF66..0xFF9F    // Halfwidth Katakana
+
+    private fun hasCjk(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (isCjkCodePoint(cp)) return true
+        }
+        return false
+    }
+
     private class PreparedTitle(private val query: String) {
         private val prefix = "$query "
         private val words = query.split(' ')
+        private val cjkQuery = hasCjk(query)
         private val sounds = words.map(SearchMatcher::soundKey)
         private val anySounds = sounds.any { it.length >= MIN_SOUND_KEY }
         private val allSounds = sounds.all { it.length >= MIN_SOUND_KEY }
@@ -326,6 +361,10 @@ object SearchMatcher {
             val extra = maxOf(0, parts.size - words.size)
             if (title.startsWith(prefix)) return PREFIX - extra
             if (parts.containsAll(words)) return ALL_WORDS - extra
+            if (cjkQuery) {
+                if (title.startsWith(query)) return PREFIX - extra
+                if (words.all { it in title }) return ALL_WORDS - extra
+            }
             // Short keys like "mr" for "mario" never count, even inside a mixed query.
             val titleSounds = if (anySounds) parts.map(SearchMatcher::soundKey) else emptyList()
             if (allSounds && titleSounds.containsAll(sounds)) return SOUND_ALIKE - extra

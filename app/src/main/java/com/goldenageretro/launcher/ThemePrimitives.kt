@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeColor
 import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.TypeRole
 
@@ -60,7 +61,7 @@ import com.goldenageretro.theme.TypeRole
 internal fun Panel(theme: Theme, content: @Composable ColumnScope.() -> Unit) {
     val style = theme.element(ThemeElement.PANEL)
     val shape = elementShape(theme, style.round)
-    val fill = Color(style.fill ?: theme.color(ColorRole.SURFACE)).copy(alpha = style.opacity ?: 0.92f)
+    val fill = Color(theme.surfaceFill(style.fill ?: theme.color(ColorRole.SURFACE))).copy(alpha = style.opacity ?: 0.92f)
     val rim = theme.ink(ColorRole.FOCUS).copy(alpha = 0.22f)
     CompositionLocalProvider(LocalElementText provides style.content.takeIf { it != theme.color(ColorRole.TEXT) }) {
         Column(
@@ -147,12 +148,12 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
                 .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
             contentAlignment = Alignment.Center,
         ) {
-            // A filled button's text is its element's text colour (the background colour on a focused fill, as before).
+            // A filled button's text is its element's text colour, clamped to WCAG 4.5:1 against its surface (DEF-09).
             val hasFill = fillState != null
             val text = when {
-                hasFill && focused -> theme.color(ColorRole.BACKGROUND)
+                hasFill && focused -> ThemeColor.readable(theme.color(ColorRole.BACKGROUND), theme.color(ColorRole.FOCUS), 4.5)
                 hasFill -> style.content ?: theme.color(ColorRole.BACKGROUND)
-                focused -> theme.color(ColorRole.FOCUS)
+                focused -> ThemeColor.readable(theme.color(ColorRole.FOCUS), theme.color(ColorRole.SURFACE), 4.5)
                 else -> style.content ?: theme.color(ColorRole.TEXT)
             }
             if (description != null) {

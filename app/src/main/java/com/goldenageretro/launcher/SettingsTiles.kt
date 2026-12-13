@@ -11,6 +11,7 @@ package com.goldenageretro.launcher
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.appearance.LookDropdown872
 import com.goldenageretro.launcher.appearance.LookOption872
@@ -123,7 +125,20 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     val raStatus = accounts?.retroAchievements
     val steamStatus = accounts?.steam
     val numbers = remember { NumberFormat.getIntegerInstance() }
-    val screens = remember { UsableSurfaces.usable(AndroidCapabilityObserver(context).observe()).size }
+    var screens by remember(context) {
+        mutableIntStateOf(UsableSurfaces.usable(AndroidCapabilityObserver(context).observe()).size)
+    }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(DisplayManager::class.java)
+        val refresh = { screens = UsableSurfaces.usable(AndroidCapabilityObserver(context).observe()).size }
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = refresh()
+            override fun onDisplayRemoved(displayId: Int) = refresh()
+            override fun onDisplayChanged(displayId: Int) = refresh()
+        }
+        manager?.registerDisplayListener(listener, null)
+        onDispose { manager?.unregisterDisplayListener(listener) }
+    }
     val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val voiceOn = VoiceSwitch.on(context)
     val built = buildSettingsTiles(
@@ -485,7 +500,8 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
                     theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT).copy(alpha = 0.55f),
                 )
                 Box(
-                    Modifier.graphicsLayer {
+                    Modifier.clearAndSetSemantics {}
+                        .graphicsLayer {
                             val sc = iconScaleState.value
                             scaleX = sc; scaleY = sc
                         }

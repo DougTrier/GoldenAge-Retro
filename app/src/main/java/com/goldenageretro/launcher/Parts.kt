@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
@@ -146,7 +147,7 @@ internal fun Pane(theme: Theme, title: String, modifier: Modifier = Modifier, tr
     ) {
         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-            Box(titleModifier) { Copy(title, theme, size = titleRole, color = ColorRole.ACCENT, weight = 600) }
+            Box(titleModifier.semantics { heading() }) { Copy(title, theme, size = titleRole, color = ColorRole.ACCENT, weight = 600) }
             Spacer(Modifier.weight(1f))
             trailing()
         }

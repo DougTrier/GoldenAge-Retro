@@ -18,8 +18,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -270,7 +272,9 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
                 .background(theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.85f), RoundedCornerShape(8.dp))
                 .border(2.dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(8.dp))
                 .semantics { contentDescription = tickLabel }, contentAlignment = Alignment.Center) {
-                if (ticked) Copy("✓", theme, color = ColorRole.ACCENT, weight = 700, maxLines = 1)
+                if (ticked) Box(Modifier.clearAndSetSemantics {}) {
+                    Copy("✓", theme, color = ColorRole.ACCENT, weight = 700, maxLines = 1)
+                }
             }
         }
         LibraryNaturalHeight(footerHeights, game.gameId) {
@@ -362,25 +366,44 @@ internal fun LibraryCardFooter(
     actions: @Composable () -> Unit,
 ) {
     val gap = theme.tight() / 1.5f
-    FitOrStack(
-        Modifier.fillMaxWidth(), gap, firstWants = null, secondSetsHeight = true,
-        first = {
-            Column {
-                ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
-                if (subtitle.isNotBlank()) {
-                    Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 280.dp) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(STACK_GAP)) {
+                Column(Modifier.fillMaxWidth()) {
+                    ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
+                    if (subtitle.isNotBlank()) {
+                        Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
+                    }
+                    if (details.isNotBlank()) {
+                        Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
+                    }
                 }
-                if (details.isNotBlank()) {
-                    Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    WrapRow(gap, STACK_GAP, content = actions)
                 }
             }
-        },
-        second = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                WrapRow(gap, STACK_GAP, content = actions)
-            }
-        },
-    )
+        } else {
+            FitOrStack(
+                Modifier.fillMaxWidth(), gap, firstWants = null, secondSetsHeight = true,
+                first = {
+                    Column {
+                        ReleaseTitle(theme, title, ordinal, weight = 700, maxLines = 1, scale = CARD_TITLE)
+                        if (subtitle.isNotBlank()) {
+                            Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1, scale = CARD_LINE)
+                        }
+                        if (details.isNotBlank()) {
+                            Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
+                        }
+                    }
+                },
+                second = {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        WrapRow(gap, STACK_GAP, content = actions)
+                    }
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -399,16 +422,32 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
         else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.3f)
     }
     val buttonWidth = style.width?.let { Modifier.width(it.dp) } ?: Modifier.widthIn(min = ACTIONS)
-    Column(modifier.then(buttonWidth).heightIn(min = style.height?.dp ?: CARD_BUTTON)
-        .background(fill, shape)
-        .border(theme.metric(MetricRole.OUTLINE).dp / 2, edge, shape)
-        .onFocusChanged { focused = it.isFocused }
-        .clickable(role = Role.Button, onClick = onClick)
-        .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Copy(mark, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
-        Copy(label, theme, MetricRole.CAPTION, maxLines = 1, scale = 0.85f,
-            ink = if (focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT))
+    val visualHeight = style.height?.dp ?: CARD_BUTTON
+    val touchHeight = maxOf(48.dp, visualHeight)
+    val markInk = if (style.fill != null) {
+        style.content ?: theme.color(ColorRole.ACCENT)
+    } else theme.color(ColorRole.ACCENT)
+    val labelInk = if (focused) {
+        com.goldenageretro.theme.ThemeColor.readable(theme.color(ColorRole.FOCUS), style.fill ?: theme.color(ColorRole.SURFACE), 4.5)
+    } else style.content ?: theme.color(ColorRole.TEXT)
+    Box(
+        modifier.defaultMinSize(minHeight = touchHeight)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.then(buttonWidth).heightIn(min = visualHeight)
+                .background(fill, shape)
+                .border(theme.metric(MetricRole.OUTLINE).dp / 2, edge, shape)
+                .then(if (description != null) Modifier.clearAndSetSemantics {} else Modifier),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Copy(mark, theme, MetricRole.CAPTION, ink = markInk, maxLines = 1)
+            Copy(label, theme, MetricRole.CAPTION, maxLines = 1, scale = 0.85f, ink = labelInk)
+        }
     }
 }
 

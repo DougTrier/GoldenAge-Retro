@@ -166,25 +166,32 @@ internal fun TermButton(label: String, theme: Theme, modifier: Modifier = Modifi
     val text = LocalTermText.current
     val fill = if (focused || selected) text else ColorRole.TERMINAL
     val shape = RoundedCornerShape(theme.metric(MetricRole.CORNER).dp / 2)
-    Box(modifier.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp,
-        minHeight = theme.metric(if (compact) MetricRole.COMPACT else MetricRole.ACTION).dp)
+    val visualHeight = theme.metric(if (compact) MetricRole.COMPACT else MetricRole.ACTION).dp
+    val touchHeight = maxOf(48.dp, visualHeight)
+    val touchWidth = maxOf(48.dp, theme.metric(MetricRole.ACTION).dp)
+    Box(modifier.defaultMinSize(minWidth = touchWidth, minHeight = touchHeight)
         .then(if (primary) LocalBbsUiHost.current.primaryFocus else Modifier)
         .onFocusChanged { focused = it.isFocused }
-        .semantics { this.selected = selected }
+        .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
         .clickable(enabled = enabled, interactionSource = null, indication = null,
-            role = Role.Button, onClick = onClick)
-        .background(theme.ink(fill), shape).border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(text), shape)
-        .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
+            role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        val type = theme.typography(TypeRole.BODY)
-        androidx.compose.foundation.text.BasicText(label, style = TextStyle(
-            color = theme.ink(if (focused || selected) ColorRole.TERMINAL else text)
-                .copy(alpha = if (enabled) 1f else 0.6f),
-            fontSize = theme.metric(MetricRole.BODY).sp,
-            fontFamily = LocalBbsUiHost.current.fontFamily(type),
-            fontWeight = FontWeight(if (selected) 700 else type.weight),
-            textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text
-                .style.TextAlign.Unspecified))
+        Box(
+            Modifier.defaultMinSize(minWidth = theme.metric(MetricRole.ACTION).dp, minHeight = visualHeight)
+                .background(theme.ink(fill), shape).border(theme.metric(MetricRole.OUTLINE).dp / 2, theme.ink(text), shape)
+                .padding(horizontal = theme.metric(MetricRole.GAP).dp / 2, vertical = theme.metric(MetricRole.GAP).dp / 3),
+            contentAlignment = Alignment.Center,
+        ) {
+            val type = theme.typography(TypeRole.BODY)
+            androidx.compose.foundation.text.BasicText(label, style = TextStyle(
+                color = theme.ink(if (focused || selected) ColorRole.TERMINAL else text)
+                    .copy(alpha = if (enabled) 1f else 0.6f),
+                fontSize = theme.metric(MetricRole.BODY).sp,
+                fontFamily = LocalBbsUiHost.current.fontFamily(type),
+                fontWeight = FontWeight(if (selected) 700 else type.weight),
+                textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text
+                    .style.TextAlign.Unspecified))
+        }
     }
 }
 

@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.apps
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -114,33 +115,49 @@ internal fun AndroidCardManageStrip(
         Modifier.fillMaxWidth().padding(top = 2.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OwnedAction(
-                stringResource(if (busy) R.string.action_removing else R.string.action_remove),
-                theme,
-                viewOccurrence,
-                Modifier.weight(1f),
-                compact = true,
-                fill = true,
-            ) { owner ->
-                if (!admitted(owner) || busy) return@OwnedAction
-                remove()
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val sideBySide = maxWidth >= 220.dp
+            @Composable fun RemoveAction(modifier: Modifier) {
+                OwnedAction(
+                    stringResource(if (busy) R.string.action_removing else R.string.action_remove),
+                    theme,
+                    viewOccurrence,
+                    modifier,
+                    compact = true,
+                    fill = true,
+                ) { owner ->
+                    if (!admitted(owner) || busy) return@OwnedAction
+                    remove()
+                }
             }
-            OwnedAction(
-                stringResource(R.string.action_uninstall),
-                theme,
-                viewOccurrence,
-                Modifier.weight(1f),
-                compact = true,
-                fill = true,
-            ) { owner ->
-                if (!admitted(owner) || busy) return@OwnedAction
-                val ok = NativePortsCatalog.uninstallNativePort(context, resolved.packageName)
-                if (ok) {
-                    pendingUninstallPkg = resolved.packageName
-                    status = context.getString(R.string.android_uninstall_confirm)
-                } else {
-                    status = context.getString(R.string.android_uninstall_unavailable)
+            @Composable fun UninstallAction(modifier: Modifier) {
+                OwnedAction(
+                    stringResource(R.string.action_uninstall),
+                    theme,
+                    viewOccurrence,
+                    modifier,
+                    compact = true,
+                    fill = true,
+                ) { owner ->
+                    if (!admitted(owner) || busy) return@OwnedAction
+                    val ok = NativePortsCatalog.uninstallNativePort(context, resolved.packageName)
+                    if (ok) {
+                        pendingUninstallPkg = resolved.packageName
+                        status = context.getString(R.string.android_uninstall_confirm)
+                    } else {
+                        status = context.getString(R.string.android_uninstall_unavailable)
+                    }
+                }
+            }
+            if (sideBySide) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RemoveAction(Modifier.weight(1f))
+                    UninstallAction(Modifier.weight(1f))
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RemoveAction(Modifier.fillMaxWidth())
+                    UninstallAction(Modifier.fillMaxWidth())
                 }
             }
         }

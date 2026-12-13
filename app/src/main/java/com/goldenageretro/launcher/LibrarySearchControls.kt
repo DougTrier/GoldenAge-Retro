@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher
 
 import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -60,8 +61,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -153,6 +156,7 @@ internal fun SearchBox(
 }
 
 /** The empty field can show a hint. A live query keeps its editor and gets a separate listening status. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun SearchField(
     theme: Theme,
@@ -194,18 +198,30 @@ internal fun SearchField(
         }
         val searchLabel = stringResource(R.string.a11y510_search_field)
         Column {
-            BasicTextField(
-                words,
-                onWords,
-                Modifier.fillMaxWidth().keyboardField(entry)
-                    .onFocusChanged { onFocused(it.isFocused); if (it.isFocused) onFocus() }
-                    .semantics { contentDescription = searchLabel },
-                singleLine = true,
-                textStyle = style,
-                cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
-            )
+            InterceptPlatformTextInput(
+                interceptor = { request, nextHandler ->
+                    nextHandler.startInputMethod(
+                        PlatformTextInputMethodRequest { outAttributes ->
+                            val connection = request.createInputConnection(outAttributes)
+                            outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                            connection
+                        },
+                    )
+                },
+            ) {
+                BasicTextField(
+                    words,
+                    onWords,
+                    Modifier.fillMaxWidth().keyboardField(entry)
+                        .onFocusChanged { onFocused(it.isFocused); if (it.isFocused) onFocus() }
+                        .semantics { contentDescription = searchLabel },
+                    singleLine = true,
+                    textStyle = style,
+                    cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
+                )
+            }
             if (listening && words.isNotEmpty()) {
                 Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                     Copy(stringResource(R.string.voice_listening), theme, MetricRole.CAPTION, ColorRole.FOCUS)
@@ -316,7 +332,7 @@ internal fun LetterRow(
         ?: JUMP.firstOrNull { enabled == null || it in enabled } ?: JUMP.first()
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
-        Modifier.fillMaxWidth().height(SEARCH_HEIGHT),
+        Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, SEARCH_HEIGHT)),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -335,7 +351,7 @@ internal fun LetterRow(
         ) { onLetter(key) }
         if (narrow) {
             LazyRow(
-                Modifier.weight(1f).fillMaxHeight(),
+                Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { items(JUMP) { key -> Key(key, Modifier.width(NARROW_JUMP)) } }
@@ -352,7 +368,8 @@ internal fun SearchGlass(theme: Theme, onClick: () -> Unit) {
     val ink = theme.ink(if (focused) ColorRole.FOCUS else ColorRole.ACCENT)
     val name = stringResource(R.string.browser_back_to_search)
     Box(
-        Modifier.width(SEARCH_HEIGHT * 1.2f).fillMaxHeight().background(theme.glass(), RoundedCornerShape(10.dp))
+        Modifier.width(SEARCH_HEIGHT * 1.2f).defaultMinSize(minHeight = maxOf(48.dp, SEARCH_HEIGHT))
+            .background(theme.glass(), RoundedCornerShape(10.dp))
             .border(theme.metric(MetricRole.OUTLINE).dp, ink, RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, onClick = onClick)
@@ -384,7 +401,7 @@ internal fun JumpKey(
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier.fillMaxHeight().background(theme.glass(), shape)
+        modifier.defaultMinSize(minHeight = maxOf(48.dp, SEARCH_HEIGHT)).background(theme.glass(), shape)
             .border(
                 if (on || focused) theme.metric(MetricRole.OUTLINE).dp else 0.dp,
                 theme.ink(ColorRole.FOCUS).copy(alpha = if (on || focused) 1f else 0f),
@@ -438,7 +455,7 @@ internal fun PlatformRow(
     LibraryNaturalHeight(naturalHeights, naturalRole) {
         Row(
             Modifier.fillMaxWidth()
-                .then(style.height?.let { Modifier.defaultMinSize(minHeight = it.dp) } ?: Modifier)
+                .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: 0.dp))
                 .background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.12f) else rest, shape)
                 .border(
                     if (focused) theme.metric(MetricRole.OUTLINE).dp else 0.dp,
@@ -454,6 +471,7 @@ internal fun PlatformRow(
                     true
                 }
                 .combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
+                .semantics { this.selected = selected }
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,

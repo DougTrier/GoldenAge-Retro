@@ -44,6 +44,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -117,7 +118,8 @@ private fun FolderRow(theme: Theme, folder: LibraryFolder, scanning: Boolean,
     val isExternal = location.contains("sd", ignoreCase = true) ||
         location.contains("external", ignoreCase = true) ||
         folder.location?.contains("primary", ignoreCase = true) == false
-    val badge = if (isExternal) "▤ SD" else "⊞ INT"
+    val badgeIcon = if (isExternal) "▤" else "⊞"
+    val badgeLabel = stringResource(if (isExternal) R.string.folder_storage_sd else R.string.folder_storage_internal)
     val stateText = folderState(folder)
     val badgeShape = RoundedCornerShape(6.dp)
     val badgeBorder = theme.ink(ColorRole.FOCUS).copy(alpha = 0.55f)
@@ -134,10 +136,18 @@ private fun FolderRow(theme: Theme, folder: LibraryFolder, scanning: Boolean,
         }
     }
     @Composable fun StorageBadge() {
-        Box(Modifier.background(theme.ink(ColorRole.SURFACE), badgeShape)
-            .border(1.dp, badgeBorder, badgeShape)
-            .padding(horizontal = 6.dp, vertical = 2.dp)) {
-            Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS,
+        Row(
+            Modifier.background(theme.ink(ColorRole.SURFACE), badgeShape)
+                .border(1.dp, badgeBorder, badgeShape)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(Modifier.clearAndSetSemantics {}) {
+                Copy(badgeIcon, theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                    weight = 700, maxLines = 1, scale = 0.80f)
+            }
+            Copy(badgeLabel, theme, MetricRole.CAPTION, ColorRole.FOCUS,
                 weight = 700, maxLines = 1, scale = 0.80f)
         }
     }
@@ -197,7 +207,7 @@ private fun RemoveMenu(theme: Theme, name: String, onDismiss: () -> Unit, remove
         ) {
             Copy(stringResource(R.string.remove_question, name), theme, weight = 600)
             Copy(stringResource(R.string.remove_folder_note), theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
-            Row(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+            WrapRow(theme.tight(), theme.tight()) {
                 Box(Modifier.focusRequester(first)) { Action(stringResource(R.string.remove_folder_confirm), theme, action = remove) }
                 Action(stringResource(R.string.keep_folder), theme, action = onDismiss)
             }
@@ -230,26 +240,35 @@ private fun ChecklistSheet(theme: Theme, folders: FolderChoices, folder: Library
             verticalArrangement = Arrangement.spacedBy(theme.tight()),
         ) {
             val list = rows
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-                Box(Modifier.weight(1f)) { Copy(stringResource(R.string.sheet_title, name), theme, color = ColorRole.ACCENT, weight = 600) }
-                if (list != null) {
-                    Copy(pluralStringResource(R.plurals.sheet_chosen, list.size, list.count { it.ticked }, list.size), theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
-                    Action(stringResource(R.string.select_all_folders), theme, compact = true) { note = null; after { folders.selectAll(folder.id) } }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(theme.tight() * 0.5f)) {
+                Copy(stringResource(R.string.sheet_title, name), theme, color = ColorRole.ACCENT, weight = 600)
+                WrapRow(theme.tight(), theme.tight()) {
+                    if (list != null) {
+                        Copy(pluralStringResource(R.plurals.sheet_chosen, list.size, list.count { it.ticked }, list.size), theme, size = MetricRole.CAPTION, color = ColorRole.MUTED)
+                        Action(stringResource(R.string.select_all_folders), theme, compact = true) { note = null; after { folders.selectAll(folder.id) } }
+                    }
+                    Box(Modifier.focusRequester(done)) { Action(stringResource(R.string.done_choosing), theme, primary = true, compact = true, action = onDone) }
                 }
-                Box(Modifier.focusRequester(done)) { Action(stringResource(R.string.done_choosing), theme, primary = true, compact = true, action = onDone) }
             }
             if (list == null) { if (loaded) Copy(stringResource(R.string.subfolders_unavailable), theme, color = ColorRole.MUTED) }
-            else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.tight() * 0.67f)) {
-                for (line in list.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(theme.tight() * 0.67f)) {
-                    for (row in line) Box(Modifier.weight(1f)) {
-                        Check(row.name, row.systemName, row.ticked, theme) { ticked ->
-                            after {
-                                val kept = folders.setTicked(folder.id, row.id, ticked)
-                                note = if (!kept && !ticked) R.string.keep_one_folder else null
+            else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                val columns = when {
+                    maxWidth >= 600.dp -> 3
+                    maxWidth >= 360.dp -> 2
+                    else -> 1
+                }
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(theme.tight() * 0.67f)) {
+                    for (line in list.chunked(columns)) Row(horizontalArrangement = Arrangement.spacedBy(theme.tight() * 0.67f)) {
+                        for (row in line) Box(Modifier.weight(1f)) {
+                            Check(row.name, row.systemName, row.ticked, theme) { ticked ->
+                                after {
+                                    val kept = folders.setTicked(folder.id, row.id, ticked)
+                                    note = if (!kept && !ticked) R.string.keep_one_folder else null
+                                }
                             }
                         }
+                        repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             note?.let { Copy(stringResource(it), theme, color = ColorRole.ACCENT) }
@@ -285,7 +304,8 @@ internal fun CheckLabel877(label: String, system: String?, checked: Boolean, the
     ) {
         val box = (theme.metric(MetricRole.BODY) * 1.22f).dp
         val corner = RoundedCornerShape((theme.metric(MetricRole.CORNER) * 0.375f).dp)
-        Box(Modifier.size(box).then(if (checked) Modifier.background(theme.ink(ColorRole.ACCENT), corner) else Modifier)
+        Box(Modifier.size(box).clearAndSetSemantics {}
+            .then(if (checked) Modifier.background(theme.ink(ColorRole.ACCENT), corner) else Modifier)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(if (checked) ColorRole.ACCENT else ColorRole.MUTED), corner),
             contentAlignment = Alignment.Center) {
             if (checked) Copy("✓", theme, size = MetricRole.CAPTION, color = ColorRole.BACKGROUND, weight = 700)

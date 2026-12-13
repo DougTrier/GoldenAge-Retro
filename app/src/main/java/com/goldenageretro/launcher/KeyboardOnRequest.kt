@@ -35,6 +35,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -80,6 +82,12 @@ fun Modifier.keyboardHost(entry: KeyboardOnRequest): Modifier = this
             while (true) {
                 if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) entry.typing = true
             }
+        }
+    }
+    .semantics {
+        onClick {
+            entry.typing = true
+            true
         }
     }
     .focusable()

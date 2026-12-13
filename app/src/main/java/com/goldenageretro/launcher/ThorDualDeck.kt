@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -135,7 +136,7 @@ internal fun DeckHeader(theme: Theme, badge: String, title: String, trailing: (@
             .padding(horizontal = 8.dp, vertical = 3.dp)) {
             Copy(badge, theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700, maxLines = 1, scale = 0.82f)
         }
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).semantics { heading() }) {
             Copy(title, theme, MetricRole.BODY, ColorRole.TEXT, weight = 700, maxLines = 1)
         }
         trailing?.invoke()

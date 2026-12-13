@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -532,9 +534,13 @@ internal fun IncomingCallContent(theme: Theme) {
             contentAlignment = Alignment.Center) {
             Column(Modifier.fillMaxWidth(PROMPT_WIDTH).background(theme.ink(ColorRole.TERMINAL))
                 .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(LocalTermText.current)).padding(gap)
+                .verticalScroll(rememberScrollState())
+                .semantics { isTraversalGroup = true }
                 .focusProperties { onExit = { cancelFocusChange() } }.focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(gap / 2)) {
-                Term(stringResource(R.string.bbs_incoming), theme, size = MetricRole.HEAD, bold = true)
+                Box(Modifier.semantics { heading() }) {
+                    Term(stringResource(R.string.bbs_incoming), theme, size = MetricRole.HEAD, bold = true)
+                }
                 Boxed(theme, Modifier.fillMaxWidth().focusRequester(here).focusable()
                     .semantics { contentDescription = "${caller.name} ${caller.number}" }) {
                     Term(caller.name, theme, size = MetricRole.TITLE, bold = true)

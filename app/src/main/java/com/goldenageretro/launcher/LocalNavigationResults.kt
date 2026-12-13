@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
@@ -146,7 +147,8 @@ private fun LocalEntryView(theme: Theme, entry: LocalEntry, section: LocalSectio
         }) {
             Column(Modifier.weight(1f)) {
                 Copy(entry.row.label, theme, maxLines = 2)
-                Copy(stringResource(R.string.platform_search_count,
+                Copy(pluralStringResource(R.plurals.platform_search_count,
+                    entry.row.group.games.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                     NumberFormat.getIntegerInstance().format(entry.row.group.games)), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
             Copy(stringResource(R.string.nav_scope_platforms), theme, MetricRole.CAPTION, ColorRole.MUTED)

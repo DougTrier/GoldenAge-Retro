@@ -185,6 +185,7 @@ internal fun VoiceAdaptivePanes(
                 theme, shown, art, open, cardHold,
                 onPlay = { onChoose(shown) },
                 onMore = { onMore(shown) },
+                onToggleTalk = { if (talk is TalkState.Listening) controller.release() else onDown() },
                 modifier = cardModifier,
             )
         } else {

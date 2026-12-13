@@ -41,7 +41,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -203,9 +205,10 @@ internal fun FullScreenMedia(
                     )
                 }
                 if (canStep) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     FullScreenStepArrow(
                         theme = theme,
-                        symbol = "◀",
+                        symbol = if (rtl) "▶" else "◀",
                         label = prevLabel,
                         tag = "media401-prev",
                         occurrence = occurrence,
@@ -213,7 +216,7 @@ internal fun FullScreenMedia(
                     ) { if (admitted(it)) onStep(-1) }
                     FullScreenStepArrow(
                         theme = theme,
-                        symbol = "▶",
+                        symbol = if (rtl) "◀" else "▶",
                         label = nextLabel,
                         tag = "media401-next",
                         occurrence = occurrence,
@@ -571,9 +574,10 @@ internal fun ManualReader(
                 verticalAlignment = Alignment.CenterVertically) {
                 ViewTab(theme, stringResource(R.string.view_back_to_game), false,
                     occurrence) { if (admitted(it)) onBackToGame() }
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 if (hasOtherAssets && onPrevAsset != null) {
                     Box(Modifier.testTag("media401-manual-prev")) {
-                        ViewTab(theme, "◀", false, occurrence, description = prevAssetLabel) {
+                        ViewTab(theme, if (rtl) "▶" else "◀", false, occurrence, description = prevAssetLabel) {
                             if (admitted(it)) onPrevAsset()
                         }
                     }
@@ -586,7 +590,7 @@ internal fun ManualReader(
                 }
                 if (hasOtherAssets && onNextAsset != null) {
                     Box(Modifier.testTag("media401-manual-next")) {
-                        ViewTab(theme, "▶", false, occurrence, description = nextAssetLabel) {
+                        ViewTab(theme, if (rtl) "◀" else "▶", false, occurrence, description = nextAssetLabel) {
                             if (admitted(it)) onNextAsset()
                         }
                     }

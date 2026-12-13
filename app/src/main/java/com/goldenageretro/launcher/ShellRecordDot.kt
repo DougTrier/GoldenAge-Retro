@@ -16,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,8 +89,8 @@ internal fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
                 if (stopping) Capture.stop(context) else choosing = true
             }
             .defaultMinSize(
-                minWidth = theme.metric(MetricRole.COMPACT).dp,
-                minHeight = theme.metric(MetricRole.COMPACT).dp,
+                minWidth = maxOf(48.dp, theme.metric(MetricRole.COMPACT).dp),
+                minHeight = maxOf(48.dp, theme.metric(MetricRole.COMPACT).dp),
             )
             .border(
                 theme.metric(MetricRole.OUTLINE).dp,
@@ -156,7 +155,7 @@ internal fun RecordDot(theme: Theme, openRecordings: () -> Unit) {
                         stringResource(R.string.deck_broadcast_title), theme, MetricRole.CAPTION, ColorRole.FOCUS,
                         weight = 700, maxLines = 1,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
+                    WrapRow(theme.tight(), theme.tight()) {
                         Box(Modifier.focusRequester(first)) {
                             Action(stringResource(R.string.capture_record), theme, compact = true, primary = true) {
                                 choosing = false; consent(live = false)

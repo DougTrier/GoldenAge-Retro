@@ -130,11 +130,12 @@ internal fun LibraryBrowserViewportShell(
     if (fullBleedOnboarding) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             topChrome()
+            val emptyScroll = rememberScrollState()
             Box(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxWidth().fadeWhenMoreBelow(emptyScroll).verticalScroll(emptyScroll),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Keep the primary folder action above optional shelf links on short displays.
                     if (quick != null) {
                         QuickScanActions(theme, quick, onOpenFolders) {

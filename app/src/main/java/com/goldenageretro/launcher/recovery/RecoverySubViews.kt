@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.launcher.ManualTopic
 import com.goldenageretro.launcher.R
@@ -61,8 +63,9 @@ internal fun LazyListScope.recoveryHelpItems(
                 color = RecoveryPalette.Accent,
                 bold = true,
             )
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Choice(
-                label = safeString(resources, R.string.recovery_back_to_safe, "◀ Safe mode menu"),
+                label = mirrorBackArrow(safeString(resources, R.string.recovery_back_to_safe, "◀ Safe mode menu"), rtl),
                 actionToken = currentActionToken,
                 viewToken = currentViewToken,
                 mode = currentMode,
@@ -91,8 +94,9 @@ internal fun LazyListScope.recoveryHelpItems(
             }
         }
         item(key = "help_topic_back") {
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Choice(
-                label = safeString(resources, R.string.recovery_back_to_topics, "◀ Back to topics"),
+                label = mirrorBackArrow(safeString(resources, R.string.recovery_back_to_topics, "◀ Back to topics"), rtl),
                 actionToken = currentActionToken,
                 viewToken = currentViewToken,
                 mode = currentMode,
@@ -150,8 +154,9 @@ internal fun LazyListScope.recoveryAppsItems(
                     admitAction = { at, vt, m -> admitAction(at, vt, m, null) },
                     action = onRefresh,
                 )
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 Choice(
-                    label = safeString(resources, R.string.recovery_back_to_safe, "◀ Safe mode menu"),
+                    label = mirrorBackArrow(safeString(resources, R.string.recovery_back_to_safe, "◀ Safe mode menu"), rtl),
                     actionToken = currentActionToken,
                     viewToken = currentViewToken,
                     mode = currentMode,
@@ -298,3 +303,5 @@ internal fun LazyListScope.recoveryAppsItems(
         }
     }
 }
+
+private fun mirrorBackArrow(label: String, rtl: Boolean): String = if (rtl) label.replace("◀", "▶") else label

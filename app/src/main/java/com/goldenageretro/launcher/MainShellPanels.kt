@@ -87,7 +87,7 @@ internal fun HeaderTab(
         Modifier.onSizeChanged { unit(it.height) }.onFocusChanged { focused = it.isFocused }
             .semantics { selected = current; if (shown != label) contentDescription = label }
             .clickable(role = Role.Tab, onClick = onClick)
-            .defaultMinSize(minHeight = style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp)
+            .defaultMinSize(minHeight = maxOf(48.dp, style.height?.dp ?: theme.metric(MetricRole.COMPACT).dp))
             .then(style.fill?.let { Modifier.background(Color(it), elementShape(theme,
                 style.round)) } ?: Modifier)
             .padding(horizontal = if (narrow) 4.dp else theme.tight() / 3),

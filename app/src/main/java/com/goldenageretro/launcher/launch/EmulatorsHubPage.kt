@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -509,7 +510,11 @@ private fun EmulatorCard(
                     else -> false
                 }
             }
-            .combinedClickable(onClick = onOpen, onLongClick = onManage)
+            .combinedClickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onOpen,
+                onLongClick = onManage,
+            )
             .tileFrame(shape, borderWidth, borderState, surfaceState)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -520,41 +525,53 @@ private fun EmulatorCard(
                 Copy(item.label, theme, MetricRole.BODY, if (focused) ColorRole.FOCUS else ColorRole.TEXT,
                     weight = 700, maxLines = 1)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onGrantCores != null) {
-                    Row(
-                        Modifier.focusProperties { canFocus = false }
+                    Box(
+                        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(shape)
-                            .clickable(onClick = onGrantCores)
-                            .border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.60f), shape)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onGrantCores),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            Modifier.border(1.dp, theme.ink(ColorRole.FOCUS).copy(alpha = 0.60f), shape)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Copy(stringResource(R.string.emulators_hub_grant_cores_short), theme, MetricRole.CAPTION,
+                                ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.80f)
+                        }
+                    }
+                }
+                Box(
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(shape)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onManage),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        Modifier.border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.50f), shape)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Copy(stringResource(R.string.emulators_hub_grant_cores_short), theme, MetricRole.CAPTION,
-                            ColorRole.FOCUS, weight = 600, maxLines = 1, scale = 0.80f)
+                        Copy(stringResource(R.string.emulators_hub_manage), theme, MetricRole.CAPTION,
+                            ColorRole.ACCENT, weight = 600, maxLines = 1, scale = 0.80f)
                     }
                 }
-                Row(
-                    Modifier.focusProperties { canFocus = false }
+                Box(
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(shape)
-                        .clickable(onClick = onManage)
-                        .border(1.dp, theme.ink(ColorRole.ACCENT).copy(alpha = 0.50f), shape)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onInfo),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Copy(stringResource(R.string.emulators_hub_manage), theme, MetricRole.CAPTION,
-                        ColorRole.ACCENT, weight = 600, maxLines = 1, scale = 0.80f)
-                }
-                Row(
-                    Modifier.focusProperties { canFocus = false }
-                        .clip(shape)
-                        .clickable(onClick = onInfo)
-                        .border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), shape)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Copy(stringResource(R.string.emulators_hub_app_info), theme, MetricRole.CAPTION,
-                        ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.80f)
+                    Row(
+                        Modifier.border(1.dp, theme.ink(ColorRole.MUTED).copy(alpha = 0.35f), shape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Copy(stringResource(R.string.emulators_hub_app_info), theme, MetricRole.CAPTION,
+                            ColorRole.MUTED, weight = 600, maxLines = 1, scale = 0.80f)
+                    }
                 }
             }
         }

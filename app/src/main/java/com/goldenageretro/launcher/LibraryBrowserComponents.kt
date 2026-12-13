@@ -23,6 +23,7 @@ import com.goldenageretro.persistence.LibraryCaptureCommand
 import com.goldenageretro.persistence.LibraryCaptureMode
 import com.goldenageretro.persistence.LibraryCapturedSnapshot
 import android.content.Context
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -289,14 +290,20 @@ internal fun PlatformButton(theme: Theme, shown: Pair<String, String?>, onClick:
     val shape = RoundedCornerShape(12.dp)
     // The name and the count share one band when both fit whole, else the count goes below the name (baseline 176); the
     // whole button stays the one pull-down.
-    FitOrStack(Modifier.fillMaxWidth().heightIn(min = NARROW_ROW).background(theme.glass(), shape)
+    FitOrStack(Modifier.fillMaxWidth().heightIn(min = maxOf(48.dp, NARROW_ROW)).background(theme.glass(), shape)
         .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS).copy(alpha = if (focused) 1f else 0.6f),
             shape)
         .onFocusChanged { focused = it.isFocused }
         .clickable(role = Role.DropdownList, onClick = onClick)
         .padding(horizontal = 12.dp), gap = 8.dp, firstWants = null, secondSetsHeight = true,
-        first = { Box { Copy("▾  " + shown.first, theme, color = ColorRole.FOCUS, weight = 600,
-            scale = SEARCH_TEXT) } },
+        first = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.clearAndSetSemantics {}) {
+                    Copy("▾", theme, color = ColorRole.FOCUS, weight = 600, scale = SEARCH_TEXT)
+                }
+                Copy(shown.first, theme, color = ColorRole.FOCUS, weight = 600, scale = SEARCH_TEXT)
+            }
+        },
         second = {
             shown.second?.let {
                 Copy(stringResource(R.string.browser_change_platform, it), theme, MetricRole.CAPTION, ColorRole.MUTED)

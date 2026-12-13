@@ -16,9 +16,15 @@ import android.view.KeyEvent
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -442,8 +448,15 @@ private fun GameDetailsBody(
         findMainActivity(companionEntry?.source?.context ?: context)
     }
 
-    Row(
-        Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND))
+    GameDetailsResponsiveLayout(
+        theme = theme,
+        title = title,
+        system = system,
+        subtitle = subtitle,
+        game = game,
+        media = media,
+        controlsVisible = controlsVisible,
+        modifier = Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND))
             .background(theme.ink(ColorRole.SURFACE).copy(alpha = VIEW_GLASS))
             .countsInput(input.turn)
             .onFocusChanged { if (!it.hasFocus) input.arm = null }
@@ -456,70 +469,112 @@ private fun GameDetailsBody(
                 )
             }
             .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        GameDetailsMediaColumn(
-            theme = theme, game = game, gameId = id, system = system, art = art, card = card, media = media,
-            tabs = tabs, tab = mediaState.tab.intValue, kind = kind, controlsVisible = controlsVisible,
-            pictureRevision = uiState.pictureRevision, viewOccurrence = viewOccurrence, modalFree = modalFree,
-            admitted = admitted, onSelectTab = { mediaState.tab.intValue = it },
-            onOpenManual = { mediaState.reading.value = it; input.arm = null },
-            onExpandKind = { mediaState.expanded.value = it; input.arm = null },
-            onPictureChanged = vm::bumpPictureRevision, modifier = Modifier.weight(ART_SHARE),
-        )
-        GameDetailsRightColumn(
-            theme = theme, title = title, system = system, subtitle = subtitle, game = game, media = media,
-            controlsVisible = controlsVisible, modifier = Modifier.weight(1f),
-            controlsContent = {
-                GameDetailsControlsPane(
-                    theme = theme, context = context, game = game, gameId = id, title = title, art = art,
-                    held = held, uiState = uiState, tabs = tabs, tab = mediaState.tab.intValue, preview = preview,
-                    screenScraperReady = screenScraperReady, freeArtAsking = freeArtAsking, keyedAsking = keyedAsking,
-                    artAsks = artAsks, achievements = achievements, scrapes = scrapes, viewOccurrence = viewOccurrence,
-                    playWithFocus = playWithFocus, hasPlayWith = hasPlayWith, launchStatus = launchStatus,
-                    installHelp = installHelp, canEditGenres = { liveId() == id && inputFree() }, admitted = admitted,
-                    onGenresVisible = { shown ->
-                        if (liveOccurrence() === viewOccurrence) {
-                            held.genres.value = shown
-                            if (shown) input.arm = null
-                        }
-                    },
-                    onOpenSettings = { vm.setSettingsOpen(true); input.arm = null },
-                    onCloseSettings = { vm.setSettingsOpen(false) },
-                    onChooseMore = vm::chooseMoreAction,
-                    onPicturesOpen = { open -> vm.setPicturesOpen(open); if (open) input.arm = null },
-                    onSelectTab = { mediaState.tab.intValue = it },
-                    onPlayWithPositioned = { playWithAt = it },
-                    onInvokePlayWith = { liveEntry()?.invoke() },
-                    onGetFreeArt = { if (!freeArtAsking && inputFree()) vm.startFreeArt(id, game, artAsks) },
-                    onScrape = {
-                        if (screenScraperReady && scrapes.working == null && inputFree()) {
-                            vm.startScrapeLookup(
-                                scope, id, game, scraper, input, scrapes, { liveId() == id }, inputFree,
-                            )
-                        }
-                    },
-                    onGetKeyedArt = { src ->
-                        if (!keyedAsking && inputFree()) vm.startKeyedArt(id, game, src, artAsks)
-                    },
-                    onGetAchievements = {
-                        if (achievements.canAsk && inputFree()) {
-                            vm.startAchievementsLookup(scope, id, game, achievements) { liveId() == id }
-                        }
-                    },
-                    onFavorite = onFavorite, onClose = onClose, onSetReportOpen = vm::setReportOpen,
-                    onPictureChanged = vm::bumpPictureRevision, onWebsiteRefused = vm::setWebsiteRefused,
+        mediaColumn = { mediaModifier, fillHeight ->
+            GameDetailsMediaColumn(
+                theme = theme, game = game, gameId = id, system = system, art = art, card = card, media = media,
+                tabs = tabs, tab = mediaState.tab.intValue, kind = kind, controlsVisible = controlsVisible,
+                pictureRevision = uiState.pictureRevision, viewOccurrence = viewOccurrence, modalFree = modalFree,
+                admitted = admitted, onSelectTab = { mediaState.tab.intValue = it },
+                onOpenManual = { mediaState.reading.value = it; input.arm = null },
+                onExpandKind = { mediaState.expanded.value = it; input.arm = null },
+                onPictureChanged = vm::bumpPictureRevision, modifier = mediaModifier, fillHeight = fillHeight,
+            )
+        },
+        controlsContent = { scrollable ->
+            GameDetailsControlsPane(
+                theme = theme, context = context, game = game, gameId = id, title = title, art = art,
+                held = held, uiState = uiState, tabs = tabs, tab = mediaState.tab.intValue, preview = preview,
+                screenScraperReady = screenScraperReady, freeArtAsking = freeArtAsking, keyedAsking = keyedAsking,
+                artAsks = artAsks, achievements = achievements, scrapes = scrapes, viewOccurrence = viewOccurrence,
+                playWithFocus = playWithFocus, hasPlayWith = hasPlayWith, launchStatus = launchStatus,
+                installHelp = installHelp, canEditGenres = { liveId() == id && inputFree() }, admitted = admitted,
+                onGenresVisible = { shown ->
+                    if (liveOccurrence() === viewOccurrence) {
+                        held.genres.value = shown
+                        if (shown) input.arm = null
+                    }
+                },
+                onOpenSettings = { vm.setSettingsOpen(true); input.arm = null },
+                onCloseSettings = { vm.setSettingsOpen(false) },
+                onChooseMore = vm::chooseMoreAction,
+                onPicturesOpen = { open -> vm.setPicturesOpen(open); if (open) input.arm = null },
+                onSelectTab = { mediaState.tab.intValue = it },
+                onPlayWithPositioned = { playWithAt = it },
+                onInvokePlayWith = { liveEntry()?.invoke() },
+                onGetFreeArt = { if (!freeArtAsking && inputFree()) vm.startFreeArt(id, game, artAsks) },
+                onScrape = {
+                    if (screenScraperReady && scrapes.working == null && inputFree()) {
+                        vm.startScrapeLookup(
+                            scope, id, game, scraper, input, scrapes, { liveId() == id }, inputFree,
+                        )
+                    }
+                },
+                onGetKeyedArt = { src ->
+                    if (!keyedAsking && inputFree()) vm.startKeyedArt(id, game, src, artAsks)
+                },
+                onGetAchievements = {
+                    if (achievements.canAsk && inputFree()) {
+                        vm.startAchievementsLookup(scope, id, game, achievements) { liveId() == id }
+                    }
+                },
+                onFavorite = onFavorite, onClose = onClose, onSetReportOpen = vm::setReportOpen,
+                onPictureChanged = vm::bumpPictureRevision, onWebsiteRefused = vm::setWebsiteRefused,
+                scrollable = scrollable,
+            )
+        },
+        actionsContent = {
+            GameDetailsActionsFooter(
+                theme = theme, game = game, gameId = id, host = host, playFocus = play,
+                viewOccurrence = viewOccurrence, copyAndPlay = copyAndPlay, onLaunch = onLaunch,
+                onPlay = onPlay, onFavorite = onFavorite, onClose = onClose, admitted = admitted,
+                onPlayPositioned = { playAt = it },
+            )
+        },
+    )
+}
+
+@Composable
+private fun GameDetailsResponsiveLayout(
+    theme: Theme,
+    title: String,
+    system: String,
+    subtitle: String?,
+    game: LibraryGamePreview,
+    media: GameMedia?,
+    controlsVisible: Boolean,
+    modifier: Modifier,
+    mediaColumn: @Composable (Modifier, Boolean) -> Unit,
+    controlsContent: @Composable (Boolean) -> Unit,
+    actionsContent: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        if (maxWidth < 600.dp) {
+            val scroll = rememberScrollState()
+            val artHeight = (maxHeight * 0.34f).coerceIn(160.dp, 260.dp)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().fadeWhenMoreBelow(scroll).verticalScroll(scroll)
+                        .padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    mediaColumn(Modifier.fillMaxWidth().height(artHeight), false)
+                    GameDetailsHeading(theme, title, system, subtitle)
+                    GameDetailsMetadataPane(theme, game, media, scrollable = false)
+                    if (controlsVisible) controlsContent(false)
+                }
+                if (controlsVisible) actionsContent()
+            }
+        } else {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                mediaColumn(Modifier.weight(ART_SHARE), true)
+                GameDetailsRightColumn(
+                    theme = theme, title = title, system = system, subtitle = subtitle, game = game, media = media,
+                    controlsVisible = controlsVisible, modifier = Modifier.weight(1f),
+                    controlsContent = { controlsContent(true) },
+                    actionsContent = actionsContent,
                 )
-            },
-            actionsContent = {
-                GameDetailsActionsFooter(
-                    theme = theme, game = game, gameId = id, host = host, playFocus = play,
-                    viewOccurrence = viewOccurrence, copyAndPlay = copyAndPlay, onLaunch = onLaunch,
-                    onPlay = onPlay, onFavorite = onFavorite, onClose = onClose, admitted = admitted,
-                    onPlayPositioned = { playAt = it },
-                )
-            },
-        )
+            }
+        }
     }
 }
 

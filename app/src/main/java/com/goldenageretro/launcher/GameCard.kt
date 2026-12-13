@@ -13,11 +13,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.PressGestureScope
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +65,7 @@ import kotlin.coroutines.coroutineContext
  */
 @Composable
 internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: Boolean, hold: suspend PressGestureScope.() -> Unit,
-    modifier: Modifier = Modifier, onPlay: () -> Unit = {}, onMore: () -> Unit = {}) {
+    modifier: Modifier = Modifier, onPlay: () -> Unit = {}, onMore: () -> Unit = {}, onToggleTalk: (() -> Unit)? = null) {
     val system = SearchLibrary.systemName(game.platformId)
     // Read once the picture's width is known, so it is decoded at the size it is shown.
     var width by remember { mutableIntStateOf(0) }
@@ -107,13 +110,23 @@ internal fun GameCard(theme: Theme, game: SearchGame, art: GameArt, listening: B
         val details = card?.media
         Copy(listOfNotNull(details?.year, details?.publisher, system).joinToString(" · "), theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1)
         details?.description?.let { Copy(it, theme, MetricRole.CAPTION, maxLines = 2) }
-        Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp), verticalAlignment = Alignment.CenterVertically) {
-            Hint(theme, "A", stringResource(R.string.card_play), Modifier.pointerInput(game.gameId, onPlay) { detectTapGestures(onTap = { onPlay() }) })
-            Hint(theme, "X", stringResource(R.string.card_play_with), Modifier.pointerInput(game.gameId, onMore) { detectTapGestures(onTap = { onMore() }) })
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp),
+            verticalArrangement = Arrangement.spacedBy(theme.tight() / 2),
+        ) {
+            val playLabel = stringResource(R.string.card_play)
+            val playWithLabel = stringResource(R.string.card_play_with)
+            Hint(theme, "A", playLabel, Modifier.clickable(role = Role.Button, onClickLabel = playLabel, onClick = onPlay))
+            Hint(theme, "X", playWithLabel, Modifier.clickable(role = Role.Button, onClickLabel = playWithLabel, onClick = onMore))
             // Holding Y anywhere on this screen searches; this hint can be touched and held too.
             Hint(theme, "Y", stringResource(if (listening) R.string.voice_listening else R.string.card_hold_to_search),
                 Modifier.pointerInput(game.gameId, hold) { detectTapGestures(onPress = { hold() }) }
-                    .semantics { role = Role.Button; contentDescription = name },
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = name
+                        if (onToggleTalk != null) onClick(label = name) { onToggleTalk(); true }
+                    },
                 color = if (listening) ColorRole.FOCUS else ColorRole.MUTED)
         }
     }
