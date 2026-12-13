@@ -201,7 +201,7 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
                 if (synchronized(lifecycle) { closed }) throw CancellationException("Browse reader closed")
             }
             live(); beforeRead(); live()
-            val result = store.assetTransaction { meta ->
+            val result = store.readTransaction { meta ->
                 live(); LibraryProjectionQueries.owner(this, generation)
                 val changes = LibraryProjectionQueries.totalChanges(this)
                 val pin = pin(this)
@@ -209,11 +209,11 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
                 val scopeRead = LibraryScopeAuthorities.read(this, generation)
                 val authority = when (scopeRead) {
                     is LibraryScopeAuthorities.Read.Current -> pinned(pin, scopeRead.authority)
-                    LibraryScopeAuthorities.Read.Exhausted -> return@assetTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_EXHAUSTED)
-                    LibraryScopeAuthorities.Read.Unavailable -> return@assetTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_UNAVAILABLE)
+                    LibraryScopeAuthorities.Read.Exhausted -> return@readTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_EXHAUSTED)
+                    LibraryScopeAuthorities.Read.Unavailable -> return@readTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_UNAVAILABLE)
                 }
                 val change = (LibraryChangeStamps.read(this, meta) as? LibraryChangeRead.Current)?.stamp
-                    ?: return@assetTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_UNAVAILABLE)
+                    ?: return@readTransaction refused(LibraryPlatformRefusal.SCOPE_AUTHORITY_UNAVAILABLE)
                 if (change.generation != generation.toString() || change.browseId != pin.build.browseId ||
                     change.browseHeadRevision != pin.head.revision || change.gameState != pin.snapshot.userStateEpoch) invalid()
                 val proof = LibraryCollectionScopeQueries.read(this, meta, collection)
@@ -342,7 +342,7 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
             if(synchronized(lifecycle) { closed }) throw CancellationException("Browse reader closed")
         }
         live(); beforeRead(); live()
-        val result=store.assetTransaction {
+        val result=store.readTransaction {
             live(); LibraryProjectionQueries.owner(this,generation)
             val changes=LibraryProjectionQueries.totalChanges(this)
             val pin=pin(this)
@@ -471,7 +471,7 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
                 if(synchronized(lifecycle) { closed }) throw CancellationException("Browse reader closed")
             }
             live(); beforeRead(); live()
-            val result=store.assetTransaction { meta ->
+            val result=store.readTransaction { meta ->
                 live(); LibraryProjectionQueries.owner(this,generation)
                 val changes=LibraryProjectionQueries.totalChanges(this)
                 val pin=prior?.pin ?: pin(this)
@@ -928,7 +928,7 @@ internal class LibraryBrowseReader private constructor(private val store: Durabl
      * INV-267). They are left out wherever the library is shown, at once and without a scan; the published list itself,
      * and the games' favourites and history, are unchanged, so adding the folder back or ticking it again restores them.
      */
-    internal suspend fun outOfViewGames(): Set<String> = store.assetTransaction {
+    internal suspend fun outOfViewGames(): Set<String> = store.readTransaction {
         checkNotNull(LibraryAliasEpoch.current(this)) { "Alias proof clock unavailable" }
         LibraryPendingSources1202.outOfView(this)
     }

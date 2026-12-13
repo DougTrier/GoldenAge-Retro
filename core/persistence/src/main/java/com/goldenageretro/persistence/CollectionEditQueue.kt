@@ -12,6 +12,7 @@ package com.goldenageretro.persistence
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 
@@ -164,8 +165,12 @@ internal class CollectionEditQueue(
         private suspend fun write(request: CollectionCommand): CollectionQueueOutcome {
             val reply = try {
                 commit(request)
+            } catch (cancelled: CancellationException) {
+                // Keep request for receipt reconciliation while propagating cancellation so WriterScheduler drains.
+                outcome = CollectionQueueOutcome(CollectionQueueResult.Unknown, request)
+                throw cancelled
             } catch (_: Exception) {
-                // A failed write, a lost reply and a cancellation are unknown: kept for exact receipt reconciliation.
+                // A failed write or lost reply is unknown: kept for exact receipt reconciliation.
                 return CollectionQueueOutcome(CollectionQueueResult.Unknown, request)
             }
             if (reply is CollectionWrite.Durable && !acknowledges(request, reply)) {

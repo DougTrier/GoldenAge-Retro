@@ -879,18 +879,21 @@ object AndroidBbs {
     /** The folder inside the Goldenage BBS folder that friends' uploads land in, one sub-folder per area. */
     const val UPLOADS_FOLDER = "Uploads from friends"
 
+    /** Serializes outgoing dial() setup against hangUp() teardown so call state never leaks (DEF-11). Lock order: callLock -> lock. */
+    private val callLock = Any()
+
     /**
      * Calls [number] (the previous call, if any, is hung up first). False when this device has no usable identity. The
      * caller's name is this device's BBS name, the one its own callers see.
      */
-    fun dial(context: Context, number: String): Boolean {
+    fun dial(context: Context, number: String): Boolean = synchronized(callLock) {
         hangUp()
         var relayCapture: RelayCapture? = null
         var receivingLease: BbsReceivingSlot.Lease? = null
         var receivingInbox: com.goldenageretro.bbs.FileInbox? = null
         val debuggable = DebugHookGuard.isDebuggable(context)
         val dialer = callFactory.takeIf { debuggable }?.invoke(context) ?: run {
-            val identity = BbsService.identity?.invoke(context.applicationContext) ?: return false
+            val identity = BbsService.identity?.invoke(context.applicationContext) ?: return@synchronized false
             val name = callerName(context)
             val numbers = book(context)
             val fixture = fixtureRelay.takeIf { debuggable }
@@ -945,7 +948,7 @@ object AndroidBbs {
             callerRelayCapture = CallerRelayCapture(dialer, relayCapture?.choice)
             dialer.dial(number)
             BbsCallService.start(context.applicationContext)
-            return true
+            true
         } catch (failure: Throwable) {
             fun cleanup(action: () -> Unit) {
                 try { action() } catch (other: Throwable) { if (other !== failure) failure.addSuppressed(other) }
@@ -999,7 +1002,7 @@ object AndroidBbs {
     @Volatile private var callNetwork: AutoCloseable? = null
 
     /** Hangs up the current call at once, if any. */
-    fun hangUp() {
+    fun hangUp(): Unit = synchronized(callLock) {
         val ended = call
         val network = callNetwork
         var failure: Throwable? = null

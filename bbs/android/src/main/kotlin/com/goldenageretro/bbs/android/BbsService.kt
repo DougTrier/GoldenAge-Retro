@@ -44,7 +44,11 @@ class BbsService : Service() {
     /** Why the BBS could not turn on. */
     enum class Problem { NO_IDENTITY, STORAGE_UNAVAILABLE, STILL_STOPPING }
 
+    private val serviceLock = Any()
+    private var destroyed = false
     private var engine: BbsEngine? = null
+    /** Dedicated off-main-thread starter so onStartCommand never blocks Android's Main Thread (DEF-02). */
+    private var starter: Thread? = null
     /** Looks at the engine each second for the in-game notice (INV-296); ends with the service. */
     private var watcher: Thread? = null
     /** Tells the engine when the network is lost, returns or moves (QA-09.16); ends with the service. */
@@ -66,57 +70,119 @@ class BbsService : Service() {
         // Said, never waited for on the main thread and never retried unseen (INV-858). Decided before the screens'
         // lock, which a screen may hold while it waits for that old worker (INV-885).
         val previous = stopping
-        if (engine == null && previous != null && !previous.stopped) {
-            problem = Problem.STILL_STOPPING
+        val shouldStart = synchronized(serviceLock) {
+            if (destroyed || engine != null || starter != null) return@synchronized false
+            if (previous != null && !previous.stopped) {
+                problem = Problem.STILL_STOPPING
+                return@synchronized null
+            }
+            true
+        }
+        if (shouldStart == null) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (engine == null) synchronized(AndroidBbs.lock) {
-            stopping = null
-            val made = try {
-                factory.takeIf { DebugHookGuard.isDebuggable(applicationContext) }?.invoke(applicationContext)
-                    ?: identity?.invoke(applicationContext)?.let { AndroidBbs.engine(applicationContext, it) }
-            } catch (_: java.io.IOException) {
-                // Opening failed: never substitute an empty state or retry a service behind the SYSOP's back.
-                problem = Problem.STORAGE_UNAVAILABLE
-                stopSelf()
-                return START_NOT_STICKY
+        if (shouldStart) {
+            val thread = Thread({ startEngineOffMainThread(startId) }, STARTER_NAME).apply { isDaemon = true }
+            synchronized(serviceLock) {
+                if (destroyed || engine != null || starter != null) return START_NOT_STICKY
+                starter = thread
             }
-            if (made == null) {
-                // No usable identity (the SYSOP must replace it) or nothing set up: the BBS stays off and says why.
-                problem = Problem.NO_IDENTITY
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            problem = null
-            engine = made.also { it.start() }
-            network = AndroidNetworkWatch.subscribe(applicationContext, made::networkChanged)
-            publishEngine(engine)
-            val notices = BbsNotices(applicationContext)
-            val mine = made
-            // Watches this engine only, and ends when told: never a watcher left over from an earlier turn-on (INV-306).
-            watcher = Thread({
-                try {
-                    while (!Thread.currentThread().isInterrupted && current === mine) { notices.look(mine); Thread.sleep(WATCH_MS) }
-                } catch (_: InterruptedException) { }
-            }, WATCHER_NAME).apply { isDaemon = true; start() }
+            thread.start()
         }
         return START_NOT_STICKY
     }
 
+    /** Constructs and starts the BBS engine strictly off Android's Main Thread (DEF-02). */
+    private fun startEngineOffMainThread(startId: Int) {
+        val app = applicationContext
+        var made: BbsEngine? = null
+        var failureProblem: Problem? = null
+        try {
+            synchronized(AndroidBbs.lock) {
+                if (synchronized(serviceLock) { destroyed }) return
+                stopping = null
+                made = try {
+                    factory.takeIf { DebugHookGuard.isDebuggable(applicationContext) }?.invoke(app)
+                        ?: identity?.invoke(app)?.let { AndroidBbs.engine(app, it) }
+                } catch (_: java.io.IOException) {
+                    failureProblem = Problem.STORAGE_UNAVAILABLE
+                    null
+                }
+                if (made == null && failureProblem == null) failureProblem = Problem.NO_IDENTITY
+            }
+            val ready = made
+            if (ready == null) {
+                synchronized(serviceLock) {
+                    starter = null
+                    if (!destroyed) problem = failureProblem
+                }
+                stopSelf(startId)
+                return
+            }
+            val accepted = synchronized(serviceLock) {
+                starter = null
+                if (destroyed) {
+                    false
+                } else {
+                    problem = null
+                    engine = ready.also { it.start() }
+                    network = AndroidNetworkWatch.subscribe(app, ready::networkChanged)
+                    publishEngine(ready)
+                    val notices = BbsNotices(app)
+                    watcher = Thread({
+                        try {
+                            while (!Thread.currentThread().isInterrupted && current === ready) {
+                                notices.look(ready)
+                                Thread.sleep(WATCH_MS)
+                            }
+                        } catch (_: InterruptedException) { }
+                    }, WATCHER_NAME).apply { isDaemon = true; start() }
+                    true
+                }
+            }
+            if (!accepted) {
+                // Service was destroyed while constructing the engine; discard without publishing.
+                stopping = ready
+                try { ready.stop() } finally {
+                    Thread({ ready.awaitStopped() }, CLOSER_NAME).apply { isDaemon = true; start() }
+                }
+            }
+        } catch (error: Throwable) {
+            synchronized(serviceLock) { starter = null }
+            val created = made
+            if (created != null && synchronized(serviceLock) { engine !== created }) {
+                try { created.stop() } catch (_: Throwable) { }
+            }
+            stopSelf(startId)
+            if (error is Error) throw error
+        }
+    }
+
     override fun onDestroy() {
-        watcher?.interrupt()
-        watcher = null
-        network?.close()
-        network = null
+        val old: BbsEngine?
+        val oldWatcher: Thread?
+        val oldStarter: Thread?
+        val oldNetwork: AutoCloseable?
+        synchronized(serviceLock) {
+            destroyed = true
+            old = engine
+            engine = null
+            oldWatcher = watcher
+            watcher = null
+            oldStarter = starter
+            starter = null
+            oldNetwork = network
+            network = null
+        }
+        oldStarter?.interrupt()
+        oldWatcher?.interrupt()
+        oldNetwork?.close()
         // Off at once on the main thread; the wait for the worker happens on its own thread, so Android's main thread
         // never sits in it (INV-858, INV-140). Without the screens' lock: a screen may hold it while it waits for this
-        // engine's worker, and turning off never waits for that (INV-885). Only the main thread writes these fields;
-        // stop() answers every call still queued, so such a screen is let go at once.
+        // engine's worker, and turning off never waits for that (INV-885).
         // The engine stops admitting before the screens are told it is off (INV-906): nothing queued can start and
         // apply once a screen shows the BBS off.
-        val old = engine
-        engine = null
         if (old != null) stopping = old
         try {
             old?.stop()
@@ -149,6 +215,8 @@ class BbsService : Service() {
         const val CHANNEL = "goldenage-bbs"
         /** The notice watcher's thread name, for tests of INV-306. */
         const val WATCHER_NAME = "goldenage-bbs-notices"
+        /** The off-main-thread starter's name (DEF-02). */
+        const val STARTER_NAME = "goldenage-bbs-starter"
         const val NOTIFICATION = 0x0BB5
         const val ACTION_TURN_OFF = "com.goldenageretro.bbs.TURN_OFF"
         private const val WATCH_MS = 1_000L

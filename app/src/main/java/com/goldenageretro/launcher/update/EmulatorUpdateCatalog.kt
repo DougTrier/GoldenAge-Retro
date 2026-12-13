@@ -10,9 +10,13 @@
 package com.goldenageretro.launcher.update
 
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
+import com.goldenageretro.security.http.BodyRole
+import com.goldenageretro.security.http.BoundedHttps
+import com.goldenageretro.security.http.Failure
+import com.goldenageretro.security.http.HttpsRequest
+import com.goldenageretro.security.http.HttpsResult
+import com.goldenageretro.security.http.HttpsTarget
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Distribution channel of an emulator release entry. */
 enum class EmulatorInstallChannel { DIRECT_GITHUB_APK, GOOGLE_PLAY_ONLY }
@@ -88,8 +92,6 @@ sealed interface EmulatorUpdateDecision {
  * INSTALL_FAILED_UPDATE_INCOMPATIBLE errors and protects user saves (Design Rule #6).
  */
 internal object EmulatorUpdateCatalog {
-    private const val CONNECT_TIMEOUT_MS = 8_000
-    private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_JSON_BYTES = 512 * 1024
 
     private fun gh(
@@ -474,9 +476,12 @@ internal object EmulatorUpdateCatalog {
         return EmulatorUpdateDecision.AllowDirectInstall(isUpgrade = normInstalled != null)
     }
 
+    private val https = BoundedHttps()
+
     /**
      * Conditional HTTPS GitHub Release check using `If-None-Match` (304 Not Modified does not consume
-     * GitHub's unauthenticated rate limit, INV-918).
+     * GitHub's unauthenticated rate limit, INV-918), routed through [BoundedHttps] for public-IP DNS
+     * pinning and explicit TLS 1.2/1.3 enforcement (DEF-08).
      */
     fun fetchLatestGithubReleaseStatus(
         entry: EmulatorReleaseEntry,
@@ -484,51 +489,39 @@ internal object EmulatorUpdateCatalog {
         nowMs: Long = System.currentTimeMillis(),
     ): GithubReleaseFetchResult {
         val urlText = entry.releaseApiUrl ?: return GithubReleaseFetchResult.Unavailable("No direct release feed")
-        if (!urlText.startsWith("https://api.github.com/")) {
-            return GithubReleaseFetchResult.Unavailable("Untrusted release feed host")
-        }
-        val conn = (URL(urlText).openConnection() as? HttpURLConnection)
-            ?: return GithubReleaseFetchResult.Unavailable("Unable to open network connection")
-        return try {
-            conn.connectTimeout = CONNECT_TIMEOUT_MS
-            conn.readTimeout = READ_TIMEOUT_MS
-            conn.instanceFollowRedirects = false
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            conn.setRequestProperty("User-Agent", "GoldenageRetro-UpdateCheck")
-            if (!previousEtag.isNullOrBlank()) {
-                conn.setRequestProperty("If-None-Match", previousEtag)
-            }
-            when (val code = conn.responseCode) {
-                HttpURLConnection.HTTP_NOT_MODIFIED -> GithubReleaseFetchResult.NotModified
+        val target = HttpsTarget.parse(urlText)?.takeIf {
+            it.port == 443 && it.host.equals(ReleaseFeed.API_HOST, ignoreCase = true)
+        } ?: return GithubReleaseFetchResult.Unavailable("Untrusted release feed host")
+        val etagHeader = previousEtag?.trim()?.takeIf { it.isNotEmpty() }?.let { "If-None-Match" to it }
+        val request = HttpsRequest(
+            target = target,
+            role = BodyRole.Api,
+            userAgent = "GoldenageRetro-UpdateCheck",
+            header = etagHeader,
+        )
+        val body = ByteArrayOutputStream()
+        return when (val result = https.download(request, MAX_JSON_BYTES.toLong()) { chunk, count ->
+            body.write(chunk, 0, count)
+        }) {
+            is HttpsResult.Answered -> when (result.status) {
+                304 -> GithubReleaseFetchResult.NotModified
                 403, 429 -> GithubReleaseFetchResult.RateLimited
-                HttpURLConnection.HTTP_OK -> {
-                    val body = conn.inputStream.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buf = ByteArray(8192)
-                        var total = 0
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            total += n
-                            if (total > MAX_JSON_BYTES) {
-                                return GithubReleaseFetchResult.Unavailable("Release metadata exceeded size limit")
-                            }
-                            out.write(buf, 0, n)
-                        }
-                        String(out.toByteArray(), Charsets.UTF_8)
-                    }
-                    val etag = conn.getHeaderField("ETag")
-                    val parsed = parseGithubReleaseJson(entry, body, etag, nowMs)
+                200 -> {
+                    val text = String(body.toByteArray(), Charsets.UTF_8)
+                    val etag = result.header("etag")
+                    val parsed = parseGithubReleaseJson(entry, text, etag, nowMs)
                     if (parsed != null) GithubReleaseFetchResult.Found(parsed)
                     else GithubReleaseFetchResult.Unavailable("No compatible Android APK in latest release")
                 }
-                else -> GithubReleaseFetchResult.Unavailable("GitHub returned HTTP $code")
+                else -> GithubReleaseFetchResult.Unavailable("GitHub returned HTTP ${result.status}")
             }
-        } catch (_: Exception) {
-            GithubReleaseFetchResult.Unavailable("Network error while checking release")
-        } finally {
-            conn.disconnect()
+            is HttpsResult.Throttled, is HttpsResult.Paused -> GithubReleaseFetchResult.RateLimited
+            is HttpsResult.Redirected -> GithubReleaseFetchResult.Unavailable("Unexpected redirect from release feed")
+            is HttpsResult.Refused -> GithubReleaseFetchResult.Unavailable("Untrusted release feed destination")
+            is HttpsResult.Failed -> when (result.failure) {
+                Failure.TooLarge -> GithubReleaseFetchResult.Unavailable("Release metadata exceeded size limit")
+                else -> GithubReleaseFetchResult.Unavailable("Network error while checking release")
+            }
         }
     }
 

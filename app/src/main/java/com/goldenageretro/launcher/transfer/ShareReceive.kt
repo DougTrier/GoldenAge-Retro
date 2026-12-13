@@ -107,7 +107,38 @@ internal class ShareReceiveActivity : ComponentActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             val offered = streams(intent)
-            save(offered.filter(::launchCallerCanRead), offered.size)
+            val granted = offered.filter(::launchCallerCanRead)
+            if (granted.isEmpty()) {
+                save(emptyList(), offered.size)
+                return
+            }
+            val base = ThemeResolver.bundled().resolve(emptyMap()).theme
+            setContent {
+                val look by Appearance.shown.collectAsState()
+                val theme = remember(look) { Appearance.theme(base, look) }
+                BackHandler { finish() }
+                Box(
+                    Modifier.fillMaxSize().background(Color(theme.color(ColorRole.BACKGROUND)).copy(alpha = 0.88f))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+                        Panel(theme) {
+                            Copy(stringResource(R.string.share_label), theme, MetricRole.HEAD, ColorRole.ACCENT)
+                            Copy(
+                                resources.getQuantityString(R.plurals.share_confirm_message, granted.size, granted.size),
+                                theme,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
+                                Action(stringResource(R.string.share_confirm_save), theme, primary = true) {
+                                    save(granted, offered.size)
+                                }
+                                Action(stringResource(android.R.string.cancel), theme, action = ::finish)
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             // Android 11–14 cannot check the sender's access (initialCaller is API 35), and a URI Goldenage can read
             // itself passes Android's own grant check. Only a fresh user selection authorizes this read: never inspect

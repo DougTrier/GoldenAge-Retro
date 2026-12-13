@@ -76,7 +76,7 @@ class ShareReport1069Test {
         val before = requests.get()
         launch("goldenage-share://report?to=$host&s=$token").use {
             ui.waitUntil(10_000) { ui.onAllNodes(androidx.compose.ui.test.hasText(text(R.string.share1069_tell))).fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText(text(R.string.share1069_ask, host.substringBefore(':'))).assertIsDisplayed()
+            ui.onNodeWithText(text(R.string.share1069_ask, host)).assertIsDisplayed()
             Thread.sleep(1_000)
             assertEquals("asking sends nothing", before, requests.get())
             assertEquals(0, server.installed)

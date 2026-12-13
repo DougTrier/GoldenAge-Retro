@@ -37,10 +37,10 @@ data class ScanProgress(
 /** Read-only view of the active scan's durable progress; one small bounded read per call. */
 class ScanProgressReader private constructor(private val store: DurableStore) {
     /** The active scan's progress, or null when no scan action is active. */
-    suspend fun read(): ScanProgress? = store.assetTransaction { read(this) }
+    suspend fun read(): ScanProgress? = store.readTransaction { read(this) }
 
     /** Files the most recent scan saw, for its closing message; null when no scan has run (baseline 33). */
-    suspend fun lastScanFiles(): Long? = store.assetTransaction { lastScanFiles(this) }
+    suspend fun lastScanFiles(): Long? = store.readTransaction { lastScanFiles(this) }
 
     companion object {
         private const val STORE_NAME = "goldenage-retro.db"

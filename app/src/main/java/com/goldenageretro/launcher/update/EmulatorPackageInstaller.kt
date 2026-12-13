@@ -19,6 +19,12 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.withResumed
 import com.goldenageretro.launcher.R
+import com.goldenageretro.security.http.BodyRole
+import com.goldenageretro.security.http.BoundedHttps
+import com.goldenageretro.security.http.Failure
+import com.goldenageretro.security.http.HttpsRequest
+import com.goldenageretro.security.http.HttpsResult
+import com.goldenageretro.security.http.HttpsTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,9 +35,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -94,11 +98,14 @@ internal data class EmulatorDownloadProgress(
  * (INV-387: single reviewed mutable PendingIntent).
  */
 internal object EmulatorPackageInstaller {
-    private const val CHUNK_BYTES = 64 * 1024
     private const val MIN_HEADROOM_BYTES = 250L * 1024L * 1024L
     internal const val MAX_APK_BYTES = 256L * 1024L * 1024L
     private const val MAX_MIB = MAX_APK_BYTES / (1024 * 1024)
     private const val MAX_REDIRECTS = 5
+    private const val HTTPS_PORT = 443
+    private const val HTTP_OK = 200
+    private const val CHUNK_BYTES = 16 * 1024
+    private val https = BoundedHttps()
 
     private val downloadInFlight = AtomicBoolean(false)
     private val mutableEvents = MutableStateFlow<EmulatorInstallEvent?>(null)
@@ -185,7 +192,7 @@ internal object EmulatorPackageInstaller {
         return context.getString(R.string.emu_install_pending, pending.label)
     }
 
-    /** True only for vetted GitHub release/asset HTTPS hosts (no arbitrary third-party redirects). */
+    /** True only for vetted GitHub release/asset HTTPS hosts on default port 443 with no userinfo/fragment (DEF-08). */
     internal fun isAllowedDownloadUrl(url: String): Boolean {
         val uri = try {
             URI(url)
@@ -193,10 +200,14 @@ internal object EmulatorPackageInstaller {
             return false
         }
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
-        val host = uri.host?.lowercase() ?: return false
-        return host == "github.com" ||
-            host == "api.github.com" ||
-            host.endsWith(".githubusercontent.com")
+        if (uri.rawUserInfo != null || uri.rawFragment != null) return false
+        if (uri.port != -1 && uri.port != HTTPS_PORT) return false
+        val target = HttpsTarget.parse(url) ?: return false
+        if (target.port != HTTPS_PORT) return false
+        val host = target.host.lowercase()
+        return host == ReleaseFeed.DOWNLOAD_HOST ||
+            host == ReleaseFeed.API_HOST ||
+            host in ReleaseFeed.ASSET_HOSTS
     }
 
     sealed interface Result {
@@ -207,6 +218,14 @@ internal object EmulatorPackageInstaller {
     fun hasEnoughStorage(directory: File, apkBytes: Long): Boolean = try {
         val stat = StatFs(directory.absolutePath)
         apkBytes in 1L..MAX_APK_BYTES && stat.availableBytes >= (apkBytes * 2L + MIN_HEADROOM_BYTES)
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Streaming storage floor: retains [MIN_HEADROOM_BYTES] plus space for PackageInstaller staging copy (DEF-19c). */
+    private fun hasStreamingHeadroom(directory: File, downloadedSoFar: Long): Boolean = try {
+        val stat = StatFs(directory.absolutePath)
+        stat.availableBytes >= (downloadedSoFar + MIN_HEADROOM_BYTES)
     } catch (_: Exception) {
         false
     }
@@ -429,94 +448,80 @@ internal object EmulatorPackageInstaller {
     ): String {
         val caller = currentCoroutineContext()
         caller.ensureActive()
+        if (!hasEnoughStorage(context.cacheDir, 1L)) return context.getString(R.string.emu_install_storage)
         mutableProgress.value = EmulatorDownloadProgress(entry.id, entry.label, EmulatorDownloadPhase.CONNECTING)
-        val conn = openValidatedHttpsConnection(downloadUrl)
-            ?: return context.getString(R.string.emu_install_link)
-        return try {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var currentUrl = downloadUrl
+        var downloaded = 0L
+        var lastReported = 0L
+        var storageAborted = false
+        var limitAborted = false
+        val downloading = EmulatorDownloadProgress(entry.id, entry.label, EmulatorDownloadPhase.DOWNLOADING, 0L, -1L)
+        repeat(MAX_REDIRECTS + 1) {
             caller.ensureActive()
-            val code = conn.responseCode
-            if (code != HttpURLConnection.HTTP_OK) return context.getString(R.string.emu_install_http, code)
-            val totalBytes = conn.contentLengthLong
-            if (totalBytes > MAX_APK_BYTES) return context.getString(R.string.emu_install_limit, MAX_MIB)
-            val expectedBytes = if (totalBytes > 0L) totalBytes else 1L
-            if (!hasEnoughStorage(context.cacheDir, expectedBytes)) {
-                return context.getString(R.string.emu_install_storage)
-            }
-            val downloading = EmulatorDownloadProgress(
-                entry.id, entry.label, EmulatorDownloadPhase.DOWNLOADING, 0L, totalBytes,
-            )
-            mutableProgress.value = downloading
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloaded = 0L
-            var lastReported = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(tempFile).use { out ->
-                    val buf = ByteArray(CHUNK_BYTES)
-                    while (true) {
-                        caller.ensureActive()
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        downloaded += n
-                        if (downloaded > MAX_APK_BYTES) {
-                            return context.getString(R.string.emu_install_limit, MAX_MIB)
+            if (!isAllowedDownloadUrl(currentUrl)) return context.getString(R.string.emu_install_link)
+            val target = HttpsTarget.parse(currentUrl) ?: return context.getString(R.string.emu_install_link)
+            val request = HttpsRequest(target, BodyRole.Package, "GoldenageRetro-VerifiedInstall")
+            downloaded = 0L
+            lastReported = 0L
+            storageAborted = false
+            limitAborted = false
+            digest.reset()
+            val outcome = FileOutputStream(tempFile).use { out ->
+                https.download(request, MAX_APK_BYTES) { chunk, count ->
+                    caller.ensureActive()
+                    if (storageAborted || limitAborted) throw IOException("Transfer aborted")
+                    if (downloaded == 0L) mutableProgress.value = downloading
+                    downloaded += count
+                    if (downloaded > MAX_APK_BYTES) {
+                        limitAborted = true
+                        throw IOException("Package exceeds size limit")
+                    }
+                    digest.update(chunk, 0, count)
+                    out.write(chunk, 0, count)
+                    if (downloaded - lastReported >= 131_072L) {
+                        lastReported = downloaded
+                        if (!hasStreamingHeadroom(context.cacheDir, downloaded)) {
+                            storageAborted = true
+                            throw IOException("Insufficient storage headroom")
                         }
-                        digest.update(buf, 0, n)
-                        out.write(buf, 0, n)
-                        if (downloaded - lastReported >= 131_072L || (totalBytes > 0L && downloaded >= totalBytes)) {
-                            lastReported = downloaded
-                            if (!hasEnoughStorage(context.cacheDir, downloaded)) {
-                                return context.getString(R.string.emu_install_storage)
-                            }
-                            mutableProgress.value = downloading.copy(bytesDownloaded = downloaded)
-                        }
+                        mutableProgress.value = downloading.copy(bytesDownloaded = downloaded)
                     }
                 }
             }
-            caller.ensureActive()
-            if (totalBytes >= 0L && totalBytes != downloaded) return context.getString(R.string.emu_install_changed)
-            mutableProgress.value = downloading.copy(
-                phase = EmulatorDownloadPhase.VERIFYING, bytesDownloaded = downloaded, totalBytes = downloaded,
-            )
-            val sha = UpdateAdmission.hex(digest.digest())
-            when (val res = startVerifiedInstall(context, entry, tempFile, sha)) {
-                is Result.Committed -> context.getString(R.string.emu_install_ready, entry.label)
-                is Result.Blocked -> res.reason
-            }
-        } finally {
-            conn.closeTransfer()
-        }
-    }
-
-    private fun HttpURLConnection.closeTransfer() {
-        try { disconnect() } catch (_: RuntimeException) { /* Preserve the transfer outcome. */ }
-    }
-
-    /** Every unsuccessful open and redirect relinquishes its own connection. */
-    private suspend fun openValidatedHttpsConnection(initialUrl: String): HttpURLConnection? {
-        var currentUrl = initialUrl
-        repeat(MAX_REDIRECTS + 1) {
-            currentCoroutineContext().ensureActive()
-            if (!isAllowedDownloadUrl(currentUrl)) return null
-            val connection = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
-            var retained = false
-            try {
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 25_000
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("User-Agent", "GoldenageRetro-VerifiedInstall")
-                val code = connection.responseCode
-                if (code !in 301..308 || code == 304) {
-                    retained = true
-                    return connection
+            if (storageAborted) return context.getString(R.string.emu_install_storage)
+            if (limitAborted) return context.getString(R.string.emu_install_limit, MAX_MIB)
+            when (outcome) {
+                is HttpsResult.Redirected -> {
+                    val resolved = try { URI(currentUrl).resolve(outcome.location).toString() } catch (_: Exception) { null }
+                    if (resolved.isNullOrBlank() || !isAllowedDownloadUrl(resolved)) {
+                        return context.getString(R.string.emu_install_link)
+                    }
+                    currentUrl = resolved
                 }
-                val loc = connection.getHeaderField("Location")
-                if (loc.isNullOrBlank()) return null
-                currentUrl = URI(currentUrl).resolve(loc).toString()
-            } finally {
-                if (!retained) connection.closeTransfer()
+                is HttpsResult.Answered -> {
+                    if (outcome.status != HTTP_OK) return context.getString(R.string.emu_install_http, outcome.status)
+                    caller.ensureActive()
+                    if (downloaded <= 0L) return context.getString(R.string.emu_install_changed)
+                    mutableProgress.value = downloading.copy(
+                        phase = EmulatorDownloadPhase.VERIFYING, bytesDownloaded = downloaded, totalBytes = downloaded,
+                    )
+                    val sha = UpdateAdmission.hex(digest.digest())
+                    return when (val res = startVerifiedInstall(context, entry, tempFile, sha)) {
+                        is Result.Committed -> context.getString(R.string.emu_install_ready, entry.label)
+                        is Result.Blocked -> res.reason
+                    }
+                }
+                is HttpsResult.Throttled -> return context.getString(R.string.emu_install_http, outcome.status)
+                is HttpsResult.Paused -> return context.getString(R.string.emu_install_http, 429)
+                is HttpsResult.Refused -> return context.getString(R.string.emu_install_link)
+                is HttpsResult.Failed -> return when (outcome.failure) {
+                    Failure.TooLarge -> context.getString(R.string.emu_install_limit, MAX_MIB)
+                    else -> context.getString(R.string.emu_install_link)
+                }
             }
         }
-        return null
+        return context.getString(R.string.emu_install_link)
     }
 
     private fun sha256Hex(bytes: ByteArray): String =

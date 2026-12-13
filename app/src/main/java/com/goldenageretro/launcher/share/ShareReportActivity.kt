@@ -101,7 +101,7 @@ private fun ReportScreen(theme: Theme, target: ReportTarget?, ownSha256: () -> S
                 }
                 when (step) {
                     Step.Ask -> {
-                        Copy(stringResource(R.string.share1069_ask, target.host), theme)
+                        Copy(stringResource(R.string.share1069_ask, "${target.host}:${target.port}"), theme)
                         Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
                             Action(stringResource(R.string.share1069_tell), theme, primary = true) {
                                 withNetwork { step = Step.Sending }

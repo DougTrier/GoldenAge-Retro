@@ -34,7 +34,9 @@ import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /** Internal transaction substrate. It is deliberately not yet wired to editable UI. */
 internal class DurableStore private constructor(private val context: Context, private val name: String, private val path: String) {
@@ -52,8 +54,15 @@ internal class DurableStore private constructor(private val context: Context, pr
         admission.lock() // One already-bounded shared worker waits; no command replay.
         return true
     }
-    private var db: StoreDatabase? = null
+    @Volatile private var db: StoreDatabase? = null
+    @Volatile private var metaInitialized = false
     private val admission = Mutex()
+    /**
+     * Bounded concurrent WAL reader permits (DEF-01). Lock ordering DAG:
+     * libraryReaderLease -> lifecycle -> admission -> concurrentReaders.
+     * Readers never acquire admission while holding a permit, so close/recovery can drain permits deadlock-free.
+     */
+    private val concurrentReaders = Semaphore(READER_PERMITS)
     /** Tests only: holds the writer as a background worker would, so a user edit meets a busy store. */
     internal suspend fun holdWriterForTesting() = admission.lock()
     internal fun releaseWriterForTesting() = admission.unlock()
@@ -74,8 +83,8 @@ internal class DurableStore private constructor(private val context: Context, pr
     private var navigationQueue: NavigationQueue? = null
     private var genreQueue: UserGenreQueue? = null
     private var collectionQueue: CollectionEditQueue? = null
-    private var closed = false
-    private var recovering = false
+    @Volatile private var closed = false
+    @Volatile private var recovering = false
     private var assetImports: AssetImports? = null
     private var scanStaging: ScanStaging? = null
     private var scanAdmissions: ScanAdmissionCheckpoints? = null
@@ -148,17 +157,30 @@ internal class DurableStore private constructor(private val context: Context, pr
     private suspend fun <T> librarySnapshotRead(onCapacity: () -> Nothing,
         block: suspend PooledConnection.(StoreMeta, () -> Unit) -> T): T = withContext(Dispatchers.IO) {
         libraryReaderLease.withLock {
-            val target = admission.withLock {
-                val writerAcquiredAt = System.nanoTime()
-                try {
-                    check(!closed && !recovering)
-                    // Resolve active WAL inside writer admission after database() so generation switches never race.
-                    val db = database()
-                    val wal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
-                    if (wal.length() > CAPTURE_WAL_LIMIT) reclaimWal(db)
-                    SnapshotTarget(db, wal)
-                } finally {
-                    ScanTrace.writerHeld(writerAcquiredAt)
+            val activeWal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
+            val target = if (db != null && metaInitialized && !closed && !recovering && activeWal.length() <= CAPTURE_WAL_LIMIT) {
+                SnapshotTarget(requireNotNull(db), activeWal)
+            } else {
+                admission.withLock {
+                    val writerAcquiredAt = System.nanoTime()
+                    try {
+                        check(!closed && !recovering)
+                        // Resolve active WAL inside writer admission after database() so generation switches never race.
+                        val currentDb = database()
+                        if (!metaInitialized) {
+                            currentDb.useWriterConnection { writer ->
+                                writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
+                                    initialize(this)
+                                }
+                            }
+                            metaInitialized = true
+                        }
+                        val wal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
+                        if (wal.length() > CAPTURE_WAL_LIMIT) reclaimWal(currentDb)
+                        SnapshotTarget(currentDb, wal)
+                    } finally {
+                        ScanTrace.writerHeld(writerAcquiredAt)
+                    }
                 }
             }
             val database = target.database
@@ -216,6 +238,56 @@ internal class DurableStore private constructor(private val context: Context, pr
     // Module-internal journal authority. External file I/O must finish outside this transaction.
     internal suspend fun <T> assetTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
         transaction(null, block)
+
+    /**
+     * Cancellable read-only WAL transaction (`BEGIN DEFERRED` on a reader connection).
+     * Does not acquire writer [admission] once the database and `store_meta` are initialized,
+     * allowing concurrent UI reads alongside long-running writers and scans.
+     */
+    internal suspend fun <T> readTransaction(block: suspend PooledConnection.(StoreMeta) -> T): T =
+        withContext(Dispatchers.IO) {
+            if (db == null || !metaInitialized) ensureReadyForRead()
+            concurrentReaders.withPermit {
+                check(!closed)
+                if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
+                val database = db ?: throw DatabaseRecoveryRequired("Recovery inspection is active")
+                val readerRequested = System.nanoTime()
+                database.useReaderConnection { reader ->
+                    ScanTrace.elapsed("wal.reader_acquire", readerRequested)
+                    reader.withTransaction(Transactor.SQLiteTransactionType.DEFERRED) {
+                        block(metadata(this))
+                    }
+                }
+            }
+        }
+
+    /** Ensures the database is open and `store_meta` row id=1 exists before lock-free WAL reads begin. */
+    private suspend fun ensureReadyForRead() {
+        admission.withLock {
+            check(!closed)
+            if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
+            val database = database()
+            if (!metaInitialized) {
+                database.useWriterConnection { writer ->
+                    qualify(writer)
+                    writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) {
+                        initialize(this)
+                    }
+                }
+                metaInitialized = true
+            }
+        }
+    }
+
+    /** Drains all in-flight [readTransaction] readers under [admission] before closing the underlying database. */
+    private suspend fun <T> withDrainedReaders(releaseAfter: Boolean, block: suspend () -> T): T {
+        repeat(READER_PERMITS) { concurrentReaders.acquire() }
+        return try {
+            block()
+        } finally {
+            if (releaseAfter) repeat(READER_PERMITS) { concurrentReaders.release() }
+        }
+    }
 
     /** An obsolete observer may leave the queue. After admission the store owns the entire guarded read. */
     internal suspend fun libraryChangeStamp(): LibraryChangeRead =
@@ -375,6 +447,8 @@ internal class DurableStore private constructor(private val context: Context, pr
     companion object {
         /** Write-ahead log a capture may hold in front of it before it is refused for capacity (baseline 266). */
         private const val CAPTURE_WAL_LIMIT = 64L * 1024 * 1024
+        /** Concurrent WAL reader pool bound (OwnedSqliteDriver caps total connections at 8). */
+        private const val READER_PERMITS = 6
         /** The published browse head, game choices, folders and folder ticks (baseline 250); never a clock table. */
         private val LIBRARY_CHANGE_TABLES = arrayOf("library_browse_head", "library_game_state", "library_root",
             "library_root_include", "game_alias", "game_content_hash")
@@ -850,12 +924,15 @@ internal class DurableStore private constructor(private val context: Context, pr
                 collectionQueue = null
                 admission.withLock {
                     check(!closed)
-                    providerWatches.invalidate()
-                    db?.close()
-                    db = null
-                    databaseTurns.value++
                     recovering = true
-                    DatabaseRecovery.inspect(context, name)
+                    metaInitialized = false
+                    withDrainedReaders(releaseAfter = true) {
+                        providerWatches.invalidate()
+                        db?.close()
+                        db = null
+                        databaseTurns.value++
+                        DatabaseRecovery.inspect(context, name)
+                    }
                 }
             }
         }
@@ -904,13 +981,17 @@ internal class DurableStore private constructor(private val context: Context, pr
                 genreQueue = null
                 collectionQueue = null
                 admission.withLock {
-                    providerWatches.invalidate()
-                    synchronized(Companion) {
-                        if (!closed) {
-                            db?.close()
-                            databaseTurns.value++
-                            closed = true
-                            owners.remove(path)
+                    metaInitialized = false
+                    withDrainedReaders(releaseAfter = true) {
+                        providerWatches.invalidate()
+                        synchronized(Companion) {
+                            if (!closed) {
+                                db?.close()
+                                db = null
+                                databaseTurns.value++
+                                closed = true
+                                owners.remove(path)
+                            }
                         }
                     }
                 }
@@ -997,6 +1078,7 @@ internal class DurableStore private constructor(private val context: Context, pr
                     val outcome = database.useWriterConnection { writer ->
                         DurableStoreSql.runBulkScan(writer, caller, largeInitialScan, block)
                     }
+                    metaInitialized = true
                     database.invalidationTracker.refreshAsync()
                     outcome
                 }
@@ -1005,7 +1087,10 @@ internal class DurableStore private constructor(private val context: Context, pr
 
     private suspend fun qualify(writer: Transactor): WriterPolicy = DurableStoreSql.qualifyWriter(writer)
 
-    private suspend fun initialize(connection: PooledConnection) = DurableStoreSql.initializeMeta(connection)
+    private suspend fun initialize(connection: PooledConnection) {
+        DurableStoreSql.initializeMeta(connection)
+        metaInitialized = true
+    }
 
     internal suspend fun metadata(connection: PooledConnection): StoreMeta = DurableStoreSql.readMeta(connection)
 

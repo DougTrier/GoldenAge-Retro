@@ -260,7 +260,7 @@ SPDX-License-Identifier: Apache-2.0
         <service android:name=".share.NearbyService" android:exported="false" android:foregroundServiceType="dataSync" />
         <!-- The nearby page's last step (IMP-32.17, baseline 1069): opens the new copy to tell the sharing device it is
              installed. Only goldenage-share://report; the link is checked and nothing is sent without the person's yes. -->
-        <activity android:name=".share.ShareReportActivity" android:exported="true" android:excludeFromRecents="true"
+        <activity android:name=".share.ShareReportActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true"
             android:label="@string/share1069_title">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -271,7 +271,7 @@ SPDX-License-Identifier: Apache-2.0
         </activity>
         <!-- An app's request to pin a game shortcut to the Home app (IMP-30.03, baseline 607): Android's documented
              CONFIRM_PIN_SHORTCUT; only a genuine request from LauncherApps.getPinItemRequest is accepted. -->
-        <activity android:name=".shortcuts.PinShortcutActivity" android:exported="true" android:excludeFromRecents="true"
+        <activity android:name=".shortcuts.PinShortcutActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|uiMode|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
@@ -279,7 +279,7 @@ SPDX-License-Identifier: Apache-2.0
             </intent-filter>
         </activity>
         <!-- Files shared from other apps (IMP-16.06, baseline 605): copied as new files into Download/Goldenage/Received. -->
-        <activity android:name=".transfer.ShareReceiveActivity" android:exported="true" android:excludeFromRecents="true"
+        <activity android:name=".transfer.ShareReceiveActivity" android:exported="true" android:taskAffinity="" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|uiMode|navigation"
             android:label="@string/share_label" android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>

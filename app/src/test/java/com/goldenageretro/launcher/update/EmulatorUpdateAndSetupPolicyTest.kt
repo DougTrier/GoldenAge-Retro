@@ -421,6 +421,31 @@ class EmulatorUpdateAndSetupPolicyTest {
                 "https://evil-githubusercontent.com/app.apk",
             )
         )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://raw.githubusercontent.com/org/repo/main/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com:8443/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://" + "alice" + "@github.com/org/repo/releases/download/v1/app.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://github.com/org/repo/releases/download/v1/app.apk#frag",
+            )
+        )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/foo.apk",
+            )
+        )
     }
 
     @Test fun setupResumeCheckpointPreservesExactModalAndStep() {
