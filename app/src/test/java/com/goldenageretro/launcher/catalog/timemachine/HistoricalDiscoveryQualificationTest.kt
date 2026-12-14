@@ -820,5 +820,8 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals(5, newspaperTotalPages(13))
         assertEquals(19, newspaperGamePageCount(218))
         assertEquals(22, newspaperTotalPages(218))
+        assertEquals("Carnival", cleanNewspaperGameTitle("Carnival (1982) [a1].col"))
+        assertEquals("Cosmic Avenger", cleanNewspaperGameTitle("Cosmic Avenger (1982) (Universal) [a1].col"))
+        assertEquals("E.T. the Extra-Terrestrial", cleanNewspaperGameTitle("E.T. the Extra-Terrestrial"))
     }
 }

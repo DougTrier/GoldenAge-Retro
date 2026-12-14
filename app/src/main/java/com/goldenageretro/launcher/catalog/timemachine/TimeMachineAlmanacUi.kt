@@ -219,6 +219,7 @@ internal fun TimeMachineYearInReviewPanel(
                         NewspaperPageBody(
                             pageIndex = pageIndex,
                             totalPages = totalPages,
+                            chromeCollapsed = chromeCollapsed,
                             almanac = almanac,
                             arrivedMonth = arrivedMonth,
                             destLabel = destLabel,
@@ -237,6 +238,7 @@ internal fun TimeMachineYearInReviewPanel(
                             onPlayLocalGame = onPlayLocalGame,
                             onToggleCatalogFavorite = onToggleCatalogFavorite,
                             onToggleLibraryFavorite = onToggleLibraryFavorite,
+                            onTurnNextPage = { flipTo(pageIndex + 1) },
                             onOpenLink = { link ->
                                 val ok = TimeMachineAlmanac.openExternalLink(context, link.url)
                                 linkNotice = if (ok) null else "No browser available to open ${link.label}."
@@ -449,6 +451,7 @@ private fun Modifier.broadsheetPageFlip(
 private fun NewspaperPageBody(
     pageIndex: Int,
     totalPages: Int,
+    chromeCollapsed: Boolean,
     almanac: YearInReview,
     arrivedMonth: Int?,
     destLabel: String,
@@ -467,6 +470,7 @@ private fun NewspaperPageBody(
     onPlayLocalGame: (LibraryGamePreview) -> Unit,
     onToggleCatalogFavorite: (String) -> Unit,
     onToggleLibraryFavorite: (LibraryGamePreview) -> Unit,
+    onTurnNextPage: () -> Unit,
     onOpenLink: (AlmanacLink) -> Unit,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
@@ -491,6 +495,7 @@ private fun NewspaperPageBody(
             items = items,
             gamePageIndex = (pageIndex - 3).coerceAtLeast(0),
             gamePageCount = newspaperGamePageCount(items.size),
+            chromeCollapsed = chromeCollapsed,
             favorites = favorites,
             libraryFavorites = libraryFavorites,
             eraBundle = eraBundle,
@@ -501,6 +506,7 @@ private fun NewspaperPageBody(
             onPlayLocalGame = onPlayLocalGame,
             onToggleCatalogFavorite = onToggleCatalogFavorite,
             onToggleLibraryFavorite = onToggleLibraryFavorite,
+            onTurnNextPage = onTurnNextPage,
             onOpenLink = onOpenLink,
             onSelectDetail = onSelectDetail,
         )
@@ -557,7 +563,8 @@ private fun androidx.compose.foundation.layout.BoxScope.NewspaperCollapsedOverla
     )
     if (currentPage > 0) {
         NewspaperCornerTurnChip(
-            label = "◀ Pg $currentPage",
+            label = "Pg $currentPage",
+            isPrev = true,
             desc = stringResource(R.string.tm_a11y_np_prev),
             onClick = { onFlipTo(currentPage - 1) },
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp),
@@ -565,7 +572,8 @@ private fun androidx.compose.foundation.layout.BoxScope.NewspaperCollapsedOverla
     }
     if (currentPage < pageCount - 1) {
         NewspaperCornerTurnChip(
-            label = "Pg ${currentPage + 2} ▶",
+            label = "Pg ${currentPage + 2}",
+            isPrev = false,
             desc = stringResource(R.string.tm_a11y_np_next),
             onClick = { onFlipTo(currentPage + 1) },
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
@@ -576,25 +584,21 @@ private fun androidx.compose.foundation.layout.BoxScope.NewspaperCollapsedOverla
 @Composable
 private fun NewspaperCornerTurnChip(
     label: String,
+    isPrev: Boolean,
     desc: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val borderColor = if (focused) {
-        TimeMachinePalette.AmberGlow
-    } else {
-        TimeMachinePalette.BrassBright.copy(alpha = 0.72f)
-    }
-    Box(
+    val arrowBmp = rememberTimeMachineSprite(
+        if (isPrev) TimeMachineAssetKeys.NP_CARD_ARROW_LEFT else TimeMachineAssetKeys.NP_CARD_ARROW_RIGHT,
+    )
+    val borderColor = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark
+    Row(
         modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) Color(0xF02B2014) else Color(0xCC1B140D))
-            .border(
-                width = if (focused) 1.8.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(8.dp),
-            )
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (focused) NewsprintPalette.PaperCard else NewsprintPalette.PaperBase.copy(alpha = 0.94f))
+            .border(width = if (focused) 1.8.dp else 1.2.dp, color = borderColor, shape = RoundedCornerShape(4.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .semantics {
@@ -602,20 +606,35 @@ private fun NewspaperCornerTurnChip(
                 contentDescription = desc
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        if (isPrev) {
+            if (arrowBmp != null) {
+                Image(arrowBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(12.dp))
+            } else {
+                BasicText("◀", style = TextStyle(color = NewsprintPalette.InkBlack, fontSize = 10.sp))
+            }
+        }
         BasicText(
             text = label,
             style = TextStyle(
-                color = TimeMachinePalette.AmberGlow,
+                color = NewsprintPalette.InkBlack,
                 fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Black,
                 fontSize = 11.sp,
-                letterSpacing = 0.5.sp,
+                letterSpacing = 0.4.sp,
             ),
             maxLines = 1,
         )
+        if (!isPrev) {
+            if (arrowBmp != null) {
+                Image(arrowBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(12.dp))
+            } else {
+                BasicText("▶", style = TextStyle(color = NewsprintPalette.InkBlack, fontSize = 10.sp))
+            }
+        }
     }
 }
 
