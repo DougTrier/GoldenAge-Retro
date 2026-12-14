@@ -10,7 +10,6 @@
 package com.goldenageretro.launcher.catalog.timemachine
 
 import android.content.Context
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,9 +21,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,9 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -88,6 +85,13 @@ private val CARD_ROM_EXT_RE = Regex(
 )
 private val CARD_DUMP_BRACKETS_RE = Regex("""\s*\[[^\]]*]""")
 private val CARD_TRAILING_PAREN_RE = Regex("""(?:\s*\([^)]*\))+$""")
+
+/** Deterministic responsive column count for vintage broadsheet game cards (no nested SubcomposeLayout). */
+internal fun newspaperCardGridColumns(availableWidthDp: Float): Int = when {
+    availableWidthDp >= 460f -> 3
+    availableWidthDp >= 290f -> 2
+    else -> 1
+}
 
 /** Strips ROM extensions, dump flags (`[a1]`, `[!]`), and trailing `(1982)`/`(USA)` tags for clean newspaper print. */
 internal fun cleanNewspaperGameTitle(raw: String): String {
@@ -186,10 +190,22 @@ internal fun NewspaperGamesAndSourcesPage(
         if (pageItems.isNotEmpty()) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val showLeftRail = maxWidth >= 640.dp
+                val gridWidth = if (showLeftRail) maxWidth - 164.dp else maxWidth
+                val cols = newspaperCardGridColumns(gridWidth.value)
                 if (showLeftRail) {
                     Row(
-                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                val ruleX = 148.dp.toPx() + 8.dp.toPx()
+                                drawLine(
+                                    color = NewsprintPalette.RuleLight,
+                                    start = Offset(ruleX, 0f),
+                                    end = Offset(ruleX, size.height),
+                                    strokeWidth = 1.dp.toPx(),
+                                )
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         InnerGamesEditorialLeftRail(
                             almanac = almanac,
@@ -198,14 +214,9 @@ internal fun NewspaperGamesAndSourcesPage(
                             ownedOnPage = ownedOnPage,
                             modifier = Modifier.width(148.dp),
                         )
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(NewsprintPalette.RuleLight),
-                        )
                         NewspaperGameCardGrid(
                             pageItems = pageItems,
+                            cols = cols,
                             localMeta = localMeta,
                             favorites = favorites,
                             libraryFavorites = libraryFavorites,
@@ -220,6 +231,7 @@ internal fun NewspaperGamesAndSourcesPage(
                 } else {
                     NewspaperGameCardGrid(
                         pageItems = pageItems,
+                        cols = cols,
                         localMeta = localMeta,
                         favorites = favorites,
                         libraryFavorites = libraryFavorites,
@@ -545,6 +557,7 @@ private fun InnerGamesEditorialLeftRail(
 @Composable
 private fun NewspaperGameCardGrid(
     pageItems: List<TemporalGameMatch>,
+    cols: Int,
     localMeta: Map<UUID, LocalCardMeta>,
     favorites: Set<String>,
     libraryFavorites: Map<UUID, Boolean>,
@@ -555,36 +568,29 @@ private fun NewspaperGameCardGrid(
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier) {
-        val cols = when {
-            maxWidth >= 520.dp -> 3
-            maxWidth >= 320.dp -> 2
-            else -> 1
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            pageItems.chunked(cols).forEach { rowItems ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowItems.forEach { game ->
-                        val local = game.localGame
-                        VintageNewspaperGameCard(
-                            game = game,
-                            meta = local?.let { localMeta[it.gameId] },
-                            catalogFav = game.qid != null && game.qid in favorites,
-                            libraryFav = local?.let { libraryFavorites[it.gameId] ?: (it.favorite == true) } == true,
-                            openDesc = openDesc,
-                            onOpenDetail = { onSelectDetail(TimeMachineAlmanac.detailForGame(game)) },
-                            onPlayLocalGame = onPlayLocalGame,
-                            onToggleCatalogFavorite = onToggleCatalogFavorite,
-                            onToggleLibraryFavorite = onToggleLibraryFavorite,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(cols - rowItems.size) {
-                        Box(Modifier.weight(1f))
-                    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        pageItems.chunked(cols.coerceAtLeast(1)).forEach { rowItems ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowItems.forEach { game ->
+                    val local = game.localGame
+                    VintageNewspaperGameCard(
+                        game = game,
+                        meta = local?.let { localMeta[it.gameId] },
+                        catalogFav = game.qid != null && game.qid in favorites,
+                        libraryFav = local?.let { libraryFavorites[it.gameId] ?: (it.favorite == true) } == true,
+                        openDesc = openDesc,
+                        onOpenDetail = { onSelectDetail(TimeMachineAlmanac.detailForGame(game)) },
+                        onPlayLocalGame = onPlayLocalGame,
+                        onToggleCatalogFavorite = onToggleCatalogFavorite,
+                        onToggleLibraryFavorite = onToggleLibraryFavorite,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(cols.coerceAtLeast(1) - rowItems.size) {
+                    Box(Modifier.weight(1f))
                 }
             }
         }
@@ -673,21 +679,23 @@ private fun VintageNewspaperGameCard(
             .padding(horizontal = 10.dp, vertical = 9.dp),
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            BasicText(
-                text = displayTitle,
-                style = TextStyle(
-                    color = NewsprintPalette.InkBlack,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 14.sp,
-                    lineHeight = 16.sp,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
+                BasicText(
+                    text = displayTitle,
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 14.sp,
+                        lineHeight = 16.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             // Tightly centered Platform | Year inside real distressed dark sepia capsule
             Box(
                 Modifier.fillMaxWidth().height(20.dp),

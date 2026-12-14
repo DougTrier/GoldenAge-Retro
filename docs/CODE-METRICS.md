@@ -2,14 +2,14 @@
 
 Updated: 2026-12-14 (Version 1.33.9.2 · build 40; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 272,393 lines.**
+**Application source: 273,550 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 263,141 | 96.60% |
-| XML | 7,048 | 2.59% |
+| Kotlin | 264,298 | 96.62% |
+| XML | 7,048 | 2.58% |
 | JavaScript | 1,586 | 0.58% |
-| CSS | 533 | 0.20% |
+| CSS | 533 | 0.19% |
 | HTML | 85 | 0.03% |
 
 Physical lines, including comments and blanks, in tracked first-party production source (`main`/`debug`/`release`). Excludes tests, tools, generated/vendor code, assets and documentation. Percentages are rounded.
@@ -20,12 +20,12 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,612 files, 272,393 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,811 files, 351,008 lines | JVM 534, Android 1,277 |
+| Source | Production source | 1,613 files, 273,550 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,811 files, 351,013 lines | JVM 534, Android 1,277 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
-| Source | Test-to-production ratio | 1.29x | Public test lines / first-party production lines |
-| Kotlin | Named declarations | 3,919 classes, 1,707 objects, 502 interfaces | Anonymous objects excluded |
-| Kotlin | Composable functions | 1,203 | `@Composable` annotations in production Kotlin |
+| Source | Test-to-production ratio | 1.28x | Public test lines / first-party production lines |
+| Kotlin | Named declarations | 3,920 classes, 1,707 objects, 502 interfaces | Anonymous objects excluded |
+| Kotlin | Composable functions | 1,213 | `@Composable` annotations in production Kotlin |
 | Modules | Gradle modules | 11 total | 8 first-party, 1 source-derived (`:core:sqlite`), 2 diagnostic |
 | Modules | Android-kind modules | 5 | Production Android modules (`com.android.*` plugins) |
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |

@@ -823,5 +823,10 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals("Carnival", cleanNewspaperGameTitle("Carnival (1982) [a1].col"))
         assertEquals("Cosmic Avenger", cleanNewspaperGameTitle("Cosmic Avenger (1982) (Universal) [a1].col"))
         assertEquals("E.T. the Extra-Terrestrial", cleanNewspaperGameTitle("E.T. the Extra-Terrestrial"))
+        // Responsive card column breakpoints without nested BoxWithConstraints/IntrinsicSize.
+        assertEquals(3, newspaperCardGridColumns(640f))
+        assertEquals(3, newspaperCardGridColumns(476f))
+        assertEquals(2, newspaperCardGridColumns(360f))
+        assertEquals(1, newspaperCardGridColumns(260f))
     }
 }
