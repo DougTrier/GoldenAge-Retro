@@ -70,7 +70,7 @@ POSITIVE_CASES: list[tuple[str, str, str, str | None, str | None, str | None, in
     ("GAME-Dec89-GoldenAxe", "GAME", "golden axe", "mega-drive", "JP", None, 1989, 12, 23, "EXACT_DAY"),
     ("GAME-Dec89-AkumajoJP", "GAME", "悪魔城伝説", "nes", "JP", None, 1989, 12, 22, "EXACT_DAY"),
     ("GAME-Dec89-Abadox", "GAME", "abadox", "nes", "JP", None, 1989, 12, 15, "EXACT_DAY"),
-    ("GAME-Dec89-RedAlert", "GAME", "red alert", "pc-engine", "JP", None, 1989, 12, 28, "EXACT_DAY"),
+    ("GAME-Dec89-RedAlert", "GAME", "red alert", "pc-engine-cd", "JP", None, 1989, 12, 28, "EXACT_DAY"),
     ("GAME-Dec89-HeavyUnit", "GAME", "heavy unit", "pc-engine", "JP", None, 1989, 12, 22, "EXACT_DAY"),
     ("GAME-Dec89-CybernoidNA", "GAME", "cybernoid", "nes", "NA", None, 1989, 12, None, "EXACT_MONTH"),
     ("GAME-RegSplit-CastlevaniaIIINA", "GAME", "castlevania iii", "nes", "NA", None, 1990, 9, 19, "EXACT_DAY"),
@@ -84,7 +84,20 @@ POSITIVE_CASES: list[tuple[str, str, str, str | None, str | None, str | None, in
     ("GAME-1998-ZeldaOoTJP", "GAME", "ocarina of time", "nintendo-64", "JP", None, 1998, 11, 21, "EXACT_DAY"),
     ("GAME-2005-MarioKartDSJP", "GAME", "mario kart ds", "nintendo-ds", "JP", None, 2005, 12, 8, "EXACT_DAY"),
     ("GAME-2007-SuperMarioGalaxyJP", "GAME", "super mario galaxy", "wii", "JP", None, 2007, 11, 1, "EXACT_DAY"),
-    ("GAME-2015-SplatoonJP", "GAME", "splatoon", "wii-u", "JP", None, 2015, 5, 28, "EXACT_DAY"),
+    ("GAME-2015-SplatoonJP", "GAME", "splatoon", "wii-u", "JP", "PHYSICAL_PACKAGE", 2015, 5, 28, "EXACT_DAY"),
+    # --- ASTRA-RELEASE-012: Sega Mega CD & Super 32X structured platform routing ---
+    ("GAME-SegaCD-FinalFightCD", "GAME", "final fight cd", "sega-cd", "JP", None, 1993, 4, 2, "EXACT_DAY"),
+    ("GAME-SegaCD-SonicCD", "GAME", "sonic the hedgehog cd", "sega-cd", "JP", None, 1993, 9, 23, "EXACT_DAY"),
+    ("GAME-SegaCD-LunarSilverStar", "GAME", "lunar the silver star", "sega-cd", "JP", None, 1992, 6, 26, "EXACT_DAY"),
+    ("GAME-SegaCD-LunarEternalBlue", "GAME", "lunar eternal blue", "sega-cd", "JP", None, 1994, 12, 22, "EXACT_DAY"),
+    ("GAME-SegaCD-ShiningForceCD", "GAME", "shining force cd", "sega-cd", "JP", None, 1994, 7, 22, "EXACT_DAY"),
+    ("GAME-SegaCD-Silpheed", "GAME", "silpheed", "sega-cd", "JP", None, 1993, 7, 30, "EXACT_DAY"),
+    ("GAME-Sega32X-VirtuaRacingDeluxe", "GAME", "バーチャレーシング デラックス", "sega-32x", "JP", None, 1994, 12, 16, "EXACT_DAY"),
+    ("GAME-Sega32X-DOOM", "GAME", "doom", "sega-32x", "JP", None, 1994, 12, 3, "EXACT_DAY"),
+    ("GAME-Sega32X-MortalKombat2", "GAME", "モータルコンバット2", "sega-32x", "JP", None, 1995, 5, 19, "EXACT_DAY"),
+    # --- ASTRA-RELEASE-013: Distinct 3DS '+' editions must remain separate ---
+    ("GAME-3DS-NewLovePlus-Digital", "GAME", "newラブプラス", "nintendo-3ds", "JP", "DIGITAL_RELEASE", 2012, 12, 27, "EXACT_DAY"),
+    ("GAME-3DS-NewLovePlusPlus-Physical", "GAME", "newラブプラス+", "nintendo-3ds", "JP", "PHYSICAL_PACKAGE", 2014, 3, 27, "EXACT_DAY"),
     # --- HARDWARE LAUNCHES (7 verified console/handheld launches) ---
     ("HW-1983-Famicom", "HARDWARE", "nintendo entertainment system", None, "JP", "HARDWARE_LAUNCH", 1983, 7, 15, "EXACT_DAY"),
     ("HW-1987-PCEngine", "HARDWARE", "turbografx-16", None, "JP", "HARDWARE_LAUNCH", 1987, 10, 30, "EXACT_DAY"),
@@ -158,6 +171,9 @@ NEGATIVE_CASES: list[tuple[str, str, tuple]] = [
     ("NEG-MHP2ndG-OnlineNotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='psp' AND LOWER(e.canonical_title)='モンスターハンターポータブル 2nd g' AND r.event_type='ORIGINAL_RELEASE' AND r.edition='オンラインパッケージ'", ()),
     ("NEG-Splatoon-SameDayDigitalNotReissue", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='wii-u' AND LOWER(e.canonical_title)='splatoon' AND r.year=2015 AND r.month=5 AND r.day=28 AND r.event_type='REISSUE'", ()),
     ("NEG-NoSameDayDigitalReissue", "SELECT COUNT(*) FROM historical_releases r1 JOIN historical_releases r2 ON r1.entity_id=r2.entity_id AND r1.region=r2.region AND r1.year=r2.year AND COALESCE(r1.month,-1)=COALESCE(r2.month,-1) AND COALESCE(r1.day,-1)=COALESCE(r2.day,-1) WHERE r1.event_type='ORIGINAL_RELEASE' AND r2.release_type='DIGITAL_REISSUE'", ()),
+    ("NEG-SegaCD-NotOnMegaDrive", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='mega-drive' AND LOWER(e.canonical_title) IN ('final fight cd','shining force cd','sonic the hedgehog cd','lunar eternal blue','lunar eternal blue mega-cd版','lunar the silver star','silpheed')", ()),
+    ("NEG-Sega32X-NotOnMegaDrive", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='mega-drive' AND (e.canonical_title LIKE '%32X%' OR LOWER(e.canonical_title)='doom' OR e.canonical_title LIKE '%バーチャレーシング デラックス%')", ()),
+    ("NEG-NewLovePlus-NotCollapsed", "SELECT CASE WHEN COUNT(DISTINCT e.entity_id) >= 2 THEN 0 ELSE 1 END FROM historical_entities e WHERE e.platform_id='nintendo-3ds' AND e.canonical_title IN ('NEWラブプラス','NEWラブプラス+')", ()),
 ]
 
 
@@ -224,6 +240,57 @@ def run_synthetic_importer_admission_self_test() -> None:
         assert _builder_mod.classify_madb_distribution_and_event("Later Download", "オンラインパッケージ", (2016, 1, 10), (2015, 5, 28)) == ("DIGITAL_REISSUE", "REISSUE")
         assert _builder_mod.classify_madb_distribution_and_event("Armored Core PS one Books", "物理パッケージ", (2002, 1, 1), None) == ("BUDGET_REISSUE", "REISSUE")
         assert _builder_mod.classify_madb_distribution_and_event("Digital Only Title", "オンラインパッケージ", (2010, 3, 18), None) == ("DIGITAL_RELEASE", "DIGITAL_DISTRIBUTION")
+
+        # ASTRA-RELEASE-012: Verify MADB structured add-on platform routing
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "メガドライブ", "schema:requirements": "スーパー32X"}) == "sega-32x"
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "メガドライブ", "ma:mediaFormat": "Compact Disc"}) == "sega-cd"
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "メガドライブ", "schema:requirements": "メガCD"}) == "sega-cd"
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "メガドライブ"}) == "mega-drive"
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "PCエンジン", "ma:mediaFormat": "CD-ROM"}) == "pc-engine-cd"
+        assert _builder_mod.resolve_madb_platform({"schema:gamePlatform": "ファミリーコンピュータ", "ma:mediaFormat": "ディスクカード"}) == "famicom-disk"
+
+        # ASTRA-RELEASE-013: Verify kana voicing preserved and '+' edition identity distinct
+        assert _builder_mod.normalize_title("が") != _builder_mod.normalize_title("か")
+        assert _builder_mod.normalize_title("パ") != _builder_mod.normalize_title("ハ")
+        assert _builder_mod.normalize_title("Pokémon") == "pokemon"
+        assert _builder_mod.edition_identity_key("NEWラブプラス") != _builder_mod.edition_identity_key("NEWラブプラス+")
+
+        # ASTRA-RELEASE-014: Verify order-independent primary selection for same-day physical + digital launch
+        import zipfile
+        rec_phys = {
+            "@id": "https://mediaarts-db.artmuseums.go.jp/id/M999002",
+            "schema:identifier": "M999002",
+            "rdfs:label": "Synth Launch Game",
+            "schema:name": [{"@value": "Synth Launch Game", "@language": "en"}],
+            "schema:gamePlatform": "Wii U",
+            "schema:datePublished": "2015-05-28",
+            "ma:additionalGenre": "物理パッケージ",
+        }
+        rec_dig = {
+            "@id": "https://mediaarts-db.artmuseums.go.jp/id/M999001",
+            "schema:identifier": "M999001",
+            "rdfs:label": "Synth Launch Game",
+            "schema:name": [{"@value": "Synth Launch Game", "@language": "en"}],
+            "schema:gamePlatform": "Wii U",
+            "schema:datePublished": "2015-05-28",
+            "ma:additionalGenre": "オンラインパッケージ",
+        }
+        order_results = []
+        for idx, recs in enumerate(([rec_phys, rec_dig], [rec_dig, rec_phys])):
+            sub = lab / f"order_{idx}"
+            sub.mkdir()
+            with zipfile.ZipFile(sub / "madb_gm301_json.zip", "w") as zf:
+                zf.writestr("metadata301.json", json.dumps({"@graph": recs}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                _builder_mod.build_archive(sub, sub / "out.db", sub / "out.json", None)
+            oc = sqlite3.connect(str(sub / "out.db"))
+            order_results.append(oc.execute(
+                "SELECT release_type, event_type, primary_record_id FROM historical_releases"
+            ).fetchall())
+            oc.close()
+        assert order_results[0] == order_results[1] == [("PHYSICAL_PACKAGE", "ORIGINAL_RELEASE", "M999002")], (
+            f"Order-dependent same-day build detected: {order_results}"
+        )
 
 
 def main() -> int:

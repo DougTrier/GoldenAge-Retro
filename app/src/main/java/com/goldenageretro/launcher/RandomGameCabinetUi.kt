@@ -760,11 +760,12 @@ internal fun BellyGlass(theme: Theme, art: GameArt, prize: ReelGame?, motion: Bo
     val type = theme.typography(TypeRole.TITLE).copy(weight = 700)
     // 1980s chrome: sky above a hard horizon, then sunset gold into red.
     val letters = Brush.verticalGradient(0f to Color.White, 0.42f to cyan, 0.5f to night, 0.53f to gold, 1f to red)
+    val signSize = (theme.metric(MetricRole.HEAD) * if (narrow) 0.72f else 0.84f).coerceIn(13f, 20f)
     val sign = TextStyle(brush = letters, fontFamily = fontFamily(type), fontWeight = FontWeight(type.weight),
-        fontStyle = FontStyle.Italic, fontSize = (theme.metric(MetricRole.HEAD) * if (narrow) 0.85f else 1.05f).sp,
-        letterSpacing = 2.sp, lineHeight = (theme.metric(MetricRole.HEAD) * 1.02f).sp,
+        fontStyle = FontStyle.Italic, fontSize = signSize.sp,
+        letterSpacing = 1.6.sp, lineHeight = (signSize * 1.08f).sp,
         shadow = Shadow(neon, Offset(0f, 3f), 8f), textAlign = TextAlign.Center)
-    Row(Modifier.fillMaxWidth().height(if (narrow) 58.dp else 62.dp),
+    Row(Modifier.fillMaxWidth().height(if (narrow) 64.dp else 72.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.weight(1f).fillMaxHeight().background(chrome(theme), RoundedCornerShape(8.dp)).padding(3.dp)
             .background(night, RoundedCornerShape(6.dp)).clipToBounds().drawBehind {

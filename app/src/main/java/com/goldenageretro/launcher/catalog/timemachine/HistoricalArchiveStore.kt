@@ -18,6 +18,7 @@ import androidx.sqlite.driver.bundled.SQLITE_OPEN_READONLY
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Diagnostic summary produced by SQLite PRAGMA and query-plan checks on the historical archive. */
@@ -584,7 +585,22 @@ internal class HistoricalArchiveStore internal constructor(
             primaryProviderName = stmt.getText(27),
             license = stmt.getText(28),
             attribution = stmt.getText(29),
+            aliases = if (stmt.isNull(30)) emptyList() else parseAliasesJson(stmt.getText(30)),
         )
+    }
+
+    private fun parseAliasesJson(raw: String): List<String> {
+        val trimmed = raw.trim()
+        if (trimmed.length < 3 || !trimmed.startsWith("[")) return emptyList()
+        return runCatching {
+            val arr = JSONArray(trimmed)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }
 
@@ -600,7 +616,7 @@ private const val SELECT_RECORD_COLS =
         "r.year, r.month, r.day, r.date_precision, r.primary_provider_id, r.primary_record_id, " +
         "r.evidence_url, r.verification_status, r.evidence_tier, r.conflict_status, r.lineage_count, " +
         "r.publisher, r.developer, r.original_price, r.media_upload_date, r.content_fingerprint, " +
-        "p.name, p.license, p.attribution " +
+        "p.name, p.license, p.attribution, e.aliases_json " +
         "FROM historical_releases r " +
         "JOIN historical_entities e ON e.entity_id = r.entity_id " +
         "JOIN providers p ON p.provider_id = r.primary_provider_id"

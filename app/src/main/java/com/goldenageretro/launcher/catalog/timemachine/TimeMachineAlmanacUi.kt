@@ -250,14 +250,15 @@ internal fun TimeMachineYearInReviewPanel(
             }
         }
 
-        // Unobtrusive corner MENU chip (plus active zoom reset chip) in default Full-Screen Newspaper view
         if (chromeCollapsed && activeDetail == null) {
-            NewspaperFullPagePill(
+            NewspaperCollapsedOverlays(
+                currentPage = pagerState.currentPage,
+                pageCount = NEWSPAPER_SECTIONS.size,
                 zoomPercent = zoomState.zoomPercent,
                 isZoomed = zoomState.isZoomed,
                 onToggleZoom = { zoomState.toggleQuickZoom() },
                 onExpandChrome = onExpandChrome,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp),
+                onFlipTo = ::flipTo,
             )
         }
 
@@ -481,6 +482,87 @@ private fun NewspaperFullPagePill(
             )
         }
         CockpitActionChip("☰ MENU", menuDesc, TimeMachinePalette.AmberGlow, onExpandChrome)
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.NewspaperCollapsedOverlays(
+    currentPage: Int,
+    pageCount: Int,
+    zoomPercent: Int,
+    isZoomed: Boolean,
+    onToggleZoom: () -> Unit,
+    onExpandChrome: () -> Unit,
+    onFlipTo: (Int) -> Unit,
+) {
+    NewspaperFullPagePill(
+        zoomPercent = zoomPercent,
+        isZoomed = isZoomed,
+        onToggleZoom = onToggleZoom,
+        onExpandChrome = onExpandChrome,
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp),
+    )
+    if (currentPage > 0) {
+        NewspaperCornerTurnChip(
+            label = "◀ Pg $currentPage",
+            desc = stringResource(R.string.tm_a11y_np_prev),
+            onClick = { onFlipTo(currentPage - 1) },
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp),
+        )
+    }
+    if (currentPage < pageCount - 1) {
+        NewspaperCornerTurnChip(
+            label = "Pg ${currentPage + 2} ▶",
+            desc = stringResource(R.string.tm_a11y_np_next),
+            onClick = { onFlipTo(currentPage + 1) },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun NewspaperCornerTurnChip(
+    label: String,
+    desc: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val borderColor = if (focused) {
+        TimeMachinePalette.AmberGlow
+    } else {
+        TimeMachinePalette.BrassBright.copy(alpha = 0.72f)
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) Color(0xF02B2014) else Color(0xCC1B140D))
+            .border(
+                width = if (focused) 1.8.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .semantics {
+                role = Role.Button
+                contentDescription = desc
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(
+                color = TimeMachinePalette.AmberGlow,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                letterSpacing = 0.5.sp,
+            ),
+            maxLines = 1,
+        )
     }
 }
 

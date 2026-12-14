@@ -323,6 +323,7 @@ internal object TimeMachineAlmanac {
             else -> if (item.yearOnlyPrecision) "${item.releaseYear} (Year verified)" else "${item.releaseYear}"
         }
         val metaBits = buildList {
+            item.originalTitle?.let { add("Original title: $it") }
             item.region?.takeIf { it != "UNSPECIFIED" }?.let { add("Region: $it") }
             item.publisher?.let { add("Publisher: $it") }
             item.originalPrice?.let { add("Original Price: $it") }
@@ -424,7 +425,9 @@ internal object TimeMachineAlmanac {
         val uploadNote = rec.mediaUploadDate?.let {
             "\nArchival upload timestamp: $it (kept strictly separate from original historical date)."
         }.orEmpty()
+        val displayTitle = rec.readableTitle()
         val extra = buildList {
+            if (displayTitle != rec.title) add("Original title: ${rec.title}")
             if (rec.region != "UNSPECIFIED") add("Region: ${rec.region}")
             rec.publisher?.let { add("Publisher/Artist: $it") }
             rec.originalPrice?.let { add("Original Price: $it") }
@@ -441,7 +444,7 @@ internal object TimeMachineAlmanac {
         }
         return NewspaperClippingDetail(
             category = "$catLabel · $dateStr",
-            title = rec.title,
+            title = displayTitle,
             summary = "$extra$uploadNote",
             provenance = "Source: ${rec.primaryProviderName} (${rec.primaryRecordId}) · " +
                 "License: ${rec.license}\n${rec.attribution}",

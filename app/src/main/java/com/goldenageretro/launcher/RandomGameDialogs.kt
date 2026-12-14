@@ -18,6 +18,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -439,9 +442,17 @@ internal fun RandomGameStandardCabinetDialog(
     onClose: () -> Unit,
     modals: @Composable () -> Unit,
 ) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         RegisterLocalCompanionInput()
         LibraryDialogInput()
+        FullScreen()
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f)),
+            contentAlignment = Alignment.Center,
+        ) {
         BoxWithConstraints(Modifier.widthIn(max = 880.dp).padding(6.dp)) {
             val narrow = maxWidth < DECK_WIDTH
             val belly = maxHeight >= BELLY_HEIGHT
@@ -506,6 +517,7 @@ internal fun RandomGameStandardCabinetDialog(
                 }
             }
             modals()
+        }
         }
     }
 }

@@ -20,6 +20,7 @@ import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -690,5 +691,123 @@ class HistoricalDiscoveryQualificationTest {
             items = fakeCards(226), cachedPlatformsRead = 0, archiveReturnedCount = 220, totalArchiveMatches = 225,
         )
         assertTrue("220/225 raw rows must stay truncated even when items.size=226", realCutWithExtras.archiveTruncated)
+    }
+
+    @Test fun unmappedCountriesAndLanguageRuListsHandledAccurately_ASTRA_RELEASE_001_010_015() {
+        fun rom(idx: Int, title: String) = LibraryGamePreview(
+            gameId = UUID.fromString("00000000-0000-0000-0000-0000000003%02d".format(idx)),
+            platformId = "nintendo-ds",
+            title = title,
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val mkDsJp = HistoricalArchiveRecord(
+            releaseId = 14421L, entityId = 14421L, category = HistoricalCategory.GAME,
+            title = "Mario Kart DS", originalTitle = null, originalLanguage = "ja",
+            platformId = "nintendo-ds", region = "JP", edition = null,
+            releaseType = "PHYSICAL_PACKAGE", eventType = "ORIGINAL_RELEASE",
+            year = 2005, month = 12, day = 8,
+            datePrecision = HistoricalDatePrecision.EXACT_DAY,
+            primaryProviderId = "madb", primaryRecordId = "M720001",
+            primaryRecordUrl = "https://mediaarts-db.artmuseums.go.jp/id/M720001",
+            evidenceUrl = "https://mediaarts-db.artmuseums.go.jp/id/M720001",
+            verificationStatus = HistoricalVerificationStatus.SOURCED_SECONDARY,
+            evidenceTier = HistoricalEvidenceTier.B, conflictStatus = HistoricalConflictStatus.NONE,
+            lineageCount = 1, publisher = "Nintendo", developer = null, originalPrice = null,
+            mediaUploadDate = null, contentFingerprint = "fp14421",
+            primaryProviderName = "MADB", license = "CC0-1.0", attribution = "MADB",
+        )
+
+        // ASTRA-RELEASE-001 & 010: Standalone non-mainstream AND unknown countries MUST NEVER decay to untagged!
+        val foreignCountries = listOf(
+            "Singapore" to "SG",
+            "Malaysia" to "MY",
+            "Thailand" to "TH",
+            "Vietnam" to "VN",
+            "Philippines" to "PH",
+            "Indonesia" to "ID",
+            "Colombia" to "CO",
+            "Peru" to "PE",
+            "Atlantis" to "OTHER_GEO",
+        )
+        foreignCountries.forEachIndexed { idx, (country, expectedCode) ->
+            val file = rom(idx + 1, "Mario Kart DS ($country).nds")
+            val parsed = LocalOwnershipMatcher.extractExplicitRegions(file.title)
+            assertEquals("Country $country must map explicitly", setOf(expectedCode), parsed)
+            assertNull(
+                "Country $country must NOT bind to JP PLAY",
+                LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(file), "JP", setOf("JP")),
+            )
+            assertNull(
+                "Country $country must NOT borrow JP December month in Pocket Watch",
+                selectBestPocketWatchRecord(listOf(mkDsJp), parsed),
+            )
+        }
+
+        // ASTRA-RELEASE-015: Language lists containing Ru/Uk MUST NOT create false Russia/region restrictions!
+        val langCases = listOf(
+            "Mario Kart DS (En,Fr,De,Es,It).nds",
+            "Mario Kart DS (En,Fr,De,Es,It,Ru).nds",
+            "Mario Kart DS (En,Ru).nds",
+            "Mario Kart DS (en, ru).nds",
+            "Mario Kart DS (EN,RU).nds",
+            "Mario Kart DS (Ru).nds",
+            "Mario Kart DS (En,Uk).nds",
+            "Mario Kart DS (Rev 1).nds",
+            "Mario Kart DS (Beta).nds",
+            "Mario Kart DS (Disc 1).nds",
+            "Mario Kart DS (1989).nds",
+        )
+        langCases.forEachIndexed { idx, title ->
+            val file = rom(30 + idx, title)
+            val parsed = LocalOwnershipMatcher.extractExplicitRegions(file.title)
+            assertEquals("Non-territory tag $title must stay empty", emptySet<String>(), parsed)
+            assertEquals(
+                "Untagged/language-only $title binds single-region JP",
+                file.gameId,
+                LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(file), "JP", setOf("JP"))?.gameId,
+            )
+            assertEquals(12, selectBestPocketWatchRecord(listOf(mkDsJp), parsed)?.month)
+        }
+
+        // Explicit Russia, UK, and region + language combinations preserved accurately.
+        assertEquals(setOf("RU"), LocalOwnershipMatcher.extractExplicitRegions("Mario Kart DS (Russia).nds"))
+        assertEquals(setOf("EU"), LocalOwnershipMatcher.extractExplicitRegions("Mario Kart DS (UK).nds"))
+        assertEquals(setOf("JP"), LocalOwnershipMatcher.extractExplicitRegions("Mario Kart DS (Japan) (En,Ru).nds"))
+        assertEquals(
+            setOf("NA", "EU"),
+            LocalOwnershipMatcher.extractExplicitRegions("Mario Kart DS (USA, Europe) (En,Fr,De,Es,It,Ru).nds"),
+        )
+        val russiaFile = rom(60, "Mario Kart DS (Russia).nds")
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(russiaFile), "JP", setOf("JP")))
+        assertNull(selectBestPocketWatchRecord(listOf(mkDsJp), setOf("RU")))
+    }
+
+    @Test fun readableHistoricalTitleAndKanaVoicingPreserved_ASTRA_RELEASE_013() {
+        // Latin passes through untouched.
+        assertEquals("Golden Axe", readableHistoricalTitle("Golden Axe", listOf("Goruden Akkusu")))
+        // Source-attested Latin alias from MADB/GPS preferred for non-Latin script.
+        assertEquals("Akumajo Densetsu", readableHistoricalTitle("悪魔城伝説", listOf("Akumajo Densetsu")))
+        // Pure Kana with no alias transliterates deterministically via Modified Hepburn.
+        assertEquals("Supa Mario Burazazu", readableHistoricalTitle("スーパー・マリオ・ブラザーズ"))
+        assertEquals("Supamarioburazazu", readableHistoricalTitle("スーパーマリオブラザーズ"))
+        // Kanji with NO alias stays verbatim (never fabricates a translation).
+        assertEquals("悪魔城伝説", readableHistoricalTitle("悪魔城伝説"))
+        // NFC Japanese kana voicing preserved in normalizeArchiveTitle while Latin accents still fold.
+        assertNotEquals(
+            HistoricalIntegrityRules.normalizeArchiveTitle("が"),
+            HistoricalIntegrityRules.normalizeArchiveTitle("か"),
+        )
+        assertNotEquals(
+            HistoricalIntegrityRules.normalizeArchiveTitle("パ"),
+            HistoricalIntegrityRules.normalizeArchiveTitle("ハ"),
+        )
+        assertEquals("pokemon", HistoricalIntegrityRules.normalizeArchiveTitle("Pokémon"))
     }
 }

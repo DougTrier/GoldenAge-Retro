@@ -64,6 +64,7 @@ internal data class TemporalGameMatch(
     val publisher: String? = null,
     val originalPrice: String? = null,
     val providerAttribution: String? = null,
+    val originalTitle: String? = null,
 )
 
 /** Authoritative query result scoped strictly to one [journeyId]. */
@@ -102,66 +103,155 @@ internal enum class OnlineFetchStatus {
  * ambiguous without explicit region evidence.
  */
 internal object LocalOwnershipMatcher {
-    private val PAREN_GROUP_RE = Regex("""[\(\[]([^\)\]]+)[\)\]]""")
+    private val GROUP_RE = Regex("""\(([^)]+)\)|\[([^\]]+)\]""")
     private val TOKEN_SPLIT_RE = Regex("""[,/+&]""")
     private val ALT_OR_REV_RE = Regex(
         """[\(\[]\s*(?:Rev\b|Beta|Proto|Demo|Sample|Alt|Unl|Hack|Virtual\s+Console|Switch\s+Online)""",
         RegexOption.IGNORE_CASE,
     )
 
+    // ISO 639-1 language tags (and common locale variants) used in No-Intro / Redump / TOSEC ROM names
+    // such as `(En,Fr,De,Es,It,Ru)` or `(En,Ru)`. Disambiguated BEFORE country aliases (ASTRA-RELEASE-015).
+    private val ISO_LANGUAGE_TOKENS = setOf(
+        "en", "ja", "fr", "de", "es", "it", "pt", "nl", "sv", "no", "da", "fi", "ko", "zh", "ru",
+        "pl", "cs", "hu", "el", "tr", "ar", "he", "th", "vi", "uk", "ro", "sk", "hr", "bg", "ca",
+        "id", "ms", "hi", "fa", "sr", "sl", "et", "lv", "lt", "is", "af", "eu", "gl", "cy", "ga",
+        "mk", "sq", "be", "kk", "uz", "az", "hy", "ka", "mn", "km", "lo", "my", "si", "ta", "te",
+        "kn", "ml", "mr", "gu", "pa", "bn", "ur", "ne", "tl", "nb", "nn",
+        "en-us", "en-gb", "en-au", "en-ca", "pt-br", "pt-pt", "es-mx", "es-es", "es-xl",
+        "fr-ca", "fr-fr", "zh-hans", "zh-hant", "zh-cn", "zh-tw", "zh-hk", "sr-latn", "sr-cyrl",
+    )
+
+    // Two-letter codes that as a standalone single token `(UK)` / `(EU)` mean territory, not language.
+    private val STANDALONE_REGION_TWO_LETTER = setOf("eu", "uk")
+
     private val NON_REGION_TAG_RE = Regex(
-        """^(?:rev\b.*|v\d+.*|beta\b.*|proto\b.*|demo\b.*|sample\b.*|alt\b.*|unl|aftermarket|homebrew|""" +
-            """pirate|hack|virtual\s+console|switch\s+online|disc\s*\d+|disk\s*\d+|side\s*[a-z\d]+|""" +
-            """en|ja|fr|de|es|it|pt|nl|sv|no|da|fi|ko|zh|ru|pl|cs|hu|el|tr|ar|he|th|vi|""" +
-            """19\d\d|20\d\d|!|b\d*|a\d*|h\d*|o\d*|f\d*|p\d*|t\d*|t[+-].*)$""",
+        """^(?:rev\b.*|v\d+.*|ver\.?\s*\d+.*|r\d+|beta\b.*|proto\b.*|demo\b.*|sample\b.*|alt\b.*|""" +
+            """unl|unlicensed|aftermarket|homebrew|pirate|hack\b.*|debug|promo|kiosk|bios|program|""" +
+            """virtual\s+console|switch\s+online|nintendo\s+power|np|satellaview|lodgenet|""" +
+            """competition.*|mini|classic|arcade|sgb\s+enhanced|gb\s+compatible|dsi\s+enhanced|""" +
+            """rumble\s+version|bonus\s+disc|special\s+edition|collector'?s\s+edition|limited\s+edition|""" +
+            """director'?s\s+cut|deluxe|enhanced|remastered|remake|color|monochrome|""" +
+            """disc\s*\d+|disk\s*\d+|side\s*[a-z\d]+|tape\s*\d+|part\s*\d+|track\s*\d+|vol\.?\s*\d+|""" +
+            """19\d\d(?:-\d\d(?:-\d\d)?)?|20\d\d(?:-\d\d(?:-\d\d)?)?|19\d\dx|20\d\dx|""" +
+            """[a-z]{2,5}-\d{3,6}|\d+|8-bit|16-bit|32-bit|64-bit|cd|dvd|umd|fds|msu-1|""" +
+            """!|b\d*|a\d*|h\d*|o\d*|f\d*|p\d*|t\d*|t[+-].*)$""",
         RegexOption.IGNORE_CASE,
     )
 
+    private fun isLanguageOnlyGroup(parts: List<String>): Boolean {
+        if (parts.isEmpty()) return false
+        if (parts.size >= 2) return parts.all { it.lowercase() in ISO_LANGUAGE_TOKENS }
+        val single = parts[0].lowercase()
+        return single in ISO_LANGUAGE_TOKENS && single !in STANDALONE_REGION_TWO_LETTER
+    }
+
     private fun mapRegionToken(token: String): String? = when (token.trim().lowercase()) {
-        "usa", "us", "u", "north america", "canada" -> "NA"
+        "usa", "us", "u", "north america", "united states", "canada" -> "NA"
         "japan", "jpn", "jp", "j" -> "JP"
-        "europe", "eur", "eu", "e", "pal", "uk", "united kingdom", "france", "germany", "spain", "italy",
-        "netherlands", "sweden", "norway", "denmark", "finland", "poland", "portugal", "belgium",
-        "switzerland", "austria", "ireland", "greece", "scandinavia", "czech", "hungary" -> "EU"
-        "australia", "au", "new zealand" -> "AU"
+        "europe", "eur", "eu", "e", "pal", "uk", "united kingdom", "great britain", "england",
+        "france", "germany", "spain", "italy", "netherlands", "holland", "sweden", "norway",
+        "denmark", "finland", "poland", "portugal", "belgium", "switzerland", "austria", "ireland",
+        "greece", "scandinavia", "czech", "czech republic", "czechia", "hungary", "romania",
+        "slovakia", "slovenia", "croatia", "bulgaria", "lithuania", "latvia", "estonia", "iceland",
+        "luxembourg", "malta", "cyprus", "serbia", "bosnia", "albania", "macedonia", "montenegro",
+        "moldova" -> "EU"
+        "australia", "au", "new zealand", "nz", "oceania" -> "AU"
         "korea", "south korea", "kr" -> "KR"
         "brazil", "br" -> "BR"
         "china", "cn" -> "CN"
         "taiwan", "tw" -> "TW"
         "hong kong", "hk" -> "HK"
-        "asia", "as" -> "AS"
+        "macau", "macao" -> "MO"
+        "asia", "southeast asia", "asia-pacific" -> "AS"
+        "singapore" -> "SG"
+        "malaysia" -> "MY"
+        "thailand" -> "TH"
+        "vietnam" -> "VN"
+        "philippines" -> "PH"
+        "indonesia" -> "ID"
         "mexico", "mx" -> "MX"
-        "latin america", "latam", "south america", "argentina", "chile" -> "LATAM"
-        "russia", "ru" -> "RU"
+        "colombia" -> "CO"
+        "peru" -> "PE"
+        "latin america", "latam", "south america", "central america", "argentina", "chile",
+        "venezuela", "ecuador", "uruguay", "paraguay", "bolivia", "costa rica", "panama",
+        "puerto rico", "dominican republic", "guatemala", "honduras", "el salvador", "nicaragua",
+        "cuba", "jamaica" -> "LATAM"
+        "russia", "russian federation" -> "RU"
+        "ukraine" -> "UA"
+        "belarus" -> "BY"
+        "turkey", "turkiye" -> "TR"
         "israel", "il" -> "IL"
-        "india", "in" -> "IN"
+        "india" -> "IN"
+        "pakistan" -> "PK"
+        "bangladesh" -> "BD"
+        "sri lanka" -> "LK"
+        "myanmar" -> "MM"
+        "cambodia" -> "KH"
+        "laos" -> "LA"
+        "brunei" -> "BN"
+        "mongolia" -> "MN"
+        "kazakhstan" -> "KZ"
+        "egypt" -> "EG"
+        "saudi arabia" -> "SA"
+        "uae", "united arab emirates" -> "AE"
+        "qatar" -> "QA"
+        "kuwait" -> "KW"
+        "bahrain" -> "BH"
+        "oman" -> "OM"
+        "jordan" -> "JO"
+        "lebanon" -> "LB"
+        "middle east" -> "ME"
         "south africa", "za" -> "ZA"
-        "export" -> "OTHER_GEO"
+        "nigeria" -> "NG"
+        "kenya" -> "KE"
+        "morocco" -> "MA"
+        "export", "unknown", "other" -> "OTHER_GEO"
         "world", "worldwide", "global" -> "WORLD"
         else -> null
     }
 
     /**
-     * Extracts all explicit territory tags from a ROM filename/title (ASTRA-RELEASE-001).
-     * Never drops recognized tokens when a combined group also contains an unrecognized region token
-     * (e.g. `(USA, Brazil)` -> `{"NA", "BR"}`, `(USA, UnknownPlace)` -> `{"NA", "OTHER_GEO"}`),
-     * while ignoring pure revision, dump-status, year, and language-only tags.
+     * Extracts all explicit territory tags from a ROM filename/title (`ASTRA-RELEASE-001`, `010`, `015`).
+     * - Recognizes ISO language-only groups (e.g. `(En,Fr,De,Es,It,Ru)`, `(En,Ru)`) BEFORE country maps so
+     *   language lists never create false territory restrictions.
+     * - Recognizes non-region metadata groups (`(Rev 1)`, `(Beta)`, `(Disc 1)`, `(1989)`) as untagged.
+     * - Preserves every recognized territory token AND emits explicit `"OTHER_GEO"` for unrecognized
+     *   standalone or combined parenthetical territory tags (e.g. `(Singapore)` -> `{"SG"}`,
+     *   `(Atlantis)` -> `{"OTHER_GEO"}`, `(USA, UnknownPlace)` -> `{"NA", "OTHER_GEO"}`) so an unrecognized
+     *   country tag NEVER decays to empty and falls through to an untagged foreign edition.
      */
     fun extractExplicitRegions(title: String?): Set<String> {
         if (title.isNullOrBlank()) return emptySet()
         val found = LinkedHashSet<String>()
-        for (match in PAREN_GROUP_RE.findAll(title)) {
-            val parts = TOKEN_SPLIT_RE.split(match.groupValues[1]).map { it.trim() }.filter { it.isNotEmpty() }
+        for (match in GROUP_RE.findAll(title)) {
+            val isParen = match.groups[1] != null
+            val rawGroup = match.groups[1]?.value ?: match.groups[2]?.value ?: continue
+            val parts = TOKEN_SPLIT_RE.split(rawGroup).map { it.trim() }.filter { it.isNotEmpty() }
             if (parts.isEmpty()) continue
+            if (isLanguageOnlyGroup(parts)) continue
+            if (parts.all { NON_REGION_TAG_RE.matches(it) }) continue
             val mapped = parts.map(::mapRegionToken)
             if (mapped.any { it != null }) {
                 for (i in parts.indices) {
                     val code = mapped[i]
+                    val part = parts[i]
                     if (code != null) {
                         found.add(code)
-                    } else if (!NON_REGION_TAG_RE.matches(parts[i])) {
+                    } else if (!NON_REGION_TAG_RE.matches(part) && part.lowercase() !in ISO_LANGUAGE_TOKENS) {
                         found.add("OTHER_GEO")
                     }
+                }
+            } else if (isParen) {
+                // Standalone unrecognized parenthetical group (neither language-only nor known metadata):
+                // mark as explicit unresolved geography rather than letting it decay to untagged (ASTRA-RELEASE-001).
+                val hasGeoCandidate = parts.any { p ->
+                    !NON_REGION_TAG_RE.matches(p) &&
+                        p.lowercase() !in ISO_LANGUAGE_TOKENS &&
+                        p.any(Char::isLetter)
+                }
+                if (hasGeoCandidate) {
+                    found.add("OTHER_GEO")
                 }
             }
         }
@@ -666,11 +756,13 @@ internal object TimeMachineCatalogQuery {
             val exactMonthMatch = rec.month != null && queryMonth != null && rec.month == queryMonth
             val key = "$platTitleKey::${rec.region}"
             val qid = if (rec.primaryProviderId == "wikidata") rec.primaryRecordId.substringBefore('#') else null
+            val displayTitle = rec.readableTitle()
+            val origTitle = rec.title.takeIf { it != displayTitle }
             matches.putIfAbsent(
                 key,
                 TemporalGameMatch(
                     id = "archive:${rec.releaseId}",
-                    title = rec.title,
+                    title = displayTitle,
                     platformId = plat,
                     platformName = SearchLibrary.systemName(plat),
                     releaseYear = rec.year,
@@ -697,6 +789,7 @@ internal object TimeMachineCatalogQuery {
                     publisher = rec.publisher,
                     originalPrice = rec.originalPrice,
                     providerAttribution = rec.attribution,
+                    originalTitle = origTitle,
                 ),
             )
         }

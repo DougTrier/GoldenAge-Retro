@@ -203,7 +203,11 @@ internal data class HistoricalArchiveRecord(
     val license: String,
     val attribution: String,
     val contentFingerprint: String,
+    val aliases: List<String> = emptyList(),
 ) {
+    /** Readable English / source-attested Latin title for newspaper & list display (never fabricates translations). */
+    fun readableTitle(): String = readableHistoricalTitle(title, aliases)
+
     fun formattedDate(): String = when (datePrecision) {
         HistoricalDatePrecision.EXACT_DAY -> if (month != null && day != null) {
             "%04d-%02d-%02d".format(year, month, day)
@@ -254,11 +258,12 @@ internal object HistoricalIntegrityRules {
         "id.ndl.go.jp",
     )
 
-    /** Normalizes titles consistently with `scripts/build_historical_archive.py`. */
+    /** Normalizes titles consistently with `scripts/build_historical_archive.py` (preserving Japanese kana voicing). */
     fun normalizeArchiveTitle(raw: String): String {
         val nfkc = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim().lowercase()
-        val nfd = Normalizer.normalize(nfkc, Normalizer.Form.NFD).replace(DIACRITICS_RE, "")
-        return nfd.replace(NON_ALNUM_RE, " ").trim().replace(Regex("\\s+"), " ")
+        val stripped = Normalizer.normalize(nfkc, Normalizer.Form.NFD).replace(DIACRITICS_RE, "")
+        val nfc = Normalizer.normalize(stripped, Normalizer.Form.NFC)
+        return nfc.replace(NON_ALNUM_RE, " ").trim().replace(Regex("\\s+"), " ")
     }
 
     /** Validates a historical calendar date strictly without fabricating missing fields (INV-925). */

@@ -457,12 +457,119 @@ def map_gps_platform(raw_id: str) -> str | None:
     return None
 
 
+def strip_latin_accents_preserve_kana(raw: str) -> str:
+    """Normalizes NFKC and strips combining marks ONLY on Latin letters so Japanese dakuten/handakuten survive (ASTRA-RELEASE-013)."""
+    out: list[str] = []
+    for ch in unicodedata.normalize("NFKC", raw):
+        if "\u00c0" <= ch <= "\u024f" or "\u1e00" <= ch <= "\u1eff":
+            decomp = unicodedata.normalize("NFD", ch)
+            out.append("".join(c for c in decomp if unicodedata.category(c) != "Mn"))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def normalize_title(raw: str) -> str:
-    s = unicodedata.normalize("NFKC", raw).strip().lower()
-    s = unicodedata.normalize("NFD", s)
-    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = strip_latin_accents_preserve_kana(raw).strip().lower()
     s = re.sub(r"[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+", " ", s).strip()
     return re.sub(r"\s+", " ", s)
+
+
+def edition_identity_key(raw: str) -> str:
+    """Stable edition-distinguishing identity key (ASTRA-RELEASE-013).
+
+    Preserves Japanese kana voicing (dakuten/handakuten) AND edition-discriminating symbols
+    such as `+` (`NEWラブプラス` vs `NEWラブプラス+`) so distinct editions never collapse.
+    """
+    s = strip_latin_accents_preserve_kana(raw).strip().lower()
+    s = s.replace("+", " plus ").replace("&", " and ").replace("★", " star ")
+    s = re.sub(r"[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+", " ", s).strip()
+    return re.sub(r"\s+", " ", s)
+
+
+MADB_ADDON_PLATFORMS: frozenset[str] = frozenset({
+    "sega-cd", "sega-32x", "pc-engine-cd", "supergrafx", "famicom-disk",
+})
+
+
+def _flatten_json_text(val: Any) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, list):
+        return " ".join(_flatten_json_text(x) for x in val)
+    if isinstance(val, dict):
+        return str(val.get("@value") or val.get("rdfs:label") or "")
+    return str(val)
+
+
+def resolve_madb_platform(node: dict[str, Any]) -> str | None:
+    """Maps a MADB GamePackage node to its canonical GoldenAge Retro platform ID using structured
+    hardware fields (`schema:gamePlatform`, `schema:requirements`, `ma:mediaFormat`, `ma:carrierType`,
+    `ma:seriesName`, `schema:version`) rather than base-console list index 0 (ASTRA-RELEASE-012).
+    """
+    plat_raw = node.get("schema:gamePlatform")
+    plat_items = plat_raw if isinstance(plat_raw, list) else ([plat_raw] if plat_raw else [])
+    mapped: list[str] = []
+    for p in plat_items:
+        cid = MADB_PLATFORM_MAP.get(str(p or "").strip())
+        if cid:
+            mapped.append(cid)
+    if not mapped:
+        return None
+    # Prefer explicit add-on platform when schema:gamePlatform lists both base and add-on.
+    for cid in mapped:
+        if cid in MADB_ADDON_PLATFORMS:
+            return cid
+    base_plat = mapped[0]
+    reqs_str = _flatten_json_text(node.get("schema:requirements"))
+    media_fmt = str(node.get("ma:mediaFormat") or "").strip()
+    carrier = str(node.get("ma:carrierType") or "").strip()
+    series_str = _flatten_json_text(node.get("ma:seriesName")).upper()
+    version_str = str(node.get("schema:version") or "").strip().upper()
+    if base_plat == "mega-drive":
+        if "スーパー32X" in reqs_str or "32X" in version_str:
+            return "sega-32x"
+        if (
+            "メガCD" in reqs_str
+            or "MEGA-CD" in series_str
+            or media_fmt in ("Compact Disc", "CD-ROM")
+            or carrier == "コンピュータ・ディスク"
+        ):
+            return "sega-cd"
+    elif base_plat == "pc-engine":
+        if (
+            "CD-ROM" in reqs_str
+            or media_fmt in ("Compact Disc", "CD-ROM")
+            or carrier == "コンピュータ・ディスク"
+        ):
+            return "pc-engine-cd"
+    elif base_plat == "nes":
+        if "ディスクシステム" in reqs_str or "ディスクカード" in media_fmt:
+            return "famicom-disk"
+    return base_plat
+
+
+def extract_madb_latin_aliases(node: dict[str, Any], primary_title: str) -> list[str]:
+    """Extracts source-attested `en` and `ja-latn` aliases from MADB `schema:name` (zero fabrication)."""
+    names = node.get("schema:name")
+    if not isinstance(names, list):
+        return []
+    en_vals: list[str] = []
+    latn_vals: list[str] = []
+    for item in names:
+        if not isinstance(item, dict):
+            continue
+        lang = str(item.get("@language") or "").lower()
+        val = str(item.get("@value") or "").strip()
+        if not val or val == primary_title:
+            continue
+        if lang == "en":
+            en_vals.append(val[:140])
+        elif lang == "ja-latn":
+            # Cleanly title-case pure lowercase/sentence-case romanization for readable display.
+            titled = " ".join(w[0].upper() + w[1:] if w and w[0].islower() else w for w in val.split())
+            latn_vals.append(titled[:140])
+    return list(dict.fromkeys(en_vals + latn_vals))[:4]
 
 
 def normalize_region(raw: str | None, default: str = "UNSPECIFIED") -> str:
@@ -670,10 +777,12 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                     return
         obs["year"], obs["month"], obs["day"], obs["precision"] = y, mo, d, prec
         obs["normalized_title"] = norm
+        ed_key = edition_identity_key(obs["display_title"])
+        obs["edition_identity_key"] = ed_key
         # Each periodical PRINT issue (e.g. monthly magazine Technopolis/Comptiq) is its own distinct issue,
         # never a conflicting release date of the same single game!
         issue_disc = obs["provider_record_id"] if obs["category"] == "PRINT" else ""
-        key = (obs["category"], obs["platform_id"] or "", norm, obs["region"], obs["event_type"], issue_disc)
+        key = (obs["category"], obs["platform_id"] or "", ed_key, obs["region"], obs["event_type"], issue_disc)
         observations[key].append(obs)
         stats[f"ingested_{obs['provider_id']}_{obs['category'].lower()}"] += 1
 
@@ -777,14 +886,12 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     if madb_gm301_file.exists():
         with zipfile.ZipFile(madb_gm301_file) as zf:
             m301 = json.loads(zf.read("metadata301.json"))["@graph"]
-        # First pass: index the earliest verified physical-package date per (platform_id, normalized_title)
-        # so simultaneous day-one digital launches are never misclassified as REISSUE (ASTRA-RELEASE-002).
+        # First pass: index the earliest verified physical-package date per (platform_id, edition_identity_key)
+        # so simultaneous day-one digital launches are never misclassified as REISSUE (ASTRA-RELEASE-002)
+        # and distinct editions (e.g. Base vs Plus) never collide (ASTRA-RELEASE-013).
         madb_earliest_physical: dict[tuple[str, str], tuple[int, int, int]] = {}
         for node in m301:
-            plat_raw = node.get("schema:gamePlatform")
-            if isinstance(plat_raw, list):
-                plat_raw = plat_raw[0] if plat_raw else None
-            plat_id = MADB_PLATFORM_MAP.get(str(plat_raw or "").strip())
+            plat_id = resolve_madb_platform(node)
             if not plat_id:
                 continue
             title = str(node.get("rdfs:label") or "").strip()
@@ -804,19 +911,16 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             py, pmo, pd, _ = parsed_date
             if is_before_platform_launch(plat_id, "JP", py, pmo, pd):
                 continue
-            norm_t = normalize_title(title[:140])
-            if len(norm_t) < 2:
+            ed_t = edition_identity_key(title[:140])
+            if len(ed_t) < 2:
                 continue
             dt = (py, pmo or 99, pd or 99)
-            pk = (plat_id, norm_t)
+            pk = (plat_id, ed_t)
             if pk not in madb_earliest_physical or dt < madb_earliest_physical[pk]:
                 madb_earliest_physical[pk] = dt
 
         for node in m301:
-            plat_raw = node.get("schema:gamePlatform")
-            if isinstance(plat_raw, list):
-                plat_raw = plat_raw[0] if plat_raw else None
-            plat_id = MADB_PLATFORM_MAP.get(str(plat_raw or "").strip())
+            plat_id = resolve_madb_platform(node)
             if not plat_id:
                 stats["skipped_madb_unmapped_platform"] += 1
                 continue
@@ -844,12 +948,12 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             price_raw = node.get("schema:price")
             price_str = f"¥{price_raw}" if price_raw else None
             genre_raw = str(node.get("ma:additionalGenre") or "").strip()
-            norm_t = normalize_title(title[:140])
+            ed_t = edition_identity_key(title[:140])
             madb_rel_type, madb_ev_type = classify_madb_distribution_and_event(
                 title=title,
                 genre_raw=genre_raw,
                 date_tuple=(y, mo or 99, d or 99),
-                earliest_physical_date=madb_earliest_physical.get((plat_id, norm_t)),
+                earliest_physical_date=madb_earliest_physical.get((plat_id, ed_t)),
             )
             add_obs({
                 "provider_id": "madb",
@@ -867,7 +971,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "display_title": title[:140],
                 "original_title": title[:140],
                 "original_language": "ja",
-                "aliases": [],
+                "aliases": extract_madb_latin_aliases(node, title[:140]),
                 "year": y, "month": mo, "day": d, "precision": prec,
                 "publisher": str(pub)[:80] if pub else None,
                 "developer": None,
@@ -907,7 +1011,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "display_title": title[:140],
                 "original_title": title[:140],
                 "original_language": "ja",
-                "aliases": [],
+                "aliases": extract_madb_latin_aliases(node, title[:140]),
                 "year": y, "month": mo, "day": d, "precision": prec,
                 "publisher": str(node.get("schema:publisher") or "")[:80] or None,
                 "developer": None,
@@ -1331,15 +1435,39 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     next_entity_id = 1
     next_release_id = 1
 
-    for (cat, plat, norm, reg, ev_type, issue_disc), obs_list in sorted(observations.items()):
-        ent_key = (cat, plat, norm)
+    RELEASE_TYPE_PRIORITY: dict[str, int] = {
+        "PHYSICAL_PACKAGE": 5,
+        "PHYSICAL_MANIFESTATION": 5,
+        "PHYSICAL_RELEASE": 5,
+        "PLATFORM_RELEASE": 4,
+        "HARDWARE_LAUNCH": 4,
+        "THEATRICAL_RELEASE": 4,
+        "TV_SERIES_PREMIERE": 4,
+        "PRINT_PUBLICATION": 4,
+        "SOUNDTRACK": 4,
+        "ALBUM": 4,
+        "SINGLE": 4,
+        "DIGITAL_RELEASE": 3,
+        "REGIONAL_BROADCAST": 2,
+        "BUDGET_REISSUE": 1,
+        "DIGITAL_REISSUE": 1,
+    }
+
+    for (cat, plat, ed_key, reg, ev_type, issue_disc), obs_list in sorted(observations.items()):
+        ent_key = (cat, plat, ed_key)
         if ent_key not in seen_entities:
             entity_id = next_entity_id
             next_entity_id += 1
             seen_entities[ent_key] = entity_id
             best_disp = sorted(
                 obs_list,
-                key=lambda o: (o["original_language"] != "en", -TIER_RANK[o["tier"]], len(o["display_title"])),
+                key=lambda o: (
+                    o["original_language"] != "en",
+                    -TIER_RANK[o["tier"]],
+                    len(o["display_title"]),
+                    o["provider_id"],
+                    o["provider_record_id"],
+                ),
             )[0]
             orig_ja = next((o["original_title"] for o in obs_list if o["original_language"] == "ja" and o["original_title"]), None)
             all_aliases = list(dict.fromkeys(a for o in obs_list for a in o.get("aliases", [])))[:6]
@@ -1347,7 +1475,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 entity_id,
                 cat,
                 best_disp["display_title"],
-                norm,
+                best_disp["normalized_title"],
                 orig_ja if orig_ja and orig_ja != best_disp["display_title"] else None,
                 best_disp["original_language"],
                 json.dumps(all_aliases, ensure_ascii=False) if all_aliases else None,
@@ -1358,21 +1486,25 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             entity_id = seen_entities[ent_key]
 
         # Group asserted dates by independent lineage_group to check corroboration & conflicts!
-        # Within one lineage, prefer higher tier -> PreferredRank -> higher precision -> earliest original date.
-        def _lineage_obs_key(o: dict[str, Any]) -> tuple[int, int, int, int, int, int]:
+        # Within one lineage, prefer higher tier -> PreferredRank -> higher precision -> earliest original date
+        # -> physical launch over digital (ASTRA-RELEASE-014) -> stable ascending source record ID.
+        def _lineage_obs_sort_key(o: dict[str, Any]) -> tuple[int, int, int, int, int, int, int, str, str]:
             return (
-                TIER_RANK[o["tier"]],
-                int(o.get("rank_priority", 1)),
-                PREC_RANK[o["precision"]],
-                -int(o["year"]),
-                -(int(o["month"]) if o["month"] is not None else 99),
-                -(int(o["day"]) if o["day"] is not None else 99),
+                -TIER_RANK[o["tier"]],
+                -int(o.get("rank_priority", 1)),
+                -PREC_RANK[o["precision"]],
+                int(o["year"]),
+                int(o["month"]) if o["month"] is not None else 99,
+                int(o["day"]) if o["day"] is not None else 99,
+                -RELEASE_TYPE_PRIORITY.get(o["release_type"], 0),
+                o["provider_id"],
+                o["provider_record_id"],
             )
 
         by_lineage: dict[str, dict[str, Any]] = {}
         for o in obs_list:
             lg = o["lineage_group"]
-            if lg not in by_lineage or _lineage_obs_key(o) > _lineage_obs_key(by_lineage[lg]):
+            if lg not in by_lineage or _lineage_obs_sort_key(o) < _lineage_obs_sort_key(by_lineage[lg]):
                 by_lineage[lg] = o
 
         # Detect date conflicts across independent lineages (same year+month vs disagreeing year/month/day)
@@ -1458,7 +1590,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
         release_id = next_release_id
         next_release_id += 1
         fp = hashlib.sha256(
-            f"{cat}|{plat}|{norm}|{reg}|{ev_type}|{primary['year']}|{primary['month']}|{primary['day']}|{ver_status}".encode("utf-8")
+            f"{cat}|{plat}|{ed_key}|{reg}|{ev_type}|{primary['year']}|{primary['month']}|{primary['day']}|{ver_status}".encode("utf-8")
         ).hexdigest()[:12]
 
         # Best publisher/developer/price across agreeing observations

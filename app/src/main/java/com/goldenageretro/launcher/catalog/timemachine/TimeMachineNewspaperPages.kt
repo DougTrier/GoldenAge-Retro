@@ -646,7 +646,7 @@ private fun NewspaperArchiveMediaHighlights(
                 else -> "◎"
             }
             val sub = "${rec.formattedDate()} · ${rec.primaryProviderName} · ${rec.verificationStatus.badge}"
-            InteractiveNewsRow(badge = badge, title = rec.title, subtitle = sub, desc = openDesc) {
+            InteractiveNewsRow(badge = badge, title = rec.readableTitle(), subtitle = sub, desc = openDesc) {
                 onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
             }
         }
@@ -795,7 +795,7 @@ private fun NewspaperArchivePrintAndHardware(
             val badge = if (rec.category == HistoricalCategory.HARDWARE) "◆" else "▤"
             val price = rec.originalPrice?.let { " · $it" }.orEmpty()
             val sub = "${rec.formattedDate()}$price · ${rec.primaryProviderName} · Inspect Source ▸"
-            InteractiveNewsRow(badge = badge, title = rec.title, subtitle = sub, desc = openDesc) {
+            InteractiveNewsRow(badge = badge, title = rec.readableTitle(), subtitle = sub, desc = openDesc) {
                 onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
             }
         }
