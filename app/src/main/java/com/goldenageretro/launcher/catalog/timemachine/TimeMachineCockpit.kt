@@ -133,6 +133,7 @@ internal class TimeMachineSessionController(
     var fetchingPlatform by mutableStateOf<String?>(null)
     var fetchProgressText by mutableStateOf<String?>(null)
     var favorites by mutableStateOf<Set<String>>(emptySet())
+    var libraryFavorites by mutableStateOf<Map<java.util.UUID, Boolean>>(emptyMap())
     var activeJourneyTrigger by mutableLongStateOf(0L)
     var preferAlmanacOnArrival by mutableStateOf(false)
     private var activeQueryJob: Job? = null
@@ -363,7 +364,15 @@ internal class TimeMachineSessionController(
     }
 
     fun addToLibraryFav(local: LibraryGamePreview) {
+        libraryFavorites = libraryFavorites + (local.gameId to true)
         scope.launch { LibraryShelf.open(context).favorite(local, true) }
+    }
+
+    fun toggleLibraryFavorite(local: LibraryGamePreview) {
+        val current = libraryFavorites[local.gameId] ?: (local.favorite == true)
+        val want = !current
+        libraryFavorites = libraryFavorites + (local.gameId to want)
+        scope.launch { LibraryShelf.open(context).favorite(local, want) }
     }
 
     fun fetchPlatform(platformId: String, onlineAllowed: Boolean = true, cacheLimitMb: Int = 100) {
@@ -1095,14 +1104,7 @@ private fun TimeMachineResultsView(
         almanac = withContext(Dispatchers.IO) { TimeMachineAlmanac.forYear(context, arrivedYear) }
     }
     val activeAlmanac = almanac ?: loadingYearInReview(arrivedYear)
-    var showingAlmanac by remember(committedId, ctrl.session.currentOrigin, ctrl.preferAlmanacOnArrival) {
-        mutableStateOf(ctrl.preferAlmanacOnArrival || (!isLoadingGames && items.isEmpty()))
-    }
-    LaunchedEffect(committedId, isLoadingGames, items.size) {
-        if (!ctrl.preferAlmanacOnArrival && !isLoadingGames) {
-            showingAlmanac = items.isEmpty()
-        }
-    }
+    var showingAlmanac by remember(committedId, ctrl.session.currentOrigin) { mutableStateOf(true) }
     var fullPageView by remember(committedId, ctrl.session.currentOrigin) { mutableStateOf(true) }
     var activeGameDetail by remember(committedId, ctrl.session.currentOrigin) {
         mutableStateOf<NewspaperClippingDetail?>(null)
@@ -1279,6 +1281,8 @@ private fun TimeMachineResultsContent(
             arrivedMonth = arrivedMonth,
             destLabel = destLabel,
             items = items,
+            favorites = ctrl.favorites,
+            libraryFavorites = ctrl.libraryFavorites,
             selectedPlatform = committedPlatform,
             fetchingPlatform = ctrl.fetchingPlatform,
             cfg = cfg,
@@ -1287,6 +1291,8 @@ private fun TimeMachineResultsContent(
             onExpandChrome = onExpandChrome,
             onFetchPlatform = fetchPlatform,
             onPlayLocalGame = onPlayLocalGame,
+            onToggleCatalogFavorite = ctrl::toggleFavorite,
+            onToggleLibraryFavorite = ctrl::toggleLibraryFavorite,
             modifier = modifier,
         )
     } else {

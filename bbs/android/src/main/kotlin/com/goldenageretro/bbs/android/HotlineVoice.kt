@@ -61,15 +61,19 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
     private val lock = Any()
     @Volatile private var released = false
 
-    suspend fun speak(text: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun speak(
+        text: String,
+        onSpeechActivity: ((Boolean) -> Unit)? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
         val tts = start() ?: return@withContext false
         val file = File(app.cacheDir, "hotline-${UUID.randomUUID()}.wav")
         try {
             if (!synthesize(tts, text, file)) return@withContext false
             val pcm = readWav(file) ?: return@withContext false
             filter(pcm.first, pcm.second)
-            play(pcm.first, pcm.second)
+            play(pcm.first, pcm.second, onSpeechActivity)
         } finally {
+            onSpeechActivity?.invoke(false)
             file.delete()
         }
     }
@@ -171,7 +175,11 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
         }
     }
 
-    private suspend fun play(samples: ShortArray, rate: Int): Boolean {
+    private suspend fun play(
+        samples: ShortArray,
+        rate: Int,
+        onSpeechActivity: ((Boolean) -> Unit)? = null,
+    ): Boolean {
         val t = synchronized(lock) {
             if (released) return false
             AudioTrack.Builder()
@@ -185,7 +193,25 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
         return try {
             t.write(samples, 0, samples.size)
             t.play()
-            delay(samples.size * 1000L / rate)
+            val totalMs = samples.size * 1000L / rate
+            if (onSpeechActivity == null) {
+                delay(totalMs)
+            } else {
+                val windowSamples = (rate / 25).coerceAtLeast(1)
+                val startedNs = System.nanoTime()
+                var steppedMs = 0L
+                while (!released) {
+                    val monoMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
+                    val elapsed = maxOf(monoMs, steppedMs)
+                    if (elapsed >= totalMs) break
+                    val head = runCatching { t.playbackHeadPosition }.getOrDefault(0).coerceAtLeast(0)
+                    val pos = if (head > 0) head else ((elapsed * rate) / 1000L).toInt()
+                    onSpeechActivity(isSpeechWindowActive(samples, pos, windowSamples))
+                    delay(40L)
+                    steppedMs += 40L
+                }
+                onSpeechActivity(false)
+            }
             true
         } catch (_: IllegalStateException) { false }
     }
@@ -216,10 +242,23 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
         }
     }
 
-    private companion object {
+    internal companion object {
         const val HEADER = 44
         /** Three minutes at 48 kHz: far above the 90-second message, so a runaway engine cannot fill memory. */
         const val MAX_SAMPLES = 48_000 * 180
         const val DRIVE = 1.6
+        const val SPEECH_ACTIVITY_THRESHOLD = 650
+
+        /** Pure PCM speech-envelope check driving Smartmodem RD flicker directly from live voice energy. */
+        fun isSpeechWindowActive(samples: ShortArray, startIndex: Int, windowSamples: Int): Boolean {
+            if (samples.isEmpty() || startIndex !in samples.indices || windowSamples <= 0) return false
+            val end = (startIndex + windowSamples).coerceAtMost(samples.size)
+            var sumAbs = 0L
+            for (i in startIndex until end) {
+                val v = samples[i].toInt()
+                sumAbs += if (v < 0) -v else v
+            }
+            return (sumAbs / (end - startIndex)) >= SPEECH_ACTIVITY_THRESHOLD
+        }
     }
 }

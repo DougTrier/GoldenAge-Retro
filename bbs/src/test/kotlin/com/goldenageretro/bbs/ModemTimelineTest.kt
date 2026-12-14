@@ -167,4 +167,51 @@ class ModemTimelineTest {
         ModemTrafficMeter.clearActivity()
         assertFalse(ModemTrafficMeter.isRxActive(2_100L))
     }
+
+    @Test
+    fun localHotlineAudioPlaybackDrivesRdFromVoiceWithoutFakingCarrierDetect() {
+        val speaking = ModemChoreography.evaluate(
+            pacingPhase = ConnectPacing.Phase.DONE,
+            phaseElapsedMs = 900L,
+            realCallStatus = BbsDialer.Status.CONNECTING,
+            hostOnline = false,
+            autoAnswerEnabled = false,
+            incomingWaitingCount = 0,
+            connectedGuests = 0,
+            realTxActive = false,
+            realRxActive = true,
+            showRealActivity = true,
+            profile = ModemTimingProfile.AUTHENTIC,
+            destination = "ABUSE HOTLINE · 800-555-0199",
+            localAudioRxActive = true,
+        )
+        assertEquals("RECEIVING MESSAGE...", speaking.statusText)
+        assertTrue(speaking.activeCall)
+        assertFalse(speaking.connected)
+        assertFalse("Local hotline playback must never fake CD", speaking.leds.cd)
+        assertTrue(speaking.leds.oh)
+        assertTrue("RD must light while voice speech window is active", speaking.leds.rd)
+        assertFalse("SD must stay dark while receiving hotline audio", speaking.leds.sd)
+
+        val silentPause = ModemChoreography.evaluate(
+            pacingPhase = ConnectPacing.Phase.DONE,
+            phaseElapsedMs = 1_100L,
+            realCallStatus = BbsDialer.Status.CONNECTING,
+            hostOnline = false,
+            autoAnswerEnabled = false,
+            incomingWaitingCount = 0,
+            connectedGuests = 0,
+            realTxActive = false,
+            realRxActive = false,
+            showRealActivity = true,
+            profile = ModemTimingProfile.AUTHENTIC,
+            destination = "ABUSE HOTLINE · 800-555-0199",
+            localAudioRxActive = true,
+        )
+        assertEquals("RECEIVING MESSAGE...", silentPause.statusText)
+        assertFalse(silentPause.leds.cd)
+        assertTrue(silentPause.leds.oh)
+        assertFalse("RD must drop dark during silent speech pauses", silentPause.leds.rd)
+        assertFalse(silentPause.leds.sd)
+    }
 }

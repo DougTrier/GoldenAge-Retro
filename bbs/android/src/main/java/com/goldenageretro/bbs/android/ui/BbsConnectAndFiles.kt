@@ -527,7 +527,7 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         }
     }
     DisposableEffect(modemController, sounds) {
-        val posProvider: () -> Long = { sounds.playbackPositionMs() }
+        val posProvider: (ConnectPacing.Phase) -> Long = { phase -> sounds.playbackPositionMs(phase) }
         val muteHandler: (Boolean) -> Unit = { muted -> sounds.setMuted(muted) }
         modemController?.activeAudioPositionProvider = posProvider
         modemController?.onToggleMuteCallback = muteHandler

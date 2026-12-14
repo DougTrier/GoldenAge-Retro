@@ -165,6 +165,7 @@ object ModemChoreography {
         profile: ModemTimingProfile,
         destination: String = "",
         hangUpRecent: Boolean = false,
+        localAudioRxActive: Boolean = false,
     ): ModemPresentationSnapshot {
         val elapsed = phaseElapsedMs.coerceAtLeast(0L)
         val mr = hostOnline || realCallStatus != null
@@ -186,6 +187,7 @@ object ModemChoreography {
                 rx = rx,
                 profile = profile,
                 destination = destination,
+                localAudioRxActive = localAudioRxActive,
             )
         }
 
@@ -265,6 +267,7 @@ object ModemChoreography {
         rx: Boolean,
         profile: ModemTimingProfile,
         destination: String,
+        localAudioRxActive: Boolean = false,
     ): ModemPresentationSnapshot {
         val target = destination.ifBlank { "REMOTE BBS" }
         val isRealConnected = realStatus == BbsDialer.Status.CONNECTED
@@ -356,6 +359,15 @@ object ModemChoreography {
                         statusText = "WAITING FOR SYSOP...",
                         detailText = target,
                         leds = ModemLedState(aa = aa, cd = false, oh = true, rd = false, sd = false, tr = tr, mr = mr),
+                        activeCall = true,
+                    )
+                    localAudioRxActive -> ModemPresentationSnapshot(
+                        // Local voice playback (e.g. Abuse Hotline): OH steady, RD tracks live audio envelope,
+                        // SD dark, and CD strictly false so local audio never fakes an authenticated peer carrier.
+                        phase = ModemPhase.NEGOTIATING,
+                        statusText = "RECEIVING MESSAGE...",
+                        detailText = target,
+                        leds = ModemLedState(aa = aa, cd = false, oh = true, rd = rx, sd = false, tr = tr, mr = mr),
                         activeCall = true,
                     )
                     else -> ModemPresentationSnapshot(

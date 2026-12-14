@@ -810,4 +810,15 @@ class HistoricalDiscoveryQualificationTest {
         )
         assertEquals("pokemon", HistoricalIntegrityRules.normalizeArchiveTitle("Pokémon"))
     }
+
+    @Test fun newspaperGamesPaginationMathMatches12CardsPerBroadsheetPage() {
+        assertEquals(1, newspaperGamePageCount(0))
+        assertEquals(4, newspaperTotalPages(0))
+        assertEquals(1, newspaperGamePageCount(12))
+        assertEquals(4, newspaperTotalPages(12))
+        assertEquals(2, newspaperGamePageCount(13))
+        assertEquals(5, newspaperTotalPages(13))
+        assertEquals(19, newspaperGamePageCount(218))
+        assertEquals(22, newspaperTotalPages(218))
+    }
 }

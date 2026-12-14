@@ -653,58 +653,139 @@ private fun NewspaperArchiveMediaHighlights(
     }
 }
 
-/** PAGE 4 — LOCAL GAMES & ARCHIVE DIRECTORY (ink-printed directly onto the paper). */
+/** PAGE 4+ — PAGINATED VINTAGE NEWSPAPER GAME CARDS (12 PER PAGE) & ARCHIVE DIRECTORY. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NewspaperGamesAndSourcesPage(
     almanac: YearInReview,
     destLabel: String,
     items: List<TemporalGameMatch>,
+    gamePageIndex: Int = 0,
+    gamePageCount: Int = 1,
+    favorites: Set<String> = emptySet(),
+    libraryFavorites: Map<java.util.UUID, Boolean> = emptyMap(),
     eraBundle: HistoricalEraBundle = HistoricalEraBundle.EMPTY,
     selectedPlatform: String?,
     fetchingPlatform: String?,
     dispatch: OnlineYearDispatch?,
     onFetchPlatform: (String) -> Unit,
+    onPlayLocalGame: (LibraryGamePreview) -> Unit = {},
+    onToggleCatalogFavorite: (String) -> Unit = {},
+    onToggleLibraryFavorite: (LibraryGamePreview) -> Unit = {},
     onOpenLink: (AlmanacLink) -> Unit,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
     val openDesc = stringResource(R.string.tm_a11y_open_link)
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
+    val ownedCount = remember(items) { items.count { it.inLibrary } }
+    val pageItems = remember(items, gamePageIndex) {
+        items.drop(gamePageIndex * NEWSPAPER_GAMES_PER_PAGE).take(NEWSPAPER_GAMES_PER_PAGE)
+    }
+    val isLastGamePage = gamePageIndex >= (gamePageCount - 1).coerceAtLeast(0)
+    val headlineText = remember(items.size, ownedCount, destLabel, gamePageIndex, gamePageCount) {
+        val base = when {
+            items.isEmpty() -> "No Titles Found for $destLabel Yet"
+            ownedCount == items.size -> "${items.size} Titles in Your Library"
+            ownedCount > 0 -> "$ownedCount in Your Library · ${items.size} Era Releases"
+            else -> "${items.size} Releases from $destLabel"
+        }
+        if (gamePageCount > 1) "$base (Page ${gamePageIndex + 1} of $gamePageCount)" else base
+    }
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Column(Modifier.weight(1f)) {
+                val secTag = if (gamePageCount > 1) {
+                    "SECTION D · GAMES OF ${destLabel.uppercase()} — SHEET ${gamePageIndex + 1} OF $gamePageCount"
+                } else {
+                    "SECTION D · GAMES OF ${destLabel.uppercase()} & ARCHIVE DIRECTORY"
+                }
                 BasicText(
-                    text = "SECTION D · GAMES FROM ${destLabel.uppercase()} & ARCHIVE DIRECTORY",
-                    style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 10.5.sp, letterSpacing = 1.2.sp),
+                    text = secTag,
+                    style = TextStyle(
+                        color = NewsprintPalette.StampCrimson,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 1.2.sp,
+                    ),
                 )
                 BasicText(
-                    text = "${items.size} Verified Titles · Indexed Locally in SQLite",
-                    style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 17.sp),
+                    text = headlineText,
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 17.sp,
+                    ),
                 )
             }
             if (sealBmp != null) Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp))
         }
         DoubleInkRule()
 
-        if (items.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items.take(24).forEach { game ->
-                    val tag = if (game.inLibrary) "IN LIBRARY" else "ARCHIVE"
-                    val reg = game.region?.takeIf { it != "UNSPECIFIED" }?.let { " · $it" }.orEmpty()
-                    val prov = game.primaryProviderName?.let { " · $it" }.orEmpty()
-                    val note = if (game.yearOnlyPrecision) " (year verified)" else ""
-                    InteractiveNewsRow(
-                        badge = if (game.inLibrary) "★" else "•",
-                        title = game.title,
-                        subtitle = "${game.releaseYear}$note · ${game.platformName}$reg · $tag$prov · Provenance ▸",
-                        desc = openDesc,
+        if (pageItems.isNotEmpty()) {
+            NewspaperGameCardGrid(
+                pageItems = pageItems,
+                favorites = favorites,
+                libraryFavorites = libraryFavorites,
+                openDesc = openDesc,
+                onPlayLocalGame = onPlayLocalGame,
+                onToggleCatalogFavorite = onToggleCatalogFavorite,
+                onToggleLibraryFavorite = onToggleLibraryFavorite,
+                onSelectDetail = onSelectDetail,
+            )
+            if (!isLastGamePage) {
+                val ribbonLabel = if (pageItems.all { it.inLibrary }) {
+                    "${destLabel.uppercase()} — LIBRARY COLLECTION"
+                } else {
+                    "${destLabel.uppercase()} — GAMES EDITION"
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, NewsprintPalette.RuleDark)
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .background(NewsprintPalette.InkBlack)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        onSelectDetail(TimeMachineAlmanac.detailForGame(game))
+                        BasicText(
+                            text = ribbonLabel,
+                            style = TextStyle(
+                                color = NewsprintPalette.PaperCard,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.6.sp,
+                            ),
+                            maxLines = 1,
+                        )
                     }
+                    BasicText(
+                        text = "More $destLabel releases on Page ${gamePageIndex + 5} →",
+                        style = TextStyle(
+                            color = NewsprintPalette.InkBlack,
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         } else {
@@ -716,58 +797,356 @@ internal fun NewspaperGamesAndSourcesPage(
                     .padding(10.dp),
             ) {
                 BasicText(
-                    text = "No games in your library or cached Wikidata catalogs matched $destLabel yet. Tap any active ${almanac.year} console below to pull real verified releases offline:",
-                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 12.sp, lineHeight = 16.sp),
+                    text = "No games matched $destLabel yet. Tap any active ${almanac.year} console below " +
+                        "to pull verified releases offline:",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    ),
                 )
             }
         }
 
-        val eraPlatforms = listOfNotNull(selectedPlatform).ifEmpty { eraPlatformsForYear(almanac.year) }.take(6)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            eraPlatforms.forEach { pId ->
-                val busy = fetchingPlatform == pId
-                val sysName = SearchLibrary.systemName(pId)
-                InteractiveNewsChip(
-                    label = if (busy) "Fetching $sysName…" else "Fetch $sysName",
-                    subtitle = if (busy) "Downloading Wikidata Catalog" else "Download Offline Catalog",
-                    desc = openDesc,
+        if (isLastGamePage) {
+            NewspaperDirectoryFooter(
+                almanac = almanac,
+                eraBundle = eraBundle,
+                selectedPlatform = selectedPlatform,
+                fetchingPlatform = fetchingPlatform,
+                dispatch = dispatch,
+                openDesc = openDesc,
+                onFetchPlatform = onFetchPlatform,
+                onOpenLink = onOpenLink,
+                onSelectDetail = onSelectDetail,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NewspaperGameCardGrid(
+    pageItems: List<TemporalGameMatch>,
+    favorites: Set<String>,
+    libraryFavorites: Map<java.util.UUID, Boolean>,
+    openDesc: String,
+    onPlayLocalGame: (LibraryGamePreview) -> Unit,
+    onToggleCatalogFavorite: (String) -> Unit,
+    onToggleLibraryFavorite: (LibraryGamePreview) -> Unit,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = when {
+            maxWidth >= 560.dp -> 3
+            maxWidth >= 340.dp -> 2
+            else -> 1
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pageItems.chunked(cols).forEach { rowItems ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    onFetchPlatform(pId)
+                    rowItems.forEach { game ->
+                        VintageNewspaperGameCard(
+                            game = game,
+                            catalogFav = game.qid != null && game.qid in favorites,
+                            libraryFav = game.localGame?.let {
+                                libraryFavorites[it.gameId] ?: (it.favorite == true)
+                            } == true,
+                            openDesc = openDesc,
+                            onOpenDetail = { onSelectDetail(TimeMachineAlmanac.detailForGame(game)) },
+                            onPlayLocalGame = onPlayLocalGame,
+                            onToggleCatalogFavorite = onToggleCatalogFavorite,
+                            onToggleLibraryFavorite = onToggleLibraryFavorite,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(cols - rowItems.size) {
+                        Box(Modifier.weight(1f))
+                    }
                 }
             }
         }
+    }
+}
 
-        NewspaperArchivePrintAndHardware(
-            hardware = eraBundle.hardware,
-            prints = eraBundle.prints,
-            openDesc = openDesc,
-            onSelectDetail = onSelectDetail,
-        )
+/** Ornate double-ruled broadsheet game card with Platform/Year ink bar and Play + Favorite actions. */
+@Composable
+private fun VintageNewspaperGameCard(
+    game: TemporalGameMatch,
+    catalogFav: Boolean,
+    libraryFav: Boolean,
+    openDesc: String,
+    onOpenDetail: () -> Unit,
+    onPlayLocalGame: (LibraryGamePreview) -> Unit,
+    onToggleCatalogFavorite: (String) -> Unit,
+    onToggleLibraryFavorite: (LibraryGamePreview) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val local = game.localGame
+    var focused by remember { mutableStateOf(false) }
+    val dateTag = remember(game.releaseYear, game.releaseMonth, game.yearOnlyPrecision) {
+        val m = game.releaseMonth?.takeIf { it in 1..12 }
+        if (m != null && !game.yearOnlyPrecision) {
+            "${TimeMachineAlmanac.FULL_MONTH_NAMES[m - 1].take(3)} ${game.releaseYear}"
+        } else {
+            "${game.releaseYear}"
+        }
+    }
+    val subLine = remember(game) {
+        buildList {
+            if (game.inLibrary) add("In Your Library")
+            game.region?.takeIf { it != "UNSPECIFIED" }?.let(::add)
+            game.publisher?.takeIf { it.isNotBlank() }?.let(::add)
+                ?: game.primaryProviderName?.takeIf { it.isNotBlank() }?.let(::add)
+        }.joinToString(" · ").ifBlank { "Verified Release" }
+    }
 
-        NewspaperDividerRule()
-
-        BasicText(
-            text = "ARCHIVE & REFERENCE DIRECTORY (OPENS IN BROWSER)",
-            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.0.sp),
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            almanac.links.forEach { link ->
-                InteractiveNewsChip(label = "${link.label} ↗", subtitle = link.subtitle, desc = openDesc) {
-                    onOpenLink(link)
+    Box(
+        modifier
+            .background(if (focused) NewsprintPalette.InkWashWarm else NewsprintPalette.PaperCard.copy(alpha = 0.65f))
+            .border(
+                width = if (focused) 2.dp else 1.5.dp,
+                color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark,
+                shape = RoundedCornerShape(4.dp),
+            )
+            .padding(2.dp)
+            .border(0.75.dp, NewsprintPalette.RuleLight, RoundedCornerShape(3.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .semantics {
+                role = Role.Button
+                contentDescription = openDesc
+            }
+            .clickable(onClick = onOpenDetail)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            BasicText(
+                text = game.title,
+                style = TextStyle(
+                    color = NewsprintPalette.InkBlack,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 13.sp,
+                    lineHeight = 15.5.sp,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // Classic dark-ink ribbon banner: Platform | Year
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(NewsprintPalette.InkBlack, RoundedCornerShape(2.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = game.platformName,
+                    style = TextStyle(
+                        color = NewsprintPalette.PaperCard,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                BasicText(
+                    text = " | $dateTag",
+                    style = TextStyle(
+                        color = NewsprintPalette.PaperCard,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            BasicText(
+                text = subLine,
+                style = TextStyle(
+                    color = if (game.inLibrary) NewsprintPalette.StampCrimson else NewsprintPalette.InkMuted,
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = FontStyle.Italic,
+                    fontWeight = if (game.inLibrary) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.5.sp,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (local != null) {
+                    VintageCardButton(
+                        label = "▶ Play",
+                        filled = true,
+                        onClick = { onPlayLocalGame(local) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VintageCardButton(
+                        label = if (libraryFav) "★ Favorite" else "☆ Favorite",
+                        filled = false,
+                        accent = libraryFav,
+                        onClick = { onToggleLibraryFavorite(local) },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    VintageCardButton(
+                        label = "◈ Details",
+                        filled = true,
+                        onClick = onOpenDetail,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (game.qid != null) {
+                        VintageCardButton(
+                            label = if (catalogFav) "★ Saved" else "☆ Save",
+                            filled = false,
+                            accent = catalogFav,
+                            onClick = { onToggleCatalogFavorite(game.qid) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        VintageCardButton(
+                            label = "◈ Source",
+                            filled = false,
+                            onClick = onOpenDetail,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
-        val provText = buildString {
-            append("Provenance: Bundled Offline Multi-Source Historical Archive ")
-            append("(GPS GACN CC0, MADB v1.2.22, GameDB CC0, Wikidata CC0, MusicBrainz CC0) + ")
-            append("Bundled Almanac (${almanac.year})")
-            if (dispatch != null) append(" + ${dispatch.sourceName}")
-        }
+    }
+}
+
+@Composable
+private fun VintageCardButton(
+    label: String,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        filled -> NewsprintPalette.InkBlack
+        accent -> NewsprintPalette.StampCrimson.copy(alpha = 0.14f)
+        else -> NewsprintPalette.PaperBase
+    }
+    val border = when {
+        focused -> NewsprintPalette.FocusOutline
+        accent -> NewsprintPalette.StampCrimson
+        else -> NewsprintPalette.RuleDark
+    }
+    val ink = when {
+        filled -> NewsprintPalette.PaperCard
+        accent -> NewsprintPalette.StampCrimson
+        else -> NewsprintPalette.InkBlack
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(bg)
+            .border(if (focused) 1.6.dp else 1.dp, border, RoundedCornerShape(3.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .semantics { role = Role.Button }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         BasicText(
-            text = provText,
-            style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 10.sp, fontStyle = FontStyle.Italic),
+            text = label,
+            style = TextStyle(
+                color = ink,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewspaperDirectoryFooter(
+    almanac: YearInReview,
+    eraBundle: HistoricalEraBundle,
+    selectedPlatform: String?,
+    fetchingPlatform: String?,
+    dispatch: OnlineYearDispatch?,
+    openDesc: String,
+    onFetchPlatform: (String) -> Unit,
+    onOpenLink: (AlmanacLink) -> Unit,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val eraPlatforms = listOfNotNull(selectedPlatform).ifEmpty { eraPlatformsForYear(almanac.year) }.take(6)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        eraPlatforms.forEach { pId ->
+            val busy = fetchingPlatform == pId
+            val sysName = SearchLibrary.systemName(pId)
+            InteractiveNewsChip(
+                label = if (busy) "Fetching $sysName…" else "Fetch $sysName",
+                subtitle = if (busy) "Downloading Wikidata Catalog" else "Download Offline Catalog",
+                desc = openDesc,
+            ) {
+                onFetchPlatform(pId)
+            }
+        }
+    }
+
+    NewspaperArchivePrintAndHardware(
+        hardware = eraBundle.hardware,
+        prints = eraBundle.prints,
+        openDesc = openDesc,
+        onSelectDetail = onSelectDetail,
+    )
+
+    NewspaperDividerRule()
+
+    BasicText(
+        text = "ARCHIVE & REFERENCE DIRECTORY (OPENS IN BROWSER)",
+        style = TextStyle(
+            color = NewsprintPalette.InkBlack,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Black,
+            fontSize = 11.sp,
+            letterSpacing = 1.0.sp,
+        ),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        almanac.links.forEach { link ->
+            InteractiveNewsChip(label = "${link.label} ↗", subtitle = link.subtitle, desc = openDesc) {
+                onOpenLink(link)
+            }
+        }
+    }
+    val provText = buildString {
+        append("Provenance: Bundled Offline Multi-Source Historical Archive ")
+        append("(GPS GACN CC0, MADB v1.2.22, GameDB CC0, Wikidata CC0, MusicBrainz CC0) + ")
+        append("Bundled Almanac (${almanac.year})")
+        if (dispatch != null) append(" + ${dispatch.sourceName}")
+    }
+    BasicText(
+        text = provText,
+        style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 10.sp, fontStyle = FontStyle.Italic),
+    )
 }
 
 @Composable

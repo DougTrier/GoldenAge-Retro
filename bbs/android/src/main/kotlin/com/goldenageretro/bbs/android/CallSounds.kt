@@ -113,8 +113,9 @@ class CallSounds(private val context: Context) {
         }
     }
 
-    /** Returns live playback position in ms derived from [AudioTrack.getPlaybackHeadPosition], with monotonic fallback. */
-    fun playbackPositionMs(): Long = synchronized(playbackLock) {
+    /** Returns live playback position in ms for [expectedPhase], or 0 while another phase or decode is active. */
+    fun playbackPositionMs(expectedPhase: Phase? = null): Long = synchronized(playbackLock) {
+        if (expectedPhase != null && playing != expectedPhase) return@synchronized 0L
         val t = track ?: return@synchronized 0L
         val frames = runCatching { t.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
         val audioMs = if (trackSampleRate > 0) (frames * 1000L) / trackSampleRate else 0L

@@ -81,7 +81,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.DisposableEffect
+import com.goldenageretro.bbs.BbsSounds
 import com.goldenageretro.bbs.ConnectPacing
+import com.goldenageretro.bbs.ModemChoreography
+import com.goldenageretro.bbs.ModemTimingProfile
 import com.goldenageretro.bbs.android.CallSounds
 import androidx.compose.foundation.focusGroup
 import com.goldenageretro.bbs.BbsGuest
@@ -151,7 +154,7 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
         val prevPos = modem?.activeAudioPositionProvider
         val prevMute = modem?.onToggleMuteCallback
         val prevHangUp = modem?.onHangUpCall
-        val posProvider: () -> Long = { sounds.playbackPositionMs() }
+        val posProvider: (ConnectPacing.Phase) -> Long = { phase -> sounds.playbackPositionMs(phase) }
         val muteHandler: (Boolean) -> Unit = { muted ->
             sounds.setMuted(muted)
             if (muted) voice.release()
@@ -177,39 +180,54 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
         sounds.setVolume(if (modemCfg.enabled) modemCfg.volume else 1.0f)
         sounds.setMuted(modemCfg.enabled && modem?.speakerMuted == true)
         if (on) {
+            val useReduced = modemCfg.enabled && modemCfg.timingProfile == ModemTimingProfile.REDUCED
+            val skipPacing = modemCfg.enabled && (
+                modemCfg.timingProfile == ModemTimingProfile.INSTANT ||
+                    modemCfg.timingProfile == ModemTimingProfile.DISABLED
+                )
             modem?.activeCallTarget = "ABUSE HOTLINE · 800-555-0199"
-            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.LOOKING
-            modem?.activePacingPhase = ConnectPacing.Phase.DIALING
-            withContext(Dispatchers.IO) {
-                runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.relayClick()) }
-                runCatching { sounds.play(ConnectPacing.Phase.DIALING) }
+            if (!skipPacing) {
+                modem?.activeCallStatus = BbsDialer.Status.LOOKING
+                modem?.activePacingPhase = ConnectPacing.Phase.DIALING
+                withContext(Dispatchers.IO) {
+                    runCatching { sounds.playOneShot(BbsSounds.relayClick()) }
+                    runCatching { sounds.play(ConnectPacing.Phase.DIALING, reduced = useReduced) }
+                }
+                val dialWait = if (useReduced) {
+                    ModemChoreography.REDUCED_DIAL_MS
+                } else {
+                    withContext(Dispatchers.IO) { sounds.dialMs }
+                }
+                delay(dialWait)
+                stage = HotlineStage.CONNECTING
+                modem?.activeCallStatus = BbsDialer.Status.CONNECTING
+                modem?.activePacingPhase = ConnectPacing.Phase.HANDSHAKE
+                withContext(Dispatchers.IO) {
+                    runCatching { sounds.play(ConnectPacing.Phase.HANDSHAKE, reduced = useReduced) }
+                }
+                val handshakeWait = if (useReduced) {
+                    ModemChoreography.REDUCED_HANDSHAKE_MS
+                } else {
+                    withContext(Dispatchers.IO) { sounds.handshakeMs }
+                }
+                delay(handshakeWait)
+                sounds.stop()
             }
-            delay(withContext(Dispatchers.IO) { sounds.dialMs })
-            stage = HotlineStage.CONNECTING
-            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTING
-            modem?.activePacingPhase = ConnectPacing.Phase.HANDSHAKE
-            withContext(Dispatchers.IO) { runCatching { sounds.play(ConnectPacing.Phase.HANDSHAKE) } }
-            delay(withContext(Dispatchers.IO) { sounds.handshakeMs })
-            sounds.stop()
             stage = HotlineStage.PLAYING
-            // Offline voice skit keeps CD dark (never implies authenticated network session) & pulses local RX only.
+            // Local voice skit keeps CD strictly dark (never fakes authenticated network carrier) and
+            // drives RD directly from live PCM speech energy while OH remains lit and SD stays dark.
+            modem?.localAudioPlaybackActive = true
             modem?.activePacingPhase = ConnectPacing.Phase.DONE
-            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTING
-            val spoke = kotlinx.coroutines.coroutineScope {
-                val rxPulse = launch {
-                    while (true) {
-                        modem?.simulatedRxActive = true
-                        delay(140L)
-                        modem?.simulatedRxActive = false
-                        delay(180L)
-                    }
+            modem?.activeCallStatus = BbsDialer.Status.CONNECTING
+            val spoke = try {
+                if (modem?.speakerMuted == true) {
+                    false
+                } else {
+                    voice.speak(words) { active -> modem?.simulatedRxActive = active }
                 }
-                try {
-                    if (modem?.speakerMuted == true) false else voice.speak(words)
-                } finally {
-                    rxPulse.cancel()
-                    modem?.simulatedRxActive = false
-                }
+            } finally {
+                modem?.simulatedRxActive = false
+                modem?.localAudioPlaybackActive = false
             }
             stage = if (spoke) HotlineStage.ENDED else HotlineStage.NO_VOICE
             modem?.noteHangUp(expectedSessionId = activeSession, clearGlobalMeter = false)

@@ -55,7 +55,9 @@ internal class ModemPresentationController {
     var activeCallTarget by mutableStateOf("")
     /** Local-only simulated RX blink (e.g. Abuse Hotline voice skit) without polluting global [ModemTrafficMeter]. */
     var simulatedRxActive by mutableStateOf(false)
-    var activeAudioPositionProvider: (() -> Long)? = null
+    /** True strictly while local voice audio (Abuse Hotline) is actively playing; never asserts CD. */
+    var localAudioPlaybackActive by mutableStateOf(false)
+    var activeAudioPositionProvider: ((ConnectPacing.Phase) -> Long)? = null
     var onSkipPacing: (() -> Unit)? = null
     var onHangUpCall: (() -> Unit)? = null
     var onToggleMuteCallback: ((Boolean) -> Unit)? = null
@@ -73,6 +75,7 @@ internal class ModemPresentationController {
         lastRingPulse = false
         collapsedSingleScreen = false
         simulatedRxActive = false
+        localAudioPlaybackActive = false
         return sessionId
     }
 
@@ -82,6 +85,7 @@ internal class ModemPresentationController {
         if (expectedSessionId != null && expectedSessionId != sessionId) return
         lastHangUpMs = SystemClock.elapsedRealtime()
         simulatedRxActive = false
+        localAudioPlaybackActive = false
         if (clearGlobalMeter) ModemTrafficMeter.clearActivity()
     }
 
@@ -91,6 +95,7 @@ internal class ModemPresentationController {
         activeCallStatus = null
         activeCallTarget = ""
         simulatedRxActive = false
+        localAudioPlaybackActive = false
     }
 
     fun hasPendingHangUpBeat(): Boolean {
@@ -119,8 +124,8 @@ internal class ModemPresentationController {
         val callPhase = activePacingPhase
         val elapsedForPhase = when {
             activeCallStatus != null && callPhase != null && callPhase != ConnectPacing.Phase.DONE -> {
-                val audioPos = activeAudioPositionProvider?.invoke() ?: 0L
-                val mono = (now - phaseStartedMs).coerceAtLeast(0L)
+                val audioPos = activeAudioPositionProvider?.invoke(callPhase) ?: 0L
+                val mono = if (callPhase == lastPacingPhase) (now - phaseStartedMs).coerceAtLeast(0L) else 0L
                 if (audioPos > 0L) audioPos else mono
             }
             incomingWaitingCount > 0 && incomingStartedMs > 0L -> (now - incomingStartedMs).coerceAtLeast(0L)
@@ -143,6 +148,7 @@ internal class ModemPresentationController {
             profile = cfg.timingProfile,
             destination = activeCallTarget,
             hangUpRecent = hangUpRecent,
+            localAudioRxActive = localAudioPlaybackActive,
         )
     }
 

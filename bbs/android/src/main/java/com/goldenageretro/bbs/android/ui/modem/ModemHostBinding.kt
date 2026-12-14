@@ -86,6 +86,7 @@ internal fun ModemLifecycleDriver(
             incomingActive ||
             shown.friendsOn > 0 ||
             controller.simulatedRxActive ||
+            controller.localAudioPlaybackActive ||
             ModemTrafficMeter.isTxActive() ||
             ModemTrafficMeter.isRxActive()
         )
