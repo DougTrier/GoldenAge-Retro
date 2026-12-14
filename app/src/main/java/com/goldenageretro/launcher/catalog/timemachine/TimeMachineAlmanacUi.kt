@@ -1,0 +1,1148 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.catalog.timemachine
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.goldenageretro.launcher.HapticCue
+import com.goldenageretro.launcher.HapticFeedbackEngine
+import com.goldenageretro.launcher.R
+import com.goldenageretro.persistence.LibraryGamePreview
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+private val NEWSPAPER_SECTIONS = listOf("FRONT PAGE", "SHOPPING", "MUSIC & FILM", "GAMES & LINKS")
+
+/**
+ * Interactive 4-Page Vintage Broadsheet Newspaper ("GoldenAge Retro — Year in Review").
+ * Features whole-sheet unified scrolling (newsprint fibers, edges, creases & ink move together),
+ * realistic 3D left-spine hinged page-flip animation with dynamic sweeping curl shadow/highlight,
+ * multi-stage broadsheet page-turn audio, and ink-printed columns with tap-to-explore clippings.
+ */
+@Composable
+internal fun TimeMachineYearInReviewPanel(
+    almanac: YearInReview,
+    arrivedMonth: Int,
+    destLabel: String,
+    items: List<TemporalGameMatch>,
+    selectedPlatform: String?,
+    fetchingPlatform: String?,
+    cfg: TimeMachineConfig,
+    audio: TimeMachineAudio,
+    chromeCollapsed: Boolean,
+    onExpandChrome: () -> Unit,
+    onFetchPlatform: (String) -> Unit,
+    onPlayLocalGame: (LibraryGamePreview) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(initialPage = 0) { NEWSPAPER_SECTIONS.size }
+    val zoomState = remember { NewspaperZoomState() }
+    var lastNotifiedPage by remember { mutableIntStateOf(0) }
+    var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
+    var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
+    var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
+    var loadingMonthWire by remember(almanac.year, arrivedMonth) { mutableStateOf(cfg.newspaperOnlineEnrichment) }
+    var activeDetail by remember { mutableStateOf<NewspaperClippingDetail?>(null) }
+    var linkNotice by remember(almanac.year, arrivedMonth) { mutableStateOf<String?>(null) }
+
+    NewspaperGamepadZoomEffect(zoomState = zoomState, enabled = activeDetail == null)
+
+    LaunchedEffect(almanac.year, arrivedMonth, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb) {
+        zoomState.reset()
+        if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
+        loadingMonthWire = cfg.newspaperOnlineEnrichment
+        coroutineScope {
+            val monthJob = async {
+                TimeMachineAlmanac.loadMonthlyHistoryDispatch(
+                    context = context,
+                    year = almanac.year,
+                    month = arrivedMonth,
+                    onlineAllowed = cfg.newspaperOnlineEnrichment,
+                    cacheLimitMb = cfg.newspaperCacheLimitMb,
+                )
+            }
+            val entJob = async {
+                TimeMachineAlmanac.loadMonthlyEntertainment(
+                    context = context,
+                    year = almanac.year,
+                    month = arrivedMonth,
+                    onlineAllowed = cfg.newspaperOnlineEnrichment,
+                    cacheLimitMb = cfg.newspaperCacheLimitMb,
+                )
+            }
+            val gamingJob = async {
+                TimeMachineAlmanac.loadOnlineDispatch(
+                    context = context,
+                    year = almanac.year,
+                    onlineAllowed = cfg.newspaperOnlineEnrichment,
+                    cacheLimitMb = cfg.newspaperCacheLimitMb,
+                )
+            }
+            monthlyDispatch = monthJob.await()
+            loadingMonthWire = false
+            monthlyEnt = entJob.await()
+            onlineDispatch = gamingJob.await()
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        val nowPage = pagerState.currentPage
+        if (nowPage != lastNotifiedPage) {
+            lastNotifiedPage = nowPage
+            zoomState.reset()
+            if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAGE_TURN, cfg)
+            if (cfg.hapticsEnabled) {
+                HapticFeedbackEngine.emitWithIntensity(view, context, HapticCue.TIME_DIAL_DETENT, cfg.hapticIntensity)
+            }
+        }
+    }
+
+    fun flipTo(page: Int) {
+        val target = page.coerceIn(0, NEWSPAPER_SECTIONS.lastIndex)
+        if (target == pagerState.currentPage) return
+        zoomState.reset()
+        scope.launch {
+            pagerState.animateScrollToPage(
+                page = target,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { evt ->
+                if (activeDetail != null) return@onPreviewKeyEvent false
+                handleNewspaperKeyEvent(
+                    keyEvent = evt.nativeKeyEvent,
+                    zoomState = zoomState,
+                    onFlipPage = { delta -> flipTo(pagerState.currentPage + delta) },
+                    onZoomTick = {
+                        if (cfg.hapticsEnabled) {
+                            HapticFeedbackEngine.emitWithIntensity(view, context, HapticCue.TIME_DIAL_DETENT, cfg.hapticIntensity)
+                        }
+                    },
+                )
+            },
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (chromeCollapsed) 0.dp else 6.dp)) {
+            if (!chromeCollapsed) {
+                NewspaperSectionBar(
+                    currentPage = pagerState.currentPage,
+                    editionMode = cfg.newspaperEditionMode,
+                    zoomPercent = zoomState.zoomPercent,
+                    isZoomed = zoomState.isZoomed,
+                    onToggleZoom = { zoomState.toggleQuickZoom() },
+                    onSelectPage = ::flipTo,
+                    onPrev = { flipTo(pagerState.currentPage - 1) },
+                    onNext = { flipTo(pagerState.currentPage + 1) },
+                    onToggleMode = {
+                        TimeMachineSettingsStore.update(context) { it.copy(newspaperEditionMode = it.newspaperEditionMode.next()) }
+                    },
+                )
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = !zoomState.isZoomed,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) { pageIndex ->
+                Box(Modifier.fillMaxSize().broadsheetPageFlip(pagerState, pageIndex, NEWSPAPER_SECTIONS.size)) {
+                    ScrollableBroadsheetPage(
+                        hasNextPage = pageIndex < NEWSPAPER_SECTIONS.lastIndex,
+                        isCurrentPage = pageIndex == pagerState.currentPage,
+                        zoomState = zoomState,
+                        onTurnNext = { flipTo(pageIndex + 1) },
+                    ) {
+                        NewspaperPageBody(
+                            pageIndex = pageIndex,
+                            almanac = almanac,
+                            arrivedMonth = arrivedMonth,
+                            destLabel = destLabel,
+                            editionMode = cfg.newspaperEditionMode,
+                            monthlyDispatch = monthlyDispatch,
+                            monthlyEnt = monthlyEnt,
+                            loadingMonthWire = loadingMonthWire,
+                            onlineDispatch = onlineDispatch,
+                            items = items,
+                            selectedPlatform = selectedPlatform,
+                            fetchingPlatform = fetchingPlatform,
+                            onFetchPlatform = onFetchPlatform,
+                            onOpenLink = { link ->
+                                val ok = TimeMachineAlmanac.openExternalLink(context, link.url)
+                                linkNotice = if (ok) null else "No browser available to open ${link.label}."
+                            },
+                            onSelectDetail = { linkNotice = null; activeDetail = it },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Unobtrusive corner MENU chip (plus active zoom reset chip) in default Full-Screen Newspaper view
+        if (chromeCollapsed && activeDetail == null) {
+            NewspaperFullPagePill(
+                zoomPercent = zoomState.zoomPercent,
+                isZoomed = zoomState.isZoomed,
+                onToggleZoom = { zoomState.toggleQuickZoom() },
+                onExpandChrome = onExpandChrome,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp),
+            )
+        }
+
+        activeDetail?.let { detail ->
+            NewspaperClippingModal(
+                detail = detail,
+                notice = linkNotice,
+                onOpenLink = { link ->
+                    val ok = TimeMachineAlmanac.openExternalLink(context, link.url)
+                    linkNotice = if (ok) null else "No web browser available to open ${link.label}."
+                },
+                onClose = { activeDetail = null; linkNotice = null },
+                onPlayLocalGame = { local ->
+                    activeDetail = null
+                    onPlayLocalGame(local)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * True flexible curved Bezier paper-bend page curl (zero stiff cardboard rotationY!).
+ * As the page turns (`clamped` 0..1), a curved diagonal fold sweeps right-to-left clipping the turning
+ * sheet cleanly to reveal the next page underneath, while rendering the arching bent backside newsprint
+ * flap with cylindrical sunlight crest highlight and sweeping cast drop shadow at 60-120 FPS.
+ */
+private fun Modifier.broadsheetPageFlip(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    pageIndex: Int,
+    pageCount: Int,
+): Modifier = this
+    .zIndex((pageCount - pageIndex).toFloat())
+    .graphicsLayer {
+        val rawOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+        val clamped = rawOffset.coerceIn(-1f, 1f)
+        // Pin ONLY the actively turning/revealed sheets on top of each other; once a sheet finishes
+        // flipping away (clamped >= 0.995f), leave translationX = 0f so HorizontalPager parks it
+        // cleanly off-screen to the left and it NEVER intercepts touch clicks on Pages 2, 3, or 4!
+        val parkedOffscreen = clamped >= 0.995f || clamped <= -0.995f
+        translationX = if (parkedOffscreen) 0f else size.width * clamped
+        alpha = if (clamped >= 0.995f) 0f else 1f
+    }
+    .drawWithContent {
+        val rawOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
+        val clamped = rawOffset.coerceIn(-1f, 1f)
+        val w = size.width
+        val h = size.height
+
+        if (clamped > 0.004f && clamped < 0.995f) {
+            // Flexible paper peel progress p in (0..1): bottom corner leads top edge for organic hand-turn curve!
+            val p = clamped
+            val arch = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val bottomFoldX = (w * (1f - p * 1.12f)).coerceIn(-w * 0.12f, w)
+            val topFoldX = (w * (1f - p * 0.92f) + w * 0.10f * arch).coerceIn(0f, w * 1.05f)
+            val midFoldX = ((topFoldX + bottomFoldX) * 0.5f + w * 0.055f * arch).coerceIn(0f, w)
+            val curlWidth = (w * (0.08f + 0.24f * arch)).coerceAtLeast(18f)
+
+            // 1. Clip visible front of turning sheet strictly to the LEFT of the curved bend spine
+            val frontClip = Path().apply {
+                moveTo(0f, 0f)
+                lineTo(topFoldX, 0f)
+                quadraticTo(midFoldX, h * 0.50f, bottomFoldX, h)
+                lineTo(0f, h)
+                close()
+            }
+            clipPath(frontClip) {
+                this@drawWithContent.drawContent()
+                // Subtle shadow right inside the paper bend where the flat sheet begins lifting upward
+                val innerShadowLeft = (minOf(topFoldX, bottomFoldX) - curlWidth * 0.55f).coerceAtLeast(0f)
+                val innerShadowRight = maxOf(topFoldX, midFoldX).coerceAtLeast(innerShadowLeft + 1f)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0.0f to Color.Transparent,
+                        0.65f to Color.Black.copy(alpha = 0.14f * arch),
+                        1.0f to Color.Black.copy(alpha = 0.34f * arch),
+                        startX = innerShadowLeft,
+                        endX = innerShadowRight,
+                    ),
+                )
+            }
+
+            // 2. Soft curved drop shadow cast onto the revealed page underneath to the right of the fold
+            val shadowTrail = (curlWidth * 0.85f).coerceAtLeast(20f)
+            val castShadow = Path().apply {
+                moveTo(topFoldX, 0f)
+                lineTo((topFoldX + shadowTrail).coerceAtMost(w), 0f)
+                quadraticTo((midFoldX + shadowTrail * 1.15f).coerceAtMost(w), h * 0.50f, (bottomFoldX + shadowTrail).coerceAtMost(w), h)
+                lineTo(bottomFoldX, h)
+                quadraticTo(midFoldX, h * 0.50f, topFoldX, 0f)
+                close()
+            }
+            drawPath(
+                path = castShadow,
+                brush = Brush.horizontalGradient(
+                    0.0f to Color.Black.copy(alpha = 0.42f * arch),
+                    0.45f to Color.Black.copy(alpha = 0.18f * arch),
+                    1.0f to Color.Transparent,
+                    startX = minOf(topFoldX, bottomFoldX).coerceAtLeast(0f),
+                    endX = (maxOf(topFoldX, bottomFoldX) + shadowTrail).coerceAtLeast(1f),
+                ),
+            )
+
+            // 3. Arched curling pale newsprint backside flap curving smoothly back over the turning sheet!
+            val backTopX = (topFoldX - curlWidth * 0.88f).coerceAtLeast(0f)
+            val backMidX = (midFoldX - curlWidth * 1.08f).coerceAtLeast(0f)
+            val backBotX = (bottomFoldX - curlWidth * 0.94f).coerceAtLeast(0f)
+            val curlFlap = Path().apply {
+                moveTo(topFoldX, 0f)
+                quadraticTo(midFoldX, h * 0.50f, bottomFoldX, h)
+                lineTo(backBotX, h)
+                quadraticTo(backMidX, h * 0.50f, backTopX, 0f)
+                close()
+            }
+            drawPath(
+                path = curlFlap,
+                brush = Brush.horizontalGradient(
+                    0.00f to Color(0xFFCBB68E).copy(alpha = 0.94f),
+                    0.28f to Color(0xFFF6EBD3).copy(alpha = 0.98f),
+                    0.62f to Color(0xFFE7D6B5).copy(alpha = 0.97f),
+                    0.88f to Color(0xFFBBA379).copy(alpha = 0.96f),
+                    1.00f to Color(0xFF7D6644).copy(alpha = 0.90f),
+                    startX = minOf(backTopX, backBotX),
+                    endX = maxOf(topFoldX, bottomFoldX).coerceAtLeast(minOf(backTopX, backBotX) + 1f),
+                ),
+            )
+            // Crisp hairline crease highlight along the curving fold edge
+            val foldLine = Path().apply {
+                moveTo(topFoldX, 0f)
+                quadraticTo(midFoldX, h * 0.50f, bottomFoldX, h)
+            }
+            drawPath(
+                path = foldLine,
+                color = Color(0x883A2A18),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6f),
+            )
+        } else {
+            drawContent()
+        }
+    }
+
+@Composable
+private fun NewspaperPageBody(
+    pageIndex: Int,
+    almanac: YearInReview,
+    arrivedMonth: Int,
+    destLabel: String,
+    editionMode: NewspaperEditionMode,
+    monthlyDispatch: MonthlyHistoryDispatch?,
+    monthlyEnt: MonthlyEntertainmentDispatch?,
+    loadingMonthWire: Boolean,
+    onlineDispatch: OnlineYearDispatch?,
+    items: List<TemporalGameMatch>,
+    selectedPlatform: String?,
+    fetchingPlatform: String?,
+    onFetchPlatform: (String) -> Unit,
+    onOpenLink: (AlmanacLink) -> Unit,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    when (pageIndex) {
+        0 -> NewspaperFrontPage(
+            almanac = almanac,
+            arrivedMonth = arrivedMonth,
+            destLabel = destLabel,
+            editionMode = editionMode,
+            monthlyDispatch = monthlyDispatch,
+            monthlyEnt = monthlyEnt,
+            loadingMonthWire = loadingMonthWire,
+            dispatch = onlineDispatch,
+            onSelectDetail = onSelectDetail,
+        )
+        1 -> NewspaperShoppingPage(almanac, onSelectDetail)
+        2 -> NewspaperArtsAndMoviesPage(almanac, arrivedMonth, monthlyEnt, onSelectDetail)
+        else -> NewspaperGamesAndSourcesPage(
+            almanac = almanac,
+            destLabel = destLabel,
+            items = items,
+            selectedPlatform = selectedPlatform,
+            fetchingPlatform = fetchingPlatform,
+            dispatch = onlineDispatch,
+            onFetchPlatform = onFetchPlatform,
+            onOpenLink = onOpenLink,
+            onSelectDetail = onSelectDetail,
+        )
+    }
+}
+
+@Composable
+private fun NewspaperFullPagePill(
+    zoomPercent: Int,
+    isZoomed: Boolean,
+    onToggleZoom: () -> Unit,
+    onExpandChrome: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    Row(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xD81B140D))
+            .border(1.dp, TimeMachinePalette.BrassBright.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 5.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isZoomed) {
+            CockpitActionChip(
+                label = "$zoomPercent% ↺",
+                desc = tabDesc,
+                accent = TimeMachinePalette.AmberGlow,
+                onClick = onToggleZoom,
+            )
+        }
+        CockpitActionChip("☰ MENU", tabDesc, TimeMachinePalette.AmberGlow, onExpandChrome)
+    }
+}
+
+@Composable
+private fun NewspaperSectionBar(
+    currentPage: Int,
+    editionMode: NewspaperEditionMode,
+    zoomPercent: Int,
+    isZoomed: Boolean,
+    onToggleZoom: () -> Unit,
+    onSelectPage: (Int) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onToggleMode: () -> Unit,
+) {
+    val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    val badgeKey = if (editionMode == NewspaperEditionMode.POINT_IN_TIME) {
+        TimeMachineAssetKeys.NP_BADGE_PIT
+    } else {
+        TimeMachineAssetKeys.NP_BADGE_YIR
+    }
+    val badgeBmp = rememberTimeMachineSprite(badgeKey)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFF241B12))
+            .border(1.dp, TimeMachinePalette.BrassMid.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            NEWSPAPER_SECTIONS.forEachIndexed { idx, label ->
+                val active = idx == currentPage
+                CockpitActionChip(
+                    label = "${idx + 1}. $label",
+                    desc = tabDesc,
+                    accent = if (active) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                ) { onSelectPage(idx) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            CockpitActionChip(
+                label = if (isZoomed) "$zoomPercent% ↺" else "ZOOM",
+                desc = tabDesc,
+                accent = if (isZoomed) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                onClick = onToggleZoom,
+            )
+            if (badgeBmp != null) {
+                Image(
+                    bitmap = badgeBmp,
+                    contentDescription = tabDesc,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.height(24.dp).clickable(onClick = onToggleMode),
+                )
+            }
+            CockpitActionChip("◀", tabDesc, if (currentPage > 0) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onPrev)
+            BasicText(
+                text = "PG ${currentPage + 1}/4",
+                style = TextStyle(color = TimeMachinePalette.Parchment, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+            )
+            CockpitActionChip("▶", tabDesc, if (currentPage < 3) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onNext)
+        }
+    }
+}
+
+@Composable
+private fun FrontPageMasthead(
+    almanac: YearInReview,
+    destLabel: String,
+    editionMode: NewspaperEditionMode,
+) {
+    val mastheadBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_MASTHEAD_LARGE)
+    val bannerBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_BANNER_SPECIAL)
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        if (bannerBmp != null) {
+            Image(bannerBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.height(36.dp))
+        }
+        if (mastheadBmp != null) {
+            Image(
+                bitmap = mastheadBmp,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.weight(1f).height(68.dp).padding(horizontal = 10.dp),
+            )
+        } else {
+            BasicText(
+                text = "GoldenAge Retro Year in Review",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 24.sp),
+            )
+        }
+        EngravedYearNumerals(year = almanac.year, digitHeight = 40.dp)
+    }
+    Box(Modifier.fillMaxWidth().height(1.5.dp).background(NewsprintPalette.InkBlack))
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val modeTag = if (editionMode == NewspaperEditionMode.POINT_IN_TIME) "POINT IN TIME" else "YEAR IN REVIEW"
+        BasicText(
+            text = "VOLUME ${almanac.year} — GOLDENAGE RETRO ARCHIVE",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+        )
+        BasicText(
+            text = "${destLabel.uppercase()}  ·  ${almanac.eraTag}",
+            style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 10.sp, letterSpacing = 0.8.sp),
+        )
+        BasicText(
+            text = "FOUR PAGES — $modeTag",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+        )
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(NewsprintPalette.InkBlack))
+}
+
+/** PAGE 1 — AUTHENTIC CLASSIC BROADSHEET FRONT PAGE (Odem-Edroy / Chicago Tribune 3-column editorial print flow). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewspaperFrontPage(
+    almanac: YearInReview,
+    arrivedMonth: Int,
+    destLabel: String,
+    editionMode: NewspaperEditionMode,
+    monthlyDispatch: MonthlyHistoryDispatch?,
+    monthlyEnt: MonthlyEntertainmentDispatch?,
+    loadingMonthWire: Boolean,
+    dispatch: OnlineYearDispatch?,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val arcadeBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_ARCADE)
+    val consoleBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_CONSOLE)
+    val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
+    val openDesc = stringResource(R.string.tm_a11y_open_link)
+    val monthName = TimeMachineAlmanac.FULL_MONTH_NAMES[arrivedMonth.coerceIn(1, 12) - 1]
+    val leadHeadline = monthlyDispatch?.leadHeadline ?: almanac.headline
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FrontPageMasthead(almanac, destLabel, editionMode)
+
+        // Classic Multi-Column Newspaper Body: Narrow Left Sidebar Column + Wide Right Lead Story Columns
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Left Sidebar Column (Odem-Edroy style stories rail: Coming Soon + Monthly Calendar + Gaming History Desk — prices live strictly on Page 2!)
+            FrontPageLeftRailColumn(
+                almanac = almanac,
+                arrivedMonth = arrivedMonth,
+                dispatch = dispatch,
+                openDesc = openDesc,
+                onSelectDetail = onSelectDetail,
+                modifier = Modifier
+                    .weight(0.76f, fill = true)
+                    .widthIn(min = 195.dp),
+            )
+
+            // Right Wide Main Broadsheet Area: Woodcut Illustration + Big Lead Headline -> 2 Side-by-Side Print Columns
+            Column(
+                Modifier
+                    .weight(1.65f, fill = true)
+                    .widthIn(min = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        Modifier
+                            .border(1.dp, NewsprintPalette.RuleDark)
+                            .background(NewsprintPalette.InkWash)
+                            .padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (arcadeBmp != null) Image(arcadeBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(54.dp))
+                            if (consoleBmp != null) Image(consoleBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(54.dp))
+                        }
+                        BasicText(
+                            text = "Arcade & Home Hardware (${almanac.year})",
+                            style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 8.5.sp),
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BasicText(
+                            text = "${monthName.uppercase()} ${almanac.year} EDITION · FRONT PAGE DISPATCH",
+                            style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                        )
+                        BasicText(
+                            text = leadHeadline,
+                            style = TextStyle(
+                                color = NewsprintPalette.InkBlack,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 20.sp,
+                                lineHeight = 24.sp,
+                            ),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BasicText(
+                                text = "By THE GOLDENAGE RETRO NEWS & GAMING DESK",
+                                style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 9.sp, letterSpacing = 0.5.sp),
+                            )
+                            if (sealBmp != null) Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                }
+
+                Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
+
+                // Two flowing side-by-side newspaper columns: split the month's real dated headlines across BOTH
+                // columns above the fold (so every month's front page is 100% unique!), with annual gaming/film below.
+                val allMonthEvents = monthlyDispatch?.events.orEmpty()
+                val splitAt = (allMonthEvents.size + 1) / 2
+                val firstHalf = allMonthEvents.take(splitAt)
+                val secondHalf = allMonthEvents.drop(splitAt)
+
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FrontPageMonthlyNewsColumn(
+                        almanac = almanac,
+                        monthName = monthName,
+                        heading = "In The News — $monthName ${almanac.year}",
+                        events = firstHalf,
+                        monthlyDispatch = monthlyDispatch,
+                        monthlyEnt = monthlyEnt,
+                        loadingMonthWire = loadingMonthWire,
+                        showArchiveChip = secondHalf.isEmpty(),
+                        showEntertainmentBelow = secondHalf.isNotEmpty(),
+                        openDesc = openDesc,
+                        onSelectDetail = onSelectDetail,
+                        modifier = Modifier.weight(1.04f, fill = true).widthIn(min = 180.dp),
+                    )
+                    FrontPageRightColumn(
+                        almanac = almanac,
+                        monthName = monthName,
+                        secondHalfEvents = secondHalf,
+                        monthlyDispatch = monthlyDispatch,
+                        monthlyEnt = monthlyEnt,
+                        dispatch = dispatch,
+                        openDesc = openDesc,
+                        onSelectDetail = onSelectDetail,
+                        modifier = Modifier.weight(0.96f, fill = true).widthIn(min = 175.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FrontPageMonthlyNewsColumn(
+    almanac: YearInReview,
+    monthName: String,
+    heading: String,
+    events: List<String>,
+    monthlyDispatch: MonthlyHistoryDispatch?,
+    monthlyEnt: MonthlyEntertainmentDispatch?,
+    loadingMonthWire: Boolean,
+    showArchiveChip: Boolean,
+    showEntertainmentBelow: Boolean,
+    openDesc: String,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BasicText(
+            text = heading,
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 13.5.sp),
+        )
+        Box(Modifier.fillMaxWidth(0.55f).height(1.dp).background(NewsprintPalette.RuleDark))
+        when {
+            monthlyDispatch != null && events.isNotEmpty() -> {
+                MonthlyNewsBulletList(events, monthName, almanac.year, monthlyDispatch, onSelectDetail)
+                if (showArchiveChip) {
+                    InteractiveNewsChip("Read $monthName ${almanac.year} Archive ↗", monthlyDispatch.sourceName, openDesc) {
+                        onSelectDetail(
+                            NewspaperClippingDetail(
+                                category = "MONTHLY ARCHIVE · ${monthName.uppercase()} ${almanac.year}",
+                                title = "$monthName ${almanac.year} Historical Events",
+                                summary = monthlyDispatch.events.joinToString("\n\n"),
+                                provenance = "Source: ${monthlyDispatch.sourceName} (${monthlyDispatch.sourceUrl})",
+                                actions = listOf(AlmanacLink("Open Wikipedia ($monthName ${almanac.year})", "Verified Reference", monthlyDispatch.sourceUrl)),
+                            ),
+                        )
+                    }
+                }
+            }
+            loadingMonthWire -> {
+                BasicText(
+                    text = "    Receiving $monthName ${almanac.year} telegraph wire from Wikipedia Archive…",
+                    style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 11.5.sp, lineHeight = 16.sp),
+                )
+            }
+            else -> {
+                BasicText(
+                    text = "    Offline Archive Edition for $monthName ${almanac.year}. Connect online (with Historical Wire enabled) to fetch dated $monthName ${almanac.year} news headlines and cache them permanently in SQLite.",
+                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.5.sp, lineHeight = 16.sp),
+                )
+            }
+        }
+        if (showEntertainmentBelow) {
+            FrontPageEntertainmentBriefs(almanac, monthName, monthlyEnt, onSelectDetail)
+        }
+    }
+}
+
+@Composable
+private fun MonthlyNewsBulletList(
+    events: List<String>,
+    monthName: String,
+    year: Int,
+    monthlyDispatch: MonthlyHistoryDispatch,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    events.forEachIndexed { idx, line ->
+        val datePart = line.substringBefore(" — ", "")
+        val bodyPart = if (datePart.isNotEmpty() && line.contains(" — ")) line.substringAfter(" — ") else line
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    onSelectDetail(
+                        NewspaperClippingDetail(
+                            category = "WORLD NEWS · ${monthName.uppercase()} $year",
+                            title = if (datePart.isNotEmpty()) "$datePart, $year" else "$monthName $year",
+                            summary = bodyPart,
+                            provenance = "Source: ${monthlyDispatch.sourceName} (${monthlyDispatch.sourceUrl})",
+                            actions = listOf(
+                                AlmanacLink("Read $monthName $year on Wikipedia", "Full Historical Timeline", monthlyDispatch.sourceUrl),
+                            ),
+                        ),
+                    )
+                }
+                .padding(vertical = 1.dp),
+        ) {
+            BasicText(
+                text = if (datePart.isNotEmpty()) "• $datePart — $bodyPart" else "• $bodyPart",
+                style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.3.sp, lineHeight = 15.5.sp),
+            )
+        }
+        if (idx < events.lastIndex) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(NewsprintPalette.RuleLight.copy(alpha = 0.55f)))
+        }
+    }
+}
+
+@Composable
+private fun FrontPageEntertainmentBriefs(
+    almanac: YearInReview,
+    monthName: String,
+    monthlyEnt: MonthlyEntertainmentDispatch?,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val monthMovies = monthlyEnt?.movies.orEmpty()
+    val monthSongs = monthlyEnt?.songs.orEmpty()
+    val displayMovies = monthMovies.ifEmpty { almanac.boxOfficeMovies }
+    val displaySongs = monthSongs.ifEmpty { almanac.hitSongs }
+
+    if (displayMovies.isNotEmpty()) {
+        Box(Modifier.fillMaxWidth().height(0.7.dp).background(NewsprintPalette.RuleLight))
+        BasicText(
+            text = if (monthMovies.isNotEmpty()) "#1 In Theaters ($monthName ${almanac.year})" else "At Theaters (${almanac.year})",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.5.sp),
+        )
+        displayMovies.take(4).forEachIndexed { idx, movie ->
+            BasicText(
+                text = "${idx + 1}. $movie  ▸",
+                style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.2.sp, lineHeight = 15.5.sp),
+                modifier = Modifier.fillMaxWidth().clickable { onSelectDetail(TimeMachineAlmanac.detailForMovie(movie, almanac.year)) }.padding(vertical = 1.dp),
+            )
+        }
+    }
+    if (displaySongs.isNotEmpty()) {
+        Box(Modifier.fillMaxWidth().height(0.7.dp).background(NewsprintPalette.RuleLight))
+        BasicText(
+            text = if (monthSongs.isNotEmpty()) "Billboard #1 Hits ($monthName ${almanac.year})" else "On The Radio (${almanac.year})",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.5.sp),
+        )
+        displaySongs.take(4).forEach { song ->
+            BasicText(
+                text = "♪ $song  ▸",
+                style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.2.sp, lineHeight = 15.5.sp),
+                modifier = Modifier.fillMaxWidth().clickable { onSelectDetail(TimeMachineAlmanac.detailForSong(song, almanac.year)) }.padding(vertical = 1.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FrontPageLeftRailColumn(
+    almanac: YearInReview,
+    arrivedMonth: Int,
+    dispatch: OnlineYearDispatch?,
+    openDesc: String,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BasicText(
+            text = "Coming Soon To Living Rooms",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp, lineHeight = 17.sp),
+        )
+        Box(Modifier.fillMaxWidth(0.45f).height(1.dp).background(NewsprintPalette.RuleDark))
+        BasicText(
+            text = almanac.industryUpcoming,
+            style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.5.sp, lineHeight = 16.sp),
+        )
+        Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
+        VintageMonthlyCalendarCard(
+            year = almanac.year,
+            month = arrivedMonth,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
+        BasicText(
+            text = "Era Spotlight — ${almanac.eraTag}",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 13.sp),
+        )
+        Box(Modifier.fillMaxWidth(0.45f).height(1.dp).background(NewsprintPalette.RuleDark))
+        BasicText(
+            text = "    ${almanac.industryOut}",
+            style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.2.sp, lineHeight = 15.8.sp),
+        )
+        if (dispatch != null) {
+            Box(Modifier.fillMaxWidth().height(0.6.dp).background(NewsprintPalette.RuleLight))
+            BasicText(
+                text = "Gaming History Wire",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.5.sp),
+            )
+            BasicText(
+                text = "    ${dispatch.summary}",
+                style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.sp, lineHeight = 15.5.sp),
+            )
+            InteractiveNewsChip("Read ${almanac.year} in Video Games ↗", dispatch.sourceName, openDesc) {
+                onSelectDetail(
+                    NewspaperClippingDetail(
+                        category = "GAMING HISTORY · ${almanac.year}",
+                        title = "${almanac.year} in Video Games",
+                        summary = dispatch.summary,
+                        provenance = "Source: ${dispatch.sourceName} (${dispatch.sourceUrl})",
+                        actions = listOf(AlmanacLink("Open Wikipedia Article", "Verified Reference", dispatch.sourceUrl)),
+                    ),
+                )
+            }
+        }
+        BasicText(
+            text = "    See Page 2 for ${almanac.year} console prices, gas, pizza, comics & store circulars.",
+            style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 10.5.sp, lineHeight = 14.5.sp),
+        )
+    }
+}
+
+@Composable
+private fun FrontPageRightColumn(
+    almanac: YearInReview,
+    monthName: String,
+    secondHalfEvents: List<String>,
+    monthlyDispatch: MonthlyHistoryDispatch?,
+    monthlyEnt: MonthlyEntertainmentDispatch?,
+    dispatch: OnlineYearDispatch?,
+    openDesc: String,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (monthlyDispatch != null && secondHalfEvents.isNotEmpty()) {
+            BasicText(
+                text = "More From $monthName ${almanac.year}",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 13.5.sp),
+            )
+            Box(Modifier.fillMaxWidth(0.55f).height(1.dp).background(NewsprintPalette.RuleDark))
+            MonthlyNewsBulletList(secondHalfEvents, monthName, almanac.year, monthlyDispatch, onSelectDetail)
+            InteractiveNewsChip("Read $monthName ${almanac.year} Archive ↗", monthlyDispatch.sourceName, openDesc) {
+                onSelectDetail(
+                    NewspaperClippingDetail(
+                        category = "MONTHLY ARCHIVE · ${monthName.uppercase()} ${almanac.year}",
+                        title = "$monthName ${almanac.year} Historical Events",
+                        summary = monthlyDispatch.events.joinToString("\n\n"),
+                        provenance = "Source: ${monthlyDispatch.sourceName} (${monthlyDispatch.sourceUrl})",
+                        actions = listOf(AlmanacLink("Open Wikipedia ($monthName ${almanac.year})", "Verified Reference", monthlyDispatch.sourceUrl)),
+                    ),
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleDark.copy(alpha = 0.6f)))
+        }
+        if (almanac.popularSystems.isNotEmpty()) {
+            BasicText(
+                text = "Systems Defining ${almanac.year}",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.5.sp),
+            )
+            Box(Modifier.fillMaxWidth(0.5f).height(1.dp).background(NewsprintPalette.RuleDark))
+            almanac.popularSystems.forEach { sys ->
+                BasicText(
+                    text = "• ${sys.name} — Explore hardware history & catalog ▸",
+                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.2.sp, lineHeight = 15.5.sp),
+                    modifier = Modifier.fillMaxWidth().clickable { onSelectDetail(TimeMachineAlmanac.detailForSystem(sys, almanac.year)) }.padding(vertical = 1.dp),
+                )
+            }
+        }
+        if (secondHalfEvents.isEmpty()) {
+            FrontPageEntertainmentBriefs(almanac, monthName, monthlyEnt, onSelectDetail)
+            if (dispatch != null) {
+                Box(Modifier.fillMaxWidth().height(0.6.dp).background(NewsprintPalette.RuleLight))
+                BasicText(
+                    text = "    ${dispatch.summary}",
+                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.sp, lineHeight = 15.5.sp),
+                )
+            }
+        }
+        BasicText(
+            text = "    Continued on Page 2 (Shopping & Prices), Page 3 (Music & Box Office), and Page 4 (Local Games & Archive).",
+            style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 10.5.sp, lineHeight = 14.5.sp),
+        )
+    }
+}
+
+/** PAGE 2 — RETRO SHOPPING CIRCULAR: SYSTEMS & COMMON PRICES PRINTED DIRECTLY INTO THE NEWSPRINT. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewspaperShoppingPage(
+    almanac: YearInReview,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val starburstBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_TAG_STARBURST)
+    val bannerBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_BANNER_GAZETTE)
+    val openDesc = stringResource(R.string.tm_a11y_open_link)
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    text = "SECTION B · RETRO SHOPPING CIRCULAR & COMMON PRICES",
+                    style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 10.5.sp, letterSpacing = 1.2.sp),
+                )
+                BasicText(
+                    text = "Gaming Systems & Everyday Prices in ${almanac.year} (Tap Any Price Tag)",
+                    style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 17.sp),
+                )
+            }
+            if (bannerBmp != null) Image(bannerBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.height(30.dp))
+        }
+        DoubleInkRule()
+
+        if (almanac.popularSystems.isNotEmpty()) {
+            BasicText(
+                text = "HOT GAMING SYSTEMS & ORIGINAL RETAIL PRICES",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 0.9.sp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                almanac.popularSystems.forEach { sys ->
+                    var focused by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier
+                            .background(if (focused) NewsprintPalette.InkWashWarm else NewsprintPalette.InkWash)
+                            .border(
+                                width = if (focused) 2.dp else 1.2.dp,
+                                color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark,
+                            )
+                            .onFocusChanged { focused = it.isFocused }
+                            .focusable()
+                            .semantics { role = Role.Button; contentDescription = openDesc }
+                            .clickable { onSelectDetail(TimeMachineAlmanac.detailForSystem(sys, almanac.year)) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            BasicText(sys.name, style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 13.sp))
+                            BasicText("Specs · Ads · Games ▸", style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 9.sp, fontStyle = FontStyle.Italic))
+                        }
+                        Box(Modifier.size(width = 76.dp, height = 42.dp), contentAlignment = Alignment.Center) {
+                            if (starburstBmp != null) {
+                                Image(starburstBmp, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                            }
+                            BasicText(
+                                text = sys.price,
+                                style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        NewspaperDividerRule()
+
+        BasicText(
+            text = "COMMON PRICES AROUND TOWN (${almanac.year} · ${almanac.prices.priceBasis.uppercase()})",
+            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 0.8.sp),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val p = almanac.prices
+            val cards = listOf(
+                Triple("GASOLINE (GAL)", p.gasGallon, TimeMachineAssetKeys.NP_ILLUS_GAS),
+                Triple("LARGE PIZZA", p.pizza, TimeMachineAssetKeys.NP_ILLUS_PIZZA),
+                Triple("SODA / POP", p.soda, TimeMachineAssetKeys.NP_ILLUS_SODA),
+                Triple("COMIC BOOK", p.comic, TimeMachineAssetKeys.NP_ILLUS_COMIC),
+                Triple("NEW GAME", p.newGame, TimeMachineAssetKeys.NP_ILLUS_JOYSTICK),
+                Triple("ARCADE PLAY", p.arcadePlay, TimeMachineAssetKeys.NP_ILLUS_ARCADE),
+                Triple("COLOR TV", p.colorTv, TimeMachineAssetKeys.NP_ILLUS_CRT_TV),
+                Triple("STEREO / BOOMBOX", p.stereo, TimeMachineAssetKeys.NP_ILLUS_BOOMBOX),
+            )
+            cards.forEach { (label, value, key) ->
+                ManilaPriceCard(label, value, key, {
+                    onSelectDetail(TimeMachineAlmanac.detailForPrice(label, value, p.priceBasis, almanac.year))
+                })
+            }
+        }
+    }
+}
+
+/** Compact broadsheet teaser banner shown above matching games so users can flip to the newspaper in one tap. */
+@Composable
+internal fun YearInReviewTeaserStrip(
+    almanac: YearInReview,
+    onOpenAlmanac: () -> Unit,
+) {
+    val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(NewsprintPalette.PaperBase)
+            .border(1.5.dp, NewsprintPalette.RuleDark)
+            .semantics {
+                role = Role.Button
+                contentDescription = tabDesc
+            }
+            .clickable(onClick = onOpenAlmanac)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (sealBmp != null) Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(30.dp))
+        Column(Modifier.weight(1f)) {
+            BasicText(
+                text = "${almanac.year} YEAR IN REVIEW GAZETTE · ${almanac.headline}",
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = "Gas ${almanac.prices.gasGallon} · Pizza ${almanac.prices.pizza} · Album ${almanac.prices.album} · Top Film: ${almanac.boxOfficeMovies.firstOrNull().orEmpty()}",
+                style = TextStyle(color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontSize = 10.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BasicText(
+            text = "OPEN PAPER →",
+            style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp),
+        )
+    }
+}

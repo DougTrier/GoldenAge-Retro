@@ -29,9 +29,12 @@ internal fun ShowIncomingBoard(theme: Theme) {
 @Composable
 internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.content.ComponentName?)? = null): com.goldenageretro.bbs.android.ui.BbsUiHost {
     val context = LocalContext.current
+    val hostView = androidx.compose.ui.platform.LocalView.current
     val primary = LocalPrimary.current
     val deckBus = LocalThorDeckBus.current
-    return remember(context, primary, folderResolver, deckBus) {
+    val companion = LocalCompanionSurface.current
+    val hasSecondaryDeck = deckBus != null && companion?.display != null && !companion.reservedForGames
+    return remember(context, hostView, primary, folderResolver, deckBus, hasSecondaryDeck) {
         com.goldenageretro.bbs.android.ui.BbsUiHost(
             fontFamily = ::fontFamily,
             ink = { theme, role -> theme.ink(role) },
@@ -59,10 +62,23 @@ internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.cont
                             activeSection = it.activeSection,
                             onTogglePower = it.onTogglePower,
                             onOpenSection = it.onOpenSection,
+                            modemPanel = it.modemPanel,
                         )
                     }
                 }
             } else null,
+            hasSecondaryDeck = hasSecondaryDeck,
+            onModemHaptic = { cueName ->
+                val cue = when (cueName) {
+                    "RELAY_CLICK" -> HapticCue.MODEM_RELAY_CLICK
+                    "INCOMING_RING" -> HapticCue.MODEM_RING
+                    "CARRIER_LOCK" -> HapticCue.MODEM_CARRIER_LOCK
+                    "HANG_UP" -> HapticCue.MODEM_HANGUP
+                    "ERROR" -> HapticCue.MODEM_ERROR
+                    else -> null
+                }
+                if (cue != null) HapticFeedbackEngine.emit(hostView, context, cue)
+            },
         )
     }
 }

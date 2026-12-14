@@ -32,6 +32,7 @@ data class BbsDeckBridge(
     val activeSection: String,
     val onTogglePower: () -> Unit,
     val onOpenSection: (String) -> Unit,
+    val modemPanel: (@Composable (Modifier) -> Unit)? = null,
 )
 
 /**
@@ -46,6 +47,8 @@ class BbsUiHost(
     val bindAnyButton: (() -> Boolean) -> (() -> Unit),
     val selectFolder: @Composable (Theme, suspend (android.net.Uri) -> Boolean) -> (() -> Unit),
     val onDeckState: ((BbsDeckBridge?) -> Unit)? = null,
+    val hasSecondaryDeck: Boolean = false,
+    val onModemHaptic: ((String) -> Unit)? = null,
 )
 
 internal val LocalBbsUiHost = compositionLocalOf<BbsUiHost> {

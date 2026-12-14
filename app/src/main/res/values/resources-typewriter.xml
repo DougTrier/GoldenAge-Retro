@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Mechanical Typewriter Keyboard settings, key accessibility descriptions & local navigation resources. -->
+<resources>
+    <string name="keyboard_tile_title">Keyboard</string>
+    <string name="keyboard_tile_line">Vintage mechanical typewriter keyboard, sounds, haptics, and Android keyboard switch</string>
+    <string name="keyboard_tile_state_typewriter">Typewriter</string>
+    <string name="keyboard_tile_state_android">Android keyboard</string>
+    <string-array name="navigation_aliases_keyboard">
+        <item>typewriter</item>
+        <item>mechanical keyboard</item>
+        <item>on-screen keyboard</item>
+        <item>android keyboard</item>
+    </string-array>
+
+    <!-- Key accessibility descriptions (INV-427) -->
+    <string name="typewriter_key_shift">Shift</string>
+    <string name="typewriter_key_caps_on">Caps Lock on</string>
+    <string name="typewriter_key_caps_toggle">Toggle Caps Lock</string>
+    <string name="typewriter_key_backspace">Backspace</string>
+    <string name="typewriter_key_symbols">Symbols</string>
+    <string name="typewriter_key_numbers">Numbers</string>
+    <string name="typewriter_key_numbers_symbols">Numbers and symbols</string>
+    <string name="typewriter_key_letters">Letters</string>
+    <string name="typewriter_key_use_android">Use Android Keyboard</string>
+    <string name="typewriter_key_edit_tools">Cursor and clipboard tools</string>
+    <string name="typewriter_key_space">Space</string>
+    <string name="typewriter_key_voice">Voice input</string>
+    <string name="typewriter_key_close">Close keyboard</string>
+    <string name="typewriter_key_cursor_left">Move cursor left</string>
+    <string name="typewriter_key_cursor_right">Move cursor right</string>
+    <string name="typewriter_key_select_all">Select all</string>
+    <string name="typewriter_key_cut">Cut</string>
+    <string name="typewriter_key_copy">Copy</string>
+    <string name="typewriter_key_paste">Paste</string>
+    <string name="typewriter_key_delete_forward">Delete forward</string>
+</resources>

@@ -141,10 +141,11 @@ internal fun SettingsTiles(theme: Theme, openHomeSettings: () -> Boolean, review
     }
     val microphone = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val voiceOn = VoiceSwitch.on(context)
+    val typewriterEnabled = com.goldenageretro.launcher.typewriter.rememberTypewriterConfig().typewriterEnabled
     val built = buildSettingsTiles(
         read = read, numbers = numbers, hasReviewLoad = load != null, homeUnavailable = homeUnavailable,
         artworkFirst = artworkFirst, scraperStatus = scraperStatus, raStatus = raStatus, steamStatus = steamStatus,
-        screens = screens, microphone = microphone, voiceOn = voiceOn,
+        screens = screens, microphone = microphone, voiceOn = voiceOn, typewriterEnabled = typewriterEnabled,
         onOpenHome = { homeUnavailable = !openHomeSettings() }, onSection = onSection,
     )
     // Opening a tile is remembered first, so Back from its section comes back to it (INV-639).
@@ -219,6 +220,7 @@ private fun buildSettingsTiles(
     screens: Int,
     microphone: Boolean,
     voiceOn: Boolean,
+    typewriterEnabled: Boolean,
     onOpenHome: () -> Unit,
     onSection: (String) -> Unit,
 ): List<Tile> {
@@ -256,6 +258,10 @@ private fun buildSettingsTiles(
         add(Tile(stringResource(R.string.voice_title), stringResource(R.string.tile_voice_line),
             stringResource(voiceState), key = SettingsTileKey.VOICE,
             tone = if (voiceOn && microphone) TileStatusTone.ACTIVE else TileStatusTone.MUTED) { onSection("voice") })
+        add(Tile(stringResource(R.string.keyboard_tile_title), stringResource(R.string.keyboard_tile_line),
+            stringResource(if (typewriterEnabled) R.string.keyboard_tile_state_typewriter else R.string.keyboard_tile_state_android),
+            key = SettingsTileKey.KEYBOARD,
+            tone = if (typewriterEnabled) TileStatusTone.ACTIVE else TileStatusTone.ACCENT) { onSection("keyboard") })
         if (hasReviewLoad) {
             add(Tile(stringResource(R.string.review_title), stringResource(R.string.tile_review_line),
                 count { it.unresolvedCount + it.disputedCount + it.mismatchCount }, key = SettingsTileKey.REVIEW,
@@ -541,6 +547,7 @@ private fun settingsTileIcon(key: SettingsTileKey): String = when (key) {
     SettingsTileKey.BIOS -> "⊞"
     SettingsTileKey.ARRANGE -> "◫"
     SettingsTileKey.VOICE -> "◎"
+    SettingsTileKey.KEYBOARD -> "⌨"
     SettingsTileKey.HOME -> "⌂"
     SettingsTileKey.GRAPHICS -> "◈"
     SettingsTileKey.COVER_STYLE -> "▣"

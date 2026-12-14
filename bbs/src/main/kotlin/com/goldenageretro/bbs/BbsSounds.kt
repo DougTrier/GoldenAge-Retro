@@ -102,6 +102,44 @@ object BbsSounds {
         return pcm(join(listOf(ramped(answer), silence(150), ramped(chirps), silence(100), ramped(hiss))))
     }
 
+    /** Crisp vintage telephone hook-switch electromechanical relay click (32 ms, peak <= [PEAK]). */
+    fun relayClick(): ShortArray {
+        val count = 32 * RATE / 1000
+        val out = DoubleArray(count) { i ->
+            val t = i.toDouble() / RATE
+            val env = kotlin.math.exp(-t * 175.0)
+            (sin(2 * PI * 1_650.0 * t) * 0.65 + sin(2 * PI * 3_120.0 * t) * 0.35) * env
+        }
+        return pcm(ramped(out))
+    }
+
+    /** Gentle vintage incoming telephone ring for foreground call prompt only (INV-146: notices stay silent). */
+    fun incomingRing(cycles: Int = 1): ShortArray {
+        val onMs = 1_600
+        val onSamples = DoubleArray(onMs * RATE / 1000) { i ->
+            val t = i.toDouble() / RATE
+            val warble = 0.65 + 0.35 * sin(2 * PI * 20.0 * t)
+            warble * (sin(2 * PI * RINGBACK_LOW * t) + sin(2 * PI * RINGBACK_HIGH * t)) * 0.45
+        }
+        return pcm(join(List(cycles) { listOf(ramped(onSamples), silence(3_400)) }.flatten()))
+    }
+
+    /** Falling carrier drop followed by on-hook relay release click (260 ms, peak <= [PEAK]). */
+    fun carrierDrop(): ShortArray {
+        val dropMs = 180
+        val drop = DoubleArray(dropMs * RATE / 1000) { i ->
+            val t = i.toDouble() / RATE
+            val f = 1_850.0 - (i.toDouble() / (dropMs * RATE / 1000)) * 1_200.0
+            val env = 1.0 - (i.toDouble() / (dropMs * RATE / 1000))
+            sin(2 * PI * f * t) * env * 0.72
+        }
+        val click = DoubleArray(32 * RATE / 1000) { i ->
+            val t = i.toDouble() / RATE
+            sin(2 * PI * 1_350.0 * t) * kotlin.math.exp(-t * 190.0) * 0.85
+        }
+        return pcm(join(listOf(ramped(drop), silence(48), ramped(click))))
+    }
+
     private fun tone(ms: Int, low: Double, high: Double): DoubleArray = ramped(DoubleArray(ms * RATE / 1000) { i ->
         val t = i.toDouble() / RATE
         (sin(2 * PI * low * t) + sin(2 * PI * high * t)) / 2

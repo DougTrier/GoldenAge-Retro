@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Extensions whose contents are not text worth scanning line by line.
 BINARY = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".zip", ".jar", ".aar", ".apk",
-          ".so", ".ttf", ".otf", ".pdf", ".keystore", ".jks", ".p12", ".bin", ".dex"}
+          ".so", ".ttf", ".otf", ".pdf", ".keystore", ".jks", ".p12", ".bin", ".dex", ".ogg", ".mp4"}
 # Files that must never be tracked at all, whatever they contain.
 FORBIDDEN_NAMES = re.compile(
     r"(?i)\.(jks|keystore|p12|pfx|pem|key|p8|kdbx)$"

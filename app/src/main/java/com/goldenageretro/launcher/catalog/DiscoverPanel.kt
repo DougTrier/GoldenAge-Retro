@@ -83,7 +83,33 @@ private enum class CatalogFilter { All, NotInLibrary, InLibrary, Uncertain, Rate
 private data class CatalogReadProgress(val done: Int, val total: Int)
 
 @Composable
-internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
+internal fun DiscoverPanel(
+    theme: Theme,
+    initialLaunch: com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest? = null,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val tmCfg = com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.rememberConfig()
+    if (initialLaunch != null ||
+        tmCfg.discoverMode == com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.TIME_MACHINE
+    ) {
+        com.goldenageretro.launcher.catalog.timemachine.TimeMachineDiscoverDialog(
+            theme = theme,
+            initialLaunch = initialLaunch,
+            onSwitchToClassic = {
+                com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.update(context) {
+                    it.copy(discoverMode = com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.CLASSIC_DISCOVER)
+                }
+            },
+            onClose = onClose,
+        )
+        return
+    }
+    ClassicDiscoverPanel(theme, onClose)
+}
+
+@Composable
+private fun ClassicDiscoverPanel(theme: Theme, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -147,7 +173,14 @@ internal fun DiscoverPanel(theme: Theme, onClose: () -> Unit) {
                 RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
             .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val chosen = platform
-            Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Copy(stringResource(R.string.discover_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
+                Action("Time Machine", theme, compact = true) {
+                    com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.update(context) {
+                        it.copy(discoverMode = com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.TIME_MACHINE)
+                    }
+                }
+            }
             if (chosen == null) {
                 DiscoverPlatformGrid(
                     theme = theme, eras = eras, activeEra = activeEra,

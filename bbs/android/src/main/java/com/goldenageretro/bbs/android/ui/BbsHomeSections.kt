@@ -128,19 +128,75 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
     val context = LocalContext.current
     val voice = remember { HotlineVoice(context.applicationContext) }
     val words = stringResource(R.string.hotline_message)
+    val modem = com.goldenageretro.bbs.android.ui.modem.LocalModemController.current
+    val modemCfg = com.goldenageretro.bbs.android.ui.modem.ModemSettingsStore.rememberConfig()
     var stage by remember { mutableStateOf(HotlineStage.DIALING) }
-    DisposableEffect(Unit) { onDispose { voice.release(); sounds.stop() } }
+    DisposableEffect(modem, sounds) {
+        val prevPos = modem?.activeAudioPositionProvider
+        val prevMute = modem?.onToggleMuteCallback
+        val prevHangUp = modem?.onHangUpCall
+        modem?.activeAudioPositionProvider = { sounds.playbackPositionMs() }
+        modem?.onToggleMuteCallback = { muted -> sounds.setMuted(muted) }
+        modem?.onHangUpCall = onHangUp
+        onDispose {
+            voice.release()
+            sounds.stop()
+            if (modem != null) {
+                modem.noteHangUp()
+                modem.activePacingPhase = null
+                modem.activeCallStatus = null
+                modem.activeCallTarget = ""
+                modem.activeAudioPositionProvider = prevPos
+                modem.onToggleMuteCallback = prevMute
+                modem.onHangUpCall = prevHangUp
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         val on = withContext(Dispatchers.IO) { AndroidBbs.view(context).sounds }
+        sounds.setVolume(modemCfg.volume)
+        sounds.setMuted(modem?.speakerMuted == true)
         if (on) {
-            withContext(Dispatchers.IO) { runCatching { sounds.play(ConnectPacing.Phase.DIALING) } }
+            modem?.beginSession()
+            modem?.activeCallTarget = "ABUSE HOTLINE · 800-555-0199"
+            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.LOOKING
+            modem?.activePacingPhase = ConnectPacing.Phase.DIALING
+            withContext(Dispatchers.IO) {
+                runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.relayClick()) }
+                runCatching { sounds.play(ConnectPacing.Phase.DIALING) }
+            }
             delay(withContext(Dispatchers.IO) { sounds.dialMs })
             stage = HotlineStage.CONNECTING
+            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTING
+            modem?.activePacingPhase = ConnectPacing.Phase.HANDSHAKE
             withContext(Dispatchers.IO) { runCatching { sounds.play(ConnectPacing.Phase.HANDSHAKE) } }
             delay(withContext(Dispatchers.IO) { sounds.handshakeMs })
             sounds.stop()
             stage = HotlineStage.PLAYING
-            stage = if (voice.speak(words)) HotlineStage.ENDED else HotlineStage.NO_VOICE
+            modem?.activePacingPhase = ConnectPacing.Phase.DONE
+            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTED
+            val spoke = kotlinx.coroutines.coroutineScope {
+                val rxPulse = launch {
+                    while (true) {
+                        com.goldenageretro.bbs.ModemTrafficMeter.noteRx()
+                        delay(220L)
+                    }
+                }
+                try {
+                    voice.speak(words)
+                } finally {
+                    rxPulse.cancel()
+                }
+            }
+            stage = if (spoke) HotlineStage.ENDED else HotlineStage.NO_VOICE
+            modem?.noteHangUp()
+            modem?.activePacingPhase = null
+            modem?.activeCallStatus = null
+            if (modemCfg.enabled && modemCfg.disconnectSoundsEnabled && modemCfg.soundsEnabled) {
+                withContext(Dispatchers.IO) {
+                    runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.carrierDrop()) }
+                }
+            }
         } else stage = HotlineStage.SOUNDS_OFF
     }
     Term(stringResource(R.string.hotline_title), theme, bold = true)

@@ -18,7 +18,7 @@ import unicodedata
 ROOT = Path(__file__).resolve().parents[1]
 BLOCK = {".kt", ".kts", ".java", ".gradle", ".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs", ".c", ".h", ".cpp", ".hpp", ".rs", ".css"}
 HASH = {".py", ".sh", ".bash", ".ps1", ".toml", ".properties", ".yml", ".yaml", ".pro"}
-MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".ogg", ".svg"}
+MEDIA = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf", ".woff", ".woff2", ".ogg", ".mp4", ".svg"}
 MPL_HEADER = ROOT / "docs/SOURCE-HEADER-MPL.txt"
 SPDX = re.compile(r"(?m)^\s*(?:\*|#|@rem)?\s*SPDX-License-Identifier:\s*(.+?)\s*$")
 BBS_MARKER = re.compile(r"\bBbs[A-Z]|\bcom\.goldenageretro\.(?:launcher\.)?bbs\b|goldenage-bbs-|\bbbs_[a-z]")

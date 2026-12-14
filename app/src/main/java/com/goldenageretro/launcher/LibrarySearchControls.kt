@@ -166,7 +166,7 @@ internal fun SearchBox(
     FitOrStack(
         Modifier.fillMaxWidth().heightIn(min = minimumBand).background(boxFill, shape)
             .border(theme.metric(MetricRole.OUTLINE).dp, if (focused) theme.ink(ColorRole.FOCUS) else restEdge, shape)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         gap = 10.dp,
         firstWants = if (words.isEmpty()) null else with(LocalDensity.current) { hint.toDp() },
         secondSetsHeight = searchActionTextNeedsHeight(theme, minimumBand, searchMeasurer, talkLabel),
@@ -191,60 +191,104 @@ internal fun SearchField(
     val keyboard = LocalSoftwareKeyboardController.current
     // The keyboard opens only when asked: A or a touch on the search, never focus alone (INV-307).
     val entry = rememberKeyboardOnRequest()
-    Box(
-        Modifier.then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
+    var fieldFocused by remember { mutableStateOf(false) }
+    val wellShape = RoundedCornerShape(10.dp)
+    val wellBorderColor = if (fieldFocused || entry.typing) {
+        theme.ink(ColorRole.FOCUS)
+    } else {
+        theme.ink(ColorRole.ACCENT).copy(alpha = 0.72f)
+    }
+    val wellFill = theme.ink(ColorRole.BACKGROUND).copy(alpha = 0.62f)
+    val iconColor = if (fieldFocused || entry.typing) theme.ink(ColorRole.FOCUS) else theme.ink(ColorRole.ACCENT)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 42.dp)
+            .clip(wellShape)
+            .background(wellFill, wellShape)
+            .border(if (fieldFocused || entry.typing) 2.dp else 1.25.dp, wellBorderColor, wellShape)
+            .then(if (primary) Modifier.primaryFocus(LocalPrimary.current) else Modifier)
             .onFocusChanged {
+                fieldFocused = it.isFocused
                 if (it.isFocused) { onFocused(true); onFocus() } else if (!entry.typing) onFocused(false)
             }
-            .keyboardHost(entry),
-        contentAlignment = Alignment.CenterStart,
+            .keyboardHost(entry)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        // The theme's BODY role, as the hint above it is drawn (baseline 179; INV-80).
-        val body = theme.typography(TypeRole.BODY)
-        val style = TextStyle(
-            color = theme.ink(ColorRole.TEXT),
-            fontSize = (theme.metric(MetricRole.BODY) * SEARCH_TEXT).sp,
-            fontFamily = fontFamily(body),
-            fontWeight = FontWeight(body.weight),
-            fontStyle = FontStyle.Normal,
-        )
-        if (listening && words.isEmpty()) {
-            Copy(stringResource(R.string.browser_listening), theme, color = ColorRole.FOCUS, scale = SEARCH_TEXT)
-        } else if (words.isEmpty()) {
-            Copy(
-                theme.label(ThemeLabel.SEARCH) ?: stringResource(R.string.browser_search),
-                theme, color = ColorRole.MUTED, scale = SEARCH_TEXT,
+        // Crisp vector magnifying glass icon so the tappable search input box is unmistakable on phones & handhelds.
+        Canvas(Modifier.size(16.dp)) {
+            val r = size.minDimension * 0.34f
+            val cx = size.width * 0.40f
+            val cy = size.height * 0.40f
+            drawCircle(
+                color = iconColor,
+                radius = r,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2.2f),
+            )
+            drawLine(
+                color = iconColor,
+                start = Offset(cx + r * 0.72f, cy + r * 0.72f),
+                end = Offset(size.width * 0.90f, size.height * 0.90f),
+                strokeWidth = 2.4f,
+                cap = StrokeCap.Round,
             )
         }
-        val searchLabel = stringResource(R.string.a11y510_search_field)
-        Column {
-            InterceptPlatformTextInput(
-                interceptor = { request, nextHandler ->
-                    nextHandler.startInputMethod(
-                        PlatformTextInputMethodRequest { outAttributes ->
-                            val connection = request.createInputConnection(outAttributes)
-                            outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                            connection
-                        },
-                    )
-                },
-            ) {
-                BasicTextField(
-                    words,
-                    onWords,
-                    Modifier.fillMaxWidth().keyboardField(entry)
-                        .onFocusChanged { onFocused(it.isFocused); if (it.isFocused) onFocus() }
-                        .semantics { contentDescription = searchLabel },
-                    singleLine = true,
-                    textStyle = style,
-                    cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            // The theme's BODY role, as the hint above it is drawn (baseline 179; INV-80).
+            val body = theme.typography(TypeRole.BODY)
+            val style = TextStyle(
+                color = theme.ink(ColorRole.TEXT),
+                fontSize = (theme.metric(MetricRole.BODY) * SEARCH_TEXT).sp,
+                fontFamily = fontFamily(body),
+                fontWeight = FontWeight(body.weight),
+                fontStyle = FontStyle.Normal,
+            )
+            if (listening && words.isEmpty()) {
+                Copy(stringResource(R.string.browser_listening), theme, color = ColorRole.FOCUS, scale = SEARCH_TEXT)
+            } else if (words.isEmpty()) {
+                Copy(
+                    theme.label(ThemeLabel.SEARCH) ?: stringResource(R.string.browser_search),
+                    theme, color = ColorRole.MUTED, scale = SEARCH_TEXT,
                 )
             }
-            if (listening && words.isNotEmpty()) {
-                Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-                    Copy(stringResource(R.string.voice_listening), theme, MetricRole.CAPTION, ColorRole.FOCUS)
+            val searchLabel = stringResource(R.string.a11y510_search_field)
+            Column {
+                InterceptPlatformTextInput(
+                    interceptor = { request, nextHandler ->
+                        nextHandler.startInputMethod(
+                            PlatformTextInputMethodRequest { outAttributes ->
+                                val connection = request.createInputConnection(outAttributes)
+                                outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                                connection
+                            },
+                        )
+                    },
+                ) {
+                    BasicTextField(
+                        words,
+                        onWords,
+                        Modifier.fillMaxWidth().keyboardField(entry)
+                            .onFocusChanged {
+                                fieldFocused = it.isFocused
+                                onFocused(it.isFocused)
+                                if (it.isFocused) onFocus()
+                            }
+                            .semantics { contentDescription = searchLabel },
+                        singleLine = true,
+                        textStyle = style,
+                        cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSubmit() }),
+                    )
+                }
+                if (listening && words.isNotEmpty()) {
+                    Box(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                        Copy(stringResource(R.string.voice_listening), theme, MetricRole.CAPTION, ColorRole.FOCUS)
+                    }
                 }
             }
         }
@@ -823,13 +867,14 @@ private fun PlatformProceduralRow(
         val rest = style.fill?.let { Color(it) } ?: theme.ink(ColorRole.INSET).copy(alpha = 0.72f)
         Modifier.background(if (selected) theme.ink(ColorRole.FOCUS).copy(alpha = 0.16f) else rest, shape)
     } else {
-        val baseInset = theme.ink(ColorRole.INSET)
+        // Rich glossy hardware-tinted interior matching the arcade sprite buttons (deep saturated core + top sheen)
+        val deepTone = androidx.compose.ui.graphics.lerp(Color(0xFF0A0E18), accent, if (selected || focused) 0.48f else 0.36f)
+        val topSheen = androidx.compose.ui.graphics.lerp(Color(0xFF182234), accent, if (selected || focused) 0.64f else 0.50f)
+        val bottomEdge = androidx.compose.ui.graphics.lerp(Color(0xFF060910), accent, if (selected || focused) 0.34f else 0.24f)
         val gradient = Brush.verticalGradient(
-            if (selected || focused) {
-                listOf(accent.copy(alpha = 0.34f), baseInset.copy(alpha = 0.88f), accent.copy(alpha = 0.28f))
-            } else {
-                listOf(accent.copy(alpha = 0.22f), baseInset.copy(alpha = 0.86f), accent.copy(alpha = 0.16f))
-            },
+            0.00f to topSheen,
+            0.46f to deepTone,
+            1.00f to bottomEdge,
         )
         Modifier.background(gradient, shape)
     }

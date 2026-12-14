@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+<!-- Discover: The Time Machine accessibility descriptions & labels (INV-427). -->
+<resources>
+    <string name="tm_a11y_power">Toggle Time Machine power switch</string>
+    <string name="tm_a11y_warp">Engage Temporal Warp drive</string>
+    <string name="tm_a11y_return">Pull Automatic Return lever to present day</string>
+    <string name="tm_a11y_abort">Abort temporal journey</string>
+    <string name="tm_a11y_exit">Exit Time Machine</string>
+    <string name="tm_a11y_settings">Time Machine settings</string>
+    <string name="tm_a11y_dial_prev">Turn destination dial backward</string>
+    <string name="tm_a11y_dial_next">Turn destination dial forward</string>
+    <string name="tm_a11y_skip">Skip cinematic sequence</string>
+    <string name="tm_a11y_canopy">Time Machine observation canopy</string>
+    <string name="tm_a11y_console">Time Machine mechanical control console</string>
+    <string name="tm_a11y_open_link">Open historical reference link in browser</string>
+    <string name="tm_a11y_almanac_tab">Switch between matching games and Year in Review</string>
+    <string name="tm_a11y_pocket_watch">Open historical Year in Review newspaper for %1$s</string>
+</resources>

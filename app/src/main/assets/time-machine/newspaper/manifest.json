@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "source": "GoldenAge Retro Year in Review Sprite Sheet.png",
+  "assets": {
+    "papers/paper_broadsheet.webp": {
+      "width": 256,
+      "height": 330,
+      "bytes": 37040
+    },
+    "papers/paper_parchment.webp": {
+      "width": 223,
+      "height": 296,
+      "bytes": 33566
+    },
+    "papers/panel_article_wide.webp": {
+      "width": 318,
+      "height": 175,
+      "bytes": 26678
+    },
+    "papers/panel_aged_card.webp": {
+      "width": 303,
+      "height": 162,
+      "bytes": 24548
+    },
+    "papers/clipping_torn.webp": {
+      "width": 187,
+      "height": 132,
+      "bytes": 13052
+    },
+    "papers/plaque_ornate.webp": {
+      "width": 165,
+      "height": 110,
+      "bytes": 8888
+    },
+    "headers/masthead_large.webp": {
+      "width": 371,
+      "height": 161,
+      "bytes": 31506
+    },
+    "headers/masthead_compact.webp": {
+      "width": 265,
+      "height": 109,
+      "bytes": 18780
+    },
+    "headers/banner_special_edition.webp": {
+      "width": 271,
+      "height": 86,
+      "bytes": 14678
+    },
+    "headers/banner_vintage_gazette.webp": {
+      "width": 263,
+      "height": 85,
+      "bytes": 14094
+    },
+    "headers/plate_year_in_review.webp": {
+      "width": 296,
+      "height": 80,
+      "bytes": 14012
+    },
+    "digits/digit_0.webp": {
+      "width": 53,
+      "height": 70,
+      "bytes": 3080
+    },
+    "digits/digit_1.webp": {
+      "width": 40,
+      "height": 70,
+      "bytes": 2412
+    },
+    "digits/digit_2.webp": {
+      "width": 47,
+      "height": 70,
+      "bytes": 3126
+    },
+    "digits/digit_3.webp": {
+      "width": 48,
+      "height": 71,
+      "bytes": 3078
+    },
+    "digits/digit_4.webp": {
+      "width": 48,
+      "height": 70,
+      "bytes": 2944
+    },
+    "digits/digit_5.webp": {
+      "width": 46,
+      "height": 70,
+      "bytes": 2978
+    },
+    "digits/digit_6.webp": {
+      "width": 46,
+      "height": 70,
+      "bytes": 2976
+    },
+    "digits/digit_7.webp": {
+      "width": 45,
+      "height": 69,
+      "bytes": 2796
+    },
+    "digits/digit_8.webp": {
+      "width": 48,
+      "height": 70,
+      "bytes": 3156
+    },
+    "digits/digit_9.webp": {
+      "width": 49,
+      "height": 72,
+      "bytes": 3096
+    },
+    "headers/badge_point_in_time.webp": {
+      "width": 145,
+      "height": 49,
+      "bytes": 5542
+    },
+    "headers/badge_year_in_review.webp": {
+      "width": 152,
+      "height": 51,
+      "bytes": 6046
+    },
+    "illustrations/illus_arcade.webp": {
+      "width": 104,
+      "height": 179,
+      "bytes": 12798
+    },
+    "illustrations/illus_console.webp": {
+      "width": 146,
+      "height": 130,
+      "bytes": 12928
+    },
+    "illustrations/illus_crt_tv.webp": {
+      "width": 141,
+      "height": 124,
+      "bytes": 12218
+    },
+    "illustrations/illus_joystick.webp": {
+      "width": 110,
+      "height": 122,
+      "bytes": 7668
+    },
+    "illustrations/illus_cassette.webp": {
+      "width": 137,
+      "height": 104,
+      "bytes": 10278
+    },
+    "illustrations/illus_vinyl.webp": {
+      "width": 127,
+      "height": 127,
+      "bytes": 10974
+    },
+    "illustrations/illus_movie_reel.webp": {
+      "width": 135,
+      "height": 132,
+      "bytes": 13038
+    },
+    "illustrations/illus_soda.webp": {
+      "width": 76,
+      "height": 147,
+      "bytes": 8188
+    },
+    "illustrations/illus_pizza.webp": {
+      "width": 98,
+      "height": 106,
+      "bytes": 7486
+    },
+    "illustrations/illus_comic.webp": {
+      "width": 105,
+      "height": 143,
+      "bytes": 11690
+    },
+    "illustrations/illus_gas_pump.webp": {
+      "width": 89,
+      "height": 168,
+      "bytes": 10664
+    },
+    "illustrations/illus_boombox.webp": {
+      "width": 154,
+      "height": 111,
+      "bytes": 12528
+    },
+    "decor/rule_short.webp": {
+      "width": 143,
+      "height": 45,
+      "bytes": 4352
+    },
+    "decor/rule_long.webp": {
+      "width": 264,
+      "height": 45,
+      "bytes": 6044
+    },
+    "decor/rule_vertical.webp": {
+      "width": 17,
+      "height": 94,
+      "bytes": 1498
+    },
+    "decor/tag_starburst.webp": {
+      "width": 215,
+      "height": 143,
+      "bytes": 18358
+    },
+    "decor/tag_manila.webp": {
+      "width": 153,
+      "height": 83,
+      "bytes": 8044
+    },
+    "decor/tag_plaque.webp": {
+      "width": 165,
+      "height": 82,
+      "bytes": 7472
+    },
+    "decor/seal_archive.webp": {
+      "width": 148,
+      "height": 147,
+      "bytes": 14298
+    },
+    "decor/seal_highlights.webp": {
+      "width": 151,
+      "height": 148,
+      "bytes": 14370
+    }
+  }
+}

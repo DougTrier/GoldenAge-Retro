@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "pivots": {
+    "needle_steel": {
+      "cx": 0.5,
+      "cy": 0.835
+    },
+    "needle_brass": {
+      "cx": 0.5,
+      "cy": 0.835
+    },
+    "rotary_knob": {
+      "cx": 0.5,
+      "cy": 0.5
+    }
+  },
+  "sprites": {
+    "cockpit/canopy.webp": {
+      "w": 695,
+      "h": 347,
+      "bytes": 73804
+    },
+    "panels/main_console.webp": {
+      "w": 764,
+      "h": 350,
+      "bytes": 100992
+    },
+    "date-drums/wheel_blank_wide.webp": {
+      "w": 191,
+      "h": 129,
+      "bytes": 11744
+    },
+    "date-drums/wheel_blank_narrow.webp": {
+      "w": 86,
+      "h": 120,
+      "bytes": 6574
+    },
+    "date-drums/bezel_narrow.webp": {
+      "w": 141,
+      "h": 90,
+      "bytes": 6032
+    },
+    "date-drums/bezel_wide.webp": {
+      "w": 212,
+      "h": 90,
+      "bytes": 8396
+    },
+    "date-drums/wheel_0.webp": {
+      "w": 79,
+      "h": 115,
+      "bytes": 6210
+    },
+    "date-drums/wheel_1.webp": {
+      "w": 78,
+      "h": 115,
+      "bytes": 5844
+    },
+    "date-drums/wheel_2.webp": {
+      "w": 76,
+      "h": 115,
+      "bytes": 5956
+    },
+    "date-drums/wheel_3.webp": {
+      "w": 74,
+      "h": 115,
+      "bytes": 5968
+    },
+    "date-drums/wheel_4.webp": {
+      "w": 73,
+      "h": 115,
+      "bytes": 5806
+    },
+    "date-drums/wheel_5.webp": {
+      "w": 72,
+      "h": 115,
+      "bytes": 5690
+    },
+    "date-drums/wheel_6.webp": {
+      "w": 73,
+      "h": 115,
+      "bytes": 5804
+    },
+    "date-drums/wheel_7.webp": {
+      "w": 74,
+      "h": 115,
+      "bytes": 5700
+    },
+    "date-drums/wheel_8.webp": {
+      "w": 74,
+      "h": 117,
+      "bytes": 6068
+    },
+    "date-drums/wheel_9.webp": {
+      "w": 75,
+      "h": 117,
+      "bytes": 6136
+    },
+    "gauges/faces/power_face.webp": {
+      "w": 313,
+      "h": 157,
+      "bytes": 24048
+    },
+    "gauges/faces/stability_face.webp": {
+      "w": 308,
+      "h": 157,
+      "bytes": 23304
+    },
+    "gauges/needles/needle_steel.webp": {
+      "w": 45,
+      "h": 129,
+      "bytes": 3078
+    },
+    "gauges/needles/needle_brass.webp": {
+      "w": 45,
+      "h": 127,
+      "bytes": 3190
+    },
+    "controls/rotary-dials/bezel.webp": {
+      "w": 176,
+      "h": 181,
+      "bytes": 15400
+    },
+    "controls/rotary-dials/knob.webp": {
+      "w": 126,
+      "h": 128,
+      "bytes": 9032
+    },
+    "controls/warp-button/off.webp": {
+      "w": 114,
+      "h": 114,
+      "bytes": 6278
+    },
+    "controls/warp-button/lit.webp": {
+      "w": 112,
+      "h": 114,
+      "bytes": 6858
+    },
+    "controls/warp-button/glow.webp": {
+      "w": 112,
+      "h": 114,
+      "bytes": 6566
+    },
+    "controls/warp-button/pressed.webp": {
+      "w": 113,
+      "h": 114,
+      "bytes": 6448
+    },
+    "controls/return-lever/up.webp": {
+      "w": 102,
+      "h": 176,
+      "bytes": 8452
+    },
+    "controls/return-lever/mid.webp": {
+      "w": 105,
+      "h": 159,
+      "bytes": 8504
+    },
+    "controls/return-lever/down.webp": {
+      "w": 108,
+      "h": 165,
+      "bytes": 8952
+    },
+    "controls/switches/power_off.webp": {
+      "w": 94,
+      "h": 138,
+      "bytes": 6978
+    },
+    "controls/switches/power_on.webp": {
+      "w": 92,
+      "h": 141,
+      "bytes": 7980
+    },
+    "lighting/vacuum-tubes/tube_0.webp": {
+      "w": 60,
+      "h": 136,
+      "bytes": 4992
+    },
+    "lighting/vacuum-tubes/tube_1.webp": {
+      "w": 60,
+      "h": 136,
+      "bytes": 5388
+    },
+    "lighting/vacuum-tubes/tube_2.webp": {
+      "w": 59,
+      "h": 136,
+      "bytes": 5440
+    },
+    "lighting/vacuum-tubes/tube_3.webp": {
+      "w": 60,
+      "h": 136,
+      "bytes": 5530
+    },
+    "lighting/bulbs/off.webp": {
+      "w": 47,
+      "h": 108,
+      "bytes": 3766
+    },
+    "lighting/bulbs/warm.webp": {
+      "w": 47,
+      "h": 108,
+      "bytes": 3712
+    },
+    "lighting/bulbs/amber.webp": {
+      "w": 47,
+      "h": 108,
+      "bytes": 3674
+    },
+    "lighting/bulbs/red_dim.webp": {
+      "w": 46,
+      "h": 108,
+      "bytes": 3544
+    },
+    "lighting/bulbs/red_bright.webp": {
+      "w": 46,
+      "h": 108,
+      "bytes": 3718
+    },
+    "lighting/warning-lamps/off.webp": {
+      "w": 67,
+      "h": 121,
+      "bytes": 5640
+    },
+    "lighting/warning-lamps/amber.webp": {
+      "w": 68,
+      "h": 121,
+      "bytes": 5752
+    },
+    "lighting/warning-lamps/red.webp": {
+      "w": 68,
+      "h": 121,
+      "bytes": 5628
+    },
+    "mechanisms/gear_large.webp": {
+      "w": 105,
+      "h": 109,
+      "bytes": 7802
+    },
+    "mechanisms/gear_medium.webp": {
+      "w": 82,
+      "h": 82,
+      "bytes": 5038
+    },
+    "mechanisms/gear_small.webp": {
+      "w": 59,
+      "h": 60,
+      "bytes": 3184
+    },
+    "panels/plate_arched.webp": {
+      "w": 200,
+      "h": 63,
+      "bytes": 7052
+    },
+    "panels/plate_long.webp": {
+      "w": 231,
+      "h": 55,
+      "bytes": 6492
+    },
+    "panels/plate_slate.webp": {
+      "w": 177,
+      "h": 59,
+      "bytes": 5118
+    },
+    "panels/plate_medium.webp": {
+      "w": 153,
+      "h": 54,
+      "bytes": 4760
+    }
+  }
+}

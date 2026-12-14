@@ -1,0 +1,669 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.typewriter
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.SystemClock
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.goldenageretro.launcher.HapticCue
+import com.goldenageretro.launcher.HapticFeedbackEngine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+
+/** Bounded presentation event for a swinging steel typebar arm. */
+internal data class TypebarStrike(
+    val id: Long,
+    val basketSlot: Float,
+    val startedAtMs: Long,
+)
+
+/**
+ * Pure detector for sensitive / password fields that MUST bypass the mechanical typewriter
+ * and delegate straight to Android's system IME (INV-570, INV-760).
+ */
+internal fun isSensitiveEditorInput(inputType: Int): Boolean {
+    val klass = inputType and InputType.TYPE_MASK_CLASS
+    val variation = inputType and InputType.TYPE_MASK_VARIATION
+    return when (klass) {
+        InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+        InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else -> false
+    }
+}
+
+/**
+ * Authoritative session coordinator for the GoldenAge Retro Mechanical Typewriter Keyboard.
+ *
+ * Critical architectural invariant:
+ * Text mutations commit synchronously into [activeInputConnection] BEFORE any animation,
+ * sound, or haptic feedback runs. Presentation queues are strictly bounded ([MAX_ACTIVE_STRIKES]).
+ */
+@Stable
+internal class TypewriterController(
+    private val context: Context,
+    private val onRequestVoice: (() -> Unit)? = null,
+) : AutoCloseable {
+
+    private var audio: TypewriterAudioEngine? = null
+    private var nextStrikeId = 1L
+    private var lastShiftTapMs = 0L
+
+    @Volatile private var activeInputConnection: InputConnection? = null
+    @Volatile private var pendingFallbackSwitch: CompletableDeferred<Unit>? = null
+    @Volatile private var onSessionDismissed: ((restoreHostFocus: Boolean) -> Unit)? = null
+    @Volatile private var onDismissFallback: (() -> Unit)? = null
+
+    /** Current rendered key rows published by the active surface for exact D-pad navigation. */
+    @Volatile var currentRows: List<List<TypewriterKeySpec>> = emptyList()
+
+    /** True whenever the custom typewriter is actively intercepting a non-sensitive text field. */
+    var active by mutableStateOf(false)
+        private set
+
+    /** True while the typewriter is routed to the secondary display rather than the primary overlay. */
+    var hostedOnSecondary by mutableStateOf(false)
+
+    /** Live mirrored paper preview text read directly from the authoritative InputConnection. */
+    var paperText by mutableStateOf("")
+        private set
+
+    /** Live cursor index inside [paperText]. */
+    var paperCursor by mutableIntStateOf(0)
+        private set
+
+    /** Live selection start/end inside [paperText]. */
+    var selectionStart by mutableIntStateOf(0)
+        private set
+    var selectionEnd by mutableIntStateOf(0)
+        private set
+
+    var imeOptions by mutableIntStateOf(EditorInfo.IME_ACTION_SEARCH)
+        private set
+
+    var multiline by mutableStateOf(false)
+        private set
+
+    var layer by mutableStateOf(TypewriterLayer.ALPHA)
+        private set
+
+    var shiftState by mutableStateOf(TypewriterShiftState.OFF)
+        private set
+
+    var editToolsOpen by mutableStateOf(false)
+        private set
+
+    /** Currently depressed key ID for visual depression state. */
+    var pressedKeyId by mutableStateOf<String?>(null)
+
+    /** Controller D-pad cursor coordinates (row, col) when navigating keys with a gamepad. */
+    var focusRow by mutableIntStateOf(1)
+    var focusCol by mutableIntStateOf(4)
+    var controllerFocusActive by mutableStateOf(false)
+
+    /** Bounded list of active swinging steel typebars (at most [MAX_ACTIVE_STRIKES]). */
+    val activeStrikes = mutableStateListOf<TypebarStrike>()
+
+    /** Monotonic timestamps driving non-blocking ribbon lift, carriage return, and bell animations. */
+    var lastStrikeAtMs by mutableLongStateOf(0L)
+        private set
+    var lastCarriageReturnAtMs by mutableLongStateOf(0L)
+        private set
+    var lastBellAtMs by mutableLongStateOf(0L)
+        private set
+
+    /** True when user tapped "USE ANDROID KEYBOARD" for the active input session. */
+    @Volatile private var sessionUsesAndroidFallback = false
+
+    val voiceAvailable: Boolean get() = onRequestVoice != null
+
+    private fun ensureAudio(): TypewriterAudioEngine {
+        return audio ?: TypewriterAudioEngine(context).also { audio = it }
+    }
+
+    /**
+     * Intercepts a Compose `BasicTextField` platform text-input session.
+     * Sensitive fields, disabled typewriter mode, or user-chosen Android fallback pass cleanly
+     * through to [nextHandler] with zero interference.
+     */
+    suspend fun handlePlatformSession(
+        request: PlatformTextInputMethodRequest,
+        nextHandler: PlatformTextInputSession,
+    ): Nothing {
+        val cfg = TypewriterSettingsStore.config(context)
+        val editorInfo = EditorInfo()
+        val ic = request.createInputConnection(editorInfo)
+
+        if (!cfg.typewriterEnabled || isSensitiveEditorInput(editorInfo.inputType) || sessionUsesAndroidFallback) {
+            // Reset one-shot fallback once the system IME session closes.
+            try {
+                nextHandler.startInputMethod(request)
+            } finally {
+                sessionUsesAndroidFallback = false
+            }
+        }
+
+        val fallbackSignal = CompletableDeferred<Unit>()
+        openSession(ic, editorInfo, fallbackSignal, cfg)
+        val switchedToAndroid = try {
+            fallbackSignal.await()
+            true
+        } finally {
+            closeSessionInternal(playSound = !sessionUsesAndroidFallback)
+        }
+
+        if (switchedToAndroid) {
+            try {
+                nextHandler.startInputMethod(request)
+            } finally {
+                sessionUsesAndroidFallback = false
+            }
+        }
+        awaitCancellation()
+    }
+
+    private fun openSession(
+        ic: InputConnection,
+        editorInfo: EditorInfo,
+        fallbackSignal: CompletableDeferred<Unit>,
+        cfg: TypewriterConfig,
+    ) {
+        activeInputConnection = ic
+        pendingFallbackSwitch = fallbackSignal
+        imeOptions = editorInfo.imeOptions
+        multiline = (editorInfo.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        layer = TypewriterLayer.ALPHA
+        shiftState = TypewriterShiftState.OFF
+        editToolsOpen = false
+        controllerFocusActive = false
+        activeStrikes.clear()
+        syncPaperFromConnection()
+        active = true
+        ensureAudio().play(TypewriterSoundEvent.OPEN, cfg)
+    }
+
+    private fun closeSessionInternal(playSound: Boolean) {
+        val wasActive = active
+        activeInputConnection = null
+        pendingFallbackSwitch = null
+        active = false
+        pressedKeyId = null
+        activeStrikes.clear()
+        if (wasActive && playSound) {
+            audio?.play(TypewriterSoundEvent.CLOSE, TypewriterSettingsStore.config(context))
+        }
+    }
+
+    /** Switches cleanly to Android's system IME while preserving text, cursor, selection, and focus. */
+    fun switchToAndroidKeyboard() {
+        sessionUsesAndroidFallback = true
+        val signal = pendingFallbackSwitch
+        if (signal != null && !signal.isCompleted) {
+            signal.complete(Unit)
+        } else {
+            dismiss()
+        }
+    }
+
+    /** Dismisses the custom typewriter cleanly and notifies any active host callback. */
+    fun dismiss(restoreHostFocus: Boolean = true) {
+        val cb = onSessionDismissed
+        closeSessionInternal(playSound = true)
+        if (cb != null) {
+            cb.invoke(restoreHostFocus)
+        } else {
+            onDismissFallback?.invoke()
+        }
+    }
+
+    fun registerDismissHook(hook: ((restoreHostFocus: Boolean) -> Unit)?) {
+        onSessionDismissed = hook
+    }
+
+    fun registerDismissFallback(fallback: (() -> Unit)?) {
+        onDismissFallback = fallback
+    }
+
+    /** Authoritative key press execution: commits text first, then fires async visual/audio/haptic cues. */
+    fun pressKey(spec: TypewriterKeySpec, view: View?) {
+        val cfg = TypewriterSettingsStore.config(context)
+        val ic = activeInputConnection
+        val now = SystemClock.uptimeMillis()
+
+        // 1. Authoritative text/control mutation (synchronous, zero animation blocking)
+        when (val action = spec.action) {
+            is TypewriterKeyAction.Text -> {
+                ic?.commitText(action.value, 1)
+                shiftState = TypewriterLayouts.nextShiftAfterCharacter(shiftState)
+                syncPaperFromConnection()
+                fireMechanicalStrike(spec.basketSlot, now, cfg)
+                playSound(TypewriterSoundEvent.CHAR_IMPACT, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+                checkMarginBell(now, cfg, view)
+            }
+            TypewriterKeyAction.Space -> {
+                ic?.commitText(" ", 1)
+                syncPaperFromConnection()
+                lastStrikeAtMs = now
+                playSound(TypewriterSoundEvent.SPACEBAR, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_SPACE, cfg)
+                checkMarginBell(now, cfg, view)
+            }
+            TypewriterKeyAction.Backspace -> {
+                if (ic != null) {
+                    if (selectionStart != selectionEnd) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingText(1, 0)
+                    }
+                }
+                syncPaperFromConnection()
+                playSound(TypewriterSoundEvent.BACKSPACE, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_BACKSPACE, cfg)
+            }
+            TypewriterKeyAction.ForwardDelete -> {
+                if (ic != null) {
+                    if (selectionStart != selectionEnd) {
+                        ic.commitText("", 1)
+                    } else {
+                        ic.deleteSurroundingText(0, 1)
+                    }
+                }
+                syncPaperFromConnection()
+                playSound(TypewriterSoundEvent.BACKSPACE, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_BACKSPACE, cfg)
+            }
+            TypewriterKeyAction.Shift -> {
+                val doubleTap = (now - lastShiftTapMs) in 1L..DOUBLE_TAP_MS && shiftState == TypewriterShiftState.SHIFT_ONCE
+                lastShiftTapMs = now
+                shiftState = TypewriterLayouts.nextShiftOnTap(shiftState, doubleTap)
+                playSound(
+                    if (shiftState == TypewriterShiftState.CAPS_LOCK) TypewriterSoundEvent.CAPS_LOCK else TypewriterSoundEvent.SHIFT,
+                    cfg,
+                )
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+            }
+            TypewriterKeyAction.CapsLock -> {
+                shiftState = if (shiftState == TypewriterShiftState.CAPS_LOCK) TypewriterShiftState.OFF else TypewriterShiftState.CAPS_LOCK
+                playSound(TypewriterSoundEvent.CAPS_LOCK, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+            }
+            TypewriterKeyAction.PrimarySubmit -> {
+                triggerCarriageReturn(ic, now, cfg, view)
+            }
+            is TypewriterKeyAction.SwitchLayer -> {
+                layer = action.target
+                playSound(TypewriterSoundEvent.SHIFT, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+            }
+            TypewriterKeyAction.CursorLeft -> {
+                moveCursor(ic, -1)
+                playSound(TypewriterSoundEvent.KEY_RELEASE, cfg)
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+            }
+            TypewriterKeyAction.CursorRight -> {
+                moveCursor(ic, +1)
+                playSound(TypewriterSoundEvent.KEY_RELEASE, cfg)
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+            }
+            TypewriterKeyAction.ToggleEditTools -> {
+                editToolsOpen = !editToolsOpen
+                playSound(TypewriterSoundEvent.SHIFT, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+            }
+            TypewriterKeyAction.SelectAll -> {
+                ic?.performContextMenuAction(android.R.id.selectAll)
+                syncPaperFromConnection()
+                playSound(TypewriterSoundEvent.KEY_RELEASE, cfg)
+            }
+            TypewriterKeyAction.Copy -> {
+                copyFromConnection(ic)
+                playSound(TypewriterSoundEvent.KEY_RELEASE, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
+            }
+            TypewriterKeyAction.Cut -> {
+                copyFromConnection(ic)
+                if (selectionStart != selectionEnd) ic?.commitText("", 1)
+                syncPaperFromConnection()
+                playSound(TypewriterSoundEvent.BACKSPACE, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_BACKSPACE, cfg)
+            }
+            TypewriterKeyAction.Paste -> {
+                pasteToConnection(ic)
+                syncPaperFromConnection()
+                lastStrikeAtMs = now
+                playSound(TypewriterSoundEvent.SPACEBAR, cfg)
+                pulseHaptic(view, HapticCue.TYPEWRITER_SPACE, cfg)
+            }
+            TypewriterKeyAction.Voice -> {
+                dismiss()
+                onRequestVoice?.invoke()
+            }
+            TypewriterKeyAction.UseAndroidKeyboard -> {
+                playSound(TypewriterSoundEvent.CLOSE, cfg)
+                switchToAndroidKeyboard()
+            }
+            TypewriterKeyAction.Dismiss -> {
+                pulseHaptic(view, HapticCue.BACK_CANCEL, cfg)
+                dismiss()
+            }
+        }
+    }
+
+    private fun triggerCarriageReturn(ic: InputConnection?, now: Long, cfg: TypewriterConfig, view: View?) {
+        lastCarriageReturnAtMs = now
+        val actionCode = imeOptions and EditorInfo.IME_MASK_ACTION
+        val isSearchOrDone = actionCode == EditorInfo.IME_ACTION_SEARCH ||
+            actionCode == EditorInfo.IME_ACTION_SEND ||
+            actionCode == EditorInfo.IME_ACTION_GO ||
+            actionCode == EditorInfo.IME_ACTION_DONE
+        if (multiline && !isSearchOrDone) {
+            ic?.commitText("\n", 1)
+            syncPaperFromConnection()
+        } else if (actionCode != EditorInfo.IME_ACTION_NONE && actionCode != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic?.performEditorAction(actionCode)
+        } else {
+            ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
+        playSound(TypewriterSoundEvent.CARRIAGE_RETURN, cfg)
+        if (cfg.bellEnabled) {
+            lastBellAtMs = now
+            playSound(TypewriterSoundEvent.BELL, cfg)
+            pulseHaptic(view, HapticCue.TYPEWRITER_BELL, cfg)
+        } else {
+            pulseHaptic(view, HapticCue.TYPEWRITER_RETURN, cfg)
+        }
+        if (isSearchOrDone) {
+            dismiss(restoreHostFocus = false)
+        }
+    }
+
+    private fun moveCursor(ic: InputConnection?, delta: Int) {
+        if (ic == null) return
+        val target = (paperCursor + delta).coerceIn(0, paperText.length)
+        ic.setSelection(target, target)
+        syncPaperFromConnection()
+    }
+
+    private fun copyFromConnection(ic: InputConnection?) {
+        val selected = ic?.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() } ?: paperText
+        if (selected.isEmpty()) return
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        runCatching { cm.setPrimaryClip(ClipData.newPlainText("GoldenAge Retro", selected)) }
+    }
+
+    private fun pasteToConnection(ic: InputConnection?) {
+        if (ic == null) return
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val text = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull() ?: return
+        if (text.isNotEmpty()) {
+            ic.commitText(text.take(MAX_PASTE_CHARS), 1)
+        }
+    }
+
+    /** Refreshes [paperText] and [paperCursor] from the authoritative [InputConnection]. */
+    fun syncPaperFromConnection() {
+        val ic = activeInputConnection ?: return
+        val extracted = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
+        if (extracted?.text != null) {
+            val raw = extracted.text.toString()
+            paperText = raw
+            val s = extracted.selectionStart.coerceIn(0, raw.length)
+            val e = extracted.selectionEnd.coerceIn(0, raw.length)
+            selectionStart = minOf(s, e)
+            selectionEnd = maxOf(s, e)
+            paperCursor = e
+            return
+        }
+        val before = runCatching { ic.getTextBeforeCursor(256, 0)?.toString() }.getOrNull().orEmpty()
+        val after = runCatching { ic.getTextAfterCursor(256, 0)?.toString() }.getOrNull().orEmpty()
+        paperText = before + after
+        paperCursor = before.length
+        selectionStart = before.length
+        selectionEnd = before.length
+    }
+
+    private fun fireMechanicalStrike(basketSlot: Float, now: Long, cfg: TypewriterConfig) {
+        lastStrikeAtMs = now
+        if (!cfg.animationsEnabled) return
+        while (activeStrikes.size >= MAX_ACTIVE_STRIKES) {
+            activeStrikes.removeAt(0)
+        }
+        activeStrikes.add(TypebarStrike(nextStrikeId++, basketSlot, now))
+    }
+
+    fun pruneExpiredStrikes(nowMs: Long) {
+        var i = 0
+        while (i < activeStrikes.size) {
+            if (nowMs - activeStrikes[i].startedAtMs > STRIKE_LIFETIME_MS) {
+                activeStrikes.removeAt(i)
+            } else {
+                i++
+            }
+        }
+    }
+
+    private fun checkMarginBell(now: Long, cfg: TypewriterConfig, view: View?) {
+        if (!cfg.bellEnabled) return
+        val currentLineLen = paperText.substringAfterLast('\n').length
+        if (currentLineLen > 0 && currentLineLen % MARGIN_BELL_COLUMN == 0 && now - lastBellAtMs > 1200L) {
+            lastBellAtMs = now
+            playSound(TypewriterSoundEvent.BELL, cfg)
+            pulseHaptic(view, HapticCue.TYPEWRITER_BELL, cfg)
+        }
+    }
+
+    private fun playSound(event: TypewriterSoundEvent, cfg: TypewriterConfig) {
+        ensureAudio().play(event, cfg)
+    }
+
+    private fun pulseHaptic(view: View?, cue: HapticCue, cfg: TypewriterConfig) {
+        if (!cfg.hapticsEnabled) return
+        HapticFeedbackEngine.emitWithIntensity(view, context, cue, cfg.hapticIntensity)
+    }
+
+    /** Handles physical hardware gamepad navigation when the typewriter has control focus. */
+    fun handleControllerKey(keyCode: Int, action: Int, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean {
+        if (!active || rows.isEmpty()) return false
+        if (action == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+                dismiss()
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                pressedKeyId = null
+                return true
+            }
+            return isTypewriterControllerKey(keyCode)
+        }
+        if (action != KeyEvent.ACTION_DOWN) return false
+        val cfg = TypewriterSettingsStore.config(context)
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                controllerFocusActive = true
+                focusRow = (focusRow - 1 + rows.size) % rows.size
+                focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                controllerFocusActive = true
+                focusRow = (focusRow + 1) % rows.size
+                focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                controllerFocusActive = true
+                val r = focusRow.coerceIn(0, rows.lastIndex)
+                focusRow = r
+                focusCol = (focusCol - 1 + rows[r].size) % rows[r].size
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                controllerFocusActive = true
+                val r = focusRow.coerceIn(0, rows.lastIndex)
+                focusRow = r
+                focusCol = (focusCol + 1) % rows[r].size
+                pulseHaptic(view, HapticCue.DPAD_NAV, cfg)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                controllerFocusActive = true
+                val r = focusRow.coerceIn(0, rows.lastIndex)
+                val c = focusCol.coerceIn(0, rows[r].lastIndex)
+                val spec = rows[r][c]
+                pressedKeyId = spec.id
+                pressKey(spec, view)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_X -> {
+                val bs = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Backspace }
+                if (bs != null) pressKey(bs, view)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_Y -> {
+                val sp = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }
+                if (sp != null) pressKey(sp, view)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_L1 -> {
+                val sh = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Shift }
+                if (sh != null) pressKey(sh, view)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_R1 -> {
+                val go = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.PrimarySubmit }
+                if (go != null) pressKey(go, view)
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> return true
+            else -> return false
+        }
+    }
+
+    private fun isTypewriterControllerKey(keyCode: Int): Boolean = keyCode in setOf(
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_BUTTON_A,
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_BUTTON_B,
+        KeyEvent.KEYCODE_BUTTON_X,
+        KeyEvent.KEYCODE_BUTTON_Y,
+        KeyEvent.KEYCODE_BUTTON_L1,
+        KeyEvent.KEYCODE_BUTTON_R1,
+    )
+
+    override fun close() {
+        closeSessionInternal(playSound = false)
+        audio?.close()
+        audio = null
+    }
+
+    companion object {
+        const val MAX_ACTIVE_STRIKES = 4
+        const val STRIKE_LIFETIME_MS = 160L
+        private const val DOUBLE_TAP_MS = 380L
+        private const val MARGIN_BELL_COLUMN = 26
+        private const val MAX_PASTE_CHARS = 2048
+    }
+}
+
+internal val LocalTypewriterController = staticCompositionLocalOf<TypewriterController?> { null }
+
+/**
+ * Wraps [content] with Compose's [InterceptPlatformTextInput] so every supported `BasicTextField`
+ * inside [content] seamlessly routes to [controller] (while sensitive fields pass directly to Android IME).
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun TypewriterTextInputInterceptor(
+    controller: TypewriterController,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && controller.active) {
+                controller.dismiss(restoreHostFocus = false)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(controller.active) {
+        if (controller.active) {
+            TypewriterSprites.preloadEssential(context)
+        }
+    }
+    LaunchedEffect(controller.active, controller.activeStrikes.size) {
+        while (controller.active && controller.activeStrikes.isNotEmpty()) {
+            delay(32L)
+            controller.pruneExpiredStrikes(SystemClock.uptimeMillis())
+        }
+    }
+    val interceptor = remember(controller) {
+        PlatformTextInputInterceptor { request, nextHandler ->
+            controller.handlePlatformSession(request, nextHandler)
+        }
+    }
+    CompositionLocalProvider(LocalTypewriterController provides controller) {
+        InterceptPlatformTextInput(interceptor = interceptor, content = content)
+    }
+}
+
+@Composable
+internal fun rememberTypewriterController(onRequestVoice: (() -> Unit)? = null): TypewriterController {
+    val context = LocalContext.current.applicationContext
+    val controller = remember(context) { TypewriterController(context, onRequestVoice) }
+    DisposableEffect(controller) {
+        onDispose { controller.close() }
+    }
+    return controller
+}

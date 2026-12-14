@@ -230,6 +230,7 @@ internal fun ObtainiumSourcesDialog(theme: Theme, modal: ObtainiumModal, onSend:
     Dialog(onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         ObtainiumDialogInput()
         RegisterLocalCompanionInput()
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         Column(Modifier.fillMaxSize().background(theme.ink(ColorRole.BACKGROUND)).padding(gap / 2)
             .themedSurface(theme)
             .padding(gap), verticalArrangement = Arrangement.spacedBy(gap / 2)) {
@@ -268,6 +269,7 @@ internal fun ObtainiumSourcesDialog(theme: Theme, modal: ObtainiumModal, onSend:
         }
         // Focus lands on Close, never on the field, so no keyboard opens by itself (INV-307).
         LaunchedEffect(close) { focusIfPossible(close) }
+        }
     }
 }
 

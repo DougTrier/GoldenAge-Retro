@@ -137,6 +137,38 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         return entry?.genre
     }
 
+    /**
+     * Reads only the game's release `<year>` / `<releasedate>` from `.dat` / `gamelist.xml` in its parent folder,
+     * reusing the lightweight [titleFolders] cache without listing any media subfolders.
+     */
+    fun findYear(treeUri: Uri, documentId: String): String? {
+        val slash = documentId.lastIndexOf('/')
+        if (slash <= 0) return null
+        val parent = documentId.substring(0, slash)
+        val fileName = documentId.substring(slash + 1)
+        val key = FolderKey(treeUri, parent)
+        val revision: Long
+        val cachedFull: Folder?
+        val cachedTitles: FolderTitles?
+        synchronized(folders) {
+            revision = folderRevision
+            cachedFull = folders[key]
+            cachedTitles = if (cachedFull == null) titleFolders[key] else null
+        }
+        if (cachedFull != null) {
+            val details = cachedFull.details[fileName] ?: cachedFull.detailsByTitle[titleKey(fileName)]
+            return details?.year
+        }
+        val ft = cachedTitles ?: readTitles(treeUri, parent)?.also { found ->
+            synchronized(folders) {
+                if (folderRevision != revision) throw kotlinx.coroutines.CancellationException("Media folders changed")
+                titleFolders[key] = found
+            }
+        } ?: return null
+        val entry = ft.entries[fileName] ?: ft.byTitle[titleKey(fileName)]
+        return entry?.year
+    }
+
     /** Concurrent requests for the same folder share a listing until the next cache invalidation. */
     private suspend fun folder(key: FolderKey): Folder {
         val revision = synchronized(folders) {
@@ -217,7 +249,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         }
     }
 
-    private class TitleEntry(val title: String?, val genre: String? = null)
+    private class TitleEntry(val title: String?, val genre: String? = null, val year: String? = null)
 
     private class FolderTitles(val entries: Map<String, TitleEntry>) {
         val byTitle: Map<String, TitleEntry> = byTitle(entries)
@@ -232,7 +264,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
             ?.let { open(treeUri, it.id)?.use { input -> readGamelist(input, details) } }
         if (details.isEmpty()) return EMPTY_TITLES
         val map = HashMap<String, TitleEntry>(details.size)
-        for ((k, v) in details) map[k] = TitleEntry(v.title, v.genre)
+        for ((k, v) in details) map[k] = TitleEntry(v.title, v.genre, v.year)
         return FolderTitles(map)
     }
 

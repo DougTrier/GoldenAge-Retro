@@ -185,6 +185,7 @@ internal fun WorkspaceSection(
         "storage" -> StoragePage(theme)
         "bios" -> BiosPage(theme)
         "emulators" -> EmulatorsHubPage(theme, onOpenBios = { onSection("bios") })
+        "keyboard" -> com.goldenageretro.launcher.typewriter.TypewriterSettingsPanel(theme) { onSection("") }
         "share" -> SharePage(theme)
         "device-setup" -> DeviceSetupPanel(
             theme = theme,
@@ -302,6 +303,7 @@ internal fun ShellSettingsHost(
         "cover-style" -> CoverStylePage(theme)
         "updates" -> UpdatePage(theme)
         "emulators" -> EmulatorsHubPage(theme, onOpenBios = { router.section = "bios" })
+        "keyboard" -> com.goldenageretro.launcher.typewriter.TypewriterSettingsPanel(theme) { router.section = "" }
         "history" -> PlayHistoryPage(theme)
         "graphics" -> GraphicsPage(theme)
         "panels" -> PanelsPage(theme)

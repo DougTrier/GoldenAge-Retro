@@ -40,8 +40,13 @@ class CallSounds(private val context: Context) {
     private var dial: Pcm? = null
     private var handshake: Pcm? = null
     private var track: AudioTrack? = null
+    private var trackSampleRate: Int = BbsSounds.RATE
+    private var trackStartedElapsedMs: Long = 0L
+    private var incomingTrack: AudioTrack? = null
     private val playbackLock = Any()
     @Volatile private var foreground = true
+    @Volatile private var volumeGain = 1.0f
+    @Volatile private var muted = false
     private var released = false
 
     /** The phase whose sound is playing now, or null (for tests of INV-213 and INV-303). */
@@ -54,10 +59,14 @@ class CallSounds(private val context: Context) {
     val handshakeMs: Long get() = durationMs(recorded(Phase.HANDSHAKE))
 
     /** Plays [phase]'s sound, replacing whatever played; ringing loops until the phase changes. DONE plays nothing. */
-    fun play(phase: Phase) {
+    fun play(phase: Phase) = play(phase, reduced = false)
+
+    /** Plays [phase]'s sound with optional reduced-handshake synthesis and synchronized audio position tracking. */
+    fun play(phase: Phase, reduced: Boolean) {
         if (!foreground || phase == playing) return
         val pcm = when (phase) {
-            Phase.DIALING, Phase.HANDSHAKE -> recorded(phase)
+            Phase.DIALING -> recorded(Phase.DIALING)
+            Phase.HANDSHAKE -> if (reduced) Pcm(BbsSounds.handshake(), BbsSounds.RATE) else recorded(Phase.HANDSHAKE)
             Phase.RINGING -> Pcm(BbsSounds.ringback(1), BbsSounds.RATE)
             Phase.BUSY -> Pcm(BbsSounds.busy(4), BbsSounds.RATE)
             Phase.DONE -> { stop(); return }
@@ -73,6 +82,7 @@ class CallSounds(private val context: Context) {
                 .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.samples.size * 2).build()
             try {
                 t.write(pcm.samples, 0, pcm.samples.size)
+                t.setVolume(if (muted) 0f else volumeGain)
                 if (phase == Phase.RINGING) t.setLoopPoints(0, pcm.samples.size, -1)
                 t.play()
             } catch (e: Exception) {
@@ -80,8 +90,85 @@ class CallSounds(private val context: Context) {
                 throw e
             }
             track = t
+            trackSampleRate = pcm.rate
+            trackStartedElapsedMs = android.os.SystemClock.elapsedRealtime()
             playing = phase
         }
+    }
+
+    /** Returns live playback position in ms derived from [AudioTrack.getPlaybackHeadPosition], with monotonic fallback. */
+    fun playbackPositionMs(): Long = synchronized(playbackLock) {
+        val t = track ?: return@synchronized 0L
+        val frames = runCatching { t.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
+        val audioMs = if (trackSampleRate > 0) (frames * 1000L) / trackSampleRate else 0L
+        val wallMs = (android.os.SystemClock.elapsedRealtime() - trackStartedElapsedMs).coerceAtLeast(0L)
+        if (audioMs > 0L) audioMs else wallMs
+    }
+
+    /** Updates playback volume immediately without breaking timeline sync. */
+    fun setVolume(volume: Float) = synchronized(playbackLock) {
+        volumeGain = volume.coerceIn(0f, 1f)
+        val effective = if (muted) 0f else volumeGain
+        track?.let { runCatching { it.setVolume(effective) } }
+        incomingTrack?.let { runCatching { it.setVolume(effective) } }
+    }
+
+    /** Mutes or unmutes audio without stopping the underlying synchronized visual timeline. */
+    fun setMuted(mute: Boolean) = synchronized(playbackLock) {
+        muted = mute
+        val effective = if (muted) 0f else volumeGain
+        track?.let { runCatching { it.setVolume(effective) } }
+        incomingTrack?.let { runCatching { it.setVolume(effective) } }
+    }
+
+    /** Plays a short one-shot off-hook relay click or carrier-drop disconnect cue when audible. */
+    fun playOneShot(samples: ShortArray) {
+        if (!foreground || released || muted || volumeGain <= 0.01f) return
+        synchronized(playbackLock) {
+            if (!foreground || released || muted) return
+            val t = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attributes())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(BbsSounds.RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
+            }.getOrNull() ?: return
+            runCatching {
+                t.write(samples, 0, samples.size)
+                t.setVolume(volumeGain)
+                t.setNotificationMarkerPosition(samples.size)
+                t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                    override fun onMarkerReached(track: AudioTrack?) { runCatching { track?.release() } }
+                    override fun onPeriodicNotification(track: AudioTrack?) = Unit
+                })
+                t.play()
+            }.onFailure { runCatching { t.release() } }
+        }
+    }
+
+    /** Starts or stops foreground-only incoming telephone ring (INV-146: never used in background notices). */
+    fun setIncomingRinging(active: Boolean) = synchronized(playbackLock) {
+        if (!active || !foreground || released) {
+            incomingTrack?.let { runCatching { it.stop() }; it.release() }
+            incomingTrack = null
+            return@synchronized
+        }
+        if (incomingTrack != null) return@synchronized
+        val samples = BbsSounds.incomingRing(1)
+        val t = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(attributes())
+                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(BbsSounds.RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
+        }.getOrNull() ?: return@synchronized
+        runCatching {
+            t.write(samples, 0, samples.size)
+            t.setVolume(if (muted) 0f else volumeGain)
+            t.setLoopPoints(0, samples.size, -1)
+            t.play()
+            incomingTrack = t
+        }.onFailure { runCatching { t.release() } }
     }
 
     /** Revokes playback synchronously; queued IO work cannot start a sound after this returns (INV-213). */
@@ -94,6 +181,8 @@ class CallSounds(private val context: Context) {
     fun stop() = synchronized(playbackLock) {
         track?.let { runCatching { it.stop() }; it.release() }
         track = null
+        incomingTrack?.let { runCatching { it.stop() }; it.release() }
+        incomingTrack = null
         playing = null
     }
 

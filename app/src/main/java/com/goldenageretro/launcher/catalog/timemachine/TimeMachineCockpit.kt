@@ -1,0 +1,1244 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.catalog.timemachine
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.goldenageretro.launcher.Action
+import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.HapticCue
+import com.goldenageretro.launcher.HapticFeedbackEngine
+import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.LocalCompanionSurface
+import com.goldenageretro.launcher.LocalReducedMotion
+import com.goldenageretro.launcher.LocalThorDeckBus
+import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.RETURN_LIBRARY
+import com.goldenageretro.launcher.RegisterLocalCompanionInput
+import com.goldenageretro.launcher.ThorDiscoverDeckState
+import com.goldenageretro.launcher.catalog.CatalogFavorites
+import com.goldenageretro.launcher.catalog.WikidataCatalog
+import com.goldenageretro.launcher.launch.GameLauncher
+import com.goldenageretro.launcher.launch.LaunchOutcome
+import com.goldenageretro.launcher.launch.LaunchTarget
+import com.goldenageretro.launcher.launch.RouteChoices
+import com.goldenageretro.launcher.launch.RouteConfirmation
+import com.goldenageretro.launcher.launch.RouteOption
+import com.goldenageretro.launcher.launchMessage
+import com.goldenageretro.persistence.LaunchChoiceResult
+import com.goldenageretro.persistence.LaunchChoiceScope
+import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.persistence.SearchLibrary
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Centralized interactive controller for one active Discover Time Machine session. */
+@Stable
+internal class TimeMachineSessionController(
+    private val context: Context,
+    internal val audio: TimeMachineAudio,
+    private val scope: CoroutineScope,
+    sessionId: Long,
+) {
+    var session by mutableStateOf(TemporalSession.startFresh(sessionId))
+    var selectedPlatform by mutableStateOf<String?>(null)
+    var settingsOpen by mutableStateOf(false)
+    var dialAngle by mutableFloatStateOf(0f)
+    var clockSec by mutableFloatStateOf(0f)
+    var warpProgress by mutableFloatStateOf(0f)
+    var queryResult by mutableStateOf<TemporalQueryResult?>(null)
+    var fetchingPlatform by mutableStateOf<String?>(null)
+    var fetchProgressText by mutableStateOf<String?>(null)
+    var favorites by mutableStateOf(CatalogFavorites(context).read())
+    var activeJourneyTrigger by mutableLongStateOf(0L)
+    var preferAlmanacOnArrival by mutableStateOf(false)
+
+    fun pulse(view: View?, cue: HapticCue, cfg: TimeMachineConfig) {
+        if (cfg.hapticsEnabled) {
+            HapticFeedbackEngine.emitWithIntensity(view, context, cue, cfg.hapticIntensity)
+        }
+    }
+
+    fun stepYear(delta: Int, view: View?, cfg: TimeMachineConfig) {
+        session = session.adjustYear(delta)
+        dialAngle += delta * 18f
+        audio.play(TimeMachineSound.DRUM_CLICK, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun stepDecade(delta: Int, view: View?, cfg: TimeMachineConfig) {
+        session = session.adjustDecade(delta)
+        dialAngle += delta * 36f
+        audio.play(TimeMachineSound.DIAL_RATCHET, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun stepMonth(delta: Int, view: View?, cfg: TimeMachineConfig) {
+        session = session.adjustMonth(delta)
+        dialAngle += delta * 24f
+        audio.play(TimeMachineSound.DRUM_CLICK, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun stepDay(delta: Int, view: View?, cfg: TimeMachineConfig) {
+        session = session.adjustDay(delta)
+        dialAngle += delta * 15f
+        audio.play(TimeMachineSound.DRUM_CLICK, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun togglePower(view: View?, cfg: TimeMachineConfig) {
+        val wasInFlight = session.isInFlight
+        session = session.togglePower()
+        if (wasInFlight) audio.stopWarpStreams()
+        audio.play(TimeMachineSound.TOGGLE_SWITCH, cfg)
+        pulse(view, HapticCue.TIME_SWITCH_TOGGLE, cfg)
+    }
+
+    fun cyclePrecision(view: View?, cfg: TimeMachineConfig) {
+        session = session.setPrecision(session.precision.next())
+        audio.play(TimeMachineSound.RELAY_CLICK, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun cyclePlatform(view: View?, cfg: TimeMachineConfig) {
+        val list = listOf<String?>(null) + WikidataCatalog.PLATFORMS.keys.toList()
+        val idx = list.indexOf(selectedPlatform)
+        selectedPlatform = list[(idx + 1) % list.size]
+        audio.play(TimeMachineSound.DIAL_RATCHET, cfg)
+        pulse(view, HapticCue.TIME_DIAL_DETENT, cfg)
+    }
+
+    fun startWarp(view: View?, cfg: TimeMachineConfig) {
+        preferAlmanacOnArrival = false
+        val next = session.engageWarp(easterEggsEnabled = cfg.easterEggsEnabled)
+        val journey = next.activeJourney ?: return
+        session = next
+        warpProgress = 0f
+        activeJourneyTrigger = journey.journeyId
+        audio.play(TimeMachineSound.WARP_BUTTON, cfg)
+        pulse(view, HapticCue.TIME_WARP_ENGAGE, cfg)
+    }
+
+    /** Direct Pocket Watch launch from a Game Card straight into that game's release era newspaper. */
+    fun startDirectWarp(request: TimeMachineLaunchRequest, view: View?, cfg: TimeMachineConfig) {
+        preferAlmanacOnArrival = request.openNewspaperImmediately
+        val precision = if (request.targetMonth != null) TemporalPrecision.MONTH else TemporalPrecision.YEAR
+        val targetDate = TemporalDate(request.targetYear, request.targetMonth ?: 6, 1).normalized()
+        val prepared = session.openCockpit().setPrecision(precision).selectDestination(targetDate)
+        val next = prepared.engageWarp(easterEggsEnabled = cfg.easterEggsEnabled)
+        val journey = next.activeJourney ?: run {
+            session = prepared
+            return
+        }
+        session = next
+        warpProgress = 0f
+        activeJourneyTrigger = journey.journeyId
+        audio.play(TimeMachineSound.WARP_BUTTON, cfg)
+        pulse(view, HapticCue.TIME_WARP_ENGAGE, cfg)
+    }
+
+    fun pullReturnLever(view: View?, cfg: TimeMachineConfig) {
+        val next = session.engageAutomaticReturn(TemporalDate.today())
+        val journey = next.activeJourney ?: return
+        session = next
+        warpProgress = 0f
+        activeJourneyTrigger = journey.journeyId
+        audio.play(TimeMachineSound.RETURN_LEVER, cfg)
+        pulse(view, HapticCue.TIME_WARP_ENGAGE, cfg)
+    }
+
+    fun abortWarp(view: View?, cfg: TimeMachineConfig) {
+        audio.stopWarpStreams()
+        audio.play(TimeMachineSound.ABORT_SHUTDOWN, cfg)
+        pulse(view, HapticCue.BACK_CANCEL, cfg)
+        session = session.abortJourney()
+        warpProgress = 0f
+    }
+
+    fun skipWarpNow(view: View?, cfg: TimeMachineConfig) {
+        val j = session.activeJourney ?: return
+        audio.stopWarpStreams()
+        warpProgress = 1f
+        session = session.completeArrival(j.journeyId)
+        if (j.isPreGamingAnomaly) {
+            audio.play(TimeMachineSound.ANOMALY_ALARM, cfg)
+            pulse(view, HapticCue.TIME_ANOMALY, cfg)
+        } else {
+            audio.play(TimeMachineSound.ARRIVAL_SETTLE, cfg)
+            pulse(view, HapticCue.TIME_ARRIVAL, cfg)
+        }
+    }
+
+    fun recoverAnomalyToPresent(view: View?, cfg: TimeMachineConfig) {
+        val j = session.activeJourney
+        audio.stopWarpStreams()
+        audio.play(TimeMachineSound.RETURN_LEVER, cfg)
+        pulse(view, HapticCue.TIME_ARRIVAL, cfg)
+        val today = TemporalDate.today()
+        session = if (j != null) {
+            session.recoverFromAnomalyToPresent(j.journeyId, today)
+        } else {
+            session.recoverFromAnomalyToPresent(0L, today)
+        }
+    }
+
+    fun toggleFavorite(qid: String) {
+        val store = CatalogFavorites(context)
+        if (store.set(qid, qid !in favorites)) favorites = store.read()
+    }
+
+    fun addToLibraryFav(local: LibraryGamePreview) {
+        scope.launch { LibraryShelf.open(context).favorite(local, true) }
+    }
+
+    fun fetchPlatform(platformId: String) {
+        if (fetchingPlatform != null) return
+        fetchingPlatform = platformId
+        fetchProgressText = "Contacting Wikidata..."
+        scope.launch {
+            val ok = TimeMachineCatalogQuery.fetchPlatformCatalog(context, platformId) { done, total ->
+                fetchProgressText = if (total > 0) "Reading $done of $total..." else "Searching..."
+            }
+            fetchingPlatform = null
+            fetchProgressText = if (ok) null else "Wikidata unreachable right now."
+            if (ok) {
+                queryResult = TimeMachineCatalogQuery.queryOffline(
+                    context, session.nextJourneyId, session.currentOrigin, session.precision, selectedPlatform,
+                )
+            }
+        }
+    }
+
+    fun launchOfflineQuery(journey: TemporalJourney, onlineAllowed: Boolean, cacheLimitMb: Int) {
+        val jid = journey.journeyId
+        scope.launch {
+            val res = TimeMachineCatalogQuery.queryOffline(
+                context = context,
+                journeyId = jid,
+                destination = journey.destination,
+                precision = journey.precision,
+                platformFilter = selectedPlatform,
+                onlineMonthlyAllowed = onlineAllowed,
+                cacheLimitMb = cacheLimitMb,
+            )
+            if (session.activeJourney?.journeyId == jid || session.currentOrigin == journey.destination) {
+                queryResult = res
+            }
+        }
+    }
+}
+
+/** Main Time Machine Discover host replacing the standard Discover landing screen. */
+@Composable
+internal fun TimeMachineDiscoverDialog(
+    theme: Theme,
+    initialLaunch: TimeMachineLaunchRequest? = null,
+    onSwitchToClassic: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val cfg = TimeMachineSettingsStore.rememberConfig()
+    val reducedMotion = cfg.respectReducedMotion && LocalReducedMotion.current
+    val audio = rememberTimeMachineAudio()
+    val deckBus = LocalThorDeckBus.current
+    val companion = LocalCompanionSurface.current
+    val hasSecondary = deckBus != null && companion?.display != null && !companion.reservedForGames &&
+        cfg.placement != TimeMachinePlacement.PRIMARY
+
+    val sessionId = remember { SystemClock.elapsedRealtime() }
+    val ctrl = remember(sessionId) { TimeMachineSessionController(context, audio, scope, sessionId) }
+
+    LaunchedEffect(initialLaunch?.requestId) {
+        if (initialLaunch != null) {
+            ctrl.startDirectWarp(initialLaunch, view, cfg)
+        }
+    }
+
+    TimeMachineEffects(ctrl, audio, view, cfg, reducedMotion)
+
+    SideEffect {
+        deckBus?.discover = ThorDiscoverDeckState(
+            selectedPlatformName = ctrl.selectedPlatform?.let(SearchLibrary::systemName) ?: "TIME MACHINE",
+            activeEra = ctrl.session.currentOrigin.format(ctrl.session.precision),
+            eras = emptyList(),
+            onSelectEra = {},
+            onAllPlatforms = { ctrl.selectedPlatform = null },
+            onClose = onClose,
+            timeMachinePanel = if (hasSecondary) {
+                { mod ->
+                    TimeMachineConsoleBound(ctrl, view, cfg, reducedMotion, compact = false, onClose = onClose, modifier = mod)
+                }
+            } else null,
+        )
+    }
+    DisposableEffect(deckBus) { onDispose { deckBus?.discover = null } }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val dialogView = LocalView.current
+        SideEffect {
+            val win = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            WindowInsetsControllerCompat(win, dialogView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        RegisterLocalCompanionInput()
+        LibraryDialogInput()
+        BackHandler {
+            when {
+                ctrl.settingsOpen -> ctrl.settingsOpen = false
+                ctrl.session.isInFlight -> ctrl.abortWarp(view, cfg)
+                ctrl.session.phase == TemporalPhase.TEMPORAL_ANOMALY -> ctrl.recoverAnomalyToPresent(view, cfg)
+                ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS && !hasSecondary -> ctrl.session = ctrl.session.openCockpit()
+                else -> onClose()
+            }
+        }
+        TimeMachineDialogBody(
+            theme = theme,
+            ctrl = ctrl,
+            view = view,
+            cfg = cfg,
+            reducedMotion = reducedMotion,
+            hasSecondary = hasSecondary,
+            onSwitchToClassic = onSwitchToClassic,
+            onClose = onClose,
+        )
+    }
+}
+
+@Composable
+private fun TimeMachineEffects(
+    ctrl: TimeMachineSessionController,
+    audio: TimeMachineAudio,
+    view: View,
+    cfg: TimeMachineConfig,
+    reducedMotion: Boolean,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, audio) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) audio.stopWarpStreams()
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    val animateClock = cfg.ambientAnimation && !reducedMotion &&
+        (ctrl.session.isInFlight || ctrl.session.phase == TemporalPhase.TEMPORAL_ANOMALY || ctrl.session.phase == TemporalPhase.COCKPIT_READY)
+    LaunchedEffect(animateClock) {
+        if (!animateClock) return@LaunchedEffect
+        val startMs = SystemClock.elapsedRealtime()
+        while (true) {
+            ctrl.clockSec = (SystemClock.elapsedRealtime() - startMs) / 1000f
+            delay(if (ctrl.session.isInFlight || ctrl.session.phase == TemporalPhase.TEMPORAL_ANOMALY) 16L else 48L)
+        }
+    }
+
+    LaunchedEffect(ctrl.activeJourneyTrigger) {
+        val journey = ctrl.session.activeJourney ?: return@LaunchedEffect
+        val jid = journey.journeyId
+        if (!journey.isPreGamingAnomaly && !journey.isAutomaticReturn) {
+            ctrl.launchOfflineQuery(journey, onlineAllowed = cfg.newspaperOnlineEnrichment, cacheLimitMb = cfg.newspaperCacheLimitMb)
+        }
+        val effectiveMode = if (reducedMotion && cfg.cinematicMode == TimeMachineCinematicMode.FULL) {
+            TimeMachineCinematicMode.REDUCED
+        } else cfg.cinematicMode
+        val totalMs = effectiveMode.totalWarpMs
+        if (totalMs <= 0L) {
+            ctrl.skipWarpNow(view, cfg)
+            return@LaunchedEffect
+        }
+        audio.play(TimeMachineSound.DRIVE_CHARGE, cfg)
+        val startedAt = SystemClock.elapsedRealtime()
+        var vortexPlayed = false
+        var arrivalPlayed = false
+        while (ctrl.session.activeJourney?.journeyId == jid && ctrl.session.isInFlight) {
+            val p = ((SystemClock.elapsedRealtime() - startedAt).toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            ctrl.warpProgress = p
+            when {
+                p < 0.24f -> ctrl.session = ctrl.session.advancePhase(jid, if (journey.isAutomaticReturn) TemporalPhase.AUTOMATIC_RETURN else TemporalPhase.DRIVE_CHARGING)
+                p < 0.42f -> ctrl.session = ctrl.session.advancePhase(jid, if (journey.isAutomaticReturn) TemporalPhase.AUTOMATIC_RETURN else TemporalPhase.TEMPORAL_ACCELERATION)
+                p < 0.80f -> {
+                    if (!vortexPlayed) { vortexPlayed = true; audio.play(TimeMachineSound.VORTEX_RUSH, cfg) }
+                    ctrl.session = ctrl.session.advancePhase(jid, if (journey.isAutomaticReturn) TemporalPhase.AUTOMATIC_RETURN else TemporalPhase.TIME_WARP)
+                }
+                p < 1.0f -> {
+                    if (!arrivalPlayed) {
+                        arrivalPlayed = true
+                        audio.play(if (journey.isPreGamingAnomaly) TimeMachineSound.ANOMALY_ALARM else TimeMachineSound.ARRIVAL_SETTLE, cfg)
+                    }
+                    ctrl.session = ctrl.session.advancePhase(jid, TemporalPhase.DECELERATION)
+                }
+            }
+            if (p >= 1f) break
+            delay(16L)
+        }
+        if (ctrl.session.activeJourney?.journeyId == jid && ctrl.session.isInFlight) {
+            ctrl.session = ctrl.session.completeArrival(jid)
+            if (journey.isPreGamingAnomaly) {
+                audio.stopWarpStreams()
+                ctrl.pulse(view, HapticCue.TIME_ANOMALY, cfg)
+            } else {
+                ctrl.pulse(view, HapticCue.TIME_ARRIVAL, cfg)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeMachineDialogBody(
+    theme: Theme,
+    ctrl: TimeMachineSessionController,
+    view: View,
+    cfg: TimeMachineConfig,
+    reducedMotion: Boolean,
+    hasSecondary: Boolean,
+    onSwitchToClassic: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0908))
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                when (native.keyCode) {
+                    KeyEvent.KEYCODE_BUTTON_L1 -> { ctrl.stepDecade(-1, view, cfg); true }
+                    KeyEvent.KEYCODE_BUTTON_R1 -> { ctrl.stepDecade(+1, view, cfg); true }
+                    KeyEvent.KEYCODE_BUTTON_L2 -> { ctrl.stepYear(-1, view, cfg); true }
+                    KeyEvent.KEYCODE_BUTTON_R2 -> { ctrl.stepYear(+1, view, cfg); true }
+                    KeyEvent.KEYCODE_BUTTON_Y -> {
+                        if (ctrl.session.isInFlight) ctrl.skipWarpNow(view, cfg) else ctrl.startWarp(view, cfg)
+                        true
+                    }
+                    KeyEvent.KEYCODE_BUTTON_X -> {
+                        if (ctrl.session.isInFlight) ctrl.abortWarp(view, cfg) else ctrl.pullReturnLever(view, cfg)
+                        true
+                    }
+                    else -> false
+                }
+            },
+    ) {
+        when {
+            ctrl.settingsOpen -> TimeMachineSettingsOverlay(
+                theme = theme, cfg = cfg, hasSecondary = hasSecondary,
+                onSwitchToClassic = { ctrl.settingsOpen = false; onSwitchToClassic() },
+                onBack = { ctrl.settingsOpen = false },
+            )
+            ctrl.session.phase == TemporalPhase.TEMPORAL_ANOMALY -> PrehistoricAnomalyScene(
+                kind = ctrl.session.activeJourney?.anomalyKind ?: PrehistoricAnomalyKind.CAVEMAN_CARTRIDGE,
+                clockSec = ctrl.clockSec,
+                reducedMotion = reducedMotion,
+                soundEnabled = cfg.warpAudio || cfg.mechanicalSounds,
+                soundVolume = cfg.soundVolume,
+                onReturnNow = { ctrl.recoverAnomalyToPresent(view, cfg) },
+            )
+            ctrl.session.isInFlight -> TimeMachineWindshield(
+                session = ctrl.session, warpProgress = ctrl.warpProgress, clockSec = ctrl.clockSec,
+                reducedMotion = reducedMotion, reducedFlashing = cfg.reducedFlashing,
+                onSkip = { ctrl.skipWarpNow(view, cfg) },
+                onAbort = { ctrl.abortWarp(view, cfg) },
+            )
+            ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS -> TimeMachineResultsView(
+                theme = theme, ctrl = ctrl, cfg = cfg, hasSecondary = hasSecondary,
+                onPullReturn = { ctrl.pullReturnLever(view, cfg) }, onClose = onClose,
+            )
+            hasSecondary -> Box(Modifier.fillMaxSize()) {
+                TimeMachineWindshield(ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null)
+                Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CockpitActionChip("SETTINGS", stringResource(R.string.tm_a11y_settings), TimeMachinePalette.BrassBright) {
+                        ctrl.settingsOpen = true
+                    }
+                    CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.Parchment, onClose)
+                }
+            }
+            else -> Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().weight(0.32f)) {
+                    TimeMachineWindshield(ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null)
+                }
+                TimeMachineConsoleBound(ctrl, view, cfg, reducedMotion, compact = true, onClose = onClose, modifier = Modifier.fillMaxWidth().weight(0.68f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeMachineConsoleBound(
+    ctrl: TimeMachineSessionController,
+    view: View,
+    cfg: TimeMachineConfig,
+    reducedMotion: Boolean,
+    compact: Boolean,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TimeMachineInstrumentConsole(
+        session = ctrl.session,
+        selectedPlatform = ctrl.selectedPlatform,
+        dialAngle = ctrl.dialAngle,
+        warpProgress = ctrl.warpProgress,
+        clockSec = ctrl.clockSec,
+        reducedMotion = reducedMotion,
+        gaugeAnimation = cfg.gaugeAnimation,
+        compact = compact,
+        onTogglePower = { ctrl.togglePower(view, cfg) },
+        onStepDecade = { ctrl.stepDecade(it, view, cfg) },
+        onStepYear = { ctrl.stepYear(it, view, cfg) },
+        onStepMonth = { ctrl.stepMonth(it, view, cfg) },
+        onStepDay = { ctrl.stepDay(it, view, cfg) },
+        onCyclePrecision = { ctrl.cyclePrecision(view, cfg) },
+        onCyclePlatform = { ctrl.cyclePlatform(view, cfg) },
+        onEngageWarp = { ctrl.startWarp(view, cfg) },
+        onPullReturn = { ctrl.pullReturnLever(view, cfg) },
+        onAbort = { ctrl.abortWarp(view, cfg) },
+        onOpenSettings = { ctrl.settingsOpen = !ctrl.settingsOpen },
+        onExit = onClose,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TimeMachineInstrumentConsole(
+    session: TemporalSession,
+    selectedPlatform: String?,
+    dialAngle: Float,
+    warpProgress: Float,
+    clockSec: Float,
+    reducedMotion: Boolean,
+    gaugeAnimation: Boolean,
+    compact: Boolean,
+    onTogglePower: () -> Unit,
+    onStepDecade: (Int) -> Unit,
+    onStepYear: (Int) -> Unit,
+    onStepMonth: (Int) -> Unit,
+    onStepDay: (Int) -> Unit,
+    onCyclePrecision: () -> Unit,
+    onCyclePlatform: () -> Unit,
+    onEngageWarp: () -> Unit,
+    onPullReturn: () -> Unit,
+    onAbort: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val powerLevel = when {
+        !session.poweredOn -> 0.04f
+        session.phase == TemporalPhase.TEMPORAL_ANOMALY -> 0.96f
+        session.isInFlight -> (0.45f + warpProgress * 0.52f).coerceIn(0f, 1f)
+        else -> 0.36f
+    }
+    val stabilityLevel = when {
+        !session.poweredOn -> 0.08f
+        session.phase == TemporalPhase.TEMPORAL_ANOMALY -> 0.94f
+        session.isInFlight -> (0.55f - warpProgress * 0.20f).coerceIn(0.25f, 0.85f)
+        else -> 0.48f
+    }
+    val tubeLevel = when {
+        !session.poweredOn -> 0
+        session.isInFlight || session.phase == TemporalPhase.TEMPORAL_ANOMALY -> 3
+        session.destinationSelected -> 2
+        else -> 1
+    }
+    val gearAngle = if (reducedMotion || !session.poweredOn) 0f else clockSec * if (session.isInFlight) 180f else 18f
+
+    BoxWithConstraints(
+        modifier
+            .background(Brush.verticalGradient(listOf(Color(0xFF2B241D), Color(0xFF1A1510), Color(0xFF120E0B))))
+            .border(1.5.dp, TimeMachinePalette.BrassMid.copy(alpha = 0.75f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        val originWheelH = when {
+            compact || maxHeight < 300.dp -> 38.dp
+            maxHeight >= 330.dp -> 48.dp
+            else -> 44.dp
+        }
+        val destWheelH = when {
+            compact || maxHeight < 300.dp -> 42.dp
+            maxHeight >= 330.dp -> 58.dp
+            else -> 50.dp
+        }
+        val tight = maxWidth < 520.dp
+        val needScroll = compact || maxHeight < 310.dp
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (needScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(if (needScroll) 5.dp else 4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!tight) {
+                    VacuumTubeAndLampCluster(tubeLevel, session.phase == TemporalPhase.TEMPORAL_ANOMALY, session.isInFlight, height = if (compact) 36.dp else 44.dp)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    BrassDateDrumBank("POINT OF ORIGIN", session.currentOrigin, session.originPrecision, false, reducedMotion, Modifier.fillMaxWidth(), wheelHeight = originWheelH)
+                    BrassDateDrumBank(
+                        "DESTINATION (${session.precision.label.uppercase()})", session.selectedDestination, session.precision,
+                        session.poweredOn && !session.isInFlight, reducedMotion,
+                        Modifier.fillMaxWidth(),
+                        onAdjustYear = onStepYear, onAdjustMonth = onStepMonth, onAdjustDay = onStepDay,
+                        wheelHeight = destWheelH,
+                    )
+                }
+                if (!tight) {
+                    Column(Modifier.widthIn(min = 96.dp, max = 128.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BrassAnalogGauge("POWER", powerLevel, false, gaugeAnimation && !reducedMotion)
+                        BrassAnalogGauge("STABILITY", stabilityLevel, true, gaugeAnimation && !reducedMotion)
+                    }
+                }
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrassPowerSwitch(session.poweredOn, onTogglePower, height = if (compact) 46.dp else 50.dp)
+                if (session.precision == TemporalPrecision.MONTH) {
+                    BrassRotaryDial("MONTH", dialAngle * 0.7f, reducedMotion, { onStepMonth(-1) }, { onStepMonth(+1) }, size = if (compact) 38.dp else 42.dp)
+                } else {
+                    BrassRotaryDial("DECADE", dialAngle * 0.5f, reducedMotion, { onStepDecade(-1) }, { onStepDecade(+1) }, size = if (compact) 38.dp else 42.dp)
+                }
+                BrassRotaryDial("YEAR", dialAngle, reducedMotion, { onStepYear(-1) }, { onStepYear(+1) }, size = if (compact) 38.dp else 42.dp)
+                if (!tight) InterlockingBrassGears(gearAngle, size = if (compact) 32.dp else 38.dp)
+                BrassWarpButton(session.poweredOn, session.isInFlight || session.destinationSelected, if (session.isInFlight) onAbort else onEngageWarp, size = if (compact) 50.dp else 56.dp)
+                BrassReturnLever(session.phase == TemporalPhase.AUTOMATIC_RETURN, session.poweredOn && !session.isInFlight, onPullReturn, height = if (compact) 50.dp else 54.dp)
+            }
+            if (tight && !compact) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xB818130E))
+                        .border(1.dp, TimeMachinePalette.BrassDeep.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    VacuumTubeAndLampCluster(
+                        tubeLevel = tubeLevel,
+                        anomalyActive = session.phase == TemporalPhase.TEMPORAL_ANOMALY,
+                        charging = session.isInFlight,
+                        height = 38.dp,
+                    )
+                    BrassAnalogGauge("POWER", powerLevel, false, gaugeAnimation && !reducedMotion, Modifier.weight(1f).heightIn(max = 76.dp).padding(horizontal = 4.dp))
+                    BrassAnalogGauge("STABILITY", stabilityLevel, true, gaugeAnimation && !reducedMotion, Modifier.weight(1f).heightIn(max = 76.dp).padding(horizontal = 4.dp))
+                    InterlockingBrassGears(gearAngle, size = 32.dp)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CockpitActionChip(session.precision.label.uppercase(), stringResource(R.string.tm_a11y_dial_next), TimeMachinePalette.BrassBright, onCyclePrecision)
+                val platLabel = selectedPlatform?.let(SearchLibrary::systemName) ?: "ALL SYSTEMS"
+                Box(Modifier.weight(1f)) {
+                    CockpitActionChip(platLabel.uppercase(), stringResource(R.string.tm_a11y_dial_next), TimeMachinePalette.Parchment, onCyclePlatform)
+                }
+                CockpitActionChip("CFG", stringResource(R.string.tm_a11y_settings), TimeMachinePalette.BrassMid, onOpenSettings)
+                CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onExit)
+            }
+        }
+    }
+}
+
+private data class PendingTimeMachineEmulatorPick(
+    val game: LibraryGamePreview,
+    val platformId: String,
+    val choices: RouteChoices,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeMachineResultsView(
+    theme: Theme,
+    ctrl: TimeMachineSessionController,
+    cfg: TimeMachineConfig,
+    hasSecondary: Boolean,
+    onPullReturn: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
+    val view = LocalView.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val launcher = remember(activityContext) { GameLauncher.open(activityContext) }
+    val result = ctrl.queryResult
+    val items = result?.items.orEmpty()
+    val arrivedYear = ctrl.session.currentOrigin.year
+    val destLabel = ctrl.session.currentOrigin.format(ctrl.session.precision)
+    val almanac = remember(arrivedYear) { TimeMachineAlmanac.forYear(context, arrivedYear) }
+    var showingAlmanac by remember(ctrl.session.currentOrigin, ctrl.preferAlmanacOnArrival, items.isEmpty()) {
+        mutableStateOf(ctrl.preferAlmanacOnArrival || items.isEmpty())
+    }
+    var fullPageView by remember(ctrl.session.currentOrigin) { mutableStateOf(true) }
+    var activeGameDetail by remember { mutableStateOf<NewspaperClippingDetail?>(null) }
+    var pendingPick by remember { mutableStateOf<PendingTimeMachineEmulatorPick?>(null) }
+    var gameNotice by remember(ctrl.session.currentOrigin) { mutableStateOf<String?>(null) }
+    val almanacTabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    val collapsedChrome = showingAlmanac && fullPageView
+
+    fun playLocalGame(local: LibraryGamePreview) {
+        val platform = local.platformId ?: run {
+            gameNotice = "Assign a platform to ${local.title} in Library before launching."
+            return
+        }
+        gameNotice = null
+        ctrl.pulse(view, HapticCue.LAUNCH_GAME, cfg)
+        scope.launch {
+            val outcome = launcher.launch(LaunchTarget(local.gameId.toString(), platform), RETURN_LIBRARY, null)
+            when (outcome) {
+                is LaunchOutcome.Sent -> { pendingPick = null; onClose() }
+                is LaunchOutcome.NeedsChoice -> pendingPick = PendingTimeMachineEmulatorPick(local, platform, outcome.choices)
+                else -> gameNotice = launchMessage(resources, outcome, SearchLibrary.systemName(platform))
+            }
+        }
+    }
+
+    fun confirmEmulatorAndPlay(pick: PendingTimeMachineEmulatorPick, option: RouteOption, choiceScope: LaunchChoiceScope) {
+        val command = pick.choices.command(option, choiceScope, askEveryTime = false) ?: return
+        ctrl.pulse(view, HapticCue.LAUNCH_GAME, cfg)
+        scope.launch {
+            val saved = launcher.choose(command)
+            if (saved !is LaunchChoiceResult.Durable) {
+                gameNotice = "Could not save emulator choice. Please try again."
+                return@launch
+            }
+            val target = LaunchTarget(pick.game.gameId.toString(), pick.platformId)
+            val outcome = launcher.launch(
+                target = target,
+                returnSurface = RETURN_LIBRARY,
+                returnQuery = null,
+                routeId = option.routeId,
+                confirmation = RouteConfirmation(command, saved),
+            )
+            when (outcome) {
+                is LaunchOutcome.Sent -> { pendingPick = null; onClose() }
+                is LaunchOutcome.NeedsChoice -> pendingPick = pick.copy(choices = outcome.choices)
+                else -> {
+                    pendingPick = null
+                    gameNotice = launchMessage(resources, outcome, SearchLibrary.systemName(pick.platformId))
+                }
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1A1510), Color(0xFF0E0B09))))
+            .statusBarsPadding()
+            .padding(if (collapsedChrome) 4.dp else 12.dp),
+    ) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (collapsedChrome) 0.dp else 8.dp),
+        ) {
+            if (!collapsedChrome) {
+                TimeMachineResultsHeader(
+                    destLabel = destLabel,
+                    itemsCount = items.size,
+                    selectedPlatform = ctrl.selectedPlatform,
+                    cachedPlatformsRead = result?.cachedPlatformsRead ?: 0,
+                    showingAlmanac = showingAlmanac,
+                    hasSecondary = hasSecondary,
+                    almanacTabDesc = almanacTabDesc,
+                    onShowGames = { showingAlmanac = false; fullPageView = false },
+                    onShowAlmanac = { showingAlmanac = true },
+                    onFullPage = { fullPageView = true },
+                    onOpenCockpit = { ctrl.session = ctrl.session.openCockpit() },
+                    onPullReturn = onPullReturn,
+                    onOpenSettings = { ctrl.settingsOpen = true },
+                    onClose = onClose,
+                )
+            }
+            ctrl.fetchProgressText?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            gameNotice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            if (showingAlmanac) {
+                TimeMachineYearInReviewPanel(
+                    almanac = almanac,
+                    arrivedMonth = ctrl.session.currentOrigin.month,
+                    destLabel = destLabel,
+                    items = items,
+                    selectedPlatform = ctrl.selectedPlatform,
+                    fetchingPlatform = ctrl.fetchingPlatform,
+                    cfg = cfg,
+                    audio = ctrl.audio,
+                    chromeCollapsed = collapsedChrome,
+                    onExpandChrome = { fullPageView = false },
+                    onFetchPlatform = ctrl::fetchPlatform,
+                    onPlayLocalGame = ::playLocalGame,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            } else if (items.isEmpty()) {
+                YearInReviewTeaserStrip(almanac = almanac, onOpenAlmanac = { showingAlmanac = true })
+                TimeMachineEmptyGamesCard(
+                    destLabel = destLabel,
+                    arrivedYear = arrivedYear,
+                    selectedPlatform = ctrl.selectedPlatform,
+                    fetchingPlatform = ctrl.fetchingPlatform,
+                    theme = theme,
+                    onFetchPlatform = ctrl::fetchPlatform,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            } else {
+            YearInReviewTeaserStrip(almanac = almanac, onOpenAlmanac = { showingAlmanac = true })
+            TimeMachineMatchingGamesList(
+                items = items,
+                favorites = ctrl.favorites,
+                theme = theme,
+                almanacTabDesc = almanacTabDesc,
+                onOpenDetail = { item ->
+                    gameNotice = null
+                    activeGameDetail = TimeMachineAlmanac.detailForGame(item)
+                },
+                onPlayLocal = ::playLocalGame,
+                onToggleFav = ctrl::toggleFavorite,
+                onAddToLibFav = ctrl::addToLibraryFav,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+        }
+        activeGameDetail?.let { detail ->
+            NewspaperClippingModal(
+                detail = detail,
+                notice = gameNotice,
+                onOpenLink = { link ->
+                    val ok = TimeMachineAlmanac.openExternalLink(context, link.url)
+                    gameNotice = if (ok) null else "No web browser available to open ${link.label}."
+                },
+                onClose = { activeGameDetail = null; gameNotice = null },
+                onPlayLocalGame = { local ->
+                    activeGameDetail = null
+                    playLocalGame(local)
+                },
+            )
+        }
+        pendingPick?.let { pick ->
+            TimeMachineEmulatorChooserModal(
+                pick = pick,
+                onChoose = { option, choiceScope -> confirmEmulatorAndPlay(pick, option, choiceScope) },
+                onClose = { pendingPick = null },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeMachineEmptyGamesCard(
+    destLabel: String,
+    arrivedYear: Int,
+    selectedPlatform: String?,
+    fetchingPlatform: String?,
+    theme: Theme,
+    onFetchPlatform: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xCC1C1610))
+            .border(1.dp, TimeMachinePalette.BrassDeep, RoundedCornerShape(10.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BasicText(
+            text = "No games in your library or cached catalogs matched $destLabel yet.",
+            style = TextStyle(color = TimeMachinePalette.Parchment, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+        )
+        BasicText(
+            text = "Tap any active $arrivedYear system below to download real verified releases from Wikidata offline (or tap Year in Review above for $arrivedYear gaming history, prices, movies & links):",
+            style = TextStyle(color = TimeMachinePalette.Parchment.copy(alpha = 0.80f), fontSize = 12.sp),
+        )
+        val eraPlatforms = listOfNotNull(selectedPlatform).ifEmpty { eraPlatformsForYear(arrivedYear) }.take(6)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            eraPlatforms.forEach { pId ->
+                Action(
+                    if (fetchingPlatform == pId) "Fetching ${SearchLibrary.systemName(pId)}..." else "Fetch ${SearchLibrary.systemName(pId)}",
+                    theme,
+                    compact = true,
+                ) { onFetchPlatform(pId) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeMachineResultsHeader(
+    destLabel: String,
+    itemsCount: Int,
+    selectedPlatform: String?,
+    cachedPlatformsRead: Int,
+    showingAlmanac: Boolean,
+    hasSecondary: Boolean,
+    almanacTabDesc: String,
+    onShowGames: () -> Unit,
+    onShowAlmanac: () -> Unit,
+    onFullPage: () -> Unit,
+    onOpenCockpit: () -> Unit,
+    onPullReturn: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            BasicText(
+                text = destLabel.uppercase(),
+                style = TextStyle(color = TimeMachinePalette.AmberGlow, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 1.0.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = buildString {
+                append("$itemsCount verified titles")
+                selectedPlatform?.let { append(" · ${SearchLibrary.systemName(it)}") }
+                if (cachedPlatformsRead > 0) append(" · $cachedPlatformsRead cached catalogs")
+            }
+            BasicText(sub, style = TextStyle(color = TimeMachinePalette.Parchment.copy(alpha = 0.8f), fontSize = 12.sp), maxLines = 1)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            CockpitActionChip(
+                label = "SHOW GAMES ($itemsCount)",
+                desc = almanacTabDesc,
+                accent = if (!showingAlmanac) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                onClick = onShowGames,
+            )
+            CockpitActionChip(
+                label = "YEAR IN REVIEW",
+                desc = almanacTabDesc,
+                accent = if (showingAlmanac) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                onClick = onShowAlmanac,
+            )
+            if (showingAlmanac) {
+                CockpitActionChip("▲ FULL", almanacTabDesc, TimeMachinePalette.BrassBright, onFullPage)
+            }
+            if (!hasSecondary) {
+                CockpitActionChip("COCKPIT", stringResource(R.string.tm_a11y_console), TimeMachinePalette.BrassBright, onOpenCockpit)
+            }
+            CockpitActionChip("PRESENT", stringResource(R.string.tm_a11y_return), TimeMachinePalette.BrassBright, onPullReturn)
+            CockpitActionChip("SETTINGS", stringResource(R.string.tm_a11y_settings), TimeMachinePalette.BrassMid, onOpenSettings)
+            CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onClose)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeMachineEmulatorChooserModal(
+    pick: PendingTimeMachineEmulatorPick,
+    onChoose: (RouteOption, LaunchChoiceScope) -> Unit,
+    onClose: () -> Unit,
+) {
+    val systemName = SearchLibrary.systemName(pick.platformId)
+    val openDesc = stringResource(R.string.tm_a11y_open_link)
+    var saveForSystem by remember(pick.platformId) { mutableStateOf(true) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xAA0A0806))
+            .clickable(onClick = onClose)
+            .padding(18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 540.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(NewsprintPalette.PaperCard)
+                .border(2.dp, NewsprintPalette.RuleDark, RoundedCornerShape(10.dp))
+                .clickable(enabled = false) {}
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                BasicText(
+                    text = "PLAY WITH EMULATOR · ${systemName.uppercase()}",
+                    style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 11.sp, letterSpacing = 1.0.sp),
+                )
+                CockpitActionChip("CLOSE", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onClose)
+            }
+            BasicText(
+                text = pick.game.title.orEmpty(),
+                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 18.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            DoubleInkRule()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CockpitActionChip(
+                    label = if (saveForSystem) "✓ DEFAULT FOR ALL $systemName" else "DEFAULT FOR ALL $systemName",
+                    desc = openDesc,
+                    accent = if (saveForSystem) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                ) { saveForSystem = true }
+                CockpitActionChip(
+                    label = if (!saveForSystem) "✓ THIS GAME ONLY" else "THIS GAME ONLY",
+                    desc = openDesc,
+                    accent = if (!saveForSystem) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                ) { saveForSystem = false }
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pick.choices.options.forEach { option ->
+                    val tag = when {
+                        option.current -> "Current · Tap to Launch"
+                        option.recommended -> "Recommended · Tap to Launch"
+                        else -> "Tap to Launch"
+                    }
+                    InteractiveNewsRow(
+                        badge = "▶",
+                        title = option.label,
+                        subtitle = tag,
+                        desc = openDesc,
+                    ) {
+                        val scopeChoice = if (saveForSystem) LaunchChoiceScope.System else LaunchChoiceScope.Game
+                        onChoose(option, scopeChoice)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeMachineMatchingGamesList(
+    items: List<TemporalGameMatch>,
+    favorites: Set<String>,
+    theme: Theme,
+    almanacTabDesc: String,
+    onOpenDetail: (TemporalGameMatch) -> Unit,
+    onPlayLocal: (LibraryGamePreview) -> Unit,
+    onToggleFav: (String) -> Unit,
+    onAddToLibFav: (LibraryGamePreview) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(items, key = { it.id }) { item ->
+            val isFav = item.qid != null && item.qid in favorites
+            val local = item.localGame
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xDD201A13))
+                    .border(1.dp, if (item.inLibrary) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassDeep, RoundedCornerShape(8.dp))
+                    .clickable { onOpenDetail(item) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(item.title, style = TextStyle(color = TimeMachinePalette.Parchment, fontWeight = FontWeight.Bold, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val badge = if (item.inLibrary) "IN LIBRARY" else "DISCOVERABLE"
+                    val note = if (item.yearOnlyPrecision) " (year verified)" else ""
+                    val rating = item.scores.firstOrNull()?.let { " · ${it.first}: ${it.second}" }.orEmpty()
+                    BasicText(
+                        "${item.releaseYear}$note · ${item.platformName} · $badge$rating · Tap for History & Info",
+                        style = TextStyle(color = if (item.inLibrary) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassBright, fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (local != null) {
+                    CockpitActionChip("▶ PLAY", almanacTabDesc, Color(0xFF4CAF50)) { onPlayLocal(local) }
+                }
+                CockpitActionChip("INFO", almanacTabDesc, TimeMachinePalette.BrassBright) { onOpenDetail(item) }
+                if (item.qid != null) {
+                    Action(if (isFav) "★ Saved" else "☆ Save", theme, compact = true) { onToggleFav(item.qid) }
+                }
+                if (isFav && local != null && local.favorite != true) {
+                    Action("Add to Favorites", theme, compact = true) { onAddToLibFav(local) }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeMachineSettingsOverlay(
+    theme: Theme,
+    cfg: TimeMachineConfig,
+    hasSecondary: Boolean,
+    onSwitchToClassic: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    Column(Modifier.fillMaxSize().background(Color(0xFF14100C)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Copy("Time Machine Settings", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
+            Action("Back", theme, compact = true, action = onBack)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action(if (cfg.discoverMode == DiscoverPresentationMode.TIME_MACHINE) "Discover: Time Machine" else "Discover: Classic", theme, compact = true) {
+                val nextMode = cfg.discoverMode.next()
+                TimeMachineSettingsStore.update(context) { it.copy(discoverMode = nextMode) }
+                if (nextMode == DiscoverPresentationMode.CLASSIC_DISCOVER) onSwitchToClassic()
+            }
+            val cinLabel = when (cfg.cinematicMode) {
+                TimeMachineCinematicMode.FULL -> "Cinematic: Full (3.9s)"
+                TimeMachineCinematicMode.REDUCED -> "Cinematic: Reduced (1.8s)"
+                TimeMachineCinematicMode.INSTANT -> "Cinematic: Instant"
+            }
+            Action(cinLabel, theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(cinematicMode = it.cinematicMode.next()) }
+            }
+            if (hasSecondary) {
+                val plLabel = when (cfg.placement) {
+                    TimeMachinePlacement.AUTO -> "Console: Lower Screen (Auto)"
+                    TimeMachinePlacement.SECONDARY -> "Console: Secondary Screen"
+                    TimeMachinePlacement.PRIMARY -> "Console: Primary Screen"
+                }
+                Action(plLabel, theme, compact = true) {
+                    TimeMachineSettingsStore.update(context) { it.copy(placement = it.placement.next()) }
+                }
+            }
+            Action(if (cfg.mechanicalSounds) "Mechanical Sounds: On" else "Mechanical Sounds: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(mechanicalSounds = !it.mechanicalSounds) }
+            }
+            Action(if (cfg.warpAudio) "Warp Audio: On" else "Warp Audio: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(warpAudio = !it.warpAudio) }
+            }
+            Action("Volume: ${(cfg.soundVolume * 100f).roundToInt()}%", theme, compact = true) {
+                val nextVol = when {
+                    cfg.soundVolume < 0.35f -> 0.50f
+                    cfg.soundVolume < 0.65f -> 0.80f
+                    cfg.soundVolume < 0.90f -> 1.00f
+                    else -> 0.25f
+                }
+                TimeMachineSettingsStore.update(context) { it.copy(soundVolume = nextVol) }
+            }
+            Action(if (cfg.hapticsEnabled) "Haptics: On" else "Haptics: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(hapticsEnabled = !it.hapticsEnabled) }
+            }
+            Action("Haptic Strength: ${cfg.hapticIntensity.name.lowercase().replaceFirstChar { it.uppercase() }}", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(hapticIntensity = it.hapticIntensity.next()) }
+            }
+            Action(if (cfg.gaugeAnimation) "Gauge Animation: On" else "Gauge Animation: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(gaugeAnimation = !it.gaugeAnimation) }
+            }
+            Action(if (cfg.easterEggsEnabled) "Pre-1958 Easter Eggs: On" else "Pre-1958 Easter Eggs: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(easterEggsEnabled = !it.easterEggsEnabled) }
+            }
+            Action(if (cfg.reducedFlashing) "Reduced Flashing: On" else "Reduced Flashing: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(reducedFlashing = !it.reducedFlashing) }
+            }
+            Action(
+                if (cfg.newspaperEditionMode == NewspaperEditionMode.YEAR_IN_REVIEW) "Newspaper: Year in Review" else "Newspaper: Point in Time",
+                theme,
+                compact = true,
+            ) {
+                TimeMachineSettingsStore.update(context) { it.copy(newspaperEditionMode = it.newspaperEditionMode.next()) }
+            }
+            Action(
+                if (cfg.newspaperOnlineEnrichment) "Online History Wire: On" else "Online History Wire: Offline Only",
+                theme,
+                compact = true,
+            ) {
+                TimeMachineSettingsStore.update(context) { it.copy(newspaperOnlineEnrichment = !it.newspaperOnlineEnrichment) }
+            }
+            Action(if (cfg.newspaperPaperSounds) "Paper Sounds: On" else "Paper Sounds: Off", theme, compact = true) {
+                TimeMachineSettingsStore.update(context) { it.copy(newspaperPaperSounds = !it.newspaperPaperSounds) }
+            }
+            Action("History Cache Limit: ${cfg.newspaperCacheLimitMb} MB", theme, compact = true) {
+                val nextLimit = when (cfg.newspaperCacheLimitMb) {
+                    25 -> 100
+                    100 -> 250
+                    else -> 25
+                }
+                TimeMachineSettingsStore.update(context) { it.copy(newspaperCacheLimitMb = nextLimit) }
+            }
+            var cacheKb by remember { mutableLongStateOf(TimeMachineAlmanac.cacheSizeBytes(context) / 1024L) }
+            Action("Clear History Cache (${cacheKb} KB)", theme, compact = true) {
+                TimeMachineAlmanac.clearCache(context)
+                cacheKb = TimeMachineAlmanac.cacheSizeBytes(context) / 1024L
+            }
+        }
+    }
+}

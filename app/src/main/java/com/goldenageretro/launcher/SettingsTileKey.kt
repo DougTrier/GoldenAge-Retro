@@ -54,6 +54,8 @@ internal enum class SettingsTileKey(
     SHARE("share", LocalNavigationDestination.SHARE_TILE),
     // Guided device setup wizard (INV-912 to INV-919): emulators, controller mappings, ROMs, BIOS & scan.
     DEVICE_SETUP("device-setup", LocalNavigationDestination.DEVICE_SETUP_TILE),
+    // Mechanical Typewriter Keyboard & Android IME fallback under Device & Controls.
+    KEYBOARD("keyboard", LocalNavigationDestination.KEYBOARD_TILE),
     ;
 
     /** The Settings section a navigation landing opens: this tile's own, or none when the tile is only highlighted. */

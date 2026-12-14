@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "sprites": {
+    "housing/chassis_full.webp": {
+      "width": 417,
+      "height": 285,
+      "bytes": 34180
+    },
+    "housing/compact_bezel.webp": {
+      "width": 512,
+      "height": 151,
+      "bytes": 20862
+    },
+    "housing/carriage_paper_full.webp": {
+      "width": 768,
+      "height": 229,
+      "bytes": 59534
+    },
+    "housing/basket_open.webp": {
+      "width": 374,
+      "height": 97,
+      "bytes": 12350
+    },
+    "keycaps/round_normal.webp": {
+      "width": 68,
+      "height": 66,
+      "bytes": 2678
+    },
+    "keycaps/round_focused.webp": {
+      "width": 69,
+      "height": 67,
+      "bytes": 3038
+    },
+    "keycaps/round_pressed.webp": {
+      "width": 66,
+      "height": 64,
+      "bytes": 2762
+    },
+    "keycaps/round_stem.webp": {
+      "width": 61,
+      "height": 62,
+      "bytes": 2276
+    },
+    "keycaps/narrow_normal.webp": {
+      "width": 126,
+      "height": 98,
+      "bytes": 4066
+    },
+    "keycaps/narrow_focused.webp": {
+      "width": 122,
+      "height": 100,
+      "bytes": 4190
+    },
+    "keycaps/narrow_pressed.webp": {
+      "width": 122,
+      "height": 98,
+      "bytes": 4602
+    },
+    "keycaps/wide_normal.webp": {
+      "width": 190,
+      "height": 98,
+      "bytes": 5114
+    },
+    "keycaps/wide_focused.webp": {
+      "width": 184,
+      "height": 99,
+      "bytes": 4628
+    },
+    "keycaps/wide_pressed.webp": {
+      "width": 184,
+      "height": 99,
+      "bytes": 5424
+    },
+    "keycaps/search_normal.webp": {
+      "width": 167,
+      "height": 99,
+      "bytes": 4938
+    },
+    "keycaps/search_focused.webp": {
+      "width": 168,
+      "height": 99,
+      "bytes": 5060
+    },
+    "keycaps/search_pressed.webp": {
+      "width": 169,
+      "height": 99,
+      "bytes": 5068
+    },
+    "keycaps/space_normal.webp": {
+      "width": 310,
+      "height": 82,
+      "bytes": 6138
+    },
+    "keycaps/space_focused.webp": {
+      "width": 305,
+      "height": 85,
+      "bytes": 5788
+    },
+    "keycaps/space_pressed.webp": {
+      "width": 303,
+      "height": 84,
+      "bytes": 6884
+    },
+    "keycaps/utility_normal.webp": {
+      "width": 179,
+      "height": 88,
+      "bytes": 5196
+    },
+    "keycaps/utility_focused.webp": {
+      "width": 176,
+      "height": 89,
+      "bytes": 5114
+    },
+    "keycaps/utility_pressed.webp": {
+      "width": 179,
+      "height": 89,
+      "bytes": 5094
+    },
+    "mechanisms/typebar_curved.webp": {
+      "width": 145,
+      "height": 256,
+      "bytes": 12250
+    },
+    "mechanisms/typebar_straight.webp": {
+      "width": 54,
+      "height": 252,
+      "bytes": 6724
+    },
+    "mechanisms/return_lever.webp": {
+      "width": 256,
+      "height": 206,
+      "bytes": 14818
+    },
+    "mechanisms/bell_rest.webp": {
+      "width": 175,
+      "height": 167,
+      "bytes": 10108
+    },
+    "mechanisms/bell_ring.webp": {
+      "width": 176,
+      "height": 171,
+      "bytes": 9744
+    },
+    "mechanisms/bell_hammer.webp": {
+      "width": 65,
+      "height": 183,
+      "bytes": 4742
+    },
+    "mechanisms/ribbon_black_red.webp": {
+      "width": 272,
+      "height": 48,
+      "bytes": 4116
+    },
+    "mechanisms/ribbon_guide_rest.webp": {
+      "width": 137,
+      "height": 68,
+      "bytes": 5106
+    },
+    "mechanisms/ribbon_guide_lift.webp": {
+      "width": 145,
+      "height": 64,
+      "bytes": 5032
+    },
+    "paper/paper_strip.webp": {
+      "width": 273,
+      "height": 67,
+      "bytes": 5072
+    },
+    "controls/icon_return.webp": {
+      "width": 160,
+      "height": 158,
+      "bytes": 9016
+    },
+    "controls/icon_keyboard.webp": {
+      "width": 160,
+      "height": 150,
+      "bytes": 9424
+    }
+  },
+  "audio": {
+    "audio/key_impact_1.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4244
+    },
+    "audio/key_impact_2.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4286
+    },
+    "audio/key_impact_3.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4251
+    },
+    "audio/key_impact_4.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4224
+    },
+    "audio/key_impact_5.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4269
+    },
+    "audio/key_release.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 45,
+      "bytes": 4021
+    },
+    "audio/spacebar.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 115,
+      "bytes": 4377
+    },
+    "audio/backspace.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 95,
+      "bytes": 4362
+    },
+    "audio/shift.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 90,
+      "bytes": 4079
+    },
+    "audio/caps_lock.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 85,
+      "bytes": 4243
+    },
+    "audio/carriage_return.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 260,
+      "bytes": 5311
+    },
+    "audio/bell.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 650,
+      "bytes": 5558
+    },
+    "audio/open.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 75,
+      "bytes": 4099
+    },
+    "audio/close.ogg": {
+      "sampleRate": 48000,
+      "durationMs": 65,
+      "bytes": 4040
+    }
+  }
+}

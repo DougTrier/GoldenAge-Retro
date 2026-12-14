@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -302,8 +303,20 @@ internal fun ShelfCard(theme: Theme, game: LibraryGamePreview, art: GameArt, cov
                 }
             }
         }
+        val openTimeMachine = com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame.current
         LibraryNaturalHeight(footerHeights, game.gameId) {
-            ShelfCardFooter(theme, card, game.unavailable, label, system, ordinal) {
+            ShelfCardFooter(
+                theme, card, game.unavailable, label, system, ordinal,
+                leadingAction = if (selectionOccurrence == null && openTimeMachine != null) {
+                    {
+                        PocketWatchCardButton(
+                            theme = theme,
+                            gameTitle = selectionName,
+                            onClick = { openTimeMachine(game, card.value?.media?.year) },
+                        )
+                    }
+                } else null,
+            ) {
                 if (selectionOccurrence == null) {
                     // A renamed label is only shown; screen readers keep the original name (INV-636).
                     CardButton(theme, if (game.favorite == true) "★" else "☆", ThemeElement.FAVORITE_BUTTON,
@@ -362,6 +375,7 @@ private fun ShelfCardFooter(
     label: ReleaseLabel,
     system: String,
     ordinal: Long,
+    leadingAction: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
     val text by remember(card, unavailable) {
@@ -376,6 +390,7 @@ private fun ShelfCardFooter(
         theme, if (text.nameAbove) system else label.title, ordinal,
         subtitle = listOfNotNull(if (text.nameAbove) null else system, label.qualifiers).joinToString(" · "),
         details = if (unavailable) stringResource(R.string.browser_unavailable_game) else text.details,
+        leadingAction = leadingAction,
         actions = actions,
     )
 }
@@ -388,6 +403,7 @@ internal fun LibraryCardFooter(
     ordinal: Long,
     subtitle: String,
     details: String = "",
+    leadingAction: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
     val gap = theme.tight() / 1.5f
@@ -403,9 +419,7 @@ internal fun LibraryCardFooter(
                         Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
                     }
                 }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    WrapRow(gap, STACK_GAP, content = actions)
-                }
+                CardFooterActionRow(gap, leadingAction, actions)
             }
         } else {
             FitOrStack(
@@ -421,12 +435,90 @@ internal fun LibraryCardFooter(
                         }
                     }
                 },
-                second = {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        WrapRow(gap, STACK_GAP, content = actions)
-                    }
-                },
+                second = { CardFooterActionRow(gap, leadingAction, actions) },
             )
+        }
+    }
+}
+
+@Composable
+private fun CardFooterActionRow(
+    gap: androidx.compose.ui.unit.Dp,
+    leadingAction: (@Composable () -> Unit)?,
+    actions: @Composable () -> Unit,
+) {
+    if (leadingAction == null) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            WrapRow(gap, STACK_GAP, content = actions)
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leadingAction()
+            Box(Modifier.weight(1f, fill = false).padding(start = gap), contentAlignment = Alignment.CenterEnd) {
+                WrapRow(gap, STACK_GAP, content = actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PocketWatchCardButton(
+    theme: Theme,
+    gameTitle: String,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val context = LocalContext.current
+    val polished = rememberPolishedButtons()
+    val watchSprite = com.goldenageretro.launcher.catalog.timemachine.rememberTimeMachineSprite(
+        com.goldenageretro.launcher.catalog.timemachine.TimeMachineAssetKeys.POCKET_WATCH,
+    )
+    val desc = stringResource(R.string.tm_a11y_pocket_watch, gameTitle)
+    val focusShape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
+                HapticFeedbackEngine.emit(view, context, HapticCue.TIME_DIAL_DETENT)
+                onClick()
+            }
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .then(
+                    if (focused) {
+                        Modifier
+                            .background(Color(0x33D4AF37), focusShape)
+                            .border(2.dp, theme.ink(ColorRole.FOCUS), focusShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (watchSprite != null) {
+                Image(
+                    bitmap = watchSprite,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Copy("⏱", theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1)
+            }
         }
     }
 }

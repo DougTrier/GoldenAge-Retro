@@ -176,6 +176,7 @@ internal fun GameEditDialog(theme: Theme, game: LibraryGamePreview, art: GameArt
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         OwnedDialogInput()
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         BoxWithConstraints(Modifier.systemBarsPadding().imePadding()) {
             val wide = maxWidth >= WIDE_DP.dp
             val roomy = maxHeight >= ROOMY_DP.dp
@@ -245,6 +246,7 @@ internal fun GameEditDialog(theme: Theme, game: LibraryGamePreview, art: GameArt
                     primary = true, action = ::close,
                 )
             }
+        }
         }
     }
 }

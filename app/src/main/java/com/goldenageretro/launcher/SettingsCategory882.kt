@@ -29,8 +29,8 @@ internal enum class SettingsCategory882(@StringRes val label: Int) {
 internal fun SettingsTileKey.category882(): SettingsCategory882 = when (this) {
     SettingsTileKey.FOLDERS, SettingsTileKey.REVIEW, SettingsTileKey.IGNORED,
     SettingsTileKey.BIOS -> SettingsCategory882.LIBRARY
-    SettingsTileKey.ARRANGE, SettingsTileKey.VOICE, SettingsTileKey.HOME,
-    SettingsTileKey.GRAPHICS -> SettingsCategory882.DEVICE
+    SettingsTileKey.ARRANGE, SettingsTileKey.VOICE, SettingsTileKey.KEYBOARD,
+    SettingsTileKey.HOME, SettingsTileKey.GRAPHICS -> SettingsCategory882.DEVICE
     SettingsTileKey.COVER_STYLE, SettingsTileKey.PANELS, SettingsTileKey.APPEARANCE -> SettingsCategory882.LOOK
     SettingsTileKey.SCRAPER, SettingsTileKey.RETRO_ACHIEVEMENTS,
     SettingsTileKey.CUSTOM_SOURCE -> SettingsCategory882.ONLINE
