@@ -59,13 +59,20 @@ internal object WikidataCatalog {
     /** Wikidata items for the systems it lists games under, each checked against Wikidata's own search. */
     val PLATFORMS = linkedMapOf(
         "nes" to "Q172742", "super-nintendo" to "Q183259", "nintendo-64" to "Q184839", "gamecube" to "Q182172",
-        "wii" to "Q8079", "switch" to "Q19610114", "gameboy" to "Q186437", "gameboy-color" to "Q203992",
-        "gameboy-advance" to "Q188642", "nintendo-ds" to "Q170323", "nintendo-3ds" to "Q203597", "virtual-boy" to "Q164651",
-        "famicom-disk" to "Q135321", "mega-drive" to "Q10676", "master-system" to "Q209868", "game-gear" to "Q751719",
+        "wii" to "Q8079", "wii-u" to "Q56942", "switch" to "Q19610114", "gameboy" to "Q186437",
+        "gameboy-color" to "Q203992", "gameboy-advance" to "Q188642", "nintendo-ds" to "Q170323",
+        "nintendo-3ds" to "Q203597", "virtual-boy" to "Q164651", "famicom-disk" to "Q135321",
+        "mega-drive" to "Q10676", "master-system" to "Q209868", "game-gear" to "Q751719",
         "sega-cd" to "Q1047516", "sega-32x" to "Q1063978", "saturn" to "Q200912", "dreamcast" to "Q184198",
-        "sg-1000" to "Q1136956", "playstation" to "Q10677", "playstation-2" to "Q10680", "psp" to "Q170325",
-        "ps-vita" to "Q188808", "atari-2600" to "Q206261", "atari-7800" to "Q753600", "atari-lynx" to "Q753657",
-        "atari-jaguar" to "Q650601", "pc-engine" to "Q1057377", "neo-geo-pocket" to "Q939881", "wonderswan" to "Q1065792",
+        "sg-1000" to "Q1136956", "playstation" to "Q10677", "playstation-2" to "Q10680",
+        "playstation-3" to "Q10683", "psp" to "Q170325", "ps-vita" to "Q188808",
+        "xbox" to "Q132020", "xbox-360" to "Q48263", "atari-2600" to "Q206261", "atari-5200" to "Q743222",
+        "atari-7800" to "Q753600", "atari-lynx" to "Q753657", "atari-jaguar" to "Q650601",
+        "atari-st" to "Q627302", "pc-engine" to "Q1057377", "neo-geo-pocket" to "Q939881",
+        "wonderswan" to "Q1065792", "3do" to "Q229429", "colecovision" to "Q1046862",
+        "intellivision" to "Q1061441", "vectrex" to "Q946223", "c64" to "Q99775",
+        "amiga" to "Q100047", "dos" to "Q47604", "msx" to "Q465902", "zx-spectrum" to "Q23882",
+        "apple-ii" to "Q201652", "arcade" to "Q192851",
     )
 
     fun qid(platformId: String): String? = PLATFORMS[SearchLibrary.canonicalSystem(platformId)]
@@ -98,7 +105,7 @@ internal object WikidataCatalog {
                 val e = entities.optJSONObject(id) ?: continue
                 val title = e.optJSONObject("labels")?.optJSONObject("en")?.optString("value")?.takeIf { it.isNotBlank() } ?: continue
                 val claims = e.optJSONObject("claims")
-                val year = claims?.optJSONArray("P577")?.let { year(it) }
+                val year = claims?.optJSONArray("P577")?.let { year(it, qid) }
                 val scores = claims?.optJSONArray("P444")?.let { scores(it, reviewers) }.orEmpty()
                 raw += Triple(id, title.take(200), year to scores)
             }
@@ -112,10 +119,63 @@ internal object WikidataCatalog {
             releases.sortedBy { it.title.lowercase() })
     }
 
-    private fun year(claims: JSONArray): Int? = (0 until claims.length()).mapNotNull { i ->
-        claims.optJSONObject(i)?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optJSONObject("value")
-            ?.optString("time")?.let { Regex("^[+]?(\\d{4})-").find(it)?.groupValues?.get(1)?.toIntOrNull() }
-    }.minOrNull()
+    internal data class WikidataDateClaim(
+        val year: Int,
+        val precision: Int,
+        val deprecated: Boolean,
+        val platformQualifiers: List<String>,
+    )
+
+    /**
+     * Pure selection rule for Wikidata `P577` publication-date statements (`INV-924`, `INV-926`):
+     * skips `deprecated` claims, requires `precision >= 9`, and prefers statements qualified with
+     * `pq:P400 == platformQid` instead of leaking another platform's release year.
+     */
+    internal fun selectPlatformReleaseYear(
+        claims: List<WikidataDateClaim>,
+        platformQid: String? = null,
+    ): Int? {
+        val exactPlatformYears = ArrayList<Int>()
+        val unqualifiedYears = ArrayList<Int>()
+        for (c in claims) {
+            if (c.deprecated || c.precision < 9) continue
+            if (c.platformQualifiers.isNotEmpty() && platformQid != null) {
+                if (platformQid in c.platformQualifiers) exactPlatformYears += c.year
+            } else if (c.platformQualifiers.isEmpty()) {
+                unqualifiedYears += c.year
+            }
+        }
+        return exactPlatformYears.minOrNull() ?: unqualifiedYears.minOrNull()
+    }
+
+    internal fun year(claims: JSONArray, platformQid: String? = null): Int? {
+        val parsed = ArrayList<WikidataDateClaim>(claims.length())
+        for (i in 0 until claims.length()) {
+            val claim = claims.optJSONObject(i) ?: continue
+            val valueObj = claim.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optJSONObject("value")
+                ?: continue
+            val yr = valueObj.optString("time")
+                .let { Regex("^[+]?(\\d{4})-").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+                ?: continue
+            val platQuals = claim.optJSONObject("qualifiers")?.optJSONArray("P400")
+            val plats = buildList {
+                if (platQuals != null) {
+                    for (j in 0 until platQuals.length()) {
+                        val id = platQuals.optJSONObject(j)
+                            ?.optJSONObject("datavalue")?.optJSONObject("value")?.optString("id")
+                        if (!id.isNullOrBlank()) add(id)
+                    }
+                }
+            }
+            parsed += WikidataDateClaim(
+                year = yr,
+                precision = valueObj.optInt("precision", 9),
+                deprecated = claim.optString("rank").equals("deprecated", ignoreCase = true),
+                platformQualifiers = plats,
+            )
+        }
+        return selectPlatformReleaseYear(parsed, platformQid)
+    }
 
     private fun scores(claims: JSONArray, reviewers: MutableSet<String>): List<Pair<String, String>> =
         (0 until minOf(claims.length(), 6)).mapNotNull { i ->

@@ -1,0 +1,73 @@
+GoldenAge Retro — Historical Discovery Data Notices & Attributions
+==================================================================
+
+GoldenAge Retro bundles a compact, offline, read-only SQLite historical
+reference archive (`assets/time-machine/historical_archive.db`) built
+reproducibly from openly licensed historical datasets via
+`scripts/build_historical_archive.py`.
+
+Every historical record retains its original provider identifier,
+date precision, evidence tier, and attribution metadata. No copyrighted
+ROM binaries, restricted magazine scans, commercial music audio, or
+scraped video streams are bundled or redistributed.
+
+1. Wikidata (Structured Gaming, Hardware & Film Statements)
+   - License: Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+   - License URL: https://creativecommons.org/publicdomain/zero/1.0/
+   - Documentation: https://www.wikidata.org/wiki/Wikidata:Licensing
+   - Scope: Platform-qualified and region-qualified P577 publication dates,
+     console/handheld launch metadata, and theatrical film metadata
+     (deprecated statements excluded).
+
+2. Game Preservation Society — GACN (Game Archive Control Number)
+   - Provider: NPO Game Preservation Society (特定非営利活動法人ゲーム保存協会), Tokyo, Japan
+   - License: Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+   - Source Repository: https://github.com/gamepres/gacn
+   - Documentation: https://www.gamepres.org/en/data/
+   - Scope: Physical game manifestation metadata and print publication
+     (magazine/strategy guide) bibliographic metadata. Restricted thumbnails
+     and full magazine page scans are NOT bundled or redistributed.
+
+3. Japan Media Arts Database (MADB) Dataset v1.2.22
+   - Provider: Media Arts Database (https://mediaarts-db.artmuseums.go.jp/),
+     operated by the National Center for Art Research (Independent
+     Administrative Institution National Museum of Art) / Agency for
+     Cultural Affairs, Japan.
+   - Source Repository: https://github.com/mediaarts-db/dataset/releases/tag/1.2.22
+   - Rights: Free secondary use permitted (dataset metadata remains freely
+     reusable).
+   - Transformations by GoldenAge Retro: Extracted game package records
+     (gm301) and theatrical anime film records (an205) from MADB Dataset
+     v1.2.22 JSON-LD, normalized platform names to GoldenAge Retro
+     canonical platform IDs, validated strict ISO calendar precision,
+     deduplicated shared Game Preservation Society JAN/GACN lineages,
+     and indexed into read-only SQLite. These transformations were
+     performed solely by GoldenAge Retro and are not endorsed by or
+     attributed to NCAR, the Agency for Cultural Affairs, or original
+     rights holders.
+
+4. GameDB (jasonsperske/game-db) v1
+   - License: Creative Commons CC0 1.0 Universal (Public Domain Dedication)
+   - Source: https://jasonsperske.github.io/game-db/data/v1/
+   - Scope: North American physical release metadata (NES, SNES, Game Boy,
+     Sega Genesis, TurboGrafx-16, TurboGrafx-CD), used strictly as Tier D
+     supplemental evidence.
+
+5. MusicBrainz Core Metadata
+   - Provider: MetaBrainz Foundation (https://musicbrainz.org/)
+   - License: Creative Commons CC0 1.0 Universal (Core Data only)
+   - Documentation: https://musicbrainz.org/doc/About/Data_License
+   - Scope: Release-group core metadata for original video game soundtracks,
+     albums, and singles (noncommercial supplementary datasets excluded;
+     no audio files bundled or downloaded).
+
+6. Reference-Only External Sources (Not Bundled / Not Bulk-Redistributed)
+   - Wikimedia Commons (https://commons.wikimedia.org/): Reference-only
+     until curated gaming-specific open-license audiovisual records are
+     individually verified (uncurated keyword search items are excluded).
+   - Video Game History Foundation Digital Archive (https://archive.gamehistory.org/):
+     Used strictly for human historical verification and optional external
+     browser links.
+   - Wikipedia (https://en.wikipedia.org/): Optional online Year in Review
+     enrichment (CC BY-SA 4.0 summaries cached transiently on device when
+     online enrichment is enabled; toggleable to Offline Only).

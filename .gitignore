@@ -41,6 +41,7 @@ logs/
 *.db
 *.db-wal
 *.db-shm
+!app/src/main/assets/time-machine/historical_archive.db
 *.log
 Thumbs.db
 Desktop.ini

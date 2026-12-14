@@ -456,6 +456,48 @@ See also [docs/DESIGN-RULES.md](DESIGN-RULES.md) for the high-level architectura
     return header + "\n" + "\n\n".join(sections) + "\n"
 
 
+def parse_index_table(md_text: str) -> dict[str, tuple[str, str]]:
+    """Extracts {INV-xxx: (section_area, summary)} from a rendered docs/INVARIANTS.md."""
+    out: dict[str, tuple[str, str]] = {}
+    area = ""
+    for line in md_text.splitlines():
+        if line.startswith("## "):
+            area = line[3:].strip()
+        elif line.startswith("| `INV-"):
+            parts = [p.strip() for p in line.split("|")]
+            if len(parts) >= 4:
+                inv_id = parts[1].strip("`")
+                out[inv_id] = (area, parts[2])
+    return out
+
+
+def check_stability_against_ref(root: Path, base_ref: str) -> list[str]:
+    """Invariant-governance guard: prevents redefining or hijacking existing INV- IDs across commits."""
+    proc = subprocess.run(
+        ["git", "-C", str(root), "show", f"{base_ref}:docs/INVARIANTS.md"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if proc.returncode != 0:
+        return [f"could not read {base_ref}:docs/INVARIANTS.md for stability check"]
+    old_map = parse_index_table(proc.stdout)
+    new_md = render_markdown(collect_invariants(root))
+    new_map = parse_index_table(new_md)
+    errors: list[str] = []
+    for inv_id, (old_area, old_summary) in old_map.items():
+        if inv_id not in new_map:
+            errors.append(f"{inv_id} disappeared compared to {base_ref} (never drop registered invariants silently)")
+            continue
+        new_area, _ = new_map[inv_id]
+        if new_area != old_area:
+            errors.append(
+                f"{inv_id} moved domain area from {old_area!r} to {new_area!r} since {base_ref} "
+                f"(possible ID reuse/collision — mint a fresh INV- ID instead)"
+            )
+    return errors
+
+
 def check_freshness(root: Path) -> list[str]:
     target = root / "docs/INVARIANTS.md"
     if not target.is_file():
@@ -471,13 +513,21 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--write", action="store_true", help="Write docs/INVARIANTS.md")
     parser.add_argument("--check", action="store_true", help="Verify docs/INVARIANTS.md matches tracked source")
+    parser.add_argument(
+        "--check-stability",
+        metavar="GIT_REF",
+        default=None,
+        help="Verify no existing INV- ID disappeared or changed domain area relative to GIT_REF",
+    )
     args = parser.parse_args(argv)
-    if args.check:
-        errors = check_freshness(ROOT)
+    if args.check or args.check_stability:
+        errors = check_freshness(ROOT) if args.check else []
+        if args.check_stability:
+            errors.extend(check_stability_against_ref(ROOT, args.check_stability))
         for err in errors:
             print(f"FAIL invariants index: {err}")
         if not errors:
-            print("PASS invariants index: docs/INVARIANTS.md matches tracked source")
+            print("PASS invariants index: freshness and ID stability verified")
         return 1 if errors else 0
     records = collect_invariants(ROOT)
     text = render_markdown(records)

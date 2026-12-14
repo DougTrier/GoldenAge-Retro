@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "builder_version": "1.0.0",
+  "dataset_revision": "2026-12-14-r1",
+  "built_utc": "2026-12-14T10:15:33.524735+00:00",
+  "database_file": "historical_archive.db",
+  "database_bytes": 34078720,
+  "database_deflate_bytes": 8027144,
+  "database_sha256": "92d824403c13e9b24e7c1c503c63e883d18ffba55784fbc7b20e5ac48359c60c",
+  "sqlite_checks": {
+    "integrity_check": "ok",
+    "quick_check": "ok",
+    "foreign_key_check": "ok",
+    "explain_query_plan_dec1989": [
+      [
+        4,
+        0,
+        0,
+        "SEARCH r USING INDEX idx_rel_cat_ym_plat (category=? AND year=?)"
+      ],
+      [
+        14,
+        0,
+        0,
+        "SEARCH e USING INTEGER PRIMARY KEY (rowid=?)"
+      ]
+    ]
+  },
+  "counts": {
+    "distinct_entities": 57704,
+    "distinct_releases": 62757,
+    "evidence_rows": 66831,
+    "conflicts": 43,
+    "december_1989_exact_month_or_day": {
+      "FILM_TV": 3,
+      "GAME": 163,
+      "MUSIC": 5,
+      "PRINT": 25
+    }
+  },
+  "stats": {
+    "ingested_gamedb_game": 2749,
+    "ingested_gps_game": 5740,
+    "ingested_gps_print": 3037,
+    "ingested_madb_film_tv": 314,
+    "ingested_madb_game": 39773,
+    "ingested_musicbrainz_music": 754,
+    "ingested_wikidata_film_tv": 1391,
+    "ingested_wikidata_game": 13686,
+    "ingested_wikidata_hardware": 79,
+    "prec_EXACT_DAY": 46887,
+    "prec_EXACT_MONTH": 4419,
+    "prec_YEAR_ONLY": 11451,
+    "rejected_gps_nodate": 97,
+    "rejected_madb_nodate": 1049,
+    "rejected_short_title": 22,
+    "rejected_wd_unlabeled": 680,
+    "skipped_gps_unmapped_platform": 730,
+    "skipped_madb_unmapped_platform": 10996,
+    "skipped_mb_non_original": 104,
+    "status_SOURCED_SECONDARY": 62472,
+    "status_VERIFIED_CORROBORATED": 285
+  },
+  "providers": [
+    {
+      "provider_id": "wikidata",
+      "name": "Wikidata",
+      "license": "CC0-1.0",
+      "attribution": "Wikidata contributors (CC0 1.0 Universal)",
+      "default_tier": "C",
+      "source_url": "https://www.wikidata.org/wiki/Wikidata:Data_access",
+      "snapshot_version": "sparql-snapshot-2026-12-14",
+      "source_sha256": "9fc337f7426524770b2d5be37884dfffdaad948af6d9e5ea2564873e473fe3d8",
+      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "admission_status": "QUALIFIED_FOR_PRODUCTION"
+    },
+    {
+      "provider_id": "gps",
+      "name": "Game Preservation Society (GACN)",
+      "license": "CC0-1.0",
+      "attribution": "NPO Game Preservation Society GACN Catalog (CC0 1.0 Universal)",
+      "default_tier": "B",
+      "source_url": "https://github.com/gamepres/gacn",
+      "snapshot_version": "gacn-2026-08-27",
+      "source_sha256": "c54299904de58493fcf5b175da12f9aae270eeff61822412b62c7977d0940bb0",
+      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "admission_status": "QUALIFIED_FOR_PRODUCTION"
+    },
+    {
+      "provider_id": "madb",
+      "name": "Japan Media Arts Database (MADB)",
+      "license": "MADB-Free-Reuse",
+      "attribution": "Media Arts Database Dataset v1.2.22 (National Center for Art Research / Agency for Cultural Affairs; normalized by GoldenAge Retro)",
+      "default_tier": "B",
+      "source_url": "https://github.com/mediaarts-db/dataset/releases/tag/1.2.22",
+      "snapshot_version": "1.2.22",
+      "source_sha256": "81f256511eac56e4a96906ecea975683837ae3255bf5a046e50c2e85e09ba839",
+      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "admission_status": "QUALIFIED_FOR_PRODUCTION"
+    },
+    {
+      "provider_id": "gamedb",
+      "name": "GameDB (jasonsperske/game-db)",
+      "license": "CC0-1.0",
+      "attribution": "GameDB public dataset v1 (CC0 1.0 Universal)",
+      "default_tier": "D",
+      "source_url": "https://jasonsperske.github.io/game-db/data/v1/",
+      "snapshot_version": "v1-2026-11-27",
+      "source_sha256": "f3035c20a807668bce0d4a89dc8aa3f8c77c4c9f849ac5b6c939a08e49c6bf48",
+      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "admission_status": "QUALIFIED_FOR_PRODUCTION"
+    },
+    {
+      "provider_id": "musicbrainz",
+      "name": "MusicBrainz Core Metadata",
+      "license": "CC0-1.0",
+      "attribution": "MusicBrainz CC0 Core Metadata (MetaBrainz Foundation)",
+      "default_tier": "C",
+      "source_url": "https://musicbrainz.org/doc/About/Data_License",
+      "snapshot_version": "ws2-cc0-2026-12-14",
+      "source_sha256": "e907bdeffc0bdc0f753ca17a3a067d70349d4d7434522616400fc04f25b0db55",
+      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "admission_status": "QUALIFIED_FOR_PRODUCTION"
+    }
+  ]
+}

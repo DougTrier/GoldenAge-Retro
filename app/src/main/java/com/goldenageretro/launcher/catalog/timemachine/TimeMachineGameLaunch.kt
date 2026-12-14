@@ -192,15 +192,36 @@ internal suspend fun resolveGameHistoricalTargetAsync(
                 }
             }
         }
-        // Offline cached Wikidata catalog lookup if still undated
-        if (parseHistoricalYear(effectiveMediaRaw) == null && indexedYear == null) {
+        // Offline multi-source Historical Archive & cached Wikidata lookup when undated or missing month (P2-2)
+        val mediaYear = parseHistoricalYear(effectiveMediaRaw)
+        val mediaMonth = parseHistoricalMonth(effectiveMediaRaw)
+        if (mediaMonth == null && indexedMonth == null) {
             val canonicalPlatform = game.platformId?.let(SearchLibrary::canonicalSystem)
             if (canonicalPlatform != null) {
-                val plain = normalizedMatchTitle(title)
-                if (plain.length >= 2) {
+                // Strip ROM extensions & parenthetical region/rev tags before matching archive normalized_title.
+                val cleanTitle = normalizedMatchTitle(title)
+                val archivePlain = HistoricalIntegrityRules.normalizeArchiveTitle(cleanTitle)
+                val archiveHit = runCatching {
+                    HistoricalArchiveStore(app).lookupGameRelease(canonicalPlatform, archivePlain)
+                }.getOrNull()
+                if (archiveHit != null) {
+                    val archiveHasExactMonth =
+                        archiveHit.datePrecision == HistoricalDatePrecision.EXACT_DAY ||
+                            archiveHit.datePrecision == HistoricalDatePrecision.EXACT_MONTH
+                    val knownYear = mediaYear ?: indexedYear
+                    if (knownYear == null) {
+                        indexedYear = archiveHit.year
+                        indexedMonth = if (archiveHasExactMonth) archiveHit.month else null
+                    } else if (knownYear == archiveHit.year && archiveHasExactMonth) {
+                        // Adopt archive month ONLY when archive year matches known year (INV-927).
+                        if (indexedYear == null) indexedYear = knownYear
+                        indexedMonth = archiveHit.month
+                    }
+                }
+                if (mediaYear == null && indexedYear == null && cleanTitle.length >= 2) {
                     val cached = runCatching { CatalogCache(app).read(canonicalPlatform) }.getOrNull()
                     catalogYear = cached?.releases?.firstOrNull {
-                        normalizedMatchTitle(it.title) == plain
+                        normalizedMatchTitle(it.title) == cleanTitle
                     }?.year
                 }
             }

@@ -427,11 +427,25 @@ internal fun ManilaPriceCard(
 
 /** PAGE 3 — ARTS & LEISURE: MUSIC & RECORD STORE + AT THE MOVIES (ink-printed columns directly on paper). */
 @OptIn(ExperimentalLayoutApi::class)
+/** Bundled offline multi-source historical archive records for a newspaper edition. */
+internal data class HistoricalEraBundle(
+    val hardware: List<HistoricalArchiveRecord> = emptyList(),
+    val music: List<HistoricalArchiveRecord> = emptyList(),
+    val films: List<HistoricalArchiveRecord> = emptyList(),
+    val prints: List<HistoricalArchiveRecord> = emptyList(),
+    val mediaRefs: List<HistoricalArchiveRecord> = emptyList(),
+) {
+    companion object {
+        val EMPTY = HistoricalEraBundle()
+    }
+}
+
 @Composable
 internal fun NewspaperArtsAndMoviesPage(
     almanac: YearInReview,
     arrivedMonth: Int?,
     monthlyEnt: MonthlyEntertainmentDispatch?,
+    eraBundle: HistoricalEraBundle = HistoricalEraBundle.EMPTY,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
     val vinylBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_VINYL)
@@ -593,6 +607,49 @@ internal fun NewspaperArtsAndMoviesPage(
                 }
             }
         }
+        NewspaperArchiveMediaHighlights(
+            music = eraBundle.music,
+            films = eraBundle.films,
+            mediaRefs = eraBundle.mediaRefs,
+            openDesc = openDesc,
+            onSelectDetail = onSelectDetail,
+        )
+    }
+}
+
+@Composable
+private fun NewspaperArchiveMediaHighlights(
+    music: List<HistoricalArchiveRecord>,
+    films: List<HistoricalArchiveRecord>,
+    mediaRefs: List<HistoricalArchiveRecord>,
+    openDesc: String,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val rows = (music.take(4) + films.take(4) + mediaRefs.take(2))
+    if (rows.isEmpty()) return
+    NewspaperDividerRule()
+    BasicText(
+        text = "VERIFIED SOUNDTRACKS, CINEMA & ARCHIVAL MEDIA (TAP FOR PROVENANCE)",
+        style = TextStyle(
+            color = NewsprintPalette.InkBlack,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Black,
+            fontSize = 11.sp,
+            letterSpacing = 0.8.sp,
+        ),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.forEach { rec ->
+            val badge = when (rec.category) {
+                HistoricalCategory.MUSIC -> "♪"
+                HistoricalCategory.FILM_TV -> "▶"
+                else -> "◎"
+            }
+            val sub = "${rec.formattedDate()} · ${rec.primaryProviderName} · ${rec.verificationStatus.badge}"
+            InteractiveNewsRow(badge = badge, title = rec.title, subtitle = sub, desc = openDesc) {
+                onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
+            }
+        }
     }
 }
 
@@ -603,6 +660,7 @@ internal fun NewspaperGamesAndSourcesPage(
     almanac: YearInReview,
     destLabel: String,
     items: List<TemporalGameMatch>,
+    eraBundle: HistoricalEraBundle = HistoricalEraBundle.EMPTY,
     selectedPlatform: String?,
     fetchingPlatform: String?,
     dispatch: OnlineYearDispatch?,
@@ -635,12 +693,14 @@ internal fun NewspaperGamesAndSourcesPage(
         if (items.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items.take(24).forEach { game ->
-                    val tag = if (game.inLibrary) "IN LIBRARY" else "CATALOG"
+                    val tag = if (game.inLibrary) "IN LIBRARY" else "ARCHIVE"
+                    val reg = game.region?.takeIf { it != "UNSPECIFIED" }?.let { " · $it" }.orEmpty()
+                    val prov = game.primaryProviderName?.let { " · $it" }.orEmpty()
                     val note = if (game.yearOnlyPrecision) " (year verified)" else ""
                     InteractiveNewsRow(
                         badge = if (game.inLibrary) "★" else "•",
                         title = game.title,
-                        subtitle = "${game.releaseYear}$note · ${game.platformName} · $tag · Tap for Gameplay & Guide",
+                        subtitle = "${game.releaseYear}$note · ${game.platformName}$reg · $tag$prov · Provenance ▸",
                         desc = openDesc,
                     ) {
                         onSelectDetail(TimeMachineAlmanac.detailForGame(game))
@@ -677,6 +737,13 @@ internal fun NewspaperGamesAndSourcesPage(
             }
         }
 
+        NewspaperArchivePrintAndHardware(
+            hardware = eraBundle.hardware,
+            prints = eraBundle.prints,
+            openDesc = openDesc,
+            onSelectDetail = onSelectDetail,
+        )
+
         NewspaperDividerRule()
 
         BasicText(
@@ -691,13 +758,47 @@ internal fun NewspaperGamesAndSourcesPage(
             }
         }
         val provText = buildString {
-            append("Provenance: GoldenAge Retro Bundled Historical Almanac (${almanac.year}, US retail & BLS archives)")
+            append("Provenance: Bundled Offline Multi-Source Historical Archive ")
+            append("(GPS GACN CC0, MADB v1.2.22, GameDB CC0, Wikidata CC0, MusicBrainz CC0) + ")
+            append("Bundled Almanac (${almanac.year})")
             if (dispatch != null) append(" + ${dispatch.sourceName}")
         }
         BasicText(
             text = provText,
             style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 10.sp, fontStyle = FontStyle.Italic),
         )
+    }
+}
+
+@Composable
+private fun NewspaperArchivePrintAndHardware(
+    hardware: List<HistoricalArchiveRecord>,
+    prints: List<HistoricalArchiveRecord>,
+    openDesc: String,
+    onSelectDetail: (NewspaperClippingDetail) -> Unit,
+) {
+    val rows = hardware.take(4) + prints.take(5)
+    if (rows.isEmpty()) return
+    NewspaperDividerRule()
+    BasicText(
+        text = "CONTEMPORARY HARDWARE LAUNCHES & VINTAGE GAMING MAGAZINES",
+        style = TextStyle(
+            color = NewsprintPalette.InkBlack,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Black,
+            fontSize = 11.sp,
+            letterSpacing = 0.8.sp,
+        ),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        rows.forEach { rec ->
+            val badge = if (rec.category == HistoricalCategory.HARDWARE) "◆" else "▤"
+            val price = rec.originalPrice?.let { " · $it" }.orEmpty()
+            val sub = "${rec.formattedDate()}$price · ${rec.primaryProviderName} · Inspect Source ▸"
+            InteractiveNewsRow(badge = badge, title = rec.title, subtitle = sub, desc = openDesc) {
+                onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
+            }
+        }
     }
 }
 

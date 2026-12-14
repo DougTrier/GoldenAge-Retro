@@ -234,7 +234,7 @@ def check_file(root, name, policy, canonical, tracked, mpl_canonical=None):
         return result
     data = path.read_bytes()
     if kind == "preserved":
-        if digest(data, name.endswith(".jar")) != policy["preserved"][name]:
+        if digest(data, name.endswith((".jar", ".db"))) != policy["preserved"][name]:
             result["error"] = "upstream/generated fingerprint changed; review provenance before updating policy"
         return result
     try:

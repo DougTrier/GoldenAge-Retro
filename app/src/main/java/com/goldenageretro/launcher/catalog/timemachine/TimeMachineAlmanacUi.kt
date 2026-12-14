@@ -73,6 +73,7 @@ import com.goldenageretro.launcher.R
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -110,6 +111,7 @@ internal fun TimeMachineYearInReviewPanel(
     var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
     var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
     var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
+    var eraBundle by remember(almanac.year, arrivedMonth) { mutableStateOf(HistoricalEraBundle.EMPTY) }
     var loadingMonthWire by remember(almanac.year, arrivedMonth) {
         mutableStateOf(arrivedMonth != null && cfg.newspaperOnlineEnrichment)
     }
@@ -123,36 +125,27 @@ internal fun TimeMachineYearInReviewPanel(
         if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
         loadingMonthWire = arrivedMonth != null && cfg.newspaperOnlineEnrichment
         coroutineScope {
+            val archiveJob = async(Dispatchers.IO) { loadHistoricalEraBundle(context, almanac.year, arrivedMonth) }
             val monthJob = arrivedMonth?.let { m ->
                 async {
                     TimeMachineAlmanac.loadMonthlyHistoryDispatch(
-                        context = context,
-                        year = almanac.year,
-                        month = m,
-                        onlineAllowed = cfg.newspaperOnlineEnrichment,
-                        cacheLimitMb = cfg.newspaperCacheLimitMb,
+                        context, almanac.year, m, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
                     )
                 }
             }
             val entJob = arrivedMonth?.let { m ->
                 async {
                     TimeMachineAlmanac.loadMonthlyEntertainment(
-                        context = context,
-                        year = almanac.year,
-                        month = m,
-                        onlineAllowed = cfg.newspaperOnlineEnrichment,
-                        cacheLimitMb = cfg.newspaperCacheLimitMb,
+                        context, almanac.year, m, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
                     )
                 }
             }
             val gamingJob = async {
                 TimeMachineAlmanac.loadOnlineDispatch(
-                    context = context,
-                    year = almanac.year,
-                    onlineAllowed = cfg.newspaperOnlineEnrichment,
-                    cacheLimitMb = cfg.newspaperCacheLimitMb,
+                    context, almanac.year, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
                 )
             }
+            eraBundle = runCatching { archiveJob.await() }.getOrDefault(HistoricalEraBundle.EMPTY)
             monthlyDispatch = monthJob?.await()
             loadingMonthWire = false
             monthlyEnt = entJob?.await()
@@ -239,6 +232,7 @@ internal fun TimeMachineYearInReviewPanel(
                             editionMode = cfg.newspaperEditionMode,
                             monthlyDispatch = monthlyDispatch,
                             monthlyEnt = monthlyEnt,
+                            eraBundle = eraBundle,
                             loadingMonthWire = loadingMonthWire,
                             onlineDispatch = onlineDispatch,
                             items = items,
@@ -284,6 +278,12 @@ internal fun TimeMachineYearInReviewPanel(
         }
     }
 }
+
+private fun loadHistoricalEraBundle(
+    context: android.content.Context,
+    year: Int,
+    arrivedMonth: Int?,
+): HistoricalEraBundle = HistoricalArchiveStore(context).queryEraBundle(year, arrivedMonth)
 
 /**
  * True flexible curved Bezier paper-bend page curl (zero stiff cardboard rotationY!).
@@ -414,6 +414,7 @@ private fun NewspaperPageBody(
     editionMode: NewspaperEditionMode,
     monthlyDispatch: MonthlyHistoryDispatch?,
     monthlyEnt: MonthlyEntertainmentDispatch?,
+    eraBundle: HistoricalEraBundle,
     loadingMonthWire: Boolean,
     onlineDispatch: OnlineYearDispatch?,
     items: List<TemporalGameMatch>,
@@ -436,11 +437,12 @@ private fun NewspaperPageBody(
             onSelectDetail = onSelectDetail,
         )
         1 -> NewspaperShoppingPage(almanac, onSelectDetail)
-        2 -> NewspaperArtsAndMoviesPage(almanac, arrivedMonth, monthlyEnt, onSelectDetail)
+        2 -> NewspaperArtsAndMoviesPage(almanac, arrivedMonth, monthlyEnt, eraBundle, onSelectDetail)
         else -> NewspaperGamesAndSourcesPage(
             almanac = almanac,
             destLabel = destLabel,
             items = items,
+            eraBundle = eraBundle,
             selectedPlatform = selectedPlatform,
             fetchingPlatform = fetchingPlatform,
             dispatch = onlineDispatch,

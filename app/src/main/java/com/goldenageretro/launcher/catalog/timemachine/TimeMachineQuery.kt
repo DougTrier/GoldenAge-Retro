@@ -45,6 +45,23 @@ internal data class TemporalGameMatch(
     val scores: List<Pair<String, String>>,
     val localGame: LibraryGamePreview?,
     val yearOnlyPrecision: Boolean,
+    val archiveReleaseId: Long? = null,
+    val archiveEntityId: Long? = null,
+    val releaseMonth: Int? = null,
+    val releaseDay: Int? = null,
+    val region: String? = null,
+    val datePrecision: HistoricalDatePrecision? = null,
+    val verificationStatus: HistoricalVerificationStatus? = null,
+    val evidenceTier: HistoricalEvidenceTier? = null,
+    val conflictStatus: HistoricalConflictStatus? = null,
+    val primaryProviderId: String? = null,
+    val primaryProviderName: String? = null,
+    val primaryRecordId: String? = null,
+    val primaryRecordUrl: String? = null,
+    val lineageCount: Int = 1,
+    val publisher: String? = null,
+    val originalPrice: String? = null,
+    val providerAttribution: String? = null,
 )
 
 /** Authoritative query result scoped strictly to one [journeyId]. */
@@ -193,7 +210,25 @@ internal object TimeMachineCatalogQuery {
             }
         }
 
-        // 2. Read cached Wikidata discovery catalogs offline (zero network traffic per INV-28)
+        // 2. Query bundled offline multi-source Historical Archive (GPS, MADB, GameDB, Wikidata; INV-923..938)
+        val queryMonth = if (precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY) {
+            destination.month
+        } else null
+        val archivePlatformTitles = HashSet<String>()
+        val boundLocalGameIds = HashSet<java.util.UUID>()
+        mergeOfflineHistoricalArchive(
+            app = app,
+            destination = destination,
+            queryMonth = queryMonth,
+            precision = precision,
+            platformFilter = canonicalFilter,
+            localByPlatformAndTitle = localByPlatformAndTitle,
+            matches = matches,
+            archivePlatformTitles = archivePlatformTitles,
+            boundLocalGameIds = boundLocalGameIds,
+        )
+
+        // 2b. Read cached user-fetched Wikidata discovery catalogs offline (zero network traffic per INV-28)
         cachedCount = mergeCachedWikidata(
             cache = cache,
             platformsToRead = platformsToRead,
@@ -201,6 +236,7 @@ internal object TimeMachineCatalogQuery {
             precision = precision,
             localByPlatformAndTitle = localByPlatformAndTitle,
             matches = matches,
+            skipPlatformTitles = archivePlatformTitles,
         )
 
         // 3. Check content-sensitive stamp BEFORE reading scraped details.json files or rebuilding SQLite index
@@ -218,9 +254,6 @@ internal object TimeMachineCatalogQuery {
             freshBuilt = rebuildLocalDateIndex(app, sqlIndex, localGames, stamp, nowMs)
         }
 
-        val queryMonth = if (precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY) {
-            destination.month
-        } else null
         val indexedMatches = sqlIndex.queryLocalDates(
             year = destination.year,
             month = queryMonth,
@@ -240,7 +273,8 @@ internal object TimeMachineCatalogQuery {
             val livePlatform = liveLocal.platformId?.let(SearchLibrary::canonicalSystem) ?: row.platformId
             if (canonicalFilter != null && livePlatform != canonicalFilter) continue
             val key = "$livePlatform::${normalizedMatchTitle(liveTitle)}"
-            if (key !in matches) {
+            val alreadyRepresented = key in matches || matches.values.any { it.localGame?.gameId == liveLocal.gameId }
+            if (!alreadyRepresented) {
                 val exactMonth = row.releaseMonth != null && row.releaseMonth == destination.month
                 val isMonthScoped = precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY
                 matches[key] = TemporalGameMatch(
@@ -270,6 +304,7 @@ internal object TimeMachineCatalogQuery {
                 cacheLimitMb = cacheLimitMb,
                 localByPlatformAndTitle = localByPlatformAndTitle,
                 matches = matches,
+                skipPlatformTitles = archivePlatformTitles,
             )
         }
 
@@ -295,6 +330,77 @@ internal object TimeMachineCatalogQuery {
         )
     }
 
+    private suspend fun mergeOfflineHistoricalArchive(
+        app: Context,
+        destination: TemporalDate,
+        queryMonth: Int?,
+        precision: TemporalPrecision,
+        platformFilter: String?,
+        localByPlatformAndTitle: Map<Pair<String, String>, LibraryGamePreview>,
+        matches: MutableMap<String, TemporalGameMatch>,
+        archivePlatformTitles: MutableSet<String>,
+        boundLocalGameIds: MutableSet<java.util.UUID>,
+    ) {
+        currentCoroutineContext().ensureActive()
+        val records = runCatching {
+            HistoricalArchiveStore(app).queryGames(
+                year = destination.year,
+                month = queryMonth,
+                decadeOnly = precision == TemporalPrecision.DECADE,
+                platformFilter = platformFilter,
+                limit = 220,
+            )
+        }.getOrDefault(emptyList())
+        val isMonthScoped = precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY
+        for (rec in records) {
+            val plat = rec.platformId ?: continue
+            val plainTitle = normalizedMatchTitle(rec.title)
+            if (plainTitle.length < 2) continue
+            val platTitleKey = "$plat::$plainTitle"
+            archivePlatformTitles += platTitleKey
+            // Strictly same-platform binding (INV-926), attaching localGame to at most one primary row per gameId.
+            val candidateLocal = localByPlatformAndTitle[plat to plainTitle]
+            val resolvedLocal = candidateLocal?.takeIf { boundLocalGameIds.add(it.gameId) }
+            val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
+            val exactMonthMatch = rec.month != null && queryMonth != null && rec.month == queryMonth
+            val key = "$platTitleKey::${rec.region}"
+            val qid = if (rec.primaryProviderId == "wikidata") rec.primaryRecordId.substringBefore('#') else null
+            matches.putIfAbsent(
+                key,
+                TemporalGameMatch(
+                    id = "archive:${rec.releaseId}",
+                    title = rec.title,
+                    platformId = plat,
+                    platformName = SearchLibrary.systemName(plat),
+                    releaseYear = rec.year,
+                    inLibrary = resolvedLocal != null,
+                    matchState = state,
+                    qid = qid,
+                    scores = emptyList(),
+                    localGame = resolvedLocal,
+                    yearOnlyPrecision = isMonthScoped && !exactMonthMatch,
+                    archiveReleaseId = rec.releaseId,
+                    archiveEntityId = rec.entityId,
+                    releaseMonth = rec.month,
+                    releaseDay = rec.day,
+                    region = rec.region,
+                    datePrecision = rec.datePrecision,
+                    verificationStatus = rec.verificationStatus,
+                    evidenceTier = rec.evidenceTier,
+                    conflictStatus = rec.conflictStatus,
+                    primaryProviderId = rec.primaryProviderId,
+                    primaryProviderName = rec.primaryProviderName,
+                    primaryRecordId = rec.primaryRecordId,
+                    primaryRecordUrl = rec.primaryRecordUrl,
+                    lineageCount = rec.lineageCount,
+                    publisher = rec.publisher,
+                    originalPrice = rec.originalPrice,
+                    providerAttribution = rec.attribution,
+                ),
+            )
+        }
+    }
+
     private suspend fun mergeCachedWikidata(
         cache: CatalogCache,
         platformsToRead: List<String>,
@@ -302,6 +408,7 @@ internal object TimeMachineCatalogQuery {
         precision: TemporalPrecision,
         localByPlatformAndTitle: Map<Pair<String, String>, LibraryGamePreview>,
         matches: MutableMap<String, TemporalGameMatch>,
+        skipPlatformTitles: Set<String> = emptySet(),
     ): Int {
         var cachedCount = 0
         for (platformId in platformsToRead) {
@@ -313,10 +420,11 @@ internal object TimeMachineCatalogQuery {
                 if (!releaseYearMatchesDestination(release.year, destination, precision)) continue
                 val year = release.year ?: continue
                 val plainTitle = normalizedMatchTitle(release.title)
+                val key = "$platformId::$plainTitle"
+                if (key in skipPlatformTitles) continue
                 // Strictly same-platform binding: never bind another platform's ROM.
                 val resolvedLocal = localByPlatformAndTitle[platformId to plainTitle]
                 val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
-                val key = "$platformId::$plainTitle"
                 matches[key] = TemporalGameMatch(
                     id = "wikidata:$platformId:${release.qid}:$plainTitle",
                     title = release.title,
@@ -407,6 +515,7 @@ internal object TimeMachineCatalogQuery {
         cacheLimitMb: Int,
         localByPlatformAndTitle: Map<Pair<String, String>, LibraryGamePreview>,
         matches: MutableMap<String, TemporalGameMatch>,
+        skipPlatformTitles: Set<String> = emptySet(),
     ): OnlineFetchStatus {
         val result = TimeMachineAlmanac.loadMonthlyGameReleasesDetailed(
             context = app,
@@ -428,6 +537,7 @@ internal object TimeMachineCatalogQuery {
             val primaryPlat = exactInstalled?.platformId?.let(SearchLibrary::canonicalSystem)
                 ?: chosenPlats.first()
             val key = "$primaryPlat::$plainTitle"
+            if (key in skipPlatformTitles) continue
             if (key !in matches || (exactInstalled != null && matches[key]?.localGame == null)) {
                 val platLabel = if (chosenPlats.size > 1 && exactInstalled == null) {
                     chosenPlats.take(3).joinToString(" / ") { SearchLibrary.systemName(it) }

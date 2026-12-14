@@ -999,6 +999,16 @@ private fun loadingYearInReview(year: Int): YearInReview = YearInReview(
     links = emptyList(),
 )
 
+private suspend fun loadGameEvidenceAndConflicts(
+    context: android.content.Context,
+    item: TemporalGameMatch,
+): Pair<List<HistoricalEvidenceRecord>, List<HistoricalConflictRecord>> = withContext(Dispatchers.IO) {
+    val store = HistoricalArchiveStore(context)
+    val ev = item.archiveReleaseId?.let(store::loadEvidence).orEmpty()
+    val conf = item.archiveEntityId?.let(store::loadConflicts).orEmpty()
+    ev to conf
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimeMachineResultsView(
@@ -1154,6 +1164,14 @@ private fun TimeMachineResultsView(
                 onOpenDetail = { item ->
                     gameNotice = null
                     activeGameDetail = TimeMachineAlmanac.detailForGame(item)
+                    if (item.archiveReleaseId != null || item.archiveEntityId != null) {
+                        scope.launch {
+                            val (ev, conf) = loadGameEvidenceAndConflicts(context, item)
+                            if (activeGameDetail?.title == item.title) {
+                                activeGameDetail = TimeMachineAlmanac.detailForGame(item, ev, conf)
+                            }
+                        }
+                    }
                 },
                 onPlayLocalGame = ::playLocalGame,
                 modifier = Modifier.weight(1f).fillMaxWidth(),

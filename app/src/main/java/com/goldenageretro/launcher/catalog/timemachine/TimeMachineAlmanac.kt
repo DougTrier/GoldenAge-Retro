@@ -298,29 +298,154 @@ internal object TimeMachineAlmanac {
         )
     }
 
-    /** Contextual actions for tapping a matching or discoverable game in Page 4 or Show Games. */
-    internal fun detailForGame(item: TemporalGameMatch): NewspaperClippingDetail {
+    /** Contextual actions and full Source/Evidence Provenance for tapping a game in Page 4 or Show Games. */
+    internal fun detailForGame(
+        item: TemporalGameMatch,
+        evidence: List<HistoricalEvidenceRecord> = emptyList(),
+        conflicts: List<HistoricalConflictRecord> = emptyList(),
+    ): NewspaperClippingDetail {
         val qGame = enc("${item.title} ${item.platformName}")
         val qWalk = enc("${item.title} ${item.platformName} walkthrough guide")
         val qPlay = enc("${item.title} ${item.platformName} gameplay")
         val scoreLine = item.scores.takeIf { it.isNotEmpty() }
             ?.joinToString(" · ") { "${it.first}: ${it.second}" }
             ?.let { " Critics & Ratings: $it." }.orEmpty()
+        val dateText = when (item.datePrecision) {
+            HistoricalDatePrecision.EXACT_DAY -> if (item.releaseMonth != null && item.releaseDay != null) {
+                "%04d-%02d-%02d (Exact day)".format(item.releaseYear, item.releaseMonth, item.releaseDay)
+            } else "${item.releaseYear}"
+            HistoricalDatePrecision.EXACT_MONTH -> if (item.releaseMonth != null) {
+                "%04d-%02d (Exact month)".format(item.releaseYear, item.releaseMonth)
+            } else "${item.releaseYear}"
+            HistoricalDatePrecision.YEAR_ONLY -> "${item.releaseYear} (Year only)"
+            HistoricalDatePrecision.DISPUTED -> "${item.releaseYear} (Disputed across sources)"
+            HistoricalDatePrecision.APPROXIMATE -> "c. ${item.releaseYear} (Approximate)"
+            else -> if (item.yearOnlyPrecision) "${item.releaseYear} (Year verified)" else "${item.releaseYear}"
+        }
+        val metaBits = buildList {
+            item.region?.takeIf { it != "UNSPECIFIED" }?.let { add("Region: $it") }
+            item.publisher?.let { add("Publisher: $it") }
+            item.originalPrice?.let { add("Original Price: $it") }
+            item.verificationStatus?.let { add("Status: ${it.badge}") }
+            item.evidenceTier?.let { add(it.label) }
+            if (item.lineageCount >= 2) add("${item.lineageCount} independent sources")
+        }
+        val conflictNote = buildString {
+            when (item.conflictStatus) {
+                HistoricalConflictStatus.DISPUTED ->
+                    append(" Note: Independent providers disagree on this date; conflict is preserved.")
+                HistoricalConflictStatus.CONFLICT_HIGHER_TIER_PREFERRED ->
+                    append(" Note: Higher-authority archive evidence preferred over conflicting source.")
+                else -> Unit
+            }
+            if (conflicts.isNotEmpty()) {
+                val cText = conflicts.take(2).joinToString("; ") { c ->
+                    "${c.providerA} (${c.dateA}, Tier ${c.tierA.name}) vs " +
+                        "${c.providerB} (${c.dateB}, Tier ${c.tierB.name})"
+                }
+                append("\nRecorded conflicts: $cText.")
+            }
+        }
+        val metaLine = if (metaBits.isNotEmpty()) "\n\n${metaBits.joinToString(" · ")}." else ""
+        val provLine = buildString {
+            val provName = item.primaryProviderName
+                ?: if (item.qid != null) "Wikidata" else "Local Library Metadata"
+            val recId = item.primaryRecordId ?: item.qid
+            append("Source: $provName")
+            if (!recId.isNullOrBlank()) append(" ($recId)")
+            append(" · Date: $dateText")
+            if (evidence.size > 1) {
+                val evNames = evidence.map { "${it.providerName} (${it.providerRecordId})" }.distinct().take(3)
+                append("\nEvidence records: ${evNames.joinToString(" · ")}")
+            }
+            item.providerAttribution?.let { append("\nAttribution: $it") }
+        }
+        val actions = buildList {
+            item.primaryRecordUrl?.let { url ->
+                add(
+                    AlmanacLink(
+                        label = "Inspect Original Record (${item.primaryProviderName ?: "Source"})",
+                        subtitle = "Verified source provenance (${item.primaryRecordId.orEmpty()})",
+                        url = url,
+                    ),
+                )
+            }
+            add(
+                AlmanacLink(
+                    "Wikipedia Game History",
+                    "Read historical background",
+                    "https://en.wikipedia.org/w/index.php?search=$qGame",
+                    isSearchAction = true,
+                ),
+            )
+            add(
+                AlmanacLink(
+                    "Watch Gameplay Footage",
+                    "Search YouTube gameplay",
+                    "https://www.youtube.com/results?search_query=$qPlay",
+                    isSearchAction = true,
+                ),
+            )
+            add(
+                AlmanacLink(
+                    "Find Walkthrough & Guide",
+                    "Search strategy guides",
+                    "https://www.google.com/search?q=$qWalk",
+                    isSearchAction = true,
+                ),
+            )
+        }
         return NewspaperClippingDetail(
-            category = "${item.platformName.uppercase()} · ${item.releaseYear}",
+            category = "${item.platformName.uppercase()} · $dateText",
             title = item.title,
             summary = if (item.inLibrary) {
-                "Installed in your GoldenAge Retro library on ${item.platformName} (${item.releaseYear}).$scoreLine Launch it right from here or explore gameplay, strategy guides, and historical background below."
+                "Installed in your GoldenAge Retro library on ${item.platformName} ($dateText).$scoreLine" +
+                    "$metaLine$conflictNote"
             } else {
-                "Verified ${item.releaseYear} release for ${item.platformName}.$scoreLine Explore gameplay, guides, or historical background below."
+                "Documented release for ${item.platformName} ($dateText).$scoreLine$metaLine$conflictNote"
             },
-            provenance = if (item.qid != null) "Source: Wikidata (${item.qid})" else "Source: Local Library Metadata",
-            actions = listOf(
-                AlmanacLink("Wikipedia Game History", "Read historical background", "https://en.wikipedia.org/w/index.php?search=$qGame", isSearchAction = true),
-                AlmanacLink("Watch Gameplay Footage", "Search YouTube gameplay", "https://www.youtube.com/results?search_query=$qPlay", isSearchAction = true),
-                AlmanacLink("Find Walkthrough & Guide", "Search strategy guides", "https://www.google.com/search?q=$qWalk", isSearchAction = true),
-            ),
+            provenance = provLine,
+            actions = actions,
             localGame = item.localGame,
+        )
+    }
+
+    /** Contextual Source & Evidence Inspector detail for Music, Film, Print, Hardware & Open Media records. */
+    internal fun detailForArchiveRecord(rec: HistoricalArchiveRecord): NewspaperClippingDetail {
+        val catLabel = when (rec.category) {
+            HistoricalCategory.HARDWARE -> "GAMING HARDWARE LAUNCH"
+            HistoricalCategory.MUSIC -> if (rec.releaseType == "GAME_SOUNDTRACK") "GAME SOUNDTRACK" else "MUSIC ARCHIVE"
+            HistoricalCategory.FILM_TV -> "CINEMA & ANIME ARCHIVE"
+            HistoricalCategory.PRINT -> "HISTORICAL PRINT & MAGAZINES"
+            HistoricalCategory.VIDEO_REF -> "OPEN ARCHIVAL MEDIA"
+            HistoricalCategory.GAME -> "HISTORICAL GAME ARCHIVE"
+        }
+        val dateStr = "${rec.formattedDate()} (${rec.datePrecision.label})"
+        val uploadNote = rec.mediaUploadDate?.let {
+            "\nArchival upload timestamp: $it (kept strictly separate from original historical date)."
+        }.orEmpty()
+        val extra = buildList {
+            if (rec.region != "UNSPECIFIED") add("Region: ${rec.region}")
+            rec.publisher?.let { add("Publisher/Artist: $it") }
+            rec.originalPrice?.let { add("Original Price: $it") }
+            add("Status: ${rec.verificationStatus.badge}")
+            add(rec.evidenceTier.label)
+        }.joinToString(" · ")
+        val actions = buildList {
+            rec.primaryRecordUrl?.let { url ->
+                add(AlmanacLink("Open ${rec.primaryProviderName} Record", rec.primaryRecordId, url))
+            }
+            if (rec.evidenceUrl != null && rec.evidenceUrl != rec.primaryRecordUrl) {
+                add(AlmanacLink("Inspect Supporting Evidence", "Primary reference link", rec.evidenceUrl))
+            }
+        }
+        return NewspaperClippingDetail(
+            category = "$catLabel · $dateStr",
+            title = rec.title,
+            summary = "$extra$uploadNote",
+            provenance = "Source: ${rec.primaryProviderName} (${rec.primaryRecordId}) · " +
+                "License: ${rec.license}\n${rec.attribution}",
+            actions = actions,
         )
     }
 
@@ -1217,10 +1342,18 @@ internal object TimeMachineAlmanac {
 
     private val ALLOWED_EXTERNAL_HOSTS = setOf(
         "en.wikipedia.org",
+        "www.wikidata.org",
+        "gacn.jp",
+        "mediaarts-db.artmuseums.go.jp",
+        "jasonsperske.github.io",
+        "musicbrainz.org",
+        "commons.wikimedia.org",
+        "archive.gamehistory.org",
+        "www.loc.gov",
+        "id.ndl.go.jp",
         "www.mobygames.com",
         "archive.org",
         "www.youtube.com",
-        "musicbrainz.org",
         "www.imdb.com",
         "www.google.com",
     )
