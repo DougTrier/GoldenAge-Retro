@@ -394,6 +394,8 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     wd_games_file = raw_dir / "wikidata_games_qualified.json"
     wd_hw_file = raw_dir / "wikidata_hardware.json"
     wd_films_file = raw_dir / "wikidata_films.json"
+    wd_films_iconic_file = raw_dir / "wikidata_films_iconic.json"
+    wd_tv_file = raw_dir / "wikidata_tv_series.json"
     mb_file = raw_dir / "musicbrainz_vgm_albums.json"
     commons_file = raw_dir / "wikimedia_commons_media.json"
 
@@ -639,6 +641,9 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             if not title or not parsed_date:
                 continue
             y, mo, d, prec = parsed_date
+            # MADB an205 AnimeMovies exhibits an 18.0% day==1 spike (5.5x natural rate): downgrade day==1 to EXACT_MONTH.
+            if prec == "EXACT_DAY" and d == 1:
+                prec, d = "EXACT_MONTH", None
             madb_id = str(node.get("schema:identifier") or "")
             madb_url = safe_https_url(node.get("@id"))
             add_obs({
@@ -847,28 +852,93 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "provenance_note": f"Wikidata gaming hardware launch statement (precision={prec_num})",
             })
 
-    # --- 6. Provider I: Wikidata Theatrical Films ---
+    # --- 6. Provider I: Wikidata Theatrical Films (Core + Landmark Retro Films, CC0) ---
+    film_rows_all: list[dict[str, Any]] = []
     if wd_films_file.exists():
-        for row in json.loads(wd_films_file.read_text(encoding="utf-8")).get("rows", []):
-            qid = row.get("film", {}).get("value", "").rsplit("/", 1)[-1]
-            title = row.get("filmLabel", {}).get("value", "").strip()
+        film_rows_all.extend(json.loads(wd_films_file.read_text(encoding="utf-8")).get("rows", []))
+    if wd_films_iconic_file.exists():
+        film_rows_all.extend(
+            json.loads(wd_films_iconic_file.read_text(encoding="utf-8")).get("results", {}).get("bindings", [])
+        )
+    for row in film_rows_all:
+        qid = row.get("film", {}).get("value", "").rsplit("/", 1)[-1]
+        title = row.get("filmLabel", {}).get("value", "").strip()
+        if not title or re.match(r"^Q\d+$", title):
+            continue
+        rank = row.get("rank", {}).get("value", "")
+        if "DeprecatedRank" in rank:
+            continue
+        prec_num = int(row.get("precision", {}).get("value", "0") or 0)
+        m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", row.get("pubDate", {}).get("value", ""))
+        if not m:
+            continue
+        y, mo_raw, d_raw = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if prec_num >= 11:
+            if mo_raw == 1 and d_raw == 1:
+                prec, mo, d = "YEAR_ONLY", None, None
+            else:
+                prec, mo, d = "EXACT_DAY", mo_raw, d_raw
+        elif prec_num == 10:
+            prec, mo, d = "EXACT_MONTH", mo_raw, None
+        else:
+            continue
+        reg = normalize_region(row.get("regionLabel", {}).get("value"), default="UNSPECIFIED")
+        stmt_id = row.get("stmt", {}).get("value", "").rsplit("/", 1)[-1]
+        add_obs({
+            "provider_id": "wikidata",
+            "provider_record_id": f"{qid}#{stmt_id}" if stmt_id else qid,
+            "provider_record_url": f"https://www.wikidata.org/wiki/{qid}",
+            "evidence_url": f"https://www.wikidata.org/wiki/{qid}",
+            "lineage_group": "wikidata",
+            "tier": "C",
+            "category": "FILM_TV",
+            "platform_id": None,
+            "region": reg,
+            "edition": "Theatrical Film",
+            "release_type": "THEATRICAL_RELEASE",
+            "event_type": "THEATRICAL_RELEASE",
+            "display_title": title[:140],
+            "original_title": title[:140],
+            "original_language": "en",
+            "aliases": [],
+            "year": y, "month": mo, "day": d, "precision": prec,
+            "publisher": None,
+            "developer": None,
+            "original_price": None,
+            "media_upload_date": None,
+            "provenance_note": f"Wikidata theatrical film release (precision={prec_num})",
+        })
+
+    # --- 6b. Provider I: Wikidata Television Series Premieres (P580, CC0) ---
+    if wd_tv_file.exists():
+        tv_bindings = json.loads(wd_tv_file.read_text(encoding="utf-8")).get("results", {}).get("bindings", [])
+        for row in tv_bindings:
+            qid = row.get("tv", {}).get("value", "").rsplit("/", 1)[-1]
+            title = row.get("tvLabel", {}).get("value", "").strip()
             if not title or re.match(r"^Q\d+$", title):
                 continue
+            rank = row.get("rank", {}).get("value", "")
+            if "DeprecatedRank" in rank:
+                continue
             prec_num = int(row.get("precision", {}).get("value", "0") or 0)
-            m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", row.get("pubDate", {}).get("value", ""))
+            m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", row.get("startDate", {}).get("value", ""))
             if not m:
                 continue
             y, mo_raw, d_raw = int(m.group(1)), int(m.group(2)), int(m.group(3))
             if prec_num >= 11:
-                prec, mo, d = "EXACT_DAY", mo_raw, d_raw
+                if mo_raw == 1 and d_raw == 1:
+                    prec, mo, d = "YEAR_ONLY", None, None
+                else:
+                    prec, mo, d = "EXACT_DAY", mo_raw, d_raw
             elif prec_num == 10:
                 prec, mo, d = "EXACT_MONTH", mo_raw, None
             else:
                 continue
-            reg = normalize_region(row.get("regionLabel", {}).get("value"), default="UNSPECIFIED")
+            reg = normalize_region(row.get("countryLabel", {}).get("value"), default="UNSPECIFIED")
+            stmt_id = row.get("stmt", {}).get("value", "").rsplit("/", 1)[-1]
             add_obs({
                 "provider_id": "wikidata",
-                "provider_record_id": qid,
+                "provider_record_id": f"{qid}#{stmt_id}" if stmt_id else qid,
                 "provider_record_url": f"https://www.wikidata.org/wiki/{qid}",
                 "evidence_url": f"https://www.wikidata.org/wiki/{qid}",
                 "lineage_group": "wikidata",
@@ -876,9 +946,9 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "category": "FILM_TV",
                 "platform_id": None,
                 "region": reg,
-                "edition": None,
-                "release_type": "THEATRICAL_RELEASE",
-                "event_type": "THEATRICAL_RELEASE",
+                "edition": "TV Series Premiere",
+                "release_type": "TV_SERIES_PREMIERE",
+                "event_type": "TV_PREMIERE",
                 "display_title": title[:140],
                 "original_title": title[:140],
                 "original_language": "en",
@@ -888,7 +958,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "developer": None,
                 "original_price": None,
                 "media_upload_date": None,
-                "provenance_note": f"Wikidata theatrical film release (precision={prec_num})",
+                "provenance_note": f"Wikidata TV series premiere P580 (precision={prec_num})",
             })
 
     # --- 7. Provider G: MusicBrainz CC0 Core Metadata (Original Soundtracks, Albums & Singles) ---
@@ -909,6 +979,9 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 stats["rejected_mb_bad_date"] += 1
                 continue
             y, mo, d, prec = parsed
+            # Guard MusicBrainz bulk YYYY-01-01 placeholders (e.g. Battlefield 1942 OST 2002-01-01) -> YEAR_ONLY.
+            if prec == "EXACT_DAY" and mo == 1 and d == 1:
+                prec, mo, d = "YEAR_ONLY", None, None
             credits = rg.get("artist-credit") or []
             artist = "".join(
                 (c.get("name") or (c.get("artist") or {}).get("name") or "") + (c.get("joinphrase") or "")

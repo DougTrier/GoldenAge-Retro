@@ -61,6 +61,19 @@ val verifyHelpResources = tasks.register<Exec>("verifyHelpResources") {
     commandLine(providers.gradleProperty("quality.python").getOrElse("python"), "-B", "-X", "utf8",
         "scripts/check_help_resources.py")
 }
+val verifyHistoricalArchive = tasks.register<Exec>("verifyHistoricalArchive") {
+    group = "verification"
+    description = "Runs permanent deterministic accuracy checks across Games, Hardware, Print, Music, Movies, and TV."
+    workingDir(rootProject.projectDir)
+    inputs.files(
+        file("src/main/assets/time-machine/historical_archive.db"),
+        file("src/main/assets/time-machine/historical_archive_manifest.json"),
+        rootProject.file("scripts/verify_historical_archive_accuracy.py"),
+    )
+    commandLine(providers.gradleProperty("quality.python").getOrElse("python"), "-B", "-X", "utf8",
+        "scripts/verify_historical_archive_accuracy.py")
+}
+tasks.withType<Test>().configureEach { dependsOn(verifyHistoricalArchive) }
 val bundleHelpResources = tasks.register<Sync>("bundleHelpResources") {
     dependsOn(verifyHelpResources)
     from(rootProject.file("docs/help-resources")) { include("catalog.json", "categories.json"); into("help-resources") }
@@ -76,6 +89,11 @@ tasks.withType<Test>().configureEach {
     // EmulatorPackagesTest reads the bundled emulator list as text (baseline 615); without this an edit to it alone
     // left the tests up to date and a forced red never ran (October 14).
     inputs.files("src/main/assets/emulator-packages.txt").withPropertyName("emulatorList")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        "src/main/assets/time-machine/historical_archive.db",
+        "src/main/assets/time-machine/historical_archive_manifest.json",
+    ).withPropertyName("historicalArchiveAssets")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files("src/main/AndroidManifest.xml").withPropertyName("appManifestSource")
         .withPathSensitivity(PathSensitivity.RELATIVE)
@@ -749,5 +767,5 @@ val releaseSurfaceChecks = listOf(
 tasks.register("verifyReleaseSurface") {
     group = "verification"
     description = "Builds the release artifacts and checks the surface only they can reveal."
-    dependsOn(releaseSurfaceChecks)
+    dependsOn(releaseSurfaceChecks, verifyHistoricalArchive)
 }

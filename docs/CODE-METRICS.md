@@ -21,7 +21,7 @@ Deterministic structural counts generated directly from tracked public source fo
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
 | Source | Production source | 1,611 files, 271,503 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,810 files, 350,329 lines | JVM 533, Android 1,277 |
+| Source | Public test source | 1,811 files, 350,411 lines | JVM 534, Android 1,277 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.29x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 3,916 classes, 1,707 objects, 502 interfaces | Anonymous objects excluded |
@@ -31,7 +31,7 @@ Deterministic structural counts generated directly from tracked public source fo
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
 | Persistence | Registered migrations | 73 | Explicit `Migration(...)` definitions in `core/persistence` |
 | Invariants | Publicly referenced invariants | 689 unique IDs | Indexed with clickable file links in [docs/INVARIANTS.md](INVARIANTS.md) |
-| Tests | Public declared `@Test` methods | 11,979 total | JVM 4,111 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,868 (CI runs an API 34 emulator smoke subset) |
+| Tests | Public declared `@Test` methods | 11,980 total | JVM 4,112 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,868 (CI runs an API 34 emulator smoke subset) |
 | Tests | Security & attack subsets | 862 security, 50 attack/abuse | Overlap with public declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared in `app/build.gradle.kts` |
 | Platform | Platform table | 138 entries | Distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |
