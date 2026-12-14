@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.goldenageretro.bbs.BbsDialer
 import com.goldenageretro.bbs.ModemHapticCue
 import com.goldenageretro.bbs.ModemPresentationMode
 import com.goldenageretro.bbs.ModemTimingProfile
@@ -78,8 +79,10 @@ internal fun ModemLifecycleDriver(
         ringPlayer.setIncomingRinging(ringAudible)
     }
 
-    val needsFastTick = started && cfg.enabled && (
-        controller.activeCallStatus != null ||
+    val callStatus = controller.activeCallStatus
+    val liveCallActive = callStatus != null && callStatus !in TERMINAL_CALL_STATUSES
+    val needsFastTick = started && cfg.enabled && cfg.timingProfile != ModemTimingProfile.DISABLED && (
+        liveCallActive ||
             incomingActive ||
             shown.friendsOn > 0 ||
             controller.simulatedRxActive ||
@@ -230,9 +233,18 @@ internal fun SingleScreenSmartmodemSlot(
     }
 }
 
+private val TERMINAL_CALL_STATUSES = setOf(
+    BbsDialer.Status.NOT_FOUND,
+    BbsDialer.Status.FULL,
+    BbsDialer.Status.DECLINED,
+    BbsDialer.Status.UNAVAILABLE,
+    BbsDialer.Status.NOT_THE_SAME_BBS,
+    BbsDialer.Status.ENDED,
+)
+
 /**
  * Synchronized incoming-call Smartmodem faceplate + foreground ring audio for the global
- * IncomingCallPrompt overlay. Non-focusable so initial controller focus stays on the caller card (INV-286).
+ * IncomingCallPrompt overlay. Non-focusable so initial controller focus stays on the caller card (INV-920).
  */
 @Composable
 internal fun IncomingRingSmartmodemStrip(

@@ -13,7 +13,6 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.net.toUri
 import com.goldenageretro.launcher.art.FrontEndMedia
-import com.goldenageretro.launcher.art.GameEdits
 import com.goldenageretro.launcher.catalog.CatalogCache
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchSource
@@ -40,6 +39,7 @@ internal data class ResolvedHistoricalTarget(
     val year: Int,
     val month: Int?,
     val hasExactMonth: Boolean,
+    val isEraEstimate: Boolean = false,
 )
 
 /**
@@ -95,7 +95,7 @@ internal fun resolveGameHistoricalTarget(
     }
 
     val (eraYear, eraMonth) = platformEraFallback(platformId)
-    return ResolvedHistoricalTarget(year = eraYear, month = eraMonth, hasExactMonth = true)
+    return ResolvedHistoricalTarget(year = eraYear, month = eraMonth, hasExactMonth = false, isEraEstimate = true)
 }
 
 /** Authentic hardware-launch era fallback `(year, month)` when a ROM has no scraped release date yet. */
@@ -172,9 +172,6 @@ internal suspend fun resolveGameHistoricalTargetAsync(
             indexedYear = sqlRow.releaseYear
             indexedMonth = sqlRow.releaseMonth
         }
-        if (effectiveMediaRaw == null) {
-            effectiveMediaRaw = runCatching { GameEdits(app).media(gameId)?.year }.getOrNull()
-        }
         // Single-game gamelist.xml lookup when neither card metadata nor SQLite index has a month yet
         if (parseHistoricalMonth(effectiveMediaRaw) == null && indexedMonth == null) {
             val src = runCatching { GameLaunches.open(app).source(gameId) }.getOrNull() as? LaunchSource.Ready
@@ -185,8 +182,13 @@ internal suspend fun resolveGameHistoricalTargetAsync(
                 val glYear = parseHistoricalYear(glRaw)
                 val glMonth = parseHistoricalMonth(glRaw)
                 if (glYear != null) {
-                    indexedYear = indexedYear ?: glYear
-                    indexedMonth = indexedMonth ?: glMonth
+                    if (indexedYear == null) {
+                        indexedYear = glYear
+                        indexedMonth = glMonth
+                    } else if (glYear == indexedYear && glMonth != null) {
+                        // Adopt gamelist month only when release year matches indexed year.
+                        indexedMonth = glMonth
+                    }
                 }
             }
         }
@@ -213,9 +215,10 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         indexedMonth = indexedMonth,
         catalogYear = catalogYear,
     )
-    val clampedMonth = resolved.month?.coerceIn(1, 12)
+    val clampedMonth = if (resolved.hasExactMonth) resolved.month?.coerceIn(1, 12) else null
+    val maxYear = maxOf(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, TemporalDate.today().year)
     TimeMachineLaunchRequest(
-        targetYear = resolved.year.coerceIn(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, TemporalDate.today().year),
+        targetYear = resolved.year.coerceIn(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxYear),
         targetMonth = clampedMonth,
         gameTitle = title,
         platformId = game.platformId,

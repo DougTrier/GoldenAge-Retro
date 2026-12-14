@@ -181,37 +181,53 @@ internal enum class TimeMachineSound(
     PAPER_UNFOLD("time-machine/audio/paper_unfold.ogg", isPaperCue = true),
 }
 
-/** Low-latency SoundPool engine with OnLoadCompleteListener readiness gate (INV-576). */
+/** Lazy, off-main-thread SoundPool engine with OnLoadCompleteListener readiness gate. */
 internal class TimeMachineAudio(context: Context) : AutoCloseable {
     private val appContext = context.applicationContext
     private val soundIds = ConcurrentHashMap<TimeMachineSound, Int>()
     private val readyIds = ConcurrentHashMap.newKeySet<Int>()
     private val activeStreams = ConcurrentHashMap.newKeySet<Int>()
+    private val initLock = Any()
+    @Volatile private var pool: SoundPool? = null
+    @Volatile private var loadingStarted = false
     @Volatile private var released = false
 
-    private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(6)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build(),
-        )
-        .build()
-        .apply {
-            setOnLoadCompleteListener { _, sampleId, status ->
-                if (status == 0) readyIds.add(sampleId)
-            }
-        }
-
-    init {
-        for (cue in TimeMachineSound.entries) {
-            runCatching {
-                appContext.assets.openFd(cue.assetPath).use { afd ->
-                    val id = pool.load(afd, 1)
-                    if (id > 0) soundIds[cue] = id
+    private fun ensureLoadedAsync() {
+        if (released || loadingStarted) return
+        synchronized(initLock) {
+            if (released || loadingStarted) return
+            loadingStarted = true
+            val created = SoundPool.Builder()
+                .setMaxStreams(6)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .build()
+                .apply {
+                    setOnLoadCompleteListener { _, sampleId, status ->
+                        if (status == 0) readyIds.add(sampleId)
+                    }
                 }
-            }
+            pool = created
+            Thread(
+                {
+                    for (cue in TimeMachineSound.entries) {
+                        if (released) break
+                        runCatching {
+                            appContext.assets.openFd(cue.assetPath).use { afd ->
+                                if (!released) {
+                                    val id = created.load(afd, 1)
+                                    if (id > 0) soundIds[cue] = id
+                                }
+                            }
+                        }
+                    }
+                },
+                "goldenage-tm-audio-load",
+            ).apply { isDaemon = true; start() }
         }
     }
 
@@ -222,26 +238,32 @@ internal class TimeMachineAudio(context: Context) : AutoCloseable {
         if (!cue.isWarpCue && !cue.isPaperCue && !cfg.mechanicalSounds) return
         val vol = cfg.soundVolume.coerceIn(0f, 1f)
         if (vol <= 0.01f) return
+        ensureLoadedAsync()
+        val p = pool ?: return
         val id = soundIds[cue] ?: return
         if (id !in readyIds) return
-        val stream = runCatching { pool.play(id, vol, vol, 1, 0, 1.0f) }.getOrDefault(0)
+        val stream = runCatching { p.play(id, vol, vol, 1, 0, 1.0f) }.getOrDefault(0)
         if (stream > 0 && cue.isWarpCue) activeStreams.add(stream)
     }
 
     fun stopWarpStreams() {
         if (released) return
+        val p = pool ?: return
         val copy = activeStreams.toList()
         activeStreams.clear()
-        for (s in copy) runCatching { pool.stop(s) }
+        for (s in copy) runCatching { p.stop(s) }
     }
 
     override fun close() {
-        if (released) return
-        released = true
-        activeStreams.clear()
-        readyIds.clear()
-        soundIds.clear()
-        runCatching { pool.release() }
+        synchronized(initLock) {
+            if (released) return
+            released = true
+            activeStreams.clear()
+            readyIds.clear()
+            soundIds.clear()
+            pool?.let { runCatching { it.release() } }
+            pool = null
+        }
     }
 }
 

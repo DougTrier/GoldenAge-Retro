@@ -130,14 +130,32 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
     val words = stringResource(R.string.hotline_message)
     val modem = com.goldenageretro.bbs.android.ui.modem.LocalModemController.current
     val modemCfg = com.goldenageretro.bbs.android.ui.modem.ModemSettingsStore.rememberConfig()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var stage by remember { mutableStateOf(HotlineStage.DIALING) }
-    DisposableEffect(modem, sounds) {
+    // Enforce foreground-only audio & mute sync for typed hotline calls too (INV-213 / ASTRA-BBS-03).
+    DisposableEffect(lifecycle, voice, sounds) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            val stopped = event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            if (stopped) {
+                voice.release()
+                sounds.setForeground(false)
+                onHangUp()
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(modem, sounds, voice) {
         val hotlineSessionId = modem?.beginSession() ?: 0L
         val prevPos = modem?.activeAudioPositionProvider
         val prevMute = modem?.onToggleMuteCallback
         val prevHangUp = modem?.onHangUpCall
         val posProvider: () -> Long = { sounds.playbackPositionMs() }
-        val muteHandler: (Boolean) -> Unit = { muted -> sounds.setMuted(muted) }
+        val muteHandler: (Boolean) -> Unit = { muted ->
+            sounds.setMuted(muted)
+            if (muted) voice.release()
+        }
         modem?.activeAudioPositionProvider = posProvider
         modem?.onToggleMuteCallback = muteHandler
         modem?.onHangUpCall = onHangUp
@@ -187,7 +205,7 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
                     }
                 }
                 try {
-                    voice.speak(words)
+                    if (modem?.speakerMuted == true) false else voice.speak(words)
                 } finally {
                     rxPulse.cancel()
                     modem?.simulatedRxActive = false

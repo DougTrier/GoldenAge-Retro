@@ -187,6 +187,26 @@ def findings(root, cross_host_native=False):
         if missing_abis:
             found.append(f"Reviewed ABIs absent from the package: {sorted(missing_abis)}")
 
+        # ASTRA-R01: verify required license notices are packaged inside the release APK.
+        licenses_dir = root / "app" / "src" / "main" / "assets" / "licenses"
+        name_set = set(names)
+        if not licenses_dir.is_dir():
+            found.append("Required license directory is missing from source tree: app/src/main/assets/licenses")
+        else:
+            lic_files = [p for p in sorted(licenses_dir.iterdir()) if p.is_file()]
+            if not lic_files:
+                found.append("Required license directory contains no license files: app/src/main/assets/licenses")
+            for lic in lic_files:
+                expected_asset = f"assets/licenses/{lic.name}"
+                if expected_asset not in name_set:
+                    found.append(f"Required license notice is missing from the release package: {expected_asset}")
+        for extra_notice in (
+            "assets/time-machine/licenses.md",
+            "assets/typewriter/audio/LICENSING.md",
+        ):
+            if (root / "app" / "src" / "main" / extra_notice).is_file() and extra_notice not in name_set:
+                found.append(f"Required feature license notice is missing from the release package: {extra_notice}")
+
     return ("PASS" if not found else "FAIL"), found
 
 

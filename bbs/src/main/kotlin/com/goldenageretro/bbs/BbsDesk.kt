@@ -178,15 +178,21 @@ class BbsDesk(
         val fp = verified.peer.fingerprint
         val caller = Waiting(fp, proof.name, BbsNumber.of(fp), clock())
         return when {
-            trust.isBlocked(fp) || trust.refusesRedial(fp) -> drop()
+            trust.isBlocked(fp) || trust.refusesRedial(fp) -> { verified.session.close(); drop() }
             trust.admit(fp) -> listOf(answer(proof.callId, h.replyKey, verified.session, Status.APPROVED))
                 .also { admitted(proof.callId, fp, caller.name, verified.session, h.replyKey) }
-            trust.recentlyDeclined(fp, limits.declineCoolDownMs) -> listOf(answer(proof.callId, h.replyKey, verified.session, Status.DECLINED))
+            trust.recentlyDeclined(fp, limits.declineCoolDownMs) ->
+                listOf(answer(proof.callId, h.replyKey, verified.session, Status.DECLINED))
+                    .also { verified.session.close() }
             else -> {
                 trust.recordMissed(fp, caller.name, caller.number)
-                // One live wait per caller: a new call replaces an older one from the same identity.
-                live.entries.removeAll { MessageDigest.isEqual(it.value.caller.fingerprint, fp) }
-                if (live.size >= limits.maxWaiting) return drop()
+                // One live wait per caller: close and replace any older waiting session for the same peer.
+                live.entries.removeAll {
+                    val same = MessageDigest.isEqual(it.value.caller.fingerprint, fp)
+                    if (same) { it.value.session.close(); lastAnswer.remove(it.key) }
+                    same
+                }
+                if (live.size >= limits.maxWaiting) { verified.session.close(); return drop() }
                 val waiting = Live(proof.callId, h.replyKey, verified.session, caller)
                 live[id] = waiting
                 // With voice mail on, the caller hears the greeting instead of silence (INV-212); WAITING says how many pieces.
@@ -209,7 +215,7 @@ class BbsDesk(
     fun decline(fingerprint: ByteArray): List<Outgoing> {
         trust.decline(fingerprint)
         val call = takeLive(fingerprint) ?: return emptyList()
-        return listOf(answer(call.callId, call.replyKey, call.session, Status.DECLINED))
+        return listOf(answer(call.callId, call.replyKey, call.session, Status.DECLINED)).also { call.session.close() }
     }
 
     /**

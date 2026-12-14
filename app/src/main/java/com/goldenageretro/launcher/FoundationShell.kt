@@ -299,7 +299,7 @@ internal fun FoundationShell(
     val thorDeckBus = remember(router) { ThorDeckBus(router::deckModal) }
     DisposableEffect(shellActivity, thorDeckBus) {
         val handler: () -> Unit = {
-            if (!router.quickOpen && !router.randomOpen && thorDeckBus.cinemaMedia == null) {
+            if (router.overlayFlags().none { it } && thorDeckBus.cinemaMedia == null) {
                 router.quickOpen = true
             }
         }
@@ -318,7 +318,7 @@ internal fun FoundationShell(
                     activeSection = nextSection,
                 )
             },
-            onBackToSettings = { router.section = "" },
+            onBackToSettings = { router.handleSettingsSectionBack() },
             onOpenUpdates = if (UpdateFeed.available) {
                 { router.openSettingsSection("updates") }
             } else null,
@@ -337,6 +337,7 @@ internal fun FoundationShell(
         !companion.reservedForGames &&
         !companionWallOn &&
         companion.occupation.details == 0 &&
+        !companion.occupation.restingRefused &&
         router.section != "arrange"
     SideEffect {
         typewriter.hostedOnSecondary = shouldUseSecondaryTypewriter(
@@ -388,19 +389,25 @@ private fun rememberOpenTimeMachineForGame(
     scope: CoroutineScope,
 ): (com.goldenageretro.persistence.LibraryGamePreview, String?) -> Unit {
     val pendingJob = remember { java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null) }
-    DisposableEffect(router.pageName) {
+    DisposableEffect(router.pageName, router.discoverOpen) {
+        if (router.discoverOpen) pendingJob.getAndSet(null)?.cancel()
         onDispose { pendingJob.getAndSet(null)?.cancel() }
     }
     return remember(appContext, router, scope) {
         { game, mediaYearRaw ->
             pendingJob.getAndSet(null)?.cancel()
+            val startTurn = router.navigationTurn
             val job = scope.launch {
                 val req = com.goldenageretro.launcher.catalog.timemachine.resolveGameHistoricalTargetAsync(
                     context = appContext,
                     game = game,
                     mediaYearRaw = mediaYearRaw,
                 )
-                if (router.page == Page.LIBRARY) {
+                // Never hijack a later manual Discover session, overlay, or another navigation turn (ASTRA-T09).
+                val clearShell = router.page == Page.LIBRARY &&
+                    router.overlayFlags().none { it } &&
+                    router.navigationTurn == startTurn
+                if (clearShell) {
                     router.discoverLaunch = req
                     router.discoverOpen = true
                 }
@@ -499,7 +506,7 @@ private fun FoundationShellSurface(
                 .onPreviewKeyEvent {
                     if (typewriter.active) {
                         val native = it.nativeKeyEvent
-                        if (typewriter.handleControllerKey(native.keyCode, native.action, typewriter.currentRows, shellHostView)) {
+                        if (typewriter.handleControllerKey(native, typewriter.currentRows, shellHostView)) {
                             return@onPreviewKeyEvent true
                         }
                     }
@@ -513,7 +520,10 @@ private fun FoundationShellSurface(
                     if (code != KeyEvent.KEYCODE_BUTTON_START && code != KeyEvent.KEYCODE_MENU) {
                         return@onPreviewKeyEvent false
                     }
-                    if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP && !router.quickOpen && !router.randomOpen) {
+                    if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP &&
+                        router.overlayFlags().none { open -> open } &&
+                        thorDeckBus.cinemaMedia == null
+                    ) {
                         router.quickOpen = true
                     }
                     true
@@ -593,7 +603,7 @@ private fun FoundationShellSurface(
                                 onRequestTaken = router::consumeManualRequest,
                                 resources = router.manualResources,
                                 onResources = { router.manualResources = it },
-                                onClose = { router.pageName = Page.LIBRARY.name },
+                                onClose = { router.selectTab(Page.LIBRARY) },
                             ) { router.openSettingsSection(it) }
                         }
                     }
@@ -623,8 +633,8 @@ private fun ShellModalsHost(
             QuickAction.RandomGame -> router.randomOpen = true
             QuickAction.Library -> router.openLibraryRoot()
             QuickAction.VoiceSearch -> router.openSettingsSection("voice")
-            QuickAction.Apps -> router.pageName = Page.APPS.name
-            QuickAction.Manual -> router.pageName = Page.MANUAL.name
+            QuickAction.Apps -> router.selectTab(Page.APPS)
+            QuickAction.Manual -> router.selectTab(Page.MANUAL)
             QuickAction.Settings -> router.openSettingsSection("")
             QuickAction.Recording -> if (Capture.busy) {
                 Capture.stop(appContext)

@@ -88,7 +88,7 @@ private val NEWSPAPER_SECTIONS = listOf("FRONT PAGE", "SHOPPING", "MUSIC & FILM"
 @Composable
 internal fun TimeMachineYearInReviewPanel(
     almanac: YearInReview,
-    arrivedMonth: Int,
+    arrivedMonth: Int?,
     destLabel: String,
     items: List<TemporalGameMatch>,
     selectedPlatform: String?,
@@ -110,8 +110,10 @@ internal fun TimeMachineYearInReviewPanel(
     var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
     var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
     var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
-    var loadingMonthWire by remember(almanac.year, arrivedMonth) { mutableStateOf(cfg.newspaperOnlineEnrichment) }
-    var activeDetail by remember { mutableStateOf<NewspaperClippingDetail?>(null) }
+    var loadingMonthWire by remember(almanac.year, arrivedMonth) {
+        mutableStateOf(arrivedMonth != null && cfg.newspaperOnlineEnrichment)
+    }
+    var activeDetail by remember(almanac.year, arrivedMonth) { mutableStateOf<NewspaperClippingDetail?>(null) }
     var linkNotice by remember(almanac.year, arrivedMonth) { mutableStateOf<String?>(null) }
 
     NewspaperGamepadZoomEffect(zoomState = zoomState, enabled = activeDetail == null)
@@ -119,25 +121,29 @@ internal fun TimeMachineYearInReviewPanel(
     LaunchedEffect(almanac.year, arrivedMonth, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb) {
         zoomState.reset()
         if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
-        loadingMonthWire = cfg.newspaperOnlineEnrichment
+        loadingMonthWire = arrivedMonth != null && cfg.newspaperOnlineEnrichment
         coroutineScope {
-            val monthJob = async {
-                TimeMachineAlmanac.loadMonthlyHistoryDispatch(
-                    context = context,
-                    year = almanac.year,
-                    month = arrivedMonth,
-                    onlineAllowed = cfg.newspaperOnlineEnrichment,
-                    cacheLimitMb = cfg.newspaperCacheLimitMb,
-                )
+            val monthJob = arrivedMonth?.let { m ->
+                async {
+                    TimeMachineAlmanac.loadMonthlyHistoryDispatch(
+                        context = context,
+                        year = almanac.year,
+                        month = m,
+                        onlineAllowed = cfg.newspaperOnlineEnrichment,
+                        cacheLimitMb = cfg.newspaperCacheLimitMb,
+                    )
+                }
             }
-            val entJob = async {
-                TimeMachineAlmanac.loadMonthlyEntertainment(
-                    context = context,
-                    year = almanac.year,
-                    month = arrivedMonth,
-                    onlineAllowed = cfg.newspaperOnlineEnrichment,
-                    cacheLimitMb = cfg.newspaperCacheLimitMb,
-                )
+            val entJob = arrivedMonth?.let { m ->
+                async {
+                    TimeMachineAlmanac.loadMonthlyEntertainment(
+                        context = context,
+                        year = almanac.year,
+                        month = m,
+                        onlineAllowed = cfg.newspaperOnlineEnrichment,
+                        cacheLimitMb = cfg.newspaperCacheLimitMb,
+                    )
+                }
             }
             val gamingJob = async {
                 TimeMachineAlmanac.loadOnlineDispatch(
@@ -147,9 +153,9 @@ internal fun TimeMachineYearInReviewPanel(
                     cacheLimitMb = cfg.newspaperCacheLimitMb,
                 )
             }
-            monthlyDispatch = monthJob.await()
+            monthlyDispatch = monthJob?.await()
             loadingMonthWire = false
-            monthlyEnt = entJob.await()
+            monthlyEnt = entJob?.await()
             onlineDispatch = gamingJob.await()
         }
     }
@@ -403,7 +409,7 @@ private fun Modifier.broadsheetPageFlip(
 private fun NewspaperPageBody(
     pageIndex: Int,
     almanac: YearInReview,
-    arrivedMonth: Int,
+    arrivedMonth: Int?,
     destLabel: String,
     editionMode: NewspaperEditionMode,
     monthlyDispatch: MonthlyHistoryDispatch?,
@@ -604,7 +610,7 @@ private fun FrontPageMasthead(
 @Composable
 private fun NewspaperFrontPage(
     almanac: YearInReview,
-    arrivedMonth: Int,
+    arrivedMonth: Int?,
     destLabel: String,
     editionMode: NewspaperEditionMode,
     monthlyDispatch: MonthlyHistoryDispatch?,
@@ -617,7 +623,12 @@ private fun NewspaperFrontPage(
     val consoleBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_CONSOLE)
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
     val openDesc = stringResource(R.string.tm_a11y_open_link)
-    val monthName = TimeMachineAlmanac.FULL_MONTH_NAMES[arrivedMonth.coerceIn(1, 12) - 1]
+    val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
+    val editionBanner = if (monthName != null) {
+        "${monthName.uppercase()} ${almanac.year} EDITION · FRONT PAGE DISPATCH"
+    } else {
+        "${almanac.year} ANNUAL EDITION · FRONT PAGE DISPATCH"
+    }
     val leadHeadline = monthlyDispatch?.leadHeadline ?: almanac.headline
 
     Column(
@@ -674,7 +685,7 @@ private fun NewspaperFrontPage(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         BasicText(
-                            text = "${monthName.uppercase()} ${almanac.year} EDITION · FRONT PAGE DISPATCH",
+                            text = editionBanner,
                             style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 9.5.sp, letterSpacing = 0.8.sp),
                         )
                         BasicText(
@@ -706,6 +717,7 @@ private fun NewspaperFrontPage(
                 val firstHalf = allMonthEvents.take(splitAt)
                 val secondHalf = allMonthEvents.drop(splitAt)
 
+                val periodLabel = monthName ?: "${almanac.year} Annual"
                 FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -713,8 +725,13 @@ private fun NewspaperFrontPage(
                 ) {
                     FrontPageMonthlyNewsColumn(
                         almanac = almanac,
-                        monthName = monthName,
-                        heading = "In The News — $monthName ${almanac.year}",
+                        monthName = periodLabel,
+                        isAnnualOnly = monthName == null,
+                        heading = if (monthName != null) {
+                            "In The News — $monthName ${almanac.year}"
+                        } else {
+                            "Year In Review — ${almanac.year}"
+                        },
                         events = firstHalf,
                         monthlyDispatch = monthlyDispatch,
                         monthlyEnt = monthlyEnt,
@@ -727,7 +744,7 @@ private fun NewspaperFrontPage(
                     )
                     FrontPageRightColumn(
                         almanac = almanac,
-                        monthName = monthName,
+                        monthName = periodLabel,
                         secondHalfEvents = secondHalf,
                         monthlyDispatch = monthlyDispatch,
                         monthlyEnt = monthlyEnt,
@@ -746,6 +763,7 @@ private fun NewspaperFrontPage(
 private fun FrontPageMonthlyNewsColumn(
     almanac: YearInReview,
     monthName: String,
+    isAnnualOnly: Boolean,
     heading: String,
     events: List<String>,
     monthlyDispatch: MonthlyHistoryDispatch?,
@@ -764,6 +782,17 @@ private fun FrontPageMonthlyNewsColumn(
         )
         Box(Modifier.fillMaxWidth(0.55f).height(1.dp).background(NewsprintPalette.RuleDark))
         when {
+            isAnnualOnly -> {
+                BasicText(
+                    text = "    ${almanac.industryOut}",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    ),
+                )
+            }
             monthlyDispatch != null && events.isNotEmpty() -> {
                 MonthlyNewsBulletList(events, monthName, almanac.year, monthlyDispatch, onSelectDetail)
                 if (showArchiveChip) {
@@ -789,7 +818,12 @@ private fun FrontPageMonthlyNewsColumn(
             else -> {
                 BasicText(
                     text = "    Offline Archive Edition for $monthName ${almanac.year}. Connect online (with Historical Wire enabled) to fetch dated $monthName ${almanac.year} news headlines and cache them permanently in SQLite.",
-                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.5.sp, lineHeight = 16.sp),
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    ),
                 )
             }
         }
@@ -884,7 +918,7 @@ private fun FrontPageEntertainmentBriefs(
 @Composable
 private fun FrontPageLeftRailColumn(
     almanac: YearInReview,
-    arrivedMonth: Int,
+    arrivedMonth: Int?,
     dispatch: OnlineYearDispatch?,
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
@@ -900,12 +934,14 @@ private fun FrontPageLeftRailColumn(
             text = almanac.industryUpcoming,
             style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.5.sp, lineHeight = 16.sp),
         )
-        Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
-        VintageMonthlyCalendarCard(
-            year = almanac.year,
-            month = arrivedMonth,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (arrivedMonth != null) {
+            Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
+            VintageMonthlyCalendarCard(
+                year = almanac.year,
+                month = arrivedMonth,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
         BasicText(
             text = "Era Spotlight — ${almanac.eraTag}",

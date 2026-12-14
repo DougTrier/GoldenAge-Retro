@@ -25,6 +25,8 @@ import java.io.InputStream
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -335,15 +337,24 @@ internal object TimeMachineAlmanac {
     ): OnlineYearDispatch? = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val sql = TimeMachineSqlIndex(app)
-        sql.readDispatch(year, month = 0, category = "gaming", ttlMs = CACHE_TTL_MS)?.let { return@withContext it }
+        sql.readDispatch(year, month = 0, category = "gaming", ttlMs = CACHE_TTL_MS, allowStale = !onlineAllowed)?.let {
+            return@withContext if (it.summary == NEGATIVE_CACHE_SENTINEL) null else it
+        }
         if (!onlineAllowed) return@withContext null
         try {
+            currentCoroutineContext().ensureActive()
             val apiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/${year}_in_video_games"
             val target = HttpsTarget.parse(apiUrl) ?: return@withContext null
             val agent = "GoldenageRetro/${BuildConfig.VERSION_NAME} (offline game launcher; no account)"
-            val answer = AppProviderPauses.client(app).get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered
-                ?: return@withContext null
-            if (answer.status != 200) return@withContext null
+            val answer = AppProviderPauses.client(app)
+                .get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered
+                ?: return@withContext sql.readDispatch(year, 0, "gaming", CACHE_TTL_MS, allowStale = true)
+                    ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+            currentCoroutineContext().ensureActive()
+            if (answer.status != 200) {
+                return@withContext sql.readDispatch(year, 0, "gaming", CACHE_TTL_MS, allowStale = true)
+                    ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+            }
             val json = ScreenScraperJson.parseObject(String(answer.body, Charsets.UTF_8))
             val extract = json.optString("extract").trim().replace(Regex("\\s+"), " ").take(420)
             if (extract.length < 30) return@withContext null
@@ -362,12 +373,14 @@ internal object TimeMachineAlmanac {
                 fromCache = false,
             )
             val maxRows = (cacheLimitMb.coerceIn(25, 500) * 24).coerceIn(400, 4000)
+            currentCoroutineContext().ensureActive()
             sql.saveDispatch(year, month = 0, category = "gaming", dispatch = dispatch, maxRows = maxRows)
             dispatch
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            null
+            sql.readDispatch(year, month = 0, category = "gaming", ttlMs = CACHE_TTL_MS, allowStale = true)
+                ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
         }
     }
 
@@ -387,27 +400,45 @@ internal object TimeMachineAlmanac {
         val monthName = FULL_MONTH_NAMES[safeMonth - 1]
         val app = context.applicationContext
         val sql = TimeMachineSqlIndex(app)
-        sql.readDispatch(year, month = safeMonth, category = CAT_MONTH_EVENTS, ttlMs = CACHE_TTL_MS)?.let { cached ->
+        fun fromCached(cached: OnlineYearDispatch?): MonthlyHistoryDispatch? {
+            if (cached == null || cached.summary == NEGATIVE_CACHE_SENTINEL) return null
             val lines = cached.summary.lines().map(String::trim).filter(String::isNotEmpty)
-            if (lines.isNotEmpty()) {
-                return@withContext MonthlyHistoryDispatch(
-                    year = year,
-                    month = safeMonth,
-                    monthName = monthName,
-                    leadHeadline = deriveMonthlyLeadHeadline(lines, monthName, year),
-                    events = lines,
-                    sourceName = cached.sourceName,
-                    sourceUrl = cached.sourceUrl,
-                    fromCache = true,
-                )
-            }
+            if (lines.isEmpty()) return null
+            return MonthlyHistoryDispatch(
+                year = year,
+                month = safeMonth,
+                monthName = monthName,
+                leadHeadline = deriveMonthlyLeadHeadline(lines, monthName, year),
+                events = lines,
+                sourceName = cached.sourceName,
+                sourceUrl = cached.sourceUrl,
+                fromCache = true,
+            )
         }
+        sql.readDispatch(year, safeMonth, CAT_MONTH_EVENTS, CACHE_TTL_MS, allowStale = !onlineAllowed)
+            ?.let { cached ->
+                if (cached.summary == NEGATIVE_CACHE_SENTINEL) return@withContext null
+                fromCached(cached)?.let { return@withContext it }
+            }
         if (!onlineAllowed) return@withContext null
         try {
-            val eventsWikitext = fetchYearEventsWikitext(app, year) ?: return@withContext null
+            currentCoroutineContext().ensureActive()
+            val eventsWikitext = fetchYearEventsWikitext(app, year)
+                ?: return@withContext fromCached(
+                    sql.readDispatch(year, safeMonth, CAT_MONTH_EVENTS, CACHE_TTL_MS, allowStale = true),
+                )
+            currentCoroutineContext().ensureActive()
             val byMonth = parseYearEventsByMonth(eventsWikitext)
-            if (byMonth.isEmpty()) return@withContext null
             val now = System.currentTimeMillis()
+            val maxRows = (cacheLimitMb.coerceIn(25, 500) * 24).coerceIn(400, 4000)
+            if (byMonth.isEmpty()) {
+                sql.saveDispatch(
+                    year, safeMonth, CAT_MONTH_EVENTS,
+                    OnlineYearDispatch(year, NEGATIVE_CACHE_SENTINEL, "Wikipedia", "https://en.wikipedia.org/wiki/$year", now, false),
+                    maxRows = maxRows,
+                )
+                return@withContext null
+            }
             val batch = byMonth.mapNotNull { (m, items) ->
                 if (items.isEmpty()) return@mapNotNull null
                 val mName = FULL_MONTH_NAMES[m - 1]
@@ -421,7 +452,7 @@ internal object TimeMachineAlmanac {
                 )
                 Triple(year, m, CAT_MONTH_EVENTS) to rec
             }
-            val maxRows = (cacheLimitMb.coerceIn(25, 500) * 24).coerceIn(400, 4000)
+            currentCoroutineContext().ensureActive()
             sql.saveDispatches(batch, maxRows = maxRows)
             val chosen = byMonth[safeMonth].orEmpty()
             if (chosen.isEmpty()) return@withContext null
@@ -438,7 +469,7 @@ internal object TimeMachineAlmanac {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            null
+            fromCached(sql.readDispatch(year, safeMonth, CAT_MONTH_EVENTS, CACHE_TTL_MS, allowStale = true))
         }
     }
 
@@ -465,9 +496,11 @@ internal object TimeMachineAlmanac {
         val movieUrl = "https://en.wikipedia.org/wiki/$moviePage"
         val maxRows = (cacheLimitMb.coerceIn(25, 500) * 24).coerceIn(400, 4000)
 
-        var songs = sql.readDispatch(year, safeMonth, CAT_MONTH_MUSIC, CACHE_TTL_MS)
+        var songs = sql.readDispatch(year, safeMonth, CAT_MONTH_MUSIC, CACHE_TTL_MS, allowStale = !onlineAllowed)
+            ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
             ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
-        var movies = sql.readDispatch(year, safeMonth, CAT_MONTH_MOVIES, CACHE_TTL_MS)
+        var movies = sql.readDispatch(year, safeMonth, CAT_MONTH_MOVIES, CACHE_TTL_MS, allowStale = !onlineAllowed)
+            ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
             ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
 
         if (onlineAllowed) {
@@ -476,7 +509,9 @@ internal object TimeMachineAlmanac {
             val now = System.currentTimeMillis()
             if (songs.isEmpty()) {
                 try {
+                    currentCoroutineContext().ensureActive()
                     val raw = fetchWikiFullWikitext(client, agent, musicPage)
+                    currentCoroutineContext().ensureActive()
                     if (raw != null) {
                         val byMonth = parseBillboardHot100ByMonth(raw)
                         val batch = byMonth.mapNotNull { (m, list) ->
@@ -491,18 +526,27 @@ internal object TimeMachineAlmanac {
                                 fromCache = false,
                             )
                         }
+                        currentCoroutineContext().ensureActive()
                         sql.saveDispatches(batch, maxRows = maxRows)
                         songs = byMonth[safeMonth].orEmpty()
+                    } else {
+                        songs = sql.readDispatch(year, safeMonth, CAT_MONTH_MUSIC, CACHE_TTL_MS, allowStale = true)
+                            ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+                            ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    // Graceful offline/missing-chart fallback
+                    songs = sql.readDispatch(year, safeMonth, CAT_MONTH_MUSIC, CACHE_TTL_MS, allowStale = true)
+                        ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+                        ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
                 }
             }
             if (movies.isEmpty() && year >= 1969) {
                 try {
+                    currentCoroutineContext().ensureActive()
                     val raw = fetchWikiFullWikitext(client, agent, moviePage)
+                    currentCoroutineContext().ensureActive()
                     if (raw != null) {
                         val byMonth = parseBoxOfficeMoviesByMonth(raw)
                         val batch = byMonth.mapNotNull { (m, list) ->
@@ -517,13 +561,20 @@ internal object TimeMachineAlmanac {
                                 fromCache = false,
                             )
                         }
+                        currentCoroutineContext().ensureActive()
                         sql.saveDispatches(batch, maxRows = maxRows)
                         movies = byMonth[safeMonth].orEmpty()
+                    } else {
+                        movies = sql.readDispatch(year, safeMonth, CAT_MONTH_MOVIES, CACHE_TTL_MS, allowStale = true)
+                            ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+                            ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    // Graceful offline/missing-chart fallback
+                    movies = sql.readDispatch(year, safeMonth, CAT_MONTH_MOVIES, CACHE_TTL_MS, allowStale = true)
+                        ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+                        ?.summary?.lines()?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
                 }
             }
         }
@@ -643,9 +694,14 @@ internal object TimeMachineAlmanac {
         return out.mapValues { it.value.toList() }
     }
 
+    internal data class MonthlyGameReleasesResult(
+        val releases: List<MonthlyGameRelease>,
+        val status: OnlineFetchStatus,
+    )
+
     /**
      * Loads real month-by-month video game releases for `(year, month)` from SQLite first (0 ms offline),
-     * or fetches `<year>_in_video_games`'s release table ONCE (~300 ms) and caches ALL 12 months in SQLite.
+     * or fetches `<year>_in_video_games`'s release section ONCE (~300 ms) and caches ALL 12 months in SQLite.
      */
     suspend fun loadMonthlyGameReleases(
         context: Context,
@@ -653,26 +709,59 @@ internal object TimeMachineAlmanac {
         month: Int,
         onlineAllowed: Boolean,
         cacheLimitMb: Int,
-    ): List<MonthlyGameRelease> = withContext(Dispatchers.IO) {
+    ): List<MonthlyGameRelease> =
+        loadMonthlyGameReleasesDetailed(context, year, month, onlineAllowed, cacheLimitMb).releases
+
+    suspend fun loadMonthlyGameReleasesDetailed(
+        context: Context,
+        year: Int,
+        month: Int,
+        onlineAllowed: Boolean,
+        cacheLimitMb: Int,
+    ): MonthlyGameReleasesResult = withContext(Dispatchers.IO) {
         val safeMonth = month.coerceIn(1, 12)
         val app = context.applicationContext
         val sql = TimeMachineSqlIndex(app)
-        sql.readDispatch(year, safeMonth, CAT_MONTH_GAMES, CACHE_TTL_MS)?.let { cached ->
-            val parsed = decodeMonthlyGameReleases(cached.summary, safeMonth)
-            if (parsed.isNotEmpty()) return@withContext parsed
+        sql.readDispatch(year, safeMonth, CAT_MONTH_GAMES, CACHE_TTL_MS, allowStale = !onlineAllowed)?.let { cached ->
+            if (cached.summary == NEGATIVE_CACHE_SENTINEL) {
+                val age = System.currentTimeMillis() - cached.retrievedAtMs
+                if (!onlineAllowed || age in 0L..NEGATIVE_CACHE_TTL_MS) {
+                    return@withContext MonthlyGameReleasesResult(emptyList(), OnlineFetchStatus.EMPTY_VERIFIED)
+                }
+            } else {
+                val parsed = decodeMonthlyGameReleases(cached.summary, safeMonth)
+                if (parsed.isNotEmpty()) {
+                    return@withContext MonthlyGameReleasesResult(parsed, OnlineFetchStatus.LOADED)
+                }
+            }
         }
-        if (!onlineAllowed) return@withContext emptyList()
+        if (!onlineAllowed) {
+            return@withContext MonthlyGameReleasesResult(emptyList(), OnlineFetchStatus.OFFLINE_DISABLED)
+        }
+        fun staleFallback(): MonthlyGameReleasesResult {
+            val stale = sql.readDispatch(year, safeMonth, CAT_MONTH_GAMES, CACHE_TTL_MS, allowStale = true)
+                ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
+                ?.let { decodeMonthlyGameReleases(it.summary, safeMonth) }
+                .orEmpty()
+            return if (stale.isNotEmpty()) {
+                MonthlyGameReleasesResult(stale, OnlineFetchStatus.LOADED)
+            } else {
+                MonthlyGameReleasesResult(emptyList(), OnlineFetchStatus.FAILED)
+            }
+        }
         try {
+            currentCoroutineContext().ensureActive()
             val agent = "GoldenageRetro/${BuildConfig.VERSION_NAME} (offline game launcher; no account)"
             val client = AppProviderPauses.client(app)
             val page = "${year}_in_video_games"
             val secUrl = "https://en.wikipedia.org/w/api.php?action=parse&page=$page&prop=sections&format=json"
-            val secTarget = HttpsTarget.parse(secUrl) ?: return@withContext emptyList()
+            val secTarget = HttpsTarget.parse(secUrl) ?: return@withContext staleFallback()
             val secAns = client.get(HttpsRequest(secTarget, BodyRole.Api, agent)) as? HttpsResult.Answered
-                ?: return@withContext emptyList()
-            if (secAns.status != 200) return@withContext emptyList()
+                ?: return@withContext staleFallback()
+            currentCoroutineContext().ensureActive()
+            if (secAns.status != 200) return@withContext staleFallback()
             val secArr = ScreenScraperJson.parseObject(String(secAns.body, Charsets.UTF_8))
-                .optJSONObject("parse")?.optJSONArray("sections") ?: return@withContext emptyList()
+                .optJSONObject("parse")?.optJSONArray("sections") ?: return@withContext staleFallback()
             var releaseSecIdx: String? = null
             for (i in 0 until secArr.length()) {
                 val sec = secArr.optJSONObject(i) ?: continue
@@ -683,41 +772,53 @@ internal object TimeMachineAlmanac {
                     if (releaseSecIdx != null) break
                 }
             }
-            val secIdx = releaseSecIdx ?: return@withContext emptyList()
+            val secIdx = releaseSecIdx
+                ?: return@withContext MonthlyGameReleasesResult(emptyList(), OnlineFetchStatus.EMPTY_VERIFIED)
+            currentCoroutineContext().ensureActive()
             val wtUrl = "https://en.wikipedia.org/w/api.php?action=parse&page=$page&section=$secIdx&prop=wikitext&format=json"
-            val wtTarget = HttpsTarget.parse(wtUrl) ?: return@withContext emptyList()
+            val wtTarget = HttpsTarget.parse(wtUrl) ?: return@withContext staleFallback()
             val wtAns = client.get(HttpsRequest(wtTarget, BodyRole.Api, agent)) as? HttpsResult.Answered
-                ?: return@withContext emptyList()
-            if (wtAns.status != 200) return@withContext emptyList()
+                ?: return@withContext staleFallback()
+            currentCoroutineContext().ensureActive()
+            if (wtAns.status != 200) return@withContext staleFallback()
             val wikitext = ScreenScraperJson.parseObject(String(wtAns.body, Charsets.UTF_8))
                 .optJSONObject("parse")?.optJSONObject("wikitext")?.optString("*")
-                ?.takeIf { it.isNotBlank() } ?: return@withContext emptyList()
+                ?.takeIf { it.isNotBlank() } ?: return@withContext staleFallback()
 
             val byMonth = parseYearlyVideoGameReleasesByMonth(wikitext)
-            if (byMonth.isEmpty()) return@withContext emptyList()
             val now = System.currentTimeMillis()
             val maxRows = (cacheLimitMb.coerceIn(25, 500) * 24).coerceIn(400, 4000)
-            val batch = byMonth.mapNotNull { (m, list) ->
-                if (list.isEmpty()) return@mapNotNull null
+            val batch = ArrayList<Pair<Triple<Int, Int, String>, OnlineYearDispatch>>(12)
+            for (m in 1..12) {
+                val list = byMonth[m].orEmpty()
                 val mName = FULL_MONTH_NAMES[m - 1]
-                val encoded = list.joinToString("\n") { r ->
-                    "${r.dayLabel}\t${r.title}\t${r.platformIds.joinToString(",")}"
+                val encoded = if (list.isEmpty()) {
+                    NEGATIVE_CACHE_SENTINEL
+                } else {
+                    list.joinToString("\n") { r ->
+                        "${r.dayLabel}\t${r.title}\t${r.platformIds.joinToString(",")}"
+                    }
                 }
-                Triple(year, m, CAT_MONTH_GAMES) to OnlineYearDispatch(
-                    year = year,
-                    summary = encoded,
-                    sourceName = "Wikipedia ($mName $year Games)",
-                    sourceUrl = "https://en.wikipedia.org/wiki/$page",
-                    retrievedAtMs = now,
-                    fromCache = false,
+                batch.add(
+                    Triple(year, m, CAT_MONTH_GAMES) to OnlineYearDispatch(
+                        year = year,
+                        summary = encoded,
+                        sourceName = "Wikipedia ($mName $year Games)",
+                        sourceUrl = "https://en.wikipedia.org/wiki/$page",
+                        retrievedAtMs = now,
+                        fromCache = false,
+                    ),
                 )
             }
+            currentCoroutineContext().ensureActive()
             sql.saveDispatches(batch, maxRows = maxRows)
-            byMonth[safeMonth].orEmpty()
+            val resultList = byMonth[safeMonth].orEmpty()
+            val st = if (resultList.isNotEmpty()) OnlineFetchStatus.LOADED else OnlineFetchStatus.EMPTY_VERIFIED
+            MonthlyGameReleasesResult(resultList, st)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            emptyList()
+            staleFallback()
         }
     }
 
@@ -731,16 +832,36 @@ internal object TimeMachineAlmanac {
             if (title.isEmpty() || plats.isEmpty()) null else MonthlyGameRelease(title, plats, month, dayLabel)
         }
 
-    /** Parses Wikipedia `<year>_in_video_games` release tables into 1..12 month buckets of verified game releases. */
+    /**
+     * Parses Wikipedia `<year>_in_video_games` release sections into 1..12 month buckets of verified
+     * game releases — supporting BOTH wikitables (including `{{dts|...}}` templates) AND prose bullet
+     * lists used on classic years such as 1989 and 1990.
+     */
     internal fun parseYearlyVideoGameReleasesByMonth(wikitext: String): Map<Int, List<MonthlyGameRelease>> {
+        val capped = wikitext.take(MAX_WIKITEXT_CHARS)
         val out = LinkedHashMap<Int, ArrayList<MonthlyGameRelease>>()
         val seen = HashSet<String>()
-        var activeMonth = 0
-        var activeDayLabel = ""
         val fullMonthRe = RE_FULL_MONTH_OPT_DAY
         val italicRe = RE_ITALIC_TITLE
 
-        for (rawRow in wikitext.take(MAX_WIKITEXT_CHARS).split("|-")) {
+        fun addRelease(month: Int, dayLabel: String, title: String, platforms: List<String>) {
+            if (month !in 1..12 || title.length < 2 || platforms.isEmpty()) return
+            val dedupeKey = "$month::${title.lowercase()}::${platforms.joinToString(",")}"
+            if (!seen.add(dedupeKey)) return
+            out.getOrPut(month) { ArrayList() }.add(
+                MonthlyGameRelease(
+                    title = title,
+                    platformIds = platforms,
+                    month = month,
+                    dayLabel = dayLabel.ifEmpty { FULL_MONTH_NAMES[month - 1].take(3) },
+                ),
+            )
+        }
+
+        // Pass 1: Wikitable rows (extracting dates from raw {{dts|...}} BEFORE cleanWikitext strips templates!)
+        var activeMonth = 0
+        var activeDayLabel = ""
+        for (rawRow in capped.split("|-")) {
             val row = rawRow.trim()
             if (row.isEmpty()) continue
             val lines = row.lines().map(String::trim).filter { it.startsWith("|") || it.startsWith("!") }
@@ -753,46 +874,125 @@ internal object TimeMachineAlmanac {
                     cells.add(stripLeadingCellAttr(ln))
                 }
             }
-            // Update activeMonth / activeDayLabel whenever a date cell appears (supporting rowspan carry-forward)
             var titleCellIdx = -1
             for (i in cells.indices) {
-                val c = cleanWikitext(cells[i])
-                if (i <= 1) {
-                    val mMatch = fullMonthRe.find(c)
-                    if (mMatch != null && !cells[i].contains("''")) {
-                        val mIdx = FULL_MONTH_NAMES.indexOfFirst { it.equals(mMatch.groupValues[1], ignoreCase = true) } + 1
-                        if (mIdx in 1..12) {
-                            activeMonth = mIdx
-                            val d = mMatch.groupValues[2]
-                            activeDayLabel = if (d.isNotEmpty()) "${FULL_MONTH_NAMES[mIdx - 1].take(3)} $d" else FULL_MONTH_NAMES[mIdx - 1].take(3)
-                        }
+                val rawCell = cells[i]
+                val c = cleanWikitext(rawCell)
+                if (i <= 1 && !rawCell.contains("''")) {
+                    val dtsMatch = extractDateFromRawOrClean(rawCell, c, fullMonthRe)
+                    if (dtsMatch != null) {
+                        activeMonth = dtsMatch.first
+                        activeDayLabel = dtsMatch.second
                     } else if (activeMonth in 1..12 && c.matches(Regex("^\\d{1,2}$"))) {
                         activeDayLabel = "${FULL_MONTH_NAMES[activeMonth - 1].take(3)} $c"
                     }
                 }
-                if (titleCellIdx < 0 && italicRe.containsMatchIn(cells[i])) {
+                if (titleCellIdx < 0 && italicRe.containsMatchIn(rawCell)) {
                     titleCellIdx = i
                 }
             }
             if (activeMonth !in 1..12 || titleCellIdx < 0) continue
             val titleMatch = italicRe.find(cells[titleCellIdx]) ?: continue
             val title = cleanWikitext(titleMatch.groupValues[1]).trim('"', '\'', ' ', '†', '*')
-            if (title.length < 2) continue
             val platCellRaw = cells.getOrNull(titleCellIdx + 1).orEmpty()
             val platforms = parseWikiPlatformCodes(cleanWikitext(platCellRaw))
+            addRelease(activeMonth, activeDayLabel, title, platforms)
+        }
+
+        // Pass 2: Prose bullet-list releases (1989 / 1990 use `=== Month ===` or `* Month Day – ''Title''`).
+        var proseMonth = 0
+        var proseDayLabel = ""
+        for (rawLine in capped.lines()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            if (line.startsWith("=")) {
+                val heading = line.trim('=', ' ')
+                val mIdx = FULL_MONTH_NAMES.indexOfFirst { heading.contains(it, ignoreCase = true) } + 1
+                if (mIdx in 1..12) {
+                    proseMonth = mIdx
+                    proseDayLabel = FULL_MONTH_NAMES[mIdx - 1].take(3)
+                } else if (
+                    heading.contains("date unknown", ignoreCase = true) ||
+                    heading.contains("unknown", ignoreCase = true)
+                ) {
+                    proseMonth = 0
+                    proseDayLabel = ""
+                }
+                continue
+            }
+            if (!line.startsWith("*")) continue
+            val body = line.trimStart('*').trim()
+            if (body.isEmpty()) continue
+            // Extract date prefix before first italic title if present
+            val firstItalicPos = body.indexOf("''")
+            val datePrefix = if (firstItalicPos > 0) body.substring(0, firstItalicPos) else body
+            val cleanPrefix = cleanWikitext(datePrefix)
+            val dateHit = extractDateFromRawOrClean(datePrefix, cleanPrefix, fullMonthRe)
+            if (dateHit != null) {
+                proseMonth = dateHit.first
+                proseDayLabel = dateHit.second
+            }
+            if (proseMonth !in 1..12) continue
+            val cleanLine = cleanWikitext(body)
+            val platforms = parseProsePlatformMentions(cleanLine)
             if (platforms.isEmpty()) continue
-            val dedupeKey = "$activeMonth::${title.lowercase()}::${platforms.joinToString(",")}"
-            if (!seen.add(dedupeKey)) continue
-            out.getOrPut(activeMonth) { ArrayList() }.add(
-                MonthlyGameRelease(
-                    title = title,
-                    platformIds = platforms,
-                    month = activeMonth,
-                    dayLabel = activeDayLabel.ifEmpty { FULL_MONTH_NAMES[activeMonth - 1].take(3) },
-                ),
-            )
+            for (m in italicRe.findAll(body)) {
+                val title = cleanWikitext(m.groupValues[1]).trim('"', '\'', ' ', '†', '*', ',', '.')
+                if (title.length >= 2) {
+                    addRelease(proseMonth, proseDayLabel, title, platforms)
+                }
+            }
         }
         return out
+    }
+
+    private fun extractDateFromRawOrClean(
+        raw: String,
+        cleaned: String,
+        fullMonthRe: Regex,
+    ): Pair<Int, String>? {
+        // Check {{dts|...}} templates before cleanWikitext strips them (both named-month and numeric YYYY|MM|DD).
+        val dtsMatch = RE_DTS_MONTH.find(raw)
+        if (dtsMatch != null) {
+            val mIdx = FULL_MONTH_NAMES.indexOfFirst { it.equals(dtsMatch.groupValues[2], ignoreCase = true) } + 1
+            if (mIdx in 1..12) {
+                val day = dtsMatch.groupValues[3].trim().ifEmpty { dtsMatch.groupValues[1].trim() }
+                val shortM = FULL_MONTH_NAMES[mIdx - 1].take(3)
+                val label = if (day.isNotEmpty()) "$shortM $day" else shortM
+                return mIdx to label
+            }
+        }
+        val dtsNumeric = RE_DTS_NUMERIC.find(raw)
+        if (dtsNumeric != null) {
+            val mIdx = dtsNumeric.groupValues[1].toIntOrNull() ?: 0
+            if (mIdx in 1..12) {
+                val day = dtsNumeric.groupValues[2].trimStart('0')
+                val shortM = FULL_MONTH_NAMES[mIdx - 1].take(3)
+                val label = if (day.isNotEmpty()) "$shortM $day" else shortM
+                return mIdx to label
+            }
+        }
+        val mMatch = fullMonthRe.find(cleaned) ?: return null
+        val mIdx = FULL_MONTH_NAMES.indexOfFirst { it.equals(mMatch.groupValues[1], ignoreCase = true) } + 1
+        if (mIdx !in 1..12) return null
+        val d = mMatch.groupValues[2]
+        val shortM = FULL_MONTH_NAMES[mIdx - 1].take(3)
+        val label = if (d.isNotEmpty()) "$shortM $d" else shortM
+        return mIdx to label
+    }
+
+    internal fun parseProsePlatformMentions(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val out = LinkedHashSet<String>()
+        // Check parentheticals first via exact code parser
+        for (p in RE_PAREN_GROUP.findAll(text)) {
+            out.addAll(parseWikiPlatformCodes(p.groupValues[1]))
+        }
+        // Scan prose mentions for canonical console/computer names
+        for ((pattern, platformId) in PROSE_PLATFORM_PATTERNS) {
+            if (pattern.containsMatchIn(text)) out.add(platformId)
+        }
+        return out.toList()
     }
 
     internal fun parseWikiPlatformCodes(raw: String): List<String> {
@@ -1023,6 +1223,57 @@ internal object TimeMachineAlmanac {
         "musicbrainz.org",
         "www.imdb.com",
         "www.google.com",
+    )
+
+    private const val NEGATIVE_CACHE_SENTINEL = "__EMPTY__"
+    private const val NEGATIVE_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+
+    private val RE_DTS_MONTH = Regex(
+        "\\{\\{\\s*dts\\s*\\|[^{}]*?(?:(?<!\\d)(\\d{1,2})(?!\\d)[\\s|]+)?(January|February|March|April|May|June|July|" +
+            "August|September|October|November|December)(?:[\\s|]+(\\d{1,2})(?!\\d))?[^{}]*\\}\\}",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RE_DTS_NUMERIC = Regex(
+        "\\{\\{\\s*dts\\s*\\|(?:[^{}|]*=[^{}|]*\\|)*\\s*\\d{4}\\s*\\|\\s*0?(\\d{1,2})(?!\\d)" +
+            "(?:\\s*\\|\\s*0?(\\d{1,2})(?!\\d))?[^{}]*\\}\\}",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RE_PAREN_GROUP = Regex("\\(([^()]{2,80})\\)")
+    private val PROSE_PLATFORM_PATTERNS: List<Pair<Regex, String>> = listOf(
+        Regex("\\b(?:Nintendo Entertainment System|Famicom|NES)\\b", RegexOption.IGNORE_CASE) to "nes",
+        Regex("\\b(?:Super Nintendo|Super Famicom|SNES)\\b", RegexOption.IGNORE_CASE) to "super-nintendo",
+        Regex("\\b(?:Game Boy Advance|GBA)\\b", RegexOption.IGNORE_CASE) to "gameboy-advance",
+        Regex("\\b(?:Game Boy Color|GBC)\\b", RegexOption.IGNORE_CASE) to "gameboy-color",
+        Regex("\\b(?:Game Boy)\\b", RegexOption.IGNORE_CASE) to "gameboy",
+        Regex("\\b(?:Sega Genesis|Mega Drive|Genesis)\\b", RegexOption.IGNORE_CASE) to "mega-drive",
+        Regex("\\b(?:Master System)\\b", RegexOption.IGNORE_CASE) to "master-system",
+        Regex("\\b(?:Game Gear)\\b", RegexOption.IGNORE_CASE) to "game-gear",
+        Regex("\\b(?:Sega CD|Mega-CD)\\b", RegexOption.IGNORE_CASE) to "sega-cd",
+        Regex("\\b(?:Sega Saturn|Saturn)\\b", RegexOption.IGNORE_CASE) to "saturn",
+        Regex("\\b(?:Dreamcast)\\b", RegexOption.IGNORE_CASE) to "dreamcast",
+        Regex("\\b(?:TurboGrafx-16|PC Engine)\\b", RegexOption.IGNORE_CASE) to "pc-engine",
+        Regex("\\b(?:Atari Lynx|Lynx)\\b", RegexOption.IGNORE_CASE) to "atari-lynx",
+        Regex("\\b(?:Atari 2600)\\b", RegexOption.IGNORE_CASE) to "atari-2600",
+        Regex("\\b(?:Atari 7800)\\b", RegexOption.IGNORE_CASE) to "atari-7800",
+        Regex("\\b(?:Nintendo 64|N64)\\b", RegexOption.IGNORE_CASE) to "nintendo-64",
+        Regex("\\b(?:GameCube)\\b", RegexOption.IGNORE_CASE) to "gamecube",
+        Regex("\\b(?:Nintendo DS|NDS)\\b", RegexOption.IGNORE_CASE) to "nintendo-ds",
+        Regex("\\b(?:Nintendo 3DS|3DS)\\b", RegexOption.IGNORE_CASE) to "nintendo-3ds",
+        Regex("\\b(?:PlayStation 2|PS2)\\b", RegexOption.IGNORE_CASE) to "playstation-2",
+        Regex("\\b(?:PlayStation 3|PS3)\\b", RegexOption.IGNORE_CASE) to "playstation-3",
+        Regex("\\b(?:PlayStation Portable|PSP)\\b", RegexOption.IGNORE_CASE) to "psp",
+        Regex("\\b(?:PlayStation Vita|PS Vita)\\b", RegexOption.IGNORE_CASE) to "ps-vita",
+        Regex("\\b(?:PlayStation|PS1|PSX)\\b", RegexOption.IGNORE_CASE) to "playstation",
+        Regex("\\b(?:Nintendo Wii|Wii)\\b", RegexOption.IGNORE_CASE) to "wii",
+        Regex("\\b(?:Nintendo Switch)\\b", RegexOption.IGNORE_CASE) to "switch",
+        Regex("\\b(?:Xbox 360)\\b", RegexOption.IGNORE_CASE) to "xbox-360",
+        Regex("\\b(?:Xbox)\\b", RegexOption.IGNORE_CASE) to "xbox",
+        Regex("\\b(?:Neo Geo)\\b", RegexOption.IGNORE_CASE) to "neo-geo",
+        Regex("\\b(?:Arcade|arcades)\\b", RegexOption.IGNORE_CASE) to "arcade",
+        Regex(
+            "\\b(?:MS-DOS|DOS|Windows|Amiga|Commodore 64|C64|Apple II|Macintosh)\\b",
+            RegexOption.IGNORE_CASE,
+        ) to "windows",
     )
 
     private val RE_MONTH_DAY = Regex("\\b(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}\\b", RegexOption.IGNORE_CASE)

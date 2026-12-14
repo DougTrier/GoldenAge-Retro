@@ -42,27 +42,49 @@ class BbsCallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HANG_UP) {
-            AndroidBbs.hangUp()
-            stopSelf()
+            val targetGen = intent.getLongExtra(EXTRA_CALL_GEN, 0L)
+            // Dispatch hang-up off the main thread so BbsDialer.close() never blocks onStartCommand (ASTRA-BBS-02).
+            Thread(
+                {
+                    runCatching { AndroidBbs.hangUp(expectedGeneration = targetGen) }
+                    if (!live(AndroidBbs.call)) stopSelf(startId)
+                },
+                "goldenage-bbs-hangup",
+            ).apply { isDaemon = true; start() }
             return START_NOT_STICKY
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        val watchedCall = AndroidBbs.call
+        val callGen = if (watchedCall != null) {
+            AndroidBbs.activeCallGeneration
         } else {
-            startForeground(NOTIFICATION, notification())
+            intent?.getLongExtra(EXTRA_CALL_GEN, AndroidBbs.activeCallGeneration)
+                ?: AndroidBbs.activeCallGeneration
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION, notification(callGen), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION, notification(callGen))
         }
         running = true
-        if (watcher == null) {
-            // Ends the service once the call is over: never a notice, or a foreground service, left after the call.
-            watcher = Thread({
-                try {
-                    while (!Thread.currentThread().isInterrupted && live(AndroidBbs.call)) Thread.sleep(WATCH_MS)
-                } catch (_: InterruptedException) {
-                    return@Thread
+        watcher?.interrupt()
+        // Bind watcher to exact call & startId so stale watchers never stop a newer call.
+        watcher = Thread({
+            try {
+                while (!Thread.currentThread().isInterrupted &&
+                    watchedCall != null &&
+                    AndroidBbs.call === watchedCall &&
+                    live(watchedCall)
+                ) {
+                    Thread.sleep(WATCH_MS)
                 }
-                stopSelf()
-            }, WATCHER_NAME).apply { isDaemon = true; start() }
-        }
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            if (watchedCall != null && !live(watchedCall)) {
+                AndroidBbs.releaseTerminalNetwork(watchedCall)
+            }
+            stopSelf(startId)
+        }, WATCHER_NAME).apply { isDaemon = true; start() }
         return START_NOT_STICKY
     }
 
@@ -73,11 +95,18 @@ class BbsCallService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(): Notification {
+    private fun notification(callGen: Long): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(BbsService.CHANNEL, getString(R.string.bbs_channel), NotificationManager.IMPORTANCE_LOW))
-        val hangUp = PendingIntent.getService(this, 0, Intent(this, BbsCallService::class.java).setAction(ACTION_HANG_UP),
-            PendingIntent.FLAG_IMMUTABLE)
+        val hangUpIntent = Intent(this, BbsCallService::class.java)
+            .setAction(ACTION_HANG_UP)
+            .putExtra(EXTRA_CALL_GEN, callGen)
+        val hangUp = PendingIntent.getService(
+            this,
+            0,
+            hangUpIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val builder = Notification.Builder(this, BbsService.CHANNEL)
             .setSmallIcon(R.drawable.bbs_notification)
             .setContentTitle(getString(R.string.bbs_call_on_title))
@@ -93,6 +122,7 @@ class BbsCallService : Service() {
     companion object {
         const val NOTIFICATION = 0x0BB6
         const val ACTION_HANG_UP = "com.goldenageretro.bbs.HANG_UP"
+        const val EXTRA_CALL_GEN = "com.goldenageretro.bbs.CALL_GEN"
         /** The watcher's thread name, for tests. */
         const val WATCHER_NAME = "goldenage-bbs-call"
         private const val WATCH_MS = 1_000L
@@ -111,8 +141,10 @@ class BbsCallService : Service() {
          * Keeps the call going while Goldenage is not in front; call from the screen that dialled. False when Android
          * refused (started from the background on Android 12+): the call then lasts only while Goldenage is in front.
          */
-        fun start(context: Context): Boolean = try {
-            context.startForegroundService(Intent(context, BbsCallService::class.java))
+        fun start(context: Context, callGeneration: Long = AndroidBbs.activeCallGeneration): Boolean = try {
+            context.startForegroundService(
+                Intent(context, BbsCallService::class.java).putExtra(EXTRA_CALL_GEN, callGeneration),
+            )
             true
         } catch (_: IllegalStateException) {
             false

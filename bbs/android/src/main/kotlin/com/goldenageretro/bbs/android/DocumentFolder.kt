@@ -19,6 +19,7 @@ import android.provider.DocumentsContract.Document
 import com.goldenageretro.bbs.FileInbox
 import com.goldenageretro.bbs.InboxFolder
 import com.goldenageretro.bbs.Received
+import com.goldenageretro.bbs.SafeName
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -89,9 +90,10 @@ class DocumentFolder(private val resolver: ContentResolver, private val tree: Ur
         val from = (partial as Part).uri
         val moved = try { DocumentsContract.renameDocument(resolver, from, name) } catch (_: Exception) { null } ?: return null
         // The provider may have adjusted the name (it never overwrites); the saved name is read back as it is.
-        val saved = try {
+        val rawSaved = try {
             resolver.query(moved, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        } catch (_: Exception) { null } ?: name
+        } catch (_: Exception) { null }
+        val saved = rawSaved?.let(SafeName::of) ?: name
         return Received(saved, moved.toString()) { requireNotNull(resolver.openInputStream(moved)) }
     }
 

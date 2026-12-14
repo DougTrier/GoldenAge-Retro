@@ -887,30 +887,30 @@ object AndroidBbs {
      * caller's name is this device's BBS name, the one its own callers see.
      */
     fun dial(context: Context, number: String): Boolean = synchronized(callLock) {
+        val app = context.applicationContext
         hangUp()
         var relayCapture: RelayCapture? = null
         var receivingLease: BbsReceivingSlot.Lease? = null
         var receivingInbox: com.goldenageretro.bbs.FileInbox? = null
-        val debuggable = DebugHookGuard.isDebuggable(context)
-        val dialer = callFactory.takeIf { debuggable }?.invoke(context) ?: run {
-            val identity = BbsService.identity?.invoke(context.applicationContext) ?: return@synchronized false
-            val name = callerName(context)
-            val numbers = book(context)
+        val debuggable = DebugHookGuard.isDebuggable(app)
+        val dialer = callFactory.takeIf { debuggable }?.invoke(app) ?: run {
+            val identity = BbsService.identity?.invoke(app) ?: return@synchronized false
+            val name = callerName(app)
+            val numbers = book(app)
             val fixture = fixtureRelay.takeIf { debuggable }
             val capture = (fixture?.let { RelayCapture(it.endpoint, RelayChoice.PERMITTED) }
-                ?: captureRelayPolicy(context)).also { relayCapture = it }
+                ?: captureRelayPolicy(app)).also { relayCapture = it }
             val automatic = fixture == null && capture.choice == RelayChoice.DISABLED
             if (automatic) relayCapture = RelayCapture(null, RelayChoice.AUTOMATIC)
             val selected = capture.endpoint != null || automatic
             val fixedRoot = synchronized(lock) {
                 refreshReceiving()
                 if (selected) receivingLease = callerReceivingSlot.reserve()
-                (BbsService.current?.state ?: state(context)).folder
+                (BbsService.current?.state ?: state(app)).folder
             }
-            val target = if (!selected) downloads(context) else {
+            val target = if (!selected) downloads(app) else {
                 if (receivingLease == null || fixedRoot == null || !OwnedBbsStorage.isOwned(fixedRoot.toUri())) null
                 else {
-                    val app = context.applicationContext
                     val uri = fixedRoot.toUri()
                     var inbox: com.goldenageretro.bbs.FileInbox? = null
                     val folder = DirectoryRelayInboxFolder(
@@ -925,13 +925,13 @@ object AndroidBbs {
             BbsDialer(identity, fixture?.relays ?: RELAYS, name, numbers, elapsed,
                 candidates = { socket -> if (fixture != null) {
                 if (fixture.direct) listOf(InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), socket.localPort)) else emptyList()
-            } else candidates(socket, LocalNetworkAccess.allowed(context)) },
+            } else candidates(socket, LocalNetworkAccess.allowed(app)) },
                 allowLoopback = fixture != null, downloads = target,
                 wall = System::currentTimeMillis, selectedEndpoint = capture.endpoint,
-                directDownloads = if (selected) directDownloads(context, fixedRoot) else target,
+                directDownloads = if (selected) directDownloads(app, fixedRoot) else target,
                 publicFileRoute = if (automatic) ({ PublicBbsFileRoute(host = false) }) else null,
                 onTransportHealth = { health, relays ->
-                    android.util.Log.i("GoldenAgeBbsLink", "caller $health relays=$relays")
+                    if (debuggable) android.util.Log.i("GoldenAgeBbsLink", "caller $health relays=$relays")
                 })
         }
         receivingLease?.let { lease -> callerReceivingSlot.bind(lease, dialer,
@@ -942,12 +942,14 @@ object AndroidBbs {
         var subscribed: AutoCloseable? = null
         try {
             fixtureRelay.takeIf { debuggable }?.beforeCallStart?.invoke()
-            subscribed = AndroidNetworkWatch.subscribe(context, dialer::networkChanged)
+            subscribed = AndroidNetworkWatch.subscribe(app, dialer::networkChanged)
             callNetwork = subscribed
+            val gen = callGenerationCounter.incrementAndGet()
+            activeCallGeneration = gen
             call = dialer
             callerRelayCapture = CallerRelayCapture(dialer, relayCapture?.choice)
             dialer.dial(number)
-            BbsCallService.start(context.applicationContext)
+            BbsCallService.start(app, gen)
             true
         } catch (failure: Throwable) {
             fun cleanup(action: () -> Unit) {
@@ -1000,10 +1002,26 @@ object AndroidBbs {
 
     /** The current call's subscription to the network watch; closed with the call. */
     @Volatile private var callNetwork: AutoCloseable? = null
+    private val callGenerationCounter = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile var activeCallGeneration: Long = 0L
+        private set
 
-    /** Hangs up the current call at once, if any. */
-    fun hangUp(): Unit = synchronized(callLock) {
+    /** Releases the network watch as soon as [ended] reaches a terminal state (ASTRA-BBS-01). */
+    internal fun releaseTerminalNetwork(ended: BbsDialer?) = synchronized(callLock) {
+        if (ended == null || call !== ended) return@synchronized
+        val network = callNetwork
+        callNetwork = null
+        runCatching { network?.close() }
+    }
+
+    /** Hangs up the current call at once, if any (optionally scoped to [expectedCall] / [expectedGeneration]). */
+    fun hangUp(expectedCall: BbsDialer? = null, expectedGeneration: Long? = null): Unit = synchronized(callLock) {
         val ended = call
+        if (expectedCall != null && ended !== expectedCall) return@synchronized
+        val wrongGen = expectedGeneration != null &&
+            expectedGeneration != 0L &&
+            activeCallGeneration != expectedGeneration
+        if (wrongGen) return@synchronized
         val network = callNetwork
         var failure: Throwable? = null
         fun cleanup(action: () -> Unit) {
@@ -1017,7 +1035,10 @@ object AndroidBbs {
             cleanup { ended.hangUp() }
         }
         cleanup { network?.close() }
-        if (call === ended) call = null
+        if (call === ended) {
+            call = null
+            activeCallGeneration = 0L
+        }
         if (callNetwork === network) callNetwork = null
         if (callerRelayCapture?.owner === ended) callerRelayCapture = null
         if (callerReceiving?.owner === ended) callerReceiving = null

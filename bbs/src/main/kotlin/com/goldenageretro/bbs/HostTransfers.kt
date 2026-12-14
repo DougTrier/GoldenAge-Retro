@@ -25,7 +25,26 @@ import java.security.SecureRandom
  */
 internal class HostTransfers(private val files: FileAreas, private val clock: () -> Long, private val elapsed: () -> Long = clock) {
     private class Download(val id: String, val entry: FileAreas.Entry, var offset: Long, var pending: ByteArray? = null)
-    private class Upload(val id: String, val incoming: FileInbox.Incoming, val sha256: ByteArray)
+    private class Upload(
+        val id: String,
+        val areaId: String,
+        val areaName: String,
+        val incoming: FileInbox.Incoming,
+        val sha256: ByteArray,
+    )
+
+    private fun uploadMetadataAllowed(friendKey: String, areaId: String, areaName: String): Boolean =
+        files.area(areaId)?.let {
+            it.name == areaName && files.open(areaId, friendKey) && it.acceptsUploads
+        } == true
+
+    private fun uploadPublishAllowed(friendKey: String, areaId: String, areaName: String): Boolean =
+        files.area(areaId)?.let { area ->
+            area.name == areaName &&
+                files.open(areaId, friendKey) &&
+                area.acceptsUploads &&
+                runCatching { files.uploadFolderFor(area) != null }.getOrDefault(false)
+        } == true
 
     private val downloads = HashMap<String, Download>()
     private val uploads = HashMap<String, Upload>()
@@ -140,7 +159,7 @@ internal class HostTransfers(private val files: FileAreas, private val clock: ()
                 val incoming = FileInbox(folder, clock = clock).begin(name, size)
                     ?: return true.also { send(SessionProtocol.REFUSED, mapOf("area" to area, "reason" to "not-accepted")) }
                 val t = newId()
-                uploads[friend.key] = Upload(t, incoming, sha)
+                uploads[friend.key] = Upload(t, area, open.name, incoming, sha)
                 send(SessionProtocol.UPLOAD_READY, mapOf("area" to area, "upload" to t))
                 if (size == 0L) complete(friend, send)
             }
@@ -149,22 +168,28 @@ internal class HostTransfers(private val files: FileAreas, private val clock: ()
         return true
     }
 
-    /** Upload bytes from a friend; anything out of order, unknown or past the size ends that upload. */
+    /** Upload bytes from a friend; anything out of order, unknown, revoked, or past the size ends that upload. */
     fun receiveBulk(friend: BbsHost.Friend, bytes: ByteArray, send: (String, Map<String, Any?>) -> Unit) {
         if (relayControlOnly(friend)) return
         val frame = Bulk.decode(bytes) ?: return
         val up = uploads[friend.key]
         if (frame.kind != Bulk.UPLOAD || up == null || up.id != frame.id) return
+        if (!uploadMetadataAllowed(friend.key, up.areaId, up.areaName)) {
+            uploads.remove(friend.key)
+            up.incoming.abandon()
+            send(SessionProtocol.UPLOAD_FAILED, mapOf("upload" to up.id))
+            return
+        }
         if (!up.incoming.write(frame.offset, frame.data)) {
             uploads.remove(friend.key)
             send(SessionProtocol.UPLOAD_FAILED, mapOf("upload" to up.id))
         } else if (up.incoming.written == up.incoming.size) complete(friend, send)
     }
 
-    /** The last byte arrived: check the whole file and keep it, or delete it. */
+    /** The last byte arrived: re-check live authorization, check hash, and keep or delete it (ASTRA-BBS-06). */
     private fun complete(friend: BbsHost.Friend, send: (String, Map<String, Any?>) -> Unit) {
         val up = uploads.remove(friend.key) ?: return
-        val saved = up.incoming.finish(up.sha256)
+        val saved = up.incoming.finish(up.sha256) { uploadPublishAllowed(friend.key, up.areaId, up.areaName) }
         if (saved == null) send(SessionProtocol.UPLOAD_FAILED, mapOf("upload" to up.id))
         else send(SessionProtocol.UPLOADED, mapOf("upload" to up.id, "name" to saved.name))
     }
@@ -181,14 +206,31 @@ internal class HostTransfers(private val files: FileAreas, private val clock: ()
                 continue
             }
             while (true) {
+                var readFailed = false
                 val chunk = d.pending ?: run {
                     if (d.offset >= d.entry.size) null
                     else {
-                        val n = d.entry.source.read(d.offset, buffer, minOf(Bulk.CHUNK.toLong(), d.entry.size - d.offset).toInt())
-                        if (n <= 0) null else Bulk.encode(Bulk.DOWNLOAD, d.id, d.offset, buffer, n).also { d.offset += n }
+                        val want = minOf(Bulk.CHUNK.toLong(), d.entry.size - d.offset).toInt()
+                        val n = try {
+                            d.entry.source.read(d.offset, buffer, want)
+                        } catch (_: Exception) {
+                            -1
+                        }
+                        if (n <= 0) {
+                            readFailed = true
+                            null
+                        } else {
+                            Bulk.encode(Bulk.DOWNLOAD, d.id, d.offset, buffer, n).also { d.offset += n }
+                        }
                     }
                 }
-                if (chunk == null) { downloads.remove(friend.key); break }
+                if (chunk == null) {
+                    downloads.remove(friend.key)
+                    if (readFailed) {
+                        send(friend, SessionProtocol.REFUSED, mapOf("file" to d.entry.id, "reason" to "unreadable"))
+                    }
+                    break
+                }
                 if (!friend.channel.sendBulk(chunk)) { d.pending = chunk; break }
                 d.pending = null
             }

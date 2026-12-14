@@ -131,7 +131,7 @@ internal fun RandomGameSetupEffects(
         val read = (outcome as? CensusRead.Read)?.census ?: return@LaunchedEffect state.readFailed()
         val games = read.pool
         state.ready(read, SlotMachine(games, genreOf = { RandomGameEngine.genreLabel(app, resources, it) }))
-        configureRandomGameDrums(resources, games, drums)
+        configureRandomGameDrums(resources, games, drums, state)
     }
 }
 
@@ -139,6 +139,7 @@ private suspend fun configureRandomGameDrums(
     resources: Resources,
     games: List<ReelGame>,
     drums: Map<Reel, Drum>,
+    state: RandomGamePanelState,
 ) {
     val pictures = withContext(Dispatchers.IO) {
         (ReelSymbols.generationLabels.map(ReelSymbols::generation) +
@@ -173,12 +174,15 @@ private suspend fun configureRandomGameDrums(
     fun filler(text: String): RowArt? = ReelFiller.sprite(text)?.let { (decade, index) ->
         pictures[ReelFiller.SPRITES.getValue(decade)[index]]?.let { RowArt(symbol = it, caption = "") }
     }
+    val canInstallResting = state.spins == 0 && state.machine?.spinning != true
     Reel.entries.forEach { reel ->
         val drum = drums.getValue(reel)
         val own = drum.look
         drum.look = { text -> filler(text) ?: own?.invoke(text) }
-        val (under, over) = ReelFiller.around(Decade.entries.random(), Random.Default)
-        drum.strip = ReelStrip.resting(under, REST_SYMBOL, over)
+        if (canInstallResting) {
+            val (under, over) = ReelFiller.around(Decade.entries.random(), Random.Default)
+            drum.strip = ReelStrip.resting(under, REST_SYMBOL, over)
+        }
     }
 }
 

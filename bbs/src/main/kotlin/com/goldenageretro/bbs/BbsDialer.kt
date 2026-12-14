@@ -538,25 +538,44 @@ class BbsDialer(
         when (c.state) {
             BbsCall.State.DIALING, BbsCall.State.PROVING -> {}
             BbsCall.State.WAITING -> {
-                pin(null)
+                if (!pin(null)) return false
                 val greeting = view.greeting ?: c.greeting()
                 if (view.status != Status.WAITING || view.greeting !== greeting || view.messageResult != c.messageResult)
                     view = view.copy(status = Status.WAITING, greeting = greeting, messageResult = c.messageResult)
             }
-            BbsCall.State.DECLINED -> { pin(null); finish(Status.DECLINED); return false }
+            BbsCall.State.DECLINED -> { if (!pin(null)) return false; finish(Status.DECLINED); return false }
             BbsCall.State.UNAVAILABLE, BbsCall.State.FAILED -> { finish(Status.UNAVAILABLE, networkReason()); return false }
             BbsCall.State.IDENTITY_CHANGED -> { finish(Status.NOT_THE_SAME_BBS); return false }
-            BbsCall.State.APPROVED -> { pin(null); return meet(c) }
+            BbsCall.State.APPROVED -> { if (!pin(null)) return false; return meet(c) }
         }
         return true
     }
 
     /** The BBS proved it holds the announced key: the number is remembered with it (pinned on the first answer). */
-    private fun pin(name: String?) {
-        if (pinned && name == null) return
-        val fingerprint = valid?.fingerprint ?: return
-        if (!book.answered(number, fingerprint, name)) { finish(Status.NOT_THE_SAME_BBS); running = false; return }
+    private fun pin(name: String?): Boolean {
+        if (pinned && name == null) return true
+        val fingerprint = valid?.fingerprint ?: return false
+        val existingPin = book.pinned(number)
+        if (existingPin != null && !existingPin.contentEquals(fingerprint)) {
+            finish(Status.NOT_THE_SAME_BBS); running = false; return false
+        }
+        val saved = try {
+            book.answered(number, fingerprint, name)
+        } catch (_: Exception) {
+            false
+        }
+        if (!saved) {
+            val nowPinned = book.pinned(number)
+            if (nowPinned != null && !nowPinned.contentEquals(fingerprint)) {
+                finish(Status.NOT_THE_SAME_BBS)
+            } else {
+                finish(Status.UNAVAILABLE)
+            }
+            running = false
+            return false
+        }
         pinned = true
+        return true
     }
 
     private fun meet(c: BbsCall): Boolean = callOperation(false) { meetOwned(c) }
@@ -637,7 +656,7 @@ class BbsDialer(
         }
         when (guest.state) {
             BbsGuest.State.IN -> {
-                if (view.status != Status.CONNECTED) pin(guest.bbsName)
+                if (view.status != Status.CONNECTED && !pin(guest.bbsName)) return false
                 view = view.copy(status = Status.CONNECTED, bbsName = guest.bbsName, welcome = guest.welcome, chat = guest.chat.toList(),
                     boards = guest.boards, posts = guest.posts.toMap(), areas = guest.areas, files = guest.files.toMap(),
                     downloading = guest.downloading, saved = guest.downloaded.map { it.name },
@@ -856,7 +875,7 @@ class BbsDialer(
                 repeat(LEAVE_PUMPS) { r.pump(LEAVE_PUMP_MS) }
             }
         }
-        cleanup { call?.releaseAfter() }
+        cleanup { call?.close() }
         cleanup { rendezvous?.end() }
         cleanup { meetingSession?.close() }
         cleanup { socket?.close() }

@@ -48,15 +48,31 @@ class PhoneBook private constructor(private val store: BbsStateStore, private va
     /**
      * The BBS at [number] proved it holds [fingerprint]: remembered (pinned on the first answer) and moved to the top.
      * A different key for a pinned number is refused here too (false), never re-pinned (INV-290).
+     * Never leaves in-memory pins diverged from disk on a failed save (ASTRA-BBS-04): rolls back or reconciles
+     * against the last durable copy on disk, mirroring [forget].
      */
     @Synchronized fun answered(number: String, fingerprint: ByteArray, name: String?): Boolean {
         val hex = NostrEvent.hex(fingerprint)
         val old = entries[number]
         if (old != null && old.fingerprint != hex) return false
+        val snapshot = LinkedHashMap(entries)
         entries[number] = Entry(number, name?.let(CallFrame::cleanName)?.ifEmpty { null } ?: old?.name.orEmpty(), hex, clock())
         while (entries.size > MAX) entries.remove(all().last().number)
-        save()
-        return true
+        return try {
+            save()
+            true
+        } catch (_: Exception) {
+            val saved = try { store.newest()?.let { parse(it) } } catch (_: Exception) { null }
+            if (saved != null) {
+                entries.clear()
+                for (entry in saved) entries[entry.number] = entry
+                saved.any { it.number == number && it.fingerprint == hex }
+            } else {
+                entries.clear()
+                entries.putAll(snapshot)
+                false
+            }
+        }
     }
 
     /**

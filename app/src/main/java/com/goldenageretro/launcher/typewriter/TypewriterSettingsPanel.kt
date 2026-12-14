@@ -46,7 +46,6 @@ import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.launcher.keyboardField
 import com.goldenageretro.launcher.keyboardHost
-import com.goldenageretro.launcher.rememberCompanionSurface
 import com.goldenageretro.launcher.rememberKeyboardOnRequest
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole

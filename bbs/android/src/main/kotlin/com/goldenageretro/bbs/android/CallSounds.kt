@@ -72,20 +72,26 @@ class CallSounds(private val context: Context) {
     /** Plays [phase]'s sound, replacing whatever played; ringing loops until the phase changes. DONE plays nothing. */
     fun play(phase: Phase) = play(phase, reduced = false)
 
-    /** Plays [phase]'s sound with optional reduced-handshake synthesis and synchronized audio position tracking. */
+    /** Plays [phase]'s sound with optional reduced-handshake/dial synthesis and position tracking. */
     fun play(phase: Phase, reduced: Boolean) {
         if (!foreground || phase == playing) return
         val pcm = when (phase) {
-            Phase.DIALING -> recorded(Phase.DIALING)
+            Phase.DIALING -> {
+                val base = recorded(Phase.DIALING)
+                if (reduced) {
+                    val maxSamples = ((base.rate.toLong() * 1_400L) / 1_000L).toInt().coerceIn(1, base.samples.size)
+                    Pcm(base.samples.copyOf(maxSamples), base.rate)
+                } else base
+            }
             Phase.HANDSHAKE -> if (reduced) Pcm(BbsSounds.handshake(), BbsSounds.RATE) else recorded(Phase.HANDSHAKE)
             Phase.RINGING -> Pcm(BbsSounds.ringback(1), BbsSounds.RATE)
             Phase.BUSY -> Pcm(BbsSounds.busy(4), BbsSounds.RATE)
-            Phase.DONE -> { stop(); return }
+            Phase.DONE -> { if (playing != null) stop(includeOneShot = false); return }
         }
         // Decoding stays off the lifecycle lock. A stop that happened while decoding wins before any track starts.
         synchronized(playbackLock) {
             if (!foreground || released || phase == playing) return
-            stop()
+            stop(includeOneShot = false)
             val t = AudioTrack.Builder()
                 .setAudioAttributes(attributes())
                 .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(pcm.rate)
@@ -122,6 +128,7 @@ class CallSounds(private val context: Context) {
         val effective = if (muted) 0f else volumeGain
         track?.let { runCatching { it.setVolume(effective) } }
         incomingTrack?.let { runCatching { it.setVolume(effective) } }
+        oneShotTrack?.let { runCatching { it.setVolume(effective) } }
     }
 
     /** Mutes or unmutes audio without stopping the underlying synchronized visual timeline. */
@@ -130,6 +137,7 @@ class CallSounds(private val context: Context) {
         val effective = if (muted) 0f else volumeGain
         track?.let { runCatching { it.setVolume(effective) } }
         incomingTrack?.let { runCatching { it.setVolume(effective) } }
+        oneShotTrack?.let { runCatching { it.setVolume(effective) } }
     }
 
     /** Plays a short one-shot off-hook relay click or carrier-drop disconnect cue when audible. */
@@ -203,21 +211,23 @@ class CallSounds(private val context: Context) {
     /** Revokes playback synchronously; queued IO work cannot start a sound after this returns (INV-213). */
     fun setForeground(value: Boolean) = synchronized(playbackLock) {
         foreground = value && !released
-        if (!foreground) stop()
+        if (!foreground) stop(includeOneShot = true)
     }
 
-    /** Stops and releases the sound now playing, if any. */
-    fun stop() = synchronized(playbackLock) {
+    /** Stops continuous phase sound; preserves one-shot cues unless [includeOneShot] is true. */
+    fun stop(includeOneShot: Boolean = false) = synchronized(playbackLock) {
         track?.let { runCatching { it.stop() }; it.release() }
         track = null
         incomingTrack?.let { runCatching { it.stop() }; it.release() }
         incomingTrack = null
-        oneShotTrack?.let { prev ->
-            runCatching { prev.setPlaybackPositionUpdateListener(null) }
-            runCatching { prev.stop() }
-            runCatching { prev.release() }
+        if (includeOneShot) {
+            oneShotTrack?.let { prev ->
+                runCatching { prev.setPlaybackPositionUpdateListener(null) }
+                runCatching { prev.stop() }
+                runCatching { prev.release() }
+            }
+            oneShotTrack = null
         }
-        oneShotTrack = null
         playing = null
     }
 
@@ -225,7 +235,7 @@ class CallSounds(private val context: Context) {
     fun release() = synchronized(playbackLock) {
         released = true
         foreground = false
-        stop()
+        stop(includeOneShot = true)
         dial = null
         handshake = null
     }

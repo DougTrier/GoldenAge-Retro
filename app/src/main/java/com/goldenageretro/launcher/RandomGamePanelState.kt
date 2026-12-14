@@ -91,8 +91,9 @@ internal class RandomGamePanelState {
     var spins by mutableIntStateOf(0)
         private set
 
-    /** A spin begins: any Play pressed before it is retired at once. */
+    /** A spin begins: any Play pressed before it and any open Play-with chooser are retired at once. */
     fun spinBegun() {
+        closePlayWith()
         spins++
         retirePlay()
     }
@@ -130,6 +131,7 @@ internal class RandomGamePanelState {
 
     /** What a pull does now, with the person's switches read ([switchesRead] true or false) or not yet (null). */
     fun spinGate(switchesRead: Boolean?): SpinGate {
+        if (playWith != null) return SpinGate.Bounce
         if (unreadable) return SpinGate.ReadAgain
         val slot = machine
         val games = pool

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.goldenageretro.bbs.BbsDesk
 import com.goldenageretro.bbs.BbsDialer
+import com.goldenageretro.bbs.BbsSounds
 import com.goldenageretro.bbs.BbsState
 import com.goldenageretro.bbs.RelayFileDisposition
 import com.goldenageretro.bbs.RelayFileRoute
@@ -514,6 +515,7 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     // The pacing, its phase and how often the screen left the front, with their rules (INV-869).
     val pacedCall = remember { PacedCallState() }
     val phase by pacedCall::phase
+    var activeModemSessionId by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     fun skip() = pacedCall.skip()
     LaunchedEffect(modemCfg.enabled, modemCfg.volume, modemController?.speakerMuted) {
         if (modemCfg.enabled) {
@@ -537,9 +539,11 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
                 modemController.onToggleMuteCallback = null
             }
             modemController?.activePacingPhase = null
-            modemController?.activeCallStatus = null
             modemController?.onSkipPacing = null
-            modemController?.onHangUpCall = null
+            if (AndroidBbs.call == null) {
+                modemController?.activeCallStatus = null
+                modemController?.onHangUpCall = null
+            }
         }
     }
     // Never over a game (INV-213): leaving the front skips the pacing and stops the sound; leaving the page releases
@@ -598,14 +602,17 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
             }
         }
     }
-    // Hanging up waits for the call's worker to stop: never on the main thread, so the screen never freezes.
-    fun hangUp() = scope.launch {
-        modemController?.noteHangUp()
-        if (modemCfg.enabled && modemCfg.disconnectSoundsEnabled && modemCfg.soundsEnabled) {
-            withContext(Dispatchers.IO) { runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.carrierDrop()) } }
+    fun hangUp() {
+        val targetDialer = call?.owner
+        val targetSessionId = activeModemSessionId.takeIf { it > 0L }
+        scope.launch {
+            modemController?.noteHangUp(expectedSessionId = targetSessionId)
+            if (modemCfg.enabled && modemCfg.disconnectSoundsEnabled && modemCfg.soundsEnabled) {
+                withContext(Dispatchers.IO) { runCatching { sounds.playOneShot(BbsSounds.carrierDrop()) } }
+            }
+            withContext(Dispatchers.IO) { AndroidBbs.hangUp(expectedCall = targetDialer) }
+            tick++
         }
-        withContext(Dispatchers.IO) { AndroidBbs.hangUp() }
-        tick++
     }
     androidx.compose.runtime.SideEffect {
         modemController?.onHangUpCall = if (call != null) ({ hangUp() }) else null
@@ -614,7 +621,7 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         if (!screen.dial(AbuseHotline.answers(number))) return
         withLocalAccess { scope.launch {
         val epoch = pacedCall.dialStarted()
-        modemController?.beginSession()
+        activeModemSessionId = modemController?.beginSession() ?: 0L
         val paced = withContext(Dispatchers.IO) {
             val baseSounds = AndroidBbs.view(context).sounds
             if (!modemCfg.enabled) {

@@ -12,6 +12,7 @@
 
 package com.goldenageretro.bbs.android.ui
 
+import com.goldenageretro.bbs.android.ui.modem.ModemPresentationController
 import com.goldenageretro.peer.meet.Rendezvous
 
 import androidx.compose.foundation.background
@@ -172,6 +173,7 @@ internal fun BbsPageContent(theme: Theme) {
     val host = LocalBbsUiHost.current
     val onDeckState = host.onDeckState
     val modemController = remember { com.goldenageretro.bbs.android.ui.modem.ModemPresentationController() }
+    SyncModemWhenOutsideConnect(modemController, shown, section) { refresh++ }
     val frameShape = RoundedCornerShape(6.dp)
     val innerShape = RoundedCornerShape(4.dp)
     DisposableEffect(onDeckState) { onDispose { onDeckState?.invoke(null) } }
@@ -533,11 +535,39 @@ fun IncomingCallPrompt(theme: Theme, host: BbsUiHost) {
 }
 
 @Composable
+private fun SyncModemWhenOutsideConnect(
+    modemController: ModemPresentationController,
+    shown: AndroidBbs.View?,
+    section: Section,
+    onRefresh: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(shown, section) {
+        if (section != Section.CONNECT) {
+            val active = AndroidBbs.call
+            modemController.activeCallStatus = active?.view?.status
+            modemController.activeCallTarget = active?.view?.let { it.bbsName.ifBlank { it.number } }.orEmpty()
+            modemController.onHangUpCall = if (active != null) {
+                {
+                    val target = active
+                    scope.launch {
+                        modemController.noteHangUp()
+                        withContext(Dispatchers.IO) { AndroidBbs.hangUp(expectedCall = target) }
+                        onRefresh()
+                    }
+                }
+            } else null
+        }
+    }
+}
+
+@Composable
 internal fun IncomingCallContent(theme: Theme) {
     val scope = rememberCoroutineScope()
     val gap = theme.metric(MetricRole.GAP).dp
     var waiting by remember { mutableStateOf<List<BbsDesk.Waiting>>(emptyList()) }
     var green by remember { mutableStateOf(false) }
+    // Key hidden caller prompts by (fingerprint, waiting.since) and prune on expiry/stop (ASTRA-BBS-08).
     var hidden by remember { mutableStateOf(emptySet<String>()) }
     var full by remember { mutableStateOf<Int?>(null) }
     val started = rememberLifecycleStarted()
@@ -546,13 +576,14 @@ internal fun IncomingCallContent(theme: Theme) {
         val engine = activeEngine
         if (engine == null) {
             waiting = emptyList()
+            hidden = emptySet()
             if (started && AndroidBbs.inFront) withContext(Dispatchers.IO) { AndroidBbs.retryPendingWrite() }
             return@LaunchedEffect
         }
         if (!started) return@LaunchedEffect
         while (true) {
             if (AndroidBbs.inFront) withContext(Dispatchers.IO) { AndroidBbs.retryPendingWrite() }
-            waiting = withContext(Dispatchers.IO) {
+            val nextWaiting = withContext(Dispatchers.IO) {
                 runCatching {
                     engine.inspect { desk, host ->
                         full = host.limit.takeIf { host.connected().size >= it }
@@ -560,18 +591,23 @@ internal fun IncomingCallContent(theme: Theme) {
                     }
                 }.getOrDefault(emptyList())
             }
+            waiting = nextWaiting
+            val activeKeys = nextWaiting.mapTo(HashSet()) { "${NostrEvent.hex(it.fingerprint)}:${it.since}" }
+            if (hidden.any { it !in activeKeys }) {
+                hidden = hidden.filterTo(HashSet()) { it in activeKeys }
+            }
             green = engine.state.green
             delay(POLL_MS)
         }
     }
-    val caller = waiting.firstOrNull { NostrEvent.hex(it.fingerprint) !in hidden } ?: return
+    val caller = waiting.firstOrNull { "${NostrEvent.hex(it.fingerprint)}:${it.since}" !in hidden } ?: return
     if (incomingOnPage.value) return
-    val key = NostrEvent.hex(caller.fingerprint)
+    val key = "${NostrEvent.hex(caller.fingerprint)}:${caller.since}"
     fun answer(choice: Choice) {
         val engine = BbsService.current ?: return
         hidden = hidden + key
         scope.launch(Dispatchers.IO) {
-            runCatching {
+            val outcome = runCatching {
                 when (choice) {
                     Choice.HOUR -> engine.approve(caller.fingerprint, TrustStore.Length.HOUR)
                     Choice.DAY -> engine.approve(caller.fingerprint, TrustStore.Length.DAY)
@@ -579,6 +615,9 @@ internal fun IncomingCallContent(theme: Theme) {
                     Choice.DECLINE -> engine.decline(caller.fingerprint)
                     Choice.BLOCK -> engine.block(caller.fingerprint)
                 }
+            }
+            if (outcome.isFailure) {
+                withContext(kotlinx.coroutines.Dispatchers.Main) { hidden = hidden - key }
             }
         }
     }
@@ -626,7 +665,7 @@ internal fun IncomingCallContent(theme: Theme) {
                     TermButton(stringResource(R.string.bbs_not_now), theme) { hidden = hidden + key }
                 }
                 // Two calls at once: the next one comes up as soon as this one is answered.
-                val more = waiting.count { NostrEvent.hex(it.fingerprint) !in hidden } - 1
+                val more = waiting.count { "${NostrEvent.hex(it.fingerprint)}:${it.since}" !in hidden } - 1
                 if (more > 0) Term(stringResource(R.string.bbs_also_waiting, more), theme, bold = true)
             }
         }

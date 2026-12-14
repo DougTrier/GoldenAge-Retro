@@ -49,7 +49,7 @@ import kotlinx.coroutines.Job
  * game is sent with that confirmation. Every state gets a fresh [token]; a press rendered under an older state is
  * ignored, so nothing is chosen or sent by a stale press (as the Library's sheet, 260 C4).
  */
-internal class SlotPlayWith(val game: ReelGame, choices: RouteChoices) {
+internal class SlotPlayWith(val game: ReelGame, choices: RouteChoices, val originSpins: Int = 0) {
     var state by mutableStateOf<LibraryPlayWithState>(LibraryPlayWithState.Ready(choices))
         private set
     var token by mutableStateOf(Any())

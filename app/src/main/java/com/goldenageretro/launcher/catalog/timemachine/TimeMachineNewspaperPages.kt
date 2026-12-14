@@ -430,7 +430,7 @@ internal fun ManilaPriceCard(
 @Composable
 internal fun NewspaperArtsAndMoviesPage(
     almanac: YearInReview,
-    arrivedMonth: Int,
+    arrivedMonth: Int?,
     monthlyEnt: MonthlyEntertainmentDispatch?,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
@@ -440,7 +440,8 @@ internal fun NewspaperArtsAndMoviesPage(
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_HIGHLIGHTS)
     val vertBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_RULE_VERT)
     val openDesc = stringResource(R.string.tm_a11y_open_link)
-    val monthName = TimeMachineAlmanac.FULL_MONTH_NAMES[arrivedMonth.coerceIn(1, 12) - 1]
+    val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
+    val periodLabel = if (monthName != null) "$monthName ${almanac.year}" else "${almanac.year}"
     val monthSongs = monthlyEnt?.songs.orEmpty()
     val monthMovies = monthlyEnt?.movies.orEmpty()
     val displaySongs = monthSongs.ifEmpty { almanac.hitSongs }
@@ -453,11 +454,11 @@ internal fun NewspaperArtsAndMoviesPage(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
                 BasicText(
-                    text = "SECTION C · ARTS, MUSIC & MOTION PICTURES — ${monthName.uppercase()} ${almanac.year}",
+                    text = "SECTION C · ARTS, MUSIC & MOTION PICTURES — ${periodLabel.uppercase()}",
                     style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 10.5.sp, letterSpacing = 1.2.sp),
                 )
                 BasicText(
-                    text = "On the Charts & At the Box Office — $monthName ${almanac.year}",
+                    text = "On the Charts & At the Box Office — $periodLabel",
                     style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 18.sp),
                 )
             }
@@ -485,12 +486,29 @@ internal fun NewspaperArtsAndMoviesPage(
                     if (cassetteBmp != null) Image(cassetteBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(38.dp))
                     Column {
                         BasicText(
-                            text = if (monthSongs.isNotEmpty()) "BILLBOARD #1 HITS · ${monthName.uppercase()} ${almanac.year}" else "RECORD STORE & CHARTS",
-                            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.sp),
+                            text = if (monthSongs.isNotEmpty()) {
+                                "BILLBOARD #1 HITS · ${periodLabel.uppercase()}"
+                            } else {
+                                "RECORD STORE & CHARTS"
+                            },
+                            style = TextStyle(
+                                color = NewsprintPalette.InkBlack,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.sp,
+                            ),
                         )
                         BasicText(
-                            text = if (monthSongs.isNotEmpty()) "Actual #1 Hot 100 songs in $monthName ${almanac.year}" else "Tap any track to listen or explore",
-                            style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 10.sp, fontStyle = FontStyle.Italic),
+                            text = if (monthSongs.isNotEmpty()) {
+                                "Actual #1 Hot 100 songs in $periodLabel"
+                            } else {
+                                "Tap any track to listen or explore"
+                            },
+                            style = TextStyle(
+                                color = NewsprintPalette.InkMuted,
+                                fontSize = 10.sp,
+                                fontStyle = FontStyle.Italic,
+                            ),
                         )
                     }
                 }
@@ -531,12 +549,30 @@ internal fun NewspaperArtsAndMoviesPage(
                     if (movieBmp != null) Image(movieBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp))
                     Column {
                         BasicText(
-                            text = if (monthMovies.isNotEmpty()) "US BOX OFFICE #1 · ${monthName.uppercase()} ${almanac.year}" else "AT THE MOVIES · BOX OFFICE",
-                            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.sp),
+                            text = if (monthMovies.isNotEmpty()) {
+                                "US BOX OFFICE #1 · ${periodLabel.uppercase()}"
+                            } else {
+                                "AT THE MOVIES · BOX OFFICE"
+                            },
+                            style = TextStyle(
+                                color = NewsprintPalette.InkBlack,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 12.sp,
+                            ),
                         )
+                        val ticketTail = if (monthMovies.isNotEmpty()) {
+                            "#1 in theaters during $periodLabel"
+                        } else {
+                            "Tap any film"
+                        }
                         BasicText(
-                            text = "Avg. Movie Ticket: ${almanac.prices.movieTicket} · ${if (monthMovies.isNotEmpty()) "#1 in theaters during $monthName ${almanac.year}" else "Tap any film"}",
-                            style = TextStyle(color = NewsprintPalette.StampCrimson, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            text = "Avg. Movie Ticket: ${almanac.prices.movieTicket} · $ticketTail",
+                            style = TextStyle(
+                                color = NewsprintPalette.StampCrimson,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
                         )
                     }
                 }
@@ -545,7 +581,11 @@ internal fun NewspaperArtsAndMoviesPage(
                     InteractiveNewsRow(
                         badge = "#${idx + 1}",
                         title = movie,
-                        subtitle = if (monthMovies.isNotEmpty()) "US Box Office #1 ($monthName ${almanac.year}) · Trailer · IMDb" else "Official Trailer · IMDb · Box Office Info",
+                        subtitle = if (monthMovies.isNotEmpty()) {
+                            "US Box Office #1 ($periodLabel) · Trailer · IMDb"
+                        } else {
+                            "Official Trailer · IMDb · Box Office Info"
+                        },
                         desc = openDesc,
                     ) {
                         onSelectDetail(TimeMachineAlmanac.detailForMovie(movie, almanac.year))

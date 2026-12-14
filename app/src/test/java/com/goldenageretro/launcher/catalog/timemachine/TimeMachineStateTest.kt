@@ -97,11 +97,17 @@ class TimeMachineStateTest {
         val anomaly = warping.completeArrival(j.journeyId)
         assertEquals(TemporalPhase.TEMPORAL_ANOMALY, anomaly.phase)
         assertEquals("Invalid pre-gaming year must NEVER replace origin", origin1991, anomaly.currentOrigin)
+        assertEquals(1, anomaly.anomalyCount)
+        // Replaying completeArrival on an already-anomalous session must be idempotent (ASTRA-V01)
+        val replayed = anomaly.completeArrival(j.journeyId)
+        assertEquals(1, replayed.anomalyCount)
 
-        val recovered = anomaly.recoverFromAnomaly(j.journeyId)
+        val today = TemporalDate(2026, 12, 13)
+        val recovered = anomaly.recoverFromAnomalyToPresent(j.journeyId, today)
         assertEquals(TemporalPhase.COCKPIT_READY, recovered.phase)
-        assertEquals(origin1991, recovered.currentOrigin)
-        assertEquals(origin1991, recovered.selectedDestination)
+        assertEquals(today, recovered.currentOrigin)
+        assertEquals(today, recovered.selectedDestination)
+        assertNull(recovered.activeJourney)
     }
 
     @Test fun impossibleCalendarDatesNormalizeCleanlyWithLeapYears() {

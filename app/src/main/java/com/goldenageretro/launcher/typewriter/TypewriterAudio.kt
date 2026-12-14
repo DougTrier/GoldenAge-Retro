@@ -33,7 +33,7 @@ internal enum class TypewriterSoundEvent {
  * Low-latency SoundPool engine for vintage mechanical typewriter audio.
  *
  * Follows GoldenAge Retro's SlotSounds invariants:
- * - Never calls play() before OnLoadCompleteListener confirms status == 0 (INV-576).
+ * - Never calls play() before OnLoadCompleteListener confirms status == 0 (INV-922).
  * - Bounded MAX_STREAMS = 6 with rapid-typing rate limiting so fast typing never creates
  *   audio backlog or starves Android audio tracks (INV-577).
  * - Uses USAGE_GAME + CONTENT_TYPE_SONIFICATION without stealing audio focus from music.
@@ -46,45 +46,60 @@ internal class TypewriterAudioEngine(context: Context) : AutoCloseable {
     private val impactRoundRobin = AtomicInteger(0)
 
     private var pool: SoundPool? = null
+    private var loadingStarted = false
     private var released = false
     private var lastImpactAtMs = -IMPACT_MIN_INTERVAL_MS
 
-    private var impactIds = IntArray(0)
-    private var releaseId = 0
-    private var spaceId = 0
-    private var backspaceId = 0
-    private var shiftId = 0
-    private var capsId = 0
-    private var carriageReturnId = 0
-    private var bellId = 0
-    private var openId = 0
-    private var closeId = 0
+    @Volatile private var impactIds = IntArray(0)
+    @Volatile private var releaseId = 0
+    @Volatile private var spaceId = 0
+    @Volatile private var backspaceId = 0
+    @Volatile private var shiftId = 0
+    @Volatile private var capsId = 0
+    @Volatile private var carriageReturnId = 0
+    @Volatile private var bellId = 0
+    @Volatile private var openId = 0
+    @Volatile private var closeId = 0
 
-    init {
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_GAME)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        val sp = SoundPool.Builder()
-            .setMaxStreams(MAX_STREAMS)
-            .setAudioAttributes(attrs)
-            .build()
-        sp.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) {
-                synchronized(lock) { readyIds.add(sampleId) }
+    /** Lazily creates SoundPool and opens asset FDs off the main thread only when sound is enabled (ASTRA-IN-08). */
+    private fun ensureLoadedAsync() {
+        synchronized(lock) {
+            if (released || loadingStarted) return
+            loadingStarted = true
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val sp = SoundPool.Builder()
+                .setMaxStreams(MAX_STREAMS)
+                .setAudioAttributes(attrs)
+                .build()
+            sp.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) {
+                    synchronized(lock) { readyIds.add(sampleId) }
+                }
             }
+            pool = sp
+            Thread(
+                {
+                    if (synchronized(lock) { released }) return@Thread
+                    impactIds = IntArray(IMPACT_FILES.size) { idx ->
+                        if (synchronized(lock) { released }) 0 else loadAsset(sp, IMPACT_FILES[idx])
+                    }
+                    if (synchronized(lock) { released }) return@Thread
+                    releaseId = loadAsset(sp, "typewriter/audio/key_release.ogg")
+                    spaceId = loadAsset(sp, "typewriter/audio/spacebar.ogg")
+                    backspaceId = loadAsset(sp, "typewriter/audio/backspace.ogg")
+                    shiftId = loadAsset(sp, "typewriter/audio/shift.ogg")
+                    capsId = loadAsset(sp, "typewriter/audio/caps_lock.ogg")
+                    carriageReturnId = loadAsset(sp, "typewriter/audio/carriage_return.ogg")
+                    bellId = loadAsset(sp, "typewriter/audio/bell.ogg")
+                    openId = loadAsset(sp, "typewriter/audio/open.ogg")
+                    closeId = loadAsset(sp, "typewriter/audio/close.ogg")
+                },
+                "goldenage-typewriter-audio-load",
+            ).apply { isDaemon = true; start() }
         }
-        pool = sp
-        impactIds = IntArray(IMPACT_FILES.size) { idx -> loadAsset(sp, IMPACT_FILES[idx]) }
-        releaseId = loadAsset(sp, "typewriter/audio/key_release.ogg")
-        spaceId = loadAsset(sp, "typewriter/audio/spacebar.ogg")
-        backspaceId = loadAsset(sp, "typewriter/audio/backspace.ogg")
-        shiftId = loadAsset(sp, "typewriter/audio/shift.ogg")
-        capsId = loadAsset(sp, "typewriter/audio/caps_lock.ogg")
-        carriageReturnId = loadAsset(sp, "typewriter/audio/carriage_return.ogg")
-        bellId = loadAsset(sp, "typewriter/audio/bell.ogg")
-        openId = loadAsset(sp, "typewriter/audio/open.ogg")
-        closeId = loadAsset(sp, "typewriter/audio/close.ogg")
     }
 
     private fun loadAsset(sp: SoundPool, assetPath: String): Int = runCatching {
@@ -94,6 +109,7 @@ internal class TypewriterAudioEngine(context: Context) : AutoCloseable {
     fun play(event: TypewriterSoundEvent, config: TypewriterConfig) {
         if (!config.soundEnabled || config.soundVolume <= 0.01f) return
         if (event == TypewriterSoundEvent.BELL && !config.bellEnabled) return
+        ensureLoadedAsync()
         val sp = synchronized(lock) { if (released) null else pool } ?: return
         val now = SystemClock.uptimeMillis()
         if (event == TypewriterSoundEvent.CHAR_IMPACT) {

@@ -81,9 +81,10 @@ internal fun TypewriterDialogHost(
         content()
         return
     }
-    DisposableEffect(controller) {
-        controller.enterDialogHost()
-        onDispose { controller.exitDialogHost() }
+    val hostToken = remember { Any() }
+    DisposableEffect(controller, hostToken) {
+        controller.enterDialogHost(hostToken)
+        onDispose { controller.exitDialogHost(hostToken) }
     }
     val hostView = LocalView.current
     // Do NOT nest a second TypewriterTextInputInterceptor — FoundationShell's interceptor already propagates into Dialogs.
@@ -92,8 +93,7 @@ internal fun TypewriterDialogHost(
             .fillMaxWidth()
             .onPreviewKeyEvent { event ->
                 if (controller.active) {
-                    val native = event.nativeKeyEvent
-                    controller.handleControllerKey(native.keyCode, native.action, controller.currentRows, hostView)
+                    controller.handleControllerKey(event.nativeKeyEvent, controller.currentRows, hostView)
                 } else false
             },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -101,7 +101,12 @@ internal fun TypewriterDialogHost(
         Box(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
             content()
         }
-        PrimaryTypewriterOverlay(controller = controller, forDialogHost = true, modifier = Modifier.fillMaxWidth())
+        PrimaryTypewriterOverlay(
+            controller = controller,
+            forDialogHost = true,
+            dialogHostToken = hostToken,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -115,10 +120,15 @@ internal fun PrimaryTypewriterOverlay(
     controller: TypewriterController,
     modifier: Modifier = Modifier,
     forDialogHost: Boolean = false,
+    dialogHostToken: Any? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val ownedByDialog = !forDialogHost && controller.dialogHostCount > 0
-    val visible = controller.active && !controller.hostedOnSecondary && !ownedByDialog
+    val ownedByThisHost = if (forDialogHost) {
+        controller.isTopDialogHost(dialogHostToken)
+    } else {
+        controller.dialogHostCount == 0
+    }
+    val visible = controller.active && !controller.hostedOnSecondary && ownedByThisHost
     AnimatedVisibility(
         visible = visible,
         enter = if (reducedMotion) fadeIn() else slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),

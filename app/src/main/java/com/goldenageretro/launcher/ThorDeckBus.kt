@@ -354,9 +354,18 @@ internal class ThorDeckBus(private val shellModal: () -> ThorDeckModal = { ThorD
     internal val randomSlot = slot(ThorRandomDeckState::sameData, ThorDeckModal.RANDOM)
     internal val collectionsSlot = slot(ThorCollectionsDeckState::sameData, ThorDeckModal.COLLECTIONS)
     internal val discoverSlot = slot(ThorDiscoverDeckState::sameData, ThorDeckModal.DISCOVER)
-    internal val appsSlot = slot(ThorAppsDeckState::sameData)
-    internal val bbsSlot = slot(ThorBbsDeckState::sameData)
-    internal val manualSlot = slot(ThorManualDeckState::sameData)
+    internal val appsSlot = ThorDeckSlot(
+        { activePage == Page.APPS && activeModal == ThorDeckModal.NONE },
+        ThorAppsDeckState::sameData,
+    )
+    internal val bbsSlot = ThorDeckSlot(
+        { activePage == Page.BBS && activeModal == ThorDeckModal.NONE },
+        ThorBbsDeckState::sameData,
+    )
+    internal val manualSlot = ThorDeckSlot(
+        { activePage == Page.MANUAL && activeModal == ThorDeckModal.NONE },
+        ThorManualDeckState::sameData,
+    )
     internal val settingsSlot = ThorDeckSlot({ settingsActionsAvailable }, ThorSettingsDeckState::sameData)
     internal val broadcastSlot = slot(ThorBroadcastDeckState::sameData, ThorDeckModal.BROADCAST)
 

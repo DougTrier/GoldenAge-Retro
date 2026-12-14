@@ -190,6 +190,15 @@ class BbsCall(
     /** Does not manufacture a state transition or close Session ownership already handed to the connection. */
     fun releaseAfter() = inbox.retire()
 
+    /** Explicitly wipes unhanded cryptographic session keys when a caller hangs up before approval. */
+    fun close() {
+        inbox.retire()
+        session?.close()
+        session = null
+        handedOver?.close()
+        handedOver = null
+    }
+
     /** Current actor/pool origin checks are required outside this unopened selected admission seam. */
     fun receiveSelected(sealed: ByteArray, origin: RelayPool.Origin, poolOwner: Any): Boolean {
         if (state != State.APPROVED || !inbox.active) return false

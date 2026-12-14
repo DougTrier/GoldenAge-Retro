@@ -142,12 +142,12 @@ internal enum class PrehistoricAnomalyKind(
     MEDIEVAL_CONTROLLER(
         title = "MEDIEVAL GAMEPAD MALFUNCTION",
         subtitle = "Carved Oak Controller Has Zero Bluetooth",
-        message = "YOU WENT BACK TOO FAR.\nVIDEO GAMES HAVEN'T BEEN INVENTED YET.\nRETURNING TO LAST STABLE COORDINATES.",
+        message = "YOU WENT BACK TOO FAR.\nVIDEO GAMES HAVEN'T BEEN INVENTED YET.\nRETURNING TO PRESENT DAY.",
     ),
     VICTORIAN_INVENTOR(
         title = "1893 STEAM-POWERED CONSOLE",
         subtitle = "140 PSI Boiler Required To Boot Title Screen",
-        message = "YOU WENT BACK TOO FAR.\nVIDEO GAMES HAVEN'T BEEN INVENTED YET.\nRETURNING TO LAST STABLE COORDINATES.",
+        message = "YOU WENT BACK TOO FAR.\nVIDEO GAMES HAVEN'T BEEN INVENTED YET.\nRETURNING TO PRESENT DAY.",
     ),
     ;
 
@@ -208,28 +208,42 @@ internal data class TemporalSession(
             TemporalPhase.AUTOMATIC_RETURN,
         )
 
-    /** Adjusts only Destination — NEVER mutates Point of Origin! */
-    fun selectDestination(next: TemporalDate): TemporalSession {
-        if (isInFlight || phase == TemporalPhase.TEMPORAL_ANOMALY) return this
-        val clamped = next.normalized().let { if (it > presentDate) presentDate else it }
+    /** Refreshes the present-day ceiling without mutating Point of Origin (guards midnight & timezone changes). */
+    fun withPresentDate(today: TemporalDate = TemporalDate.today()): TemporalSession {
+        val clampedDest = if (selectedDestination > today) today else selectedDestination
         return copy(
+            presentDate = today,
+            selectedDestination = clampedDest,
+        )
+    }
+
+    /** Adjusts only Destination — NEVER mutates Point of Origin! */
+    fun selectDestination(next: TemporalDate, today: TemporalDate = presentDate): TemporalSession {
+        if (isInFlight || phase == TemporalPhase.TEMPORAL_ANOMALY) return this
+        val ceiling = today
+        val clamped = next.normalized().let { if (it > ceiling) ceiling else it }
+        return copy(
+            presentDate = ceiling,
             selectedDestination = clamped,
             destinationSelected = true,
             phase = if (poweredOn) TemporalPhase.COCKPIT_READY else TemporalPhase.STANDBY,
         )
     }
 
-    fun adjustYear(delta: Int): TemporalSession =
-        selectDestination(selectedDestination.withYear(selectedDestination.year + delta, maxDate = presentDate))
+    fun adjustYear(delta: Int, today: TemporalDate = presentDate): TemporalSession =
+        selectDestination(selectedDestination.withYear(selectedDestination.year + delta, maxDate = today), today)
 
-    fun adjustDecade(deltaDecades: Int): TemporalSession =
-        selectDestination(selectedDestination.withYear(selectedDestination.year + deltaDecades * 10, maxDate = presentDate))
+    fun adjustDecade(deltaDecades: Int, today: TemporalDate = presentDate): TemporalSession =
+        selectDestination(
+            selectedDestination.withYear(selectedDestination.year + deltaDecades * 10, maxDate = today),
+            today,
+        )
 
-    fun adjustMonth(delta: Int): TemporalSession =
-        selectDestination(selectedDestination.withMonth(selectedDestination.month + delta, maxDate = presentDate))
+    fun adjustMonth(delta: Int, today: TemporalDate = presentDate): TemporalSession =
+        selectDestination(selectedDestination.withMonth(selectedDestination.month + delta, maxDate = today), today)
 
-    fun adjustDay(delta: Int): TemporalSession =
-        selectDestination(selectedDestination.withDay(selectedDestination.day + delta, maxDate = presentDate))
+    fun adjustDay(delta: Int, today: TemporalDate = presentDate): TemporalSession =
+        selectDestination(selectedDestination.withDay(selectedDestination.day + delta, maxDate = today), today)
 
     fun setPrecision(next: TemporalPrecision): TemporalSession = copy(precision = next)
 
@@ -243,15 +257,19 @@ internal data class TemporalSession(
     }
 
     /** Captures an immutable journey snapshot and begins Drive Charging (or Prehistoric Anomaly). */
-    fun engageWarp(easterEggsEnabled: Boolean = true): TemporalSession {
+    fun engageWarp(
+        easterEggsEnabled: Boolean = true,
+        today: TemporalDate = presentDate,
+    ): TemporalSession {
         if (!poweredOn || isInFlight || phase == TemporalPhase.TEMPORAL_ANOMALY) return this
-        val target = selectedDestination
+        val ceiling = today
+        val target = selectedDestination.normalized().let { if (it > ceiling) ceiling else it }
         val preGaming = target.year < TemporalDate.EARLIEST_VIDEO_GAME_YEAR
         val anomalyKind = if (preGaming && easterEggsEnabled) {
             PrehistoricAnomalyKind.forAttempt(anomalyCount)
         } else null
         val effectiveDest = if (preGaming && !easterEggsEnabled) {
-            target.withYear(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxDate = presentDate)
+            target.withYear(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxDate = ceiling)
         } else {
             target
         }
@@ -265,6 +283,8 @@ internal data class TemporalSession(
             anomalyKind = anomalyKind,
         )
         return copy(
+            presentDate = ceiling,
+            selectedDestination = target,
             activeJourney = journey,
             nextJourneyId = nextJourneyId + 1L,
             phase = TemporalPhase.DRIVE_CHARGING,
@@ -301,10 +321,12 @@ internal data class TemporalSession(
     }
 
     /**
-     * Commits arrival ONLY if [journeyId] matches and the journey is NOT a pre-gaming anomaly.
-     * Point of Origin updates to the arrived destination; subsequent journeys originate from here!
+     * Commits arrival ONLY if [journeyId] matches, the machine is actively in-flight, and the journey
+     * is NOT a pre-gaming anomaly. Idempotent on terminal phases so duplicate completion calls never
+     * double-increment [anomalyCount].
      */
     fun completeArrival(journeyId: Long): TemporalSession {
+        if (!isInFlight) return this
         val journey = activeJourney ?: return this
         if (journey.journeyId != journeyId) return this
         if (journey.isPreGamingAnomaly) {
@@ -324,36 +346,17 @@ internal data class TemporalSession(
         )
     }
 
-    /** Recovers cleanly from the Pre-Video-Game Era anomaly WITHOUT mutating Point of Origin! */
-    fun recoverFromAnomaly(journeyId: Long): TemporalSession {
-        val journey = activeJourney ?: return copy(phase = TemporalPhase.COCKPIT_READY)
-        if (journey.journeyId != journeyId) return this
-        return copy(
-            currentOrigin = journey.origin,
-            selectedDestination = journey.origin,
-            destinationSelected = false,
-            activeJourney = null,
-            phase = TemporalPhase.COCKPIT_READY,
-        )
-    }
-
     /**
      * Completes the Pre-Video-Game Era Easter Egg video by safely returning the Time Machine
      * all the way back to the actual current calendar day without ever committing a pre-1958 year.
+     * Strictly gated on [TemporalPhase.TEMPORAL_ANOMALY] and matching [journeyId].
      */
     fun recoverFromAnomalyToPresent(
         journeyId: Long,
         today: TemporalDate = TemporalDate.today(),
     ): TemporalSession {
-        val journey = activeJourney ?: return copy(
-            presentDate = today,
-            currentOrigin = today,
-            originPrecision = TemporalPrecision.DAY,
-            selectedDestination = today,
-            destinationSelected = false,
-            activeJourney = null,
-            phase = TemporalPhase.COCKPIT_READY,
-        )
+        if (phase != TemporalPhase.TEMPORAL_ANOMALY) return this
+        val journey = activeJourney ?: return this
         if (journey.journeyId != journeyId) return this
         return copy(
             presentDate = today,

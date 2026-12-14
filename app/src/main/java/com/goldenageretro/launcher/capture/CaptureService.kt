@@ -546,10 +546,16 @@ internal class CaptureService : Service() {
     private fun teardown(reason: CaptureEnd) {
         runCatching { display?.release() }
         runCatching { video?.signalEndOfInputStream() }
-        if (audioThread !== Thread.currentThread()) runCatching { audioThread?.join(JOIN_MS) }
-        runCatching { recorder?.stop() }; runCatching { recorder?.release() }
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        val pendingAudio = audioThread
+        val ownedRecorder = recorder
+        val ownedAudioCodec = audioCodec
+        if (!onMain) {
+            if (pendingAudio !== Thread.currentThread()) runCatching { pendingAudio?.join(JOIN_MS) }
+            runCatching { ownedRecorder?.stop() }; runCatching { ownedRecorder?.release() }
+            runCatching { ownedAudioCodec?.stop() }; runCatching { ownedAudioCodec?.release() }
+        }
         runCatching { video?.stop() }; runCatching { video?.release() }
-        runCatching { audioCodec?.stop() }; runCatching { audioCodec?.release() }
         val finishedJournal = synchronized(muxLock) {
             val owned = journal
             journal = null
@@ -561,6 +567,11 @@ internal class CaptureService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(finishing = true))
         Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            if (onMain) {
+                if (pendingAudio !== Thread.currentThread()) runCatching { pendingAudio?.join(JOIN_MS) }
+                runCatching { ownedRecorder?.stop() }; runCatching { ownedRecorder?.release() }
+                runCatching { ownedAudioCodec?.stop() }; runCatching { ownedAudioCodec?.release() }
+            }
             val result = runCatching {
                 val committed = started && samples > 0 &&
                     runCatching { checkNotNull(finishedJournal).commit() }.isSuccess

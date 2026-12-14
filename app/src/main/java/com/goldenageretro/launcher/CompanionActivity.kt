@@ -162,7 +162,7 @@ internal object CompanionEntries {
         }
     }
 
-    /**406: an explicit Play transfers focus to its live Library before dispatch, never the companion's task. */
+    /** 406: an explicit Play transfers focus to its live Library before dispatch, never the companion's task. */
     fun prepareSourceLaunch(main: MainActivity): CompanionEntry? {
         val bound = focusedLaunchEntry(main) ?: return null
         bound.sourceLaunchPending = true

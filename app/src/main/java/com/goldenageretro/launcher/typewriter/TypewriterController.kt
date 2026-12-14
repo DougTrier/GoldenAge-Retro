@@ -57,7 +57,7 @@ internal data class TypebarStrike(
 
 /**
  * Pure detector for sensitive / password fields that MUST bypass the mechanical typewriter
- * and delegate straight to Android's system IME (INV-570, INV-760).
+ * and delegate straight to Android's system IME (INV-921).
  */
 internal fun isSensitiveEditorInput(inputType: Int): Boolean {
     val klass = inputType and InputType.TYPE_MASK_CLASS
@@ -99,12 +99,27 @@ internal class TypewriterController(
     @Volatile var activeSessionId: Long = 0L
         private set
 
-    /** Active count of mounted [TypewriterDialogHost] overlays so FoundationShell yields without duplicate rendering. */
-    var dialogHostCount by mutableIntStateOf(0)
-        private set
+    /** Ordered stack of mounted [TypewriterDialogHost] tokens so only the topmost dialog renders the overlay. */
+    private val dialogHostStack = mutableStateListOf<Any>()
 
-    fun enterDialogHost() { dialogHostCount++ }
-    fun exitDialogHost() { dialogHostCount = (dialogHostCount - 1).coerceAtLeast(0) }
+    val dialogHostCount: Int get() = dialogHostStack.size
+
+    fun enterDialogHost(token: Any = Any()) {
+        if (token !in dialogHostStack) dialogHostStack.add(token)
+    }
+
+    fun exitDialogHost(token: Any) {
+        dialogHostStack.remove(token)
+    }
+
+    fun isTopDialogHost(token: Any?): Boolean = token != null && dialogHostStack.lastOrNull() === token
+
+    /** Tracks whether [paperText]/[paperCursor] came from full [InputConnection.getExtractedText] vs a ±256 window. */
+    @Volatile private var hasExactExtractedText = false
+
+    /** Tracks active gamepad press ownership `(deviceId, sessionId, keyCode)` so canceled/unplugged keys never fire. */
+    private data class ActivePress(val deviceId: Int, val sessionId: Long, val keyCode: Int)
+    private var activePress: ActivePress? = null
 
     /** Current rendered key rows published by the active surface for exact D-pad navigation. */
     @Volatile var currentRows: List<List<TypewriterKeySpec>> = emptyList()
@@ -184,13 +199,9 @@ internal class TypewriterController(
     ): Nothing {
         val cfg = TypewriterSettingsStore.config(context)
         if (!cfg.typewriterEnabled || sessionUsesAndroidFallback) {
-            // Reset one-shot fallback once the system IME session closes.
-            val hadFallback = sessionUsesAndroidFallback
-            try {
-                nextHandler.startInputMethod(request)
-            } finally {
-                if (hadFallback) sessionUsesAndroidFallback = false
-            }
+            // Consume one-shot fallback immediately so another field focused before this session closes isn't hijacked.
+            if (sessionUsesAndroidFallback) sessionUsesAndroidFallback = false
+            nextHandler.startInputMethod(request)
         }
         val editorInfo = EditorInfo()
         val ic = request.createInputConnection(editorInfo)
@@ -211,11 +222,8 @@ internal class TypewriterController(
         }
 
         if (switchedToAndroid) {
-            try {
-                nextHandler.startInputMethod(request)
-            } finally {
-                sessionUsesAndroidFallback = false
-            }
+            sessionUsesAndroidFallback = false
+            nextHandler.startInputMethod(request)
         }
         awaitCancellation()
     }
@@ -237,9 +245,10 @@ internal class TypewriterController(
         editToolsOpen = false
         controllerFocusActive = false
         activeStrikes.clear()
+        activePress = null
         syncPaperFromConnection()
         active = true
-        ensureAudio().play(TypewriterSoundEvent.OPEN, cfg)
+        playSound(TypewriterSoundEvent.OPEN, cfg)
     }
 
     private fun closeSessionInternal(expectedSessionId: Long? = null, playSound: Boolean) {
@@ -248,6 +257,8 @@ internal class TypewriterController(
         activeSessionId = 0L
         activeInputConnection = null
         pendingFallbackSwitch = null
+        activePress = null
+        hasExactExtractedText = false
         active = false
         pressedKeyId = null
         paperText = ""
@@ -262,21 +273,28 @@ internal class TypewriterController(
 
     /** Switches cleanly to Android's system IME while preserving text, cursor, selection, and focus. */
     fun switchToAndroidKeyboard() {
+        // Guard against rapid second tap during exit animation killing the newly handed-off system IME (DEEPSEEK-030).
+        if (!active || sessionUsesAndroidFallback) return
+        val signal = pendingFallbackSwitch ?: return
+        if (signal.isCompleted) return
         sessionUsesAndroidFallback = true
-        val signal = pendingFallbackSwitch
-        if (signal != null && !signal.isCompleted) {
-            signal.complete(Unit)
-        } else {
-            dismiss()
-        }
+        signal.complete(Unit)
     }
 
     /** Dismisses the custom typewriter cleanly and notifies any active host callback. */
-    fun dismiss(restoreHostFocus: Boolean = true, playSound: Boolean = true) {
+    fun dismiss(
+        restoreHostFocus: Boolean = true,
+        playSound: Boolean = true,
+        expectedSessionId: Long? = null,
+    ) {
+        if (expectedSessionId != null && activeSessionId != expectedSessionId) return
         val cb = onSessionDismissed
-        closeSessionInternal(expectedSessionId = null, playSound = playSound)
+        closeSessionInternal(expectedSessionId = expectedSessionId, playSound = playSound)
         if (cb != null) {
             cb.invoke(restoreHostFocus)
+            // When restoreHostFocus == false (e.g. ON_STOP / Submit), also clear focus so the BasicTextField
+            // session doesn't stay parked without any keyboard on resume (CLAUDE-014).
+            if (!restoreHostFocus) onDismissFallback?.invoke()
         } else {
             onDismissFallback?.invoke()
         }
@@ -325,10 +343,12 @@ internal class TypewriterController(
             }
             TypewriterKeyAction.Backspace -> {
                 if (ic != null) {
-                    if (selectionStart != selectionEnd) {
+                    syncPaperFromConnection()
+                    val hasSelection = hasLiveSelection(ic)
+                    if (hasSelection) {
                         ic.commitText("", 1)
                     } else {
-                        ic.deleteSurroundingText(1, 0)
+                        deleteCodePointBefore(ic)
                     }
                 }
                 syncPaperFromConnection()
@@ -337,10 +357,12 @@ internal class TypewriterController(
             }
             TypewriterKeyAction.ForwardDelete -> {
                 if (ic != null) {
-                    if (selectionStart != selectionEnd) {
+                    syncPaperFromConnection()
+                    val hasSelection = hasLiveSelection(ic)
+                    if (hasSelection) {
                         ic.commitText("", 1)
                     } else {
-                        ic.deleteSurroundingText(0, 1)
+                        deleteCodePointAfter(ic)
                     }
                 }
                 syncPaperFromConnection()
@@ -396,8 +418,11 @@ internal class TypewriterController(
                 pulseHaptic(view, HapticCue.TYPEWRITER_KEY, cfg)
             }
             TypewriterKeyAction.Cut -> {
-                copyFromConnection(ic)
-                if (selectionStart != selectionEnd) ic?.commitText("", 1)
+                syncPaperFromConnection()
+                val hadSelection = hasLiveSelection(ic)
+                if (hadSelection && copyFromConnection(ic)) {
+                    ic?.commitText("", 1)
+                }
                 syncPaperFromConnection()
                 playSound(TypewriterSoundEvent.BACKSPACE, cfg)
                 pulseHaptic(view, HapticCue.TYPEWRITER_BACKSPACE, cfg)
@@ -453,18 +478,57 @@ internal class TypewriterController(
         }
     }
 
+    private fun hasLiveSelection(ic: InputConnection?): Boolean {
+        if (ic == null) return false
+        val liveSelected = runCatching { ic.getSelectedText(0) }.getOrNull()
+        if (!liveSelected.isNullOrEmpty()) return true
+        return hasExactExtractedText && selectionStart != selectionEnd
+    }
+
+    private fun deleteCodePointBefore(ic: InputConnection) {
+        val ok = runCatching { ic.deleteSurroundingTextInCodePoints(1, 0) }.getOrDefault(false)
+        if (!ok) {
+            val units = if (paperCursor > 0 && paperCursor <= paperText.length) {
+                Character.charCount(Character.codePointBefore(paperText, paperCursor))
+            } else 1
+            ic.deleteSurroundingText(units, 0)
+        }
+    }
+
+    private fun deleteCodePointAfter(ic: InputConnection) {
+        val ok = runCatching { ic.deleteSurroundingTextInCodePoints(0, 1) }.getOrDefault(false)
+        if (!ok) {
+            val units = if (paperCursor in 0 until paperText.length) {
+                Character.charCount(Character.codePointAt(paperText, paperCursor))
+            } else 1
+            ic.deleteSurroundingText(0, units)
+        }
+    }
+
     private fun moveCursor(ic: InputConnection?, delta: Int) {
         if (ic == null) return
-        val target = (paperCursor + delta).coerceIn(0, paperText.length)
+        syncPaperFromConnection()
+        if (!hasExactExtractedText) {
+            // Avoid corrupting absolute cursor position when getExtractedText() returned null (ASTRA-IN-04).
+            val keyCode = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            syncPaperFromConnection()
+            return
+        }
+        val target = stepCursorCodePoint(paperText, paperCursor, delta)
         ic.setSelection(target, target)
         syncPaperFromConnection()
     }
 
-    private fun copyFromConnection(ic: InputConnection?) {
+    private fun copyFromConnection(ic: InputConnection?): Boolean {
         val selected = ic?.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() } ?: paperText
-        if (selected.isEmpty()) return
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        runCatching { cm.setPrimaryClip(ClipData.newPlainText("GoldenAge Retro", selected)) }
+        if (selected.isEmpty()) return false
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        return runCatching {
+            cm.setPrimaryClip(ClipData.newPlainText("GoldenAge Retro", selected))
+            true
+        }.getOrDefault(false)
     }
 
     private fun pasteToConnection(ic: InputConnection?) {
@@ -474,7 +538,7 @@ internal class TypewriterController(
             cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
         }.getOrNull() ?: return
         if (text.isNotEmpty()) {
-            ic.commitText(text.take(MAX_PASTE_CHARS), 1)
+            ic.commitText(safeTruncateUtf16(text, MAX_PASTE_CHARS), 1)
         }
     }
 
@@ -484,6 +548,7 @@ internal class TypewriterController(
         val extracted = runCatching { ic.getExtractedText(ExtractedTextRequest(), 0) }.getOrNull()
         if (extracted?.text != null) {
             val raw = extracted.text.toString()
+            hasExactExtractedText = true
             paperText = raw
             val s = extracted.selectionStart.coerceIn(0, raw.length)
             val e = extracted.selectionEnd.coerceIn(0, raw.length)
@@ -492,6 +557,7 @@ internal class TypewriterController(
             paperCursor = e
             return
         }
+        hasExactExtractedText = false
         val before = runCatching { ic.getTextBeforeCursor(256, 0)?.toString() }.getOrNull().orEmpty()
         val after = runCatching { ic.getTextAfterCursor(256, 0)?.toString() }.getOrNull().orEmpty()
         paperText = before + after
@@ -531,6 +597,7 @@ internal class TypewriterController(
     }
 
     private fun playSound(event: TypewriterSoundEvent, cfg: TypewriterConfig) {
+        if (!cfg.soundEnabled || cfg.soundVolume <= 0.01f) return
         ensureAudio().play(event, cfg)
     }
 
@@ -539,24 +606,82 @@ internal class TypewriterController(
         HapticFeedbackEngine.emitWithIntensity(view, context, cue, cfg.hapticIntensity)
     }
 
-    /** Handles physical hardware gamepad navigation when the typewriter has control focus. */
-    fun handleControllerKey(keyCode: Int, action: Int, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean {
+    /**
+     * Handles physical hardware gamepad navigation when the typewriter has control focus.
+     * Binds discrete key commits to `(deviceId, activeSessionId, keyCode)` and ignores canceled/unplugged
+     * releases (ASTRA-IN-03) while honoring [TypewriterConfig.keyRepeatEnabled].
+     */
+    fun handleControllerKey(event: KeyEvent, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean {
         if (!active || rows.isEmpty()) return false
+        val keyCode = event.keyCode
+        val action = event.action
+        val deviceId = event.deviceId
+        val canceled = event.isCanceled || (event.flags and KeyEvent.FLAG_CANCELED) != 0
+        val cfg = TypewriterSettingsStore.config(context)
+
         if (action == KeyEvent.ACTION_UP) {
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                dismiss()
-                return true
+            val owned = activePress
+            activePress = null
+            pressedKeyId = null
+            if (canceled) return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
+            if (
+                owned == null ||
+                owned.deviceId != deviceId ||
+                owned.sessionId != activeSessionId ||
+                owned.keyCode != keyCode
+            ) {
+                return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
             }
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
-                pressedKeyId = null
-                return true
+            when (keyCode) {
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> {
+                    dismiss(expectedSessionId = activeSessionId)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                    controllerFocusActive = true
+                    val r = focusRow.coerceIn(0, rows.lastIndex)
+                    val c = focusCol.coerceIn(0, rows[r].lastIndex)
+                    pressKey(rows[r][c], view)
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_X -> {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Backspace }
+                        ?.let { pressKey(it, view) }
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_Y -> {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }?.let { pressKey(it, view) }
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_L1 -> {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Shift }?.let { pressKey(it, view) }
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_R1 -> {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.PrimarySubmit }
+                        ?.let { pressKey(it, view) }
+                    return true
+                }
+                else -> return isTypewriterControllerKey(keyCode)
             }
-            return isTypewriterControllerKey(keyCode)
         }
         if (action != KeyEvent.ACTION_DOWN) return false
-        val cfg = TypewriterSettingsStore.config(context)
+        if (event.repeatCount > 0) {
+            if (!cfg.keyRepeatEnabled) {
+                return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
+            }
+            val owned = activePress
+            val matchesPress = owned != null &&
+                owned.deviceId == deviceId &&
+                owned.sessionId == activeSessionId &&
+                owned.keyCode == keyCode
+            if (!matchesPress) {
+                return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
+            }
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> {
+                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 focusRow = (focusRow - 1 + rows.size) % rows.size
                 focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
@@ -564,6 +689,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 focusRow = (focusRow + 1) % rows.size
                 focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
@@ -571,6 +697,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 val r = focusRow.coerceIn(0, rows.lastIndex)
                 focusRow = r
@@ -579,6 +706,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 val r = focusRow.coerceIn(0, rows.lastIndex)
                 focusRow = r
@@ -592,33 +720,46 @@ internal class TypewriterController(
                 val c = focusCol.coerceIn(0, rows[r].lastIndex)
                 val spec = rows[r][c]
                 pressedKeyId = spec.id
-                pressKey(spec, view)
+                if (event.repeatCount == 0) {
+                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                } else {
+                    pressKey(spec, view)
+                }
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_X -> {
-                val bs = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Backspace }
-                if (bs != null) pressKey(bs, view)
+                if (event.repeatCount == 0) {
+                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                } else {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Backspace }
+                        ?.let { pressKey(it, view) }
+                }
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
-                val sp = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }
-                if (sp != null) pressKey(sp, view)
+                if (event.repeatCount == 0) {
+                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                } else {
+                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }?.let { pressKey(it, view) }
+                }
                 return true
             }
-            KeyEvent.KEYCODE_BUTTON_L1 -> {
-                val sh = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Shift }
-                if (sh != null) pressKey(sh, view)
+            KeyEvent.KEYCODE_BUTTON_L1,
+            KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_ESCAPE -> {
+                if (event.repeatCount == 0) {
+                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                }
                 return true
             }
-            KeyEvent.KEYCODE_BUTTON_R1 -> {
-                val go = rows.flatten().firstOrNull { it.action == TypewriterKeyAction.PrimarySubmit }
-                if (go != null) pressKey(go, view)
-                return true
-            }
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> return true
             else -> return false
         }
     }
+
+    /** Convenience overload for synthetic callers/tests without an Android [KeyEvent] wrapper. */
+    fun handleControllerKey(keyCode: Int, action: Int, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean =
+        handleControllerKey(KeyEvent(action, keyCode), rows, view)
 
     private fun isTypewriterControllerKey(keyCode: Int): Boolean = keyCode in setOf(
         KeyEvent.KEYCODE_DPAD_UP,
@@ -646,6 +787,31 @@ internal class TypewriterController(
         private const val DOUBLE_TAP_MS = 380L
         private const val MARGIN_BELL_COLUMN = 26
         private const val MAX_PASTE_CHARS = 2048
+
+        /** Truncates [text] to at most [maxUnits] UTF-16 code units without splitting surrogates. */
+        internal fun safeTruncateUtf16(text: String, maxUnits: Int = MAX_PASTE_CHARS): String {
+            if (maxUnits <= 0 || text.isEmpty()) return ""
+            if (text.length <= maxUnits) return text
+            var end = maxUnits
+            if (end > 0 && text[end - 1].isHighSurrogate()) end--
+            return text.substring(0, end)
+        }
+
+        /** Advances or rewinds a UTF-16 cursor by one whole Unicode code point without landing mid-surrogate. */
+        internal fun stepCursorCodePoint(text: String, cursor: Int, delta: Int): Int {
+            val clamped = cursor.coerceIn(0, text.length)
+            return when {
+                delta < 0 && clamped > 0 -> {
+                    val step = Character.charCount(Character.codePointBefore(text, clamped))
+                    (clamped - step).coerceAtLeast(0)
+                }
+                delta > 0 && clamped < text.length -> {
+                    val step = Character.charCount(Character.codePointAt(text, clamped))
+                    (clamped + step).coerceAtMost(text.length)
+                }
+                else -> clamped
+            }
+        }
     }
 }
 
@@ -666,7 +832,11 @@ internal fun TypewriterTextInputInterceptor(
     DisposableEffect(lifecycle, controller) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && controller.active) {
-                controller.dismiss(restoreHostFocus = false, playSound = false)
+                controller.dismiss(
+                    restoreHostFocus = false,
+                    playSound = false,
+                    expectedSessionId = controller.activeSessionId,
+                )
             }
         }
         lifecycle.addObserver(observer)

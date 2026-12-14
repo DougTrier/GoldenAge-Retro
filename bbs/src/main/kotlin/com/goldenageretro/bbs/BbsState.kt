@@ -230,7 +230,7 @@ class BbsState private constructor(
 
     private fun postTexts(): Map<String, String> = boards.all().associate { it.id to Json.write(mapOf("posts" to boards.postsForm(it.id))) }
 
-    fun persist() {
+    @Synchronized fun persist() {
         val relay = relaySnapshot()
         try {
             persistState(relay.tuple)

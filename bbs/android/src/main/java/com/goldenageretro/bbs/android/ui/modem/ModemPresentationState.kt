@@ -66,6 +66,7 @@ internal class ModemPresentationController {
 
     fun beginSession(): Long {
         sessionId += 1L
+        lastHangUpMs = 0L
         lastPacingPhase = null
         phaseStartedMs = SystemClock.elapsedRealtime()
         lastEmittedPhase = null

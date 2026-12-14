@@ -98,6 +98,8 @@ internal class TimeMachineSqlIndex(context: Context) {
             append("FROM local_game_dates WHERE release_year BETWEEN ? AND ? ")
             if (platformFilter != null) append("AND platform_id = ? ")
             if (month != null && !decadeOnly) {
+                // Exclude titles whose verified release month is a DIFFERENT month; keep exact month + year-only rows.
+                append("AND (release_month = ? OR release_month IS NULL) ")
                 append("ORDER BY CASE WHEN release_month = ? THEN 0 ELSE 1 END, release_year ASC, LOWER(title) ASC")
             } else {
                 append("ORDER BY release_year ASC, LOWER(title) ASC")
@@ -108,7 +110,10 @@ internal class TimeMachineSqlIndex(context: Context) {
             stmt.bindLong(idx++, minY.toLong())
             stmt.bindLong(idx++, maxY.toLong())
             if (platformFilter != null) stmt.bindText(idx++, platformFilter)
-            if (month != null && !decadeOnly) stmt.bindLong(idx, month.toLong())
+            if (month != null && !decadeOnly) {
+                stmt.bindLong(idx++, month.toLong())
+                stmt.bindLong(idx, month.toLong())
+            }
             buildList {
                 while (stmt.step()) {
                     val m = if (stmt.isNull(4)) null else stmt.getLong(4).toInt()
@@ -147,8 +152,18 @@ internal class TimeMachineSqlIndex(context: Context) {
         }
     }
 
-    /** Reads a cached historical newspaper dispatch by `(year, month, category)`. */
-    fun readDispatch(year: Int, month: Int, category: String, ttlMs: Long): OnlineYearDispatch? {
+    /**
+     * Reads a cached historical newspaper dispatch by `(year, month, category)`.
+     * When [allowStale] is true (e.g. offline mode or refresh failure), expired or clock-skewed
+     * entries remain readable instead of vanishing.
+     */
+    fun readDispatch(
+        year: Int,
+        month: Int,
+        category: String,
+        ttlMs: Long,
+        allowStale: Boolean = false,
+    ): OnlineYearDispatch? {
         val now = System.currentTimeMillis()
         var lastAccess = 0L
         val found = readOnly { db ->
@@ -162,7 +177,8 @@ internal class TimeMachineSqlIndex(context: Context) {
                 if (!stmt.step()) return@use null
                 val savedAt = stmt.getLong(3)
                 lastAccess = stmt.getLong(4)
-                if ((now - savedAt) !in 0L..ttlMs) return@use null
+                val age = now - savedAt
+                if (!allowStale && age !in 0L..ttlMs) return@use null
                 OnlineYearDispatch(
                     year = year,
                     summary = stmt.getText(0),
@@ -242,6 +258,17 @@ internal class TimeMachineSqlIndex(context: Context) {
         }
     }
 
+    fun trimDispatches(maxRows: Int): Boolean = readWrite { db ->
+        db.prepare(
+            "DELETE FROM newspaper_dispatches WHERE rowid IN (" +
+                "SELECT rowid FROM newspaper_dispatches ORDER BY last_access_at DESC LIMIT -1 OFFSET ?)",
+        ).use { stmt ->
+            stmt.bindLong(1, maxRows.coerceAtLeast(32).toLong())
+            stmt.step()
+        }
+        true
+    } == true
+
     fun clearDispatches(): Boolean = readWrite { db ->
         db.execSQL("DELETE FROM newspaper_dispatches")
         db.execSQL("VACUUM")
@@ -257,15 +284,33 @@ internal class TimeMachineSqlIndex(context: Context) {
             unlinkWithSidecars(f)
             return@synchronized null
         }
-        runCatching {
+        val first = runCatching {
             driver.open(f.absolutePath, SQLITE_OPEN_READONLY or SQLITE_OPEN_NOFOLLOW).use { db ->
                 db.prepare("PRAGMA busy_timeout = 3000").use { it.step() }
                 if (!hasCoreSchema(db)) return@use null
                 block(db)
             }
-        }.onFailure {
-            unlinkWithSidecars(f)
-        }.getOrNull()
+        }
+        if (first.isSuccess) return@synchronized first.getOrNull()
+        val err = first.exceptionOrNull()
+        // Recoverable hot rollback journal (e.g. after mid-transaction process kill) fails SQLITE_OPEN_READONLY
+        // with SQLITE_READONLY — recover cleanly via ONE read-write open instead of deleting the database!
+        if (!isCorruptionError(err)) {
+            val recovered = runCatching {
+                driver.open(f.absolutePath, SQLITE_OPEN_READWRITE or SQLITE_OPEN_NOFOLLOW).use { db ->
+                    db.prepare("PRAGMA busy_timeout = 3000").use { it.step() }
+                    if (!hasCoreSchema(db)) return@use null
+                    block(db)
+                }
+            }
+            if (recovered.isSuccess) return@synchronized recovered.getOrNull()
+            if (isCorruptionError(recovered.exceptionOrNull())) {
+                unlinkWithSidecars(f)
+            }
+            return@synchronized null
+        }
+        unlinkWithSidecars(f)
+        null
     }
 
     private fun hasCoreSchema(db: SQLiteConnection): Boolean =
@@ -284,7 +329,9 @@ internal class TimeMachineSqlIndex(context: Context) {
             }
         }
         if (first.isSuccess) return@synchronized first.getOrNull()
-        // Self-heal rebuildable index on SQLITE_CORRUPT / SQLITE_NOTADB (never permanent lockout).
+        // Self-heal rebuildable index ONLY on genuine corruption (SQLITE_CORRUPT / SQLITE_NOTADB);
+        // never delete healthy data on transient SQLITE_BUSY, SQLITE_FULL, or storage IO errors.
+        if (!isCorruptionError(first.exceptionOrNull())) return@synchronized null
         unlinkWithSidecars(f)
         runCatching {
             driver.open(f.absolutePath, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE or SQLITE_OPEN_NOFOLLOW).use { db ->
@@ -292,6 +339,18 @@ internal class TimeMachineSqlIndex(context: Context) {
                 block(db)
             }
         }.getOrNull()
+    }
+
+    internal fun isCorruptionError(t: Throwable?): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            val msg = cur.message?.lowercase().orEmpty()
+            if ("corrupt" in msg || "not a database" in msg || "malformed" in msg || "file is encrypted" in msg) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
     }
 
     private fun isInvalidDbFile(f: File): Boolean {
@@ -316,6 +375,7 @@ internal class TimeMachineSqlIndex(context: Context) {
         db.prepare("PRAGMA max_page_count = $MAX_DB_PAGES").use { it.step() }
         db.prepare("PRAGMA journal_mode = DELETE").use { it.step() }
         db.prepare("PRAGMA synchronous = NORMAL").use { it.step() }
+        db.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
         db.execSQL("CREATE TABLE IF NOT EXISTS index_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS local_game_dates (" +
@@ -353,9 +413,10 @@ internal class TimeMachineSqlIndex(context: Context) {
 
     companion object {
         private const val DB_NAME = "time_machine_index.db"
+        private const val SCHEMA_VERSION = 1
         private const val ACCESS_TOUCH_INTERVAL_MS = 3_600_000L
-        private const val MAX_DB_BYTES = 128L * 1024L * 1024L
-        private const val MAX_DB_PAGES = 32_768 // ~128 MiB at 4 KiB page size
+        private const val MAX_DB_BYTES = 256L * 1024L * 1024L
+        private const val MAX_DB_PAGES = 65_536 // ~256 MiB at 4 KiB page size (matches 250 MB settings cap)
         private val LOCK = Any()
     }
 }

@@ -413,7 +413,7 @@ internal fun BrassDateDrumBank(
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 BrassDigitComboWheel(
                     digits[0], interactive, reducedMotion,
-                    onStep = onAdjustYear?.let { fn -> { d -> fn(if (d < 0) -100 else +100) } },
+                    onStep = onAdjustYear?.let { fn -> { d -> fn(d * 1000) } },
                     height = wheelHeight,
                 )
                 BrassDigitComboWheel(digits[1], interactive, reducedMotion, onStep = onAdjustYear?.let { fn -> { d -> fn(d * 100) } }, height = wheelHeight)

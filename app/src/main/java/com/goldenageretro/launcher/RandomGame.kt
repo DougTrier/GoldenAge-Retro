@@ -311,17 +311,21 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
             if (outcome is LaunchOutcome.Sent) said(outcome, game)
             else if (!owns()) return@launch
             else if (outcome is LaunchOutcome.NeedsChoice && outcome.choices.options.isNotEmpty()) {
-                state.showPlayWith(SlotPlayWith(game, outcome.choices))
+                state.showPlayWith(SlotPlayWith(game, outcome.choices, originSpins = state.spins))
             } else said(outcome, game)
         }
     }
 
     fun confirmPlayWith(sheet: SlotPlayWith, rendered: Any) {
         if (state.playWith !== sheet || sheet.job?.isActive == true) return
+        if (state.spins != sheet.originSpins) {
+            state.closePlayWith()
+            return
+        }
         val target = LaunchTarget(sheet.game.id, sheet.game.platformId)
         val turnAtPress = state.playTurn
         val owns = stickyOwnership {
-            state.playWith === sheet && state.playTurn == turnAtPress &&
+            state.playWith === sheet && state.playTurn == turnAtPress && state.spins == sheet.originSpins &&
                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         sheet.job = scope.launch {

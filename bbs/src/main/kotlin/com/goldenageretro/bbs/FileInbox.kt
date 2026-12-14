@@ -285,7 +285,13 @@ class FileInbox(private val folder: InboxFolder, private val maxSize: Long = MAX
                     val candidate = if (n == 1) name else "$base ($n)$ext"
                     if (candidate in taken) continue
                     if (!beforePublish()) { partial.delete(); return null }
-                    folder.publish(partial, candidate)?.let { return it }
+                    val published = try {
+                        folder.publish(partial, candidate)
+                    } catch (_: Exception) {
+                        partial.delete()
+                        return null
+                    }
+                    if (published != null) return published
                     taken += candidate // someone took it between the listing and the move: the next number
                 }
                 partial.delete()

@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.9.0 · build 38**. The [release notes](docs/releases/v1.33.9.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.9.1 · build 39.** See the [build notes](docs/releases/build39.md) for the Polished Neon-Gold arcade presentation (with Classic minimal toggle and optional local button sprites), 10-cue UI Haptics and Arcade Rumble, edge-to-edge full-screen handheld display, unified five-tab dual-screen Command Center decks, Classic CRT BBS cabinet redesign, Help & Resources overhaul, movable non-platform sidebar buttons, PS3 `.ps3folder` handoffs for ARMSX3 and aPS3e, and pre-release hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.33.9.2 · build 40.** See the [build notes](docs/releases/build40.md) for the Authentic Mechanical Typewriter Keyboard, Synchronized Hayes Smartmodem BBS, Discover: The Time Machine & Interactive Year in Review Broadsheet Newspaper (with Game Card Pocket Watch era jumps), 25-cue UI Haptics and Arcade Rumble, Polished Neon-Gold arcade presentation, unified dual-screen Command Center decks, and consolidated three-auditor pre-release security, SQLite, and stability hardening. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 

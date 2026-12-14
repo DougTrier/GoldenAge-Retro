@@ -190,6 +190,7 @@ internal class ShellRouterState(
     }
 
     fun openLibraryRoot() {
+        dismissOverlays()
         if (pageName != Page.LIBRARY.name) artFirst = false
         pageName = Page.LIBRARY.name
         section = ""
@@ -349,7 +350,7 @@ internal class ShellRouterState(
                 listOf(
                     it.pageName, it.section, it.manualResources,
                     it.settingsTile, it.settingsGroup, it.returnToDeviceSetup,
-                    it.offeredSetupScreens,
+                    it.offeredSetupScreens, it.discoverOpen,
                 )
             },
             restore = { saved ->
@@ -361,7 +362,9 @@ internal class ShellRouterState(
                     initialSettingsGroup = saved[4] as String?,
                     initialReturnToDeviceSetup = saved.getOrNull(5) as? Boolean ?: false,
                     initialOfferedSetupScreens = saved.getOrNull(6) as? Boolean ?: false,
-                )
+                ).apply {
+                    discoverOpen = saved.getOrNull(7) as? Boolean ?: false
+                }
             },
         )
     }

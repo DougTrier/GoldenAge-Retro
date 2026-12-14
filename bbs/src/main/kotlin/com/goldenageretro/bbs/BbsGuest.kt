@@ -298,8 +298,28 @@ class BbsGuest(
         if (u.done) return
         val buffer = ByteArray(SessionProtocol.Bulk.CHUNK)
         while (u.offset < u.source.size) {
-            val n = u.source.read(u.offset, buffer, minOf(SessionProtocol.Bulk.CHUNK.toLong(), u.source.size - u.offset).toInt())
-            if (n <= 0) break
+            val want = minOf(SessionProtocol.Bulk.CHUNK.toLong(), u.source.size - u.offset).toInt()
+            val n = try {
+                u.source.read(u.offset, buffer, want)
+            } catch (_: Exception) {
+                -1
+            }
+            if (n <= 0) {
+                // Early EOF or storage error: abort host slot via out-of-range offset and fail locally.
+                runCatching {
+                    val abort = SessionProtocol.Bulk.encode(
+                        SessionProtocol.Bulk.UPLOAD,
+                        id,
+                        u.source.size + 1L,
+                        ByteArray(0),
+                        0,
+                    )
+                    sendBulk(abort)
+                }
+                upload = null
+                uploadFailed++
+                return
+            }
             if (!sendBulk(SessionProtocol.Bulk.encode(SessionProtocol.Bulk.UPLOAD, id, u.offset, buffer, n))) return
             u.offset += n
         }

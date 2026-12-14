@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -78,6 +79,7 @@ internal class CompanionOccupation(private val onConfirmed: (Arrangement) -> Uni
     }
     var details by mutableIntStateOf(0)
     var restingShown by mutableStateOf(false)
+    var restingRefused by mutableStateOf(false)
     var restingEntry: CompanionEntry? = null
     var onGameReturned: (() -> Unit)? = null
     //402: a local fallback dialog owns input even while its Activity decor does not.
@@ -629,10 +631,11 @@ internal fun CompanionRestingScreen(theme: Theme, surface: CompanionSurface) {
         // An activity on every screen (INV-613), never a window over the screen: apps and Android settings opened on the
         // companion stack above it and it shows again when they close. A Presentation drew over them while staying
         // untouchable, so an app opened there was hidden yet took the touches (Thor, Oct 25).
-        companionActivity(display, branding, interactive = false, onPresence = presence,
+        val allowed = companionActivity(display, branding, interactive = false, onPresence = presence,
             onTransition = { completing = it }, canOpen = { surface.occupation.details == 0 },
             touchable = !wall && deckBus != null,
             ownsLocalInput = surface.occupation::ownsLocalInput,
             focusRevision = surface.occupation.focusRevision, deckOwner = surface.occupation)
+        SideEffect { surface.occupation.restingRefused = !allowed }
     }
 }
