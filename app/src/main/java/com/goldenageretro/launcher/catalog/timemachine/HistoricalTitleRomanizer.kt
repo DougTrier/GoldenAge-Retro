@@ -46,6 +46,166 @@ internal fun containsNonLatinCjk(text: String): Boolean = text.any { ch ->
         ch in '\uFF65'..'\uFF9F' // Halfwidth Katakana
 }
 
+/** True when [text] is non-blank and contains zero Japanese/Chinese/Korean script characters. */
+internal fun isReadableEnglishDisplay(text: String): Boolean = text.isNotBlank() && !containsNonLatinCjk(text)
+
+private val YEN_NUMBER_RE = Regex("""[¥￥]?\s*(\d[\d,]*)\s*円?""")
+private val JP_CORP_SUFFIX_RE = Regex("""^(?:株式会社|有限会社|合同会社)\s*|\s*(?:株式会社|有限会社|合同会社)$""")
+
+/**
+ * Formats verified historical Yen / Japanese price tags into clean English display without inventing figures:
+ * e.g. `¥5040円(税込)` -> `¥5,040 (tax incl.)`, `¥5900円(税抜)` -> `¥5,900 (pre-tax)`.
+ */
+internal fun readableHistoricalPrice(raw: String): String {
+    val clean = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
+    if (clean.isEmpty() || !containsNonLatinCjk(clean)) return clean
+    if (clean.contains("オープン価格")) return "Open price"
+    val m = YEN_NUMBER_RE.find(clean) ?: return clean
+    val digits = m.groupValues[1].replace(",", "").toLongOrNull() ?: return clean
+    val formatted = "¥%,d".format(java.util.Locale.US, digits)
+    val taxSuffix = when {
+        clean.contains("税込") -> " (tax incl.)"
+        clean.contains("税抜") || clean.contains("税別") -> " (pre-tax)"
+        else -> ""
+    }
+    return formatted + taxSuffix
+}
+
+/**
+ * Maps verified official Japanese game/magazine publisher names to their recognized English corporate names,
+ * or Hepburn-romanizes pure-Kana names. Returns `null` when [omitUnmappedKanji] is true and a Kanji-only
+ * publisher has no verified English corporate mapping (never fabricating a translation).
+ */
+internal fun readableHistoricalPublisher(raw: String, omitUnmappedKanji: Boolean = false): String? {
+    val clean = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
+    if (clean.isEmpty()) return null
+    if (!containsNonLatinCjk(clean)) return clean
+    val stripped = clean.replace(JP_CORP_SUFFIX_RE, "").trim()
+    KNOWN_JP_PUBLISHERS[clean]?.let { return it }
+    KNOWN_JP_PUBLISHERS[stripped]?.let { return it }
+    if (!containsIdeographOrHangul(stripped) && containsKana(stripped)) {
+        val romaji = kanaToRomaji(stripped)
+        if (romaji.isNotBlank()) return romaji
+    }
+    return if (omitUnmappedKanji) null else clean
+}
+
+private val KNOWN_JP_PUBLISHERS = mapOf(
+    "任天堂" to "Nintendo",
+    "バンダイナムコゲームス" to "Bandai Namco Games",
+    "バンダイナムコエンターテインメント" to "Bandai Namco Entertainment",
+    "カプコン" to "Capcom",
+    "エレクトロニック・アーツ" to "Electronic Arts",
+    "ソニー・コンピュータエンタテインメント" to "Sony Computer Entertainment",
+    "ソニー・インタラクティブエンタテインメント" to "Sony Interactive Entertainment",
+    "スクウェア・エニックス" to "Square Enix",
+    "スクウェア" to "Square",
+    "エニックス" to "Enix",
+    "アイディアファクトリー" to "Idea Factory",
+    "セガ" to "Sega",
+    "セガ・エンタープライゼス" to "Sega Enterprises",
+    "セガゲームス" to "Sega Games",
+    "アスキー" to "ASCII",
+    "ディースリー・パブリッシャー" to "D3 Publisher",
+    "徳間書店" to "Tokuma Shoten",
+    "徳間コミュニケーションズ" to "Tokuma Communications",
+    "コーエー" to "Koei",
+    "光栄" to "Koei",
+    "コーエーテクモゲームス" to "Koei Tecmo",
+    "コナミ" to "Konami",
+    "コナミデジタルエンタテインメント" to "Konami",
+    "ハドソン" to "Hudson Soft",
+    "バンダイ" to "Bandai",
+    "ナムコ" to "Namco",
+    "アークシステムワークス" to "Arc System Works",
+    "電波新聞社" to "Dempa Shimbunsha",
+    "新声社" to "Shinseisha",
+    "サクセス" to "Success",
+    "ユービーアイソフト" to "Ubisoft",
+    "日本マイクロソフト" to "Microsoft Japan",
+    "サン電子" to "Sunsoft",
+    "サンソフト" to "Sunsoft",
+    "ソフエル" to "Sofel",
+    "サイバーフロント" to "CyberFront",
+    "イマジニア" to "Imagineer",
+    "タイトー" to "Taito",
+    "双葉社" to "Futabasha",
+    "エス・エヌ・ケイ" to "SNK",
+    "SNKプレイモア" to "SNK Playmore",
+    "MAGES." to "MAGES.",
+    "システムソフト" to "SystemSoft",
+    "システムソフト・アルファー" to "SystemSoft Alpha",
+    "バンプレスト" to "Banpresto",
+    "小学館" to "Shogakukan",
+    "日本一ソフトウェア" to "Nippon Ichi Software",
+    "勁文社" to "Keibunsha",
+    "ハムスター" to "Hamster",
+    "角川ゲームス" to "Kadokawa Games",
+    "角川書店" to "Kadokawa Shoten",
+    "タカラ" to "Takara",
+    "タカラトミー" to "Takara Tomy",
+    "工学社" to "Kogakusha",
+    "テクモ" to "Tecmo",
+    "スパイク" to "Spike",
+    "スパイク・チュンソフト" to "Spike Chunsoft",
+    "マーベラスエンターテイメント" to "Marvelous Entertainment",
+    "マーベラス" to "Marvelous",
+    "日本テレネット" to "Telenet Japan",
+    "日本ファルコム" to "Nihon Falcom",
+    "マイクロキャビン" to "Micro Cabin",
+    "キッド" to "KID",
+    "ヒューマン" to "Human Entertainment",
+    "ティーアンドイーソフト" to "T&E Soft",
+    "エム・ティー・オー" to "MTO",
+    "コンパイルハート" to "Compile Heart",
+    "コンパイル" to "Compile",
+    "アイイーインスティテュート" to "IE Institute",
+    "PIACCI" to "PIACCI",
+    "アスガルド" to "Asgard",
+    "ジェーアイシーシー出版局" to "JICC Publishing",
+    "アートムーヴ" to "Art Move",
+    "エンターグラム" to "Entergram",
+    "加賀クリエイト" to "Kaga Create",
+    "メディアファイブ" to "Media5",
+    "ブロッコリー" to "Broccoli",
+    "テイクツー・インタラクティブ・ジャパン" to "Take-Two Interactive Japan",
+    "カルチャーブレーン" to "Culture Brain",
+    "スターフィッシュ・エスディ" to "Starfish-SD",
+    "テクノソフト" to "Tecnosoft",
+    "オークス" to "Oaks",
+    "ビクター音楽産業" to "Victor Musical Industries",
+    "ビクターインタラクティブソフトウェア" to "Victor Interactive Software",
+    "プロトタイプ" to "Prototype",
+    "ジャレコ" to "Jaleco",
+    "アートディンク" to "Artdink",
+    "毎日コミュニケーションズ" to "Mainichi Communications",
+    "トミー" to "Tomy",
+    "フリュー" to "FuRyu",
+    "講談社" to "Kodansha",
+    "フロム・ソフトウェア" to "FromSoftware",
+    "フライハイワークス" to "Flyhigh Works",
+    "デービーソフト" to "dB-SOFT",
+    "サミー" to "Sammy",
+    "ウルフチーム" to "Wolf Team",
+    "アトラス" to "Atlus",
+    "アイレム" to "Irem",
+    "データイースト" to "Data East",
+    "データ・イースト" to "Data East",
+    "ケムコ" to "Kemco",
+    "ナツメ" to "Natsume",
+    "ポニーキャニオン" to "Pony Canyon",
+    "バップ" to "VAP",
+    "ユークス" to "Yuke's",
+    "東宝" to "Toho",
+    "東芝EMI" to "Toshiba EMI",
+    "キングレコード" to "King Records",
+    "アルトロン" to "Altron",
+    "チュンソフト" to "Chunsoft",
+    "レベルファイブ" to "Level-5",
+    "エンターブレイン" to "Enterbrain",
+    "集英社" to "Shueisha",
+)
+
 private fun containsKana(text: String): Boolean = text.any { ch ->
     ch in '\u3041'..'\u3096' || ch in '\u30A1'..'\u30FA' || ch in '\uFF65'..'\uFF9F'
 }

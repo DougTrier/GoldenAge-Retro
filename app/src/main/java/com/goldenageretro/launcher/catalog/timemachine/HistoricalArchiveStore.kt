@@ -223,11 +223,11 @@ internal class HistoricalArchiveStore internal constructor(
     /** Loads all supplementary newspaper categories over a single read-only SQLite connection (P3-1). */
     fun queryEraBundle(year: Int, arrivedMonth: Int?): HistoricalEraBundle = withReadOnly { db ->
         HistoricalEraBundle(
-            hardware = queryCategoryOnConn(db, HistoricalCategory.HARDWARE, year, arrivedMonth, false, null, 8),
-            music = queryCategoryOnConn(db, HistoricalCategory.MUSIC, year, arrivedMonth, false, null, 8),
-            films = queryCategoryOnConn(db, HistoricalCategory.FILM_TV, year, arrivedMonth, false, null, 8),
-            prints = queryCategoryOnConn(db, HistoricalCategory.PRINT, year, arrivedMonth, false, null, 8),
-            mediaRefs = queryCategoryOnConn(db, HistoricalCategory.VIDEO_REF, year, arrivedMonth, false, null, 6),
+            hardware = queryCategoryOnConn(db, HistoricalCategory.HARDWARE, year, arrivedMonth, false, null, 16),
+            music = queryCategoryOnConn(db, HistoricalCategory.MUSIC, year, arrivedMonth, false, null, 32),
+            films = queryCategoryOnConn(db, HistoricalCategory.FILM_TV, year, arrivedMonth, false, null, 32),
+            prints = queryCategoryOnConn(db, HistoricalCategory.PRINT, year, arrivedMonth, false, null, 24),
+            mediaRefs = queryCategoryOnConn(db, HistoricalCategory.VIDEO_REF, year, arrivedMonth, false, null, 12),
         )
     } ?: HistoricalEraBundle.EMPTY
 

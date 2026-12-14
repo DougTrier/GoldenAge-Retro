@@ -725,9 +725,14 @@ private fun VintageNewspaperGameCard(
     }
     val blurb = remember(game, meta) {
         meta?.summary ?: buildList {
-            (game.publisher ?: meta?.publisher)?.takeIf { it.isNotBlank() }?.let(::add)
+            val rawPub = game.publisher ?: meta?.publisher
+            rawPub?.takeIf { it.isNotBlank() }
+                ?.let { readableHistoricalPublisher(it, omitUnmappedKanji = true) }
+                ?.let(::add)
             game.region?.takeIf { it != "UNSPECIFIED" }?.let { "Region: $it" }?.let(::add)
-            game.originalPrice?.takeIf { it.isNotBlank() }?.let { "MSRP $it" }?.let(::add)
+            game.originalPrice?.takeIf { it.isNotBlank() }
+                ?.let { "MSRP ${readableHistoricalPrice(it)}" }
+                ?.let(::add)
             if (isEmpty()) {
                 val fallback = if (game.inLibrary) {
                     "Ready to play from your GoldenAge Retro library."

@@ -799,6 +799,19 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals("Supamarioburazazu", readableHistoricalTitle("スーパーマリオブラザーズ"))
         // Kanji with NO alias stays verbatim (never fabricates a translation).
         assertEquals("悪魔城伝説", readableHistoricalTitle("悪魔城伝説"))
+        assertFalse(isReadableEnglishDisplay("謎の村雨城 オリジナル・サウンドトラック"))
+        assertTrue(isReadableEnglishDisplay("Down Comes the Hammer — Real Life"))
+        // Japanese Yen price formatting & official corporate publisher English names (zero fabrication).
+        assertEquals("¥5,040 (tax incl.)", readableHistoricalPrice("¥5040円(税込)"))
+        assertEquals("¥5,900 (pre-tax)", readableHistoricalPrice("¥5900円(税抜)"))
+        assertEquals("Open price", readableHistoricalPrice("オープン価格"))
+        assertEquals("$49.99", readableHistoricalPrice("$49.99"))
+        assertEquals("Nintendo", readableHistoricalPublisher("任天堂株式会社"))
+        assertEquals("Sony Computer Entertainment", readableHistoricalPublisher("株式会社ソニー・コンピュータエンタテインメント"))
+        assertEquals("Electronic Arts", readableHistoricalPublisher("エレクトロニック・アーツ株式会社"))
+        assertEquals("Sofel", readableHistoricalPublisher("ソフエル"))
+        assertEquals("Sunsoft", readableHistoricalPublisher("サンソフト"))
+        assertNull(readableHistoricalPublisher("未知出版社", omitUnmappedKanji = true))
         // NFC Japanese kana voicing preserved in normalizeArchiveTitle while Latin accents still fold.
         assertNotEquals(
             HistoricalIntegrityRules.normalizeArchiveTitle("が"),

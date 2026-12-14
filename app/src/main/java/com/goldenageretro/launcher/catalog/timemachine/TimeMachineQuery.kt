@@ -508,6 +508,8 @@ internal object TimeMachineCatalogQuery {
     private fun sortMatches(values: Collection<TemporalGameMatch>): List<TemporalGameMatch> = values.sortedWith(
         compareByDescending<TemporalGameMatch> { it.inLibrary }
             .thenBy { it.yearOnlyPrecision }
+            .thenBy { containsNonLatinCjk(it.title) }
+            .thenBy { if (it.region == "NA" || it.region == "WORLD" || it.region == "EU") 0 else 1 }
             .thenBy { it.releaseYear }
             .thenBy { it.title.lowercase() },
     )

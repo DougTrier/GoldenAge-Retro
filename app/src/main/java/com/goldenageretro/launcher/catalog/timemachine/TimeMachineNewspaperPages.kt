@@ -623,7 +623,19 @@ private fun NewspaperArchiveMediaHighlights(
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
-    val rows = (music.take(4) + films.take(4) + mediaRefs.take(2))
+    val cleanMusic = music
+        .filter { isReadableEnglishDisplay(it.readableTitle()) }
+        .distinctBy { it.readableTitle().lowercase() }
+        .take(4)
+    val cleanFilms = films
+        .filter { isReadableEnglishDisplay(it.readableTitle()) }
+        .distinctBy { it.readableTitle().lowercase() }
+        .take(4)
+    val cleanMedia = mediaRefs
+        .filter { isReadableEnglishDisplay(it.readableTitle()) }
+        .distinctBy { it.readableTitle().lowercase() }
+        .take(2)
+    val rows = cleanMusic + cleanFilms + cleanMedia
     if (rows.isEmpty()) return
     NewspaperDividerRule()
     BasicText(
@@ -658,7 +670,12 @@ internal fun NewspaperArchivePrintAndHardware(
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
-    val rows = hardware.take(4) + prints.take(5)
+    val cleanHw = hardware.filter { isReadableEnglishDisplay(it.readableTitle()) }.take(4)
+    val cleanPrints = prints
+        .filter { isReadableEnglishDisplay(it.readableTitle()) }
+        .distinctBy { it.readableTitle().lowercase() }
+        .take(5)
+    val rows = cleanHw + cleanPrints
     if (rows.isEmpty()) return
     NewspaperDividerRule()
     BasicText(
@@ -674,7 +691,7 @@ internal fun NewspaperArchivePrintAndHardware(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         rows.forEach { rec ->
             val badge = if (rec.category == HistoricalCategory.HARDWARE) "◆" else "▤"
-            val price = rec.originalPrice?.let { " · $it" }.orEmpty()
+            val price = rec.originalPrice?.let { " · ${readableHistoricalPrice(it)}" }.orEmpty()
             val sub = "${rec.formattedDate()}$price · ${rec.primaryProviderName} · Inspect Source ▸"
             InteractiveNewsRow(badge = badge, title = rec.readableTitle(), subtitle = sub, desc = openDesc) {
                 onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
