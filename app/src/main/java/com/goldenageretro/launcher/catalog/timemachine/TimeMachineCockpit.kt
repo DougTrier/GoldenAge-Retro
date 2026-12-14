@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -812,11 +813,28 @@ private fun TimeMachineDialogBody(
                     CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.Parchment, onClose)
                 }
             }
-            else -> Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().weight(0.32f)) {
-                    TimeMachineWindshield(ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null)
+            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                val isPortrait = maxHeight > maxWidth
+                val portraitCanopyH = (maxWidth * 0.60f).coerceIn(190.dp, 250.dp)
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        if (isPortrait) Modifier.fillMaxWidth().height(portraitCanopyH)
+                        else Modifier.fillMaxWidth().weight(0.32f),
+                    ) {
+                        TimeMachineWindshield(
+                            ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null,
+                        )
+                    }
+                    TimeMachineConsoleBound(
+                        ctrl,
+                        view,
+                        cfg,
+                        reducedMotion,
+                        compact = !isPortrait,
+                        onClose = onClose,
+                        modifier = Modifier.fillMaxWidth().weight(if (isPortrait) 1f else 0.68f),
+                    )
                 }
-                TimeMachineConsoleBound(ctrl, view, cfg, reducedMotion, compact = true, onClose = onClose, modifier = Modifier.fillMaxWidth().weight(0.68f))
             }
         }
     }
@@ -908,24 +926,38 @@ internal fun TimeMachineInstrumentConsole(
             .border(1.5.dp, TimeMachinePalette.BrassMid.copy(alpha = 0.75f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        val originWheelH = when {
+        val tight = maxWidth < 520.dp
+        val portraitRoomy = tight && maxHeight >= 360.dp
+        val baseOriginH = when {
+            portraitRoomy -> 48.dp
             compact || maxHeight < 300.dp -> 38.dp
             maxHeight >= 330.dp -> 48.dp
             else -> 44.dp
         }
-        val destWheelH = when {
+        val baseDestH = when {
+            portraitRoomy -> 56.dp
             compact || maxHeight < 300.dp -> 42.dp
             maxHeight >= 330.dp -> 58.dp
             else -> 50.dp
         }
-        val tight = maxWidth < 520.dp
+        val originWheelH = if (tight && session.originPrecision == TemporalPrecision.DAY) {
+            baseOriginH.coerceAtMost(42.dp)
+        } else {
+            baseOriginH
+        }
+        val destWheelH = if (tight && session.precision == TemporalPrecision.DAY) {
+            baseDestH.coerceAtMost(44.dp)
+        } else {
+            baseDestH
+        }
         val needScroll = compact || maxHeight < 310.dp
 
         Column(
             Modifier
                 .fillMaxSize()
-                .then(if (needScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-            verticalArrangement = Arrangement.spacedBy(if (needScroll) 5.dp else 4.dp),
+                .then(if (needScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(vertical = if (portraitRoomy) 6.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(if (portraitRoomy) 10.dp else if (needScroll) 5.dp else 4.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!tight) {
@@ -965,14 +997,14 @@ internal fun TimeMachineInstrumentConsole(
                 BrassWarpButton(session.poweredOn, session.isInFlight || session.destinationSelected, if (session.isInFlight) onAbort else onEngageWarp, size = if (compact) 50.dp else 56.dp)
                 BrassReturnLever(session.phase == TemporalPhase.AUTOMATIC_RETURN, session.poweredOn && !session.isInFlight, onPullReturn, height = if (compact) 50.dp else 54.dp)
             }
-            if (tight && !compact) {
+            if (tight && (!compact || portraitRoomy)) {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xB818130E))
                         .border(1.dp, TimeMachinePalette.BrassDeep.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = if (portraitRoomy) 8.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
@@ -980,11 +1012,24 @@ internal fun TimeMachineInstrumentConsole(
                         tubeLevel = tubeLevel,
                         anomalyActive = session.phase == TemporalPhase.TEMPORAL_ANOMALY,
                         charging = session.isInFlight,
-                        height = 38.dp,
+                        height = if (portraitRoomy) 48.dp else 38.dp,
                     )
-                    BrassAnalogGauge("POWER", powerLevel, false, gaugeAnimation && !reducedMotion, Modifier.weight(1f).heightIn(max = 76.dp).padding(horizontal = 4.dp))
-                    BrassAnalogGauge("STABILITY", stabilityLevel, true, gaugeAnimation && !reducedMotion, Modifier.weight(1f).heightIn(max = 76.dp).padding(horizontal = 4.dp))
-                    InterlockingBrassGears(gearAngle, size = 32.dp)
+                    val gaugeMaxH = if (portraitRoomy) 96.dp else 76.dp
+                    BrassAnalogGauge(
+                        "POWER",
+                        powerLevel,
+                        false,
+                        gaugeAnimation && !reducedMotion,
+                        Modifier.weight(1f).heightIn(max = gaugeMaxH).padding(horizontal = 4.dp),
+                    )
+                    BrassAnalogGauge(
+                        "STABILITY",
+                        stabilityLevel,
+                        true,
+                        gaugeAnimation && !reducedMotion,
+                        Modifier.weight(1f).heightIn(max = gaugeMaxH).padding(horizontal = 4.dp),
+                    )
+                    InterlockingBrassGears(gearAngle, size = if (portraitRoomy) 40.dp else 32.dp)
                 }
             }
             Row(
@@ -1424,6 +1469,7 @@ private fun TimeMachineEmptyGamesCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimeMachineResultsHeader(
     destLabel: String,
@@ -1441,22 +1487,14 @@ private fun TimeMachineResultsHeader(
     onOpenSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Column(Modifier.weight(1f)) {
-            BasicText(
-                text = destLabel.uppercase(),
-                style = TextStyle(color = TimeMachinePalette.AmberGlow, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 1.0.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val sub = buildString {
-                append("$itemsCount verified titles")
-                selectedPlatform?.let { append(" · ${SearchLibrary.systemName(it)}") }
-                if (cachedPlatformsRead > 0) append(" · $cachedPlatformsRead cached catalogs")
-            }
-            BasicText(sub, style = TextStyle(color = TimeMachinePalette.Parchment.copy(alpha = 0.8f), fontSize = 12.sp), maxLines = 1)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    val sub = buildString {
+        append("$itemsCount verified titles")
+        selectedPlatform?.let { append(" · ${SearchLibrary.systemName(it)}") }
+        if (cachedPlatformsRead > 0) append(" · $cachedPlatformsRead cached catalogs")
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 680.dp
+        val headerChips: @Composable () -> Unit = {
             CockpitActionChip(
                 label = "SHOW GAMES ($itemsCount)",
                 desc = almanacTabDesc,
@@ -1478,6 +1516,70 @@ private fun TimeMachineResultsHeader(
             CockpitActionChip("PRESENT", stringResource(R.string.tm_a11y_return), TimeMachinePalette.BrassBright, onPullReturn)
             CockpitActionChip("SETTINGS", stringResource(R.string.tm_a11y_settings), TimeMachinePalette.BrassMid, onOpenSettings)
             CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onClose)
+        }
+        if (wide) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        text = destLabel.uppercase(),
+                        style = TextStyle(
+                            color = TimeMachinePalette.AmberGlow,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 17.sp,
+                            letterSpacing = 1.0.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    BasicText(
+                        sub,
+                        style = TextStyle(color = TimeMachinePalette.Parchment.copy(alpha = 0.8f), fontSize = 12.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { headerChips() }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(
+                        text = destLabel.uppercase(),
+                        style = TextStyle(
+                            color = TimeMachinePalette.AmberGlow,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BasicText(
+                        text = sub,
+                        style = TextStyle(color = TimeMachinePalette.Parchment.copy(alpha = 0.8f), fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    headerChips()
+                }
+            }
         }
     }
 }

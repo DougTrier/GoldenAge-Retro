@@ -139,7 +139,7 @@ internal fun TimeMachineWindshield(
             )
         }
 
-        // 2. Curved Brass & Mahogany Observation Canopy Overlay (transparent glass cutouts reveal vortex!)
+        // 2. Curved Brass & Mahogany Observation Canopy Overlay (preserve wide arch proportions on portrait!)
         if (canopyBmp != null) {
             Image(
                 bitmap = canopyBmp,
@@ -153,7 +153,8 @@ internal fun TimeMachineWindshield(
         Column(
             Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 14.dp, start = 16.dp, end = 16.dp),
+                .statusBarsPadding()
+                .padding(top = 8.dp, start = 16.dp, end = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {

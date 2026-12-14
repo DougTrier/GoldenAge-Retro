@@ -446,13 +446,13 @@ internal fun NewspaperArtsAndMoviesPage(
     arrivedMonth: Int?,
     monthlyEnt: MonthlyEntertainmentDispatch?,
     eraBundle: HistoricalEraBundle = HistoricalEraBundle.EMPTY,
+    chromeCollapsed: Boolean = false,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
     val vinylBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_VINYL)
     val cassetteBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_CASSETTE)
     val movieBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_MOVIE)
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_HIGHLIGHTS)
-    val vertBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_RULE_VERT)
     val openDesc = stringResource(R.string.tm_a11y_open_link)
     val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
     val periodLabel = if (monthName != null) "$monthName ${almanac.year}" else "${almanac.year}"
@@ -462,7 +462,9 @@ internal fun NewspaperArtsAndMoviesPage(
     val displayMovies = monthMovies.ifEmpty { almanac.boxOfficeMovies }
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = if (chromeCollapsed) 38.dp else 12.dp, bottom = 54.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -545,10 +547,6 @@ internal fun NewspaperArtsAndMoviesPage(
                         onSelectDetail(TimeMachineAlmanac.detailForPrice("Audio Cassette / Format", almanac.prices.cassette, almanac.prices.priceBasis, almanac.year))
                     }, Modifier.weight(1f))
                 }
-            }
-
-            if (vertBmp != null) {
-                Image(vertBmp, null, contentScale = ContentScale.FillHeight, modifier = Modifier.width(8.dp).fillMaxHeight())
             }
 
             // Right Broadsheet Column: At the Movies printed straight onto paper

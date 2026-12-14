@@ -321,15 +321,123 @@ private fun InnerGamesBroadsheetHeader(
             "$totalItems VERIFIED RELEASES · ${destLabel.uppercase()} · PAGE ${gamePageIndex + 1} OF $gamePageCount"
     }
 
-    // Reserve clean clearance on top-right when ☰ MENU chip is overlaid in collapsed mode
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(end = if (chromeCollapsed) 92.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Box(Modifier.size(width = 78.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 540.dp
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            InnerGamesMastheadBanner(
+                badgeBmp = badgeBmp,
+                mastheadBmp = mastheadBmp,
+                ribbonBmp = ribbonBmp,
+                gamePageIndex = gamePageIndex,
+                gamePageCount = gamePageCount,
+                compact = compact,
+                chromeCollapsed = chromeCollapsed,
+            )
+
+            Box(Modifier.fillMaxWidth().height(1.2.dp).background(NewsprintPalette.InkBlack))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BasicText(
+                    text = "VOL. ${almanac.year}",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.5.sp,
+                    ),
+                    maxLines = 1,
+                )
+                if (!compact) {
+                    BasicText(
+                        text = "RETRO GAMES  •  CLASSIC SYSTEMS  •  LIBRARY COLLECTION",
+                        style = TextStyle(
+                            color = NewsprintPalette.InkMuted,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.5.sp,
+                            letterSpacing = 0.6.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+                BasicText(
+                    text = destLabel.uppercase(),
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.5.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleDark))
+
+            // Laurel-framed vintage headline matching the broadsheet mockup
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                val laurelSz = if (compact) 20.dp else 26.dp
+                if (laurelL != null) {
+                    Image(laurelL, null, contentScale = ContentScale.Fit, modifier = Modifier.size(laurelSz))
+                }
+                BasicText(
+                    text = pageHeadline,
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = if (compact) 16.sp else 20.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = if (compact) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
+                )
+                if (laurelR != null) {
+                    Image(laurelR, null, contentScale = ContentScale.Fit, modifier = Modifier.size(laurelSz))
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(0.7.dp).background(NewsprintPalette.RuleLight))
+            BasicText(
+                text = subDeck,
+                style = TextStyle(
+                    color = NewsprintPalette.InkBody,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.5.sp,
+                    letterSpacing = 0.8.sp,
+                    textAlign = TextAlign.Center,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DoubleInkRule()
+        }
+    }
+}
+
+@Composable
+private fun InnerGamesMastheadBanner(
+    badgeBmp: ImageBitmap?,
+    mastheadBmp: ImageBitmap?,
+    ribbonBmp: ImageBitmap?,
+    gamePageIndex: Int,
+    gamePageCount: Int,
+    compact: Boolean,
+    chromeCollapsed: Boolean,
+) {
+    val archiveBadge: @Composable () -> Unit = {
+        val sz = if (compact) {
+            Modifier.size(width = 74.dp, height = 34.dp)
+        } else {
+            Modifier.size(width = 78.dp, height = 40.dp)
+        }
+        Box(sz, contentAlignment = Alignment.Center) {
             if (badgeBmp != null) {
                 Image(badgeBmp, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
@@ -339,33 +447,20 @@ private fun InnerGamesBroadsheetHeader(
                     color = NewsprintPalette.InkBlack,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 8.5.sp,
-                    lineHeight = 9.5.sp,
+                    fontSize = if (compact) 8.sp else 8.5.sp,
+                    lineHeight = if (compact) 9.sp else 9.5.sp,
                     textAlign = TextAlign.Center,
                 ),
             )
         }
-        if (mastheadBmp != null) {
-            Image(
-                bitmap = mastheadBmp,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
-            )
+    }
+    val pageRibbon: @Composable () -> Unit = {
+        val sz = if (compact) {
+            Modifier.size(width = 108.dp, height = 34.dp)
         } else {
-            BasicText(
-                text = "GoldenAge Retro Year in Review",
-                style = TextStyle(
-                    color = NewsprintPalette.InkBlack,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 18.sp,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.weight(1f),
-            )
+            Modifier.size(width = 112.dp, height = 38.dp)
         }
-        Box(Modifier.size(width = 112.dp, height = 38.dp), contentAlignment = Alignment.Center) {
+        Box(sz, contentAlignment = Alignment.Center) {
             if (ribbonBmp != null) {
                 Image(ribbonBmp, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
             }
@@ -376,87 +471,77 @@ private fun InnerGamesBroadsheetHeader(
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Black,
                     fontStyle = FontStyle.Italic,
-                    fontSize = 9.sp,
+                    fontSize = if (compact) 8.5.sp else 9.sp,
                     textAlign = TextAlign.Center,
                 ),
-                modifier = Modifier.padding(bottom = 4.dp),
+                modifier = Modifier.padding(bottom = if (compact) 3.dp else 4.dp),
             )
         }
     }
-
-    Box(Modifier.fillMaxWidth().height(1.2.dp).background(NewsprintPalette.InkBlack))
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        BasicText(
-            text = "VOL. ${almanac.year}",
-            style = TextStyle(
-                color = NewsprintPalette.InkBlack,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 8.5.sp,
-            ),
-        )
-        BasicText(
-            text = "RETRO GAMES  •  CLASSIC SYSTEMS  •  LIBRARY COLLECTION",
-            style = TextStyle(
-                color = NewsprintPalette.InkMuted,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.6.sp,
-            ),
-        )
-        BasicText(
-            text = destLabel.uppercase(),
-            style = TextStyle(
-                color = NewsprintPalette.InkBlack,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 8.5.sp,
-            ),
-        )
+    if (compact) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = if (chromeCollapsed) 32.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (mastheadBmp != null) {
+                Image(
+                    bitmap = mastheadBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                )
+            } else {
+                BasicText(
+                    text = "GoldenAge Retro Year in Review",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                archiveBadge()
+                pageRibbon()
+            }
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(end = if (chromeCollapsed) 92.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            archiveBadge()
+            if (mastheadBmp != null) {
+                Image(
+                    bitmap = mastheadBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
+                )
+            } else {
+                BasicText(
+                    text = "GoldenAge Retro Year in Review",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            pageRibbon()
+        }
     }
-    Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleDark))
-
-    // Laurel-framed vintage headline matching the broadsheet mockup
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (laurelL != null) Image(laurelL, null, contentScale = ContentScale.Fit, modifier = Modifier.size(26.dp))
-        BasicText(
-            text = pageHeadline,
-            style = TextStyle(
-                color = NewsprintPalette.InkBlack,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
-                fontSize = 20.sp,
-                textAlign = TextAlign.Center,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        if (laurelR != null) Image(laurelR, null, contentScale = ContentScale.Fit, modifier = Modifier.size(26.dp))
-    }
-    Box(Modifier.fillMaxWidth().height(0.7.dp).background(NewsprintPalette.RuleLight))
-    BasicText(
-        text = subDeck,
-        style = TextStyle(
-            color = NewsprintPalette.InkBody,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            fontSize = 8.5.sp,
-            letterSpacing = 1.0.sp,
-            textAlign = TextAlign.Center,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    DoubleInkRule()
 }
 
 @Composable
@@ -707,17 +792,17 @@ private fun VintageNewspaperGameCard(
                     Box(Modifier.fillMaxSize().background(Color(0xFF2E2216), RoundedCornerShape(10.dp)))
                 }
                 BasicText(
-                    text = "${game.platformName}   |   $dateTag",
+                    text = "${game.platformName} | $dateTag",
                     style = TextStyle(
                         color = NewsprintPalette.PaperCard,
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
+                        fontSize = 8.8.sp,
                         textAlign = TextAlign.Center,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
             BasicText(

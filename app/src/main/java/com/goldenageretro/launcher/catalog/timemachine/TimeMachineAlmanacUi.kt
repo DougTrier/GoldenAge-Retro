@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -481,14 +483,15 @@ private fun NewspaperPageBody(
             destLabel = destLabel,
             totalPages = totalPages,
             editionMode = editionMode,
+            chromeCollapsed = chromeCollapsed,
             monthlyDispatch = monthlyDispatch,
             monthlyEnt = monthlyEnt,
             loadingMonthWire = loadingMonthWire,
             dispatch = onlineDispatch,
             onSelectDetail = onSelectDetail,
         )
-        1 -> NewspaperShoppingPage(almanac, onSelectDetail)
-        2 -> NewspaperArtsAndMoviesPage(almanac, arrivedMonth, monthlyEnt, eraBundle, onSelectDetail)
+        1 -> NewspaperShoppingPage(almanac, chromeCollapsed, onSelectDetail)
+        2 -> NewspaperArtsAndMoviesPage(almanac, arrivedMonth, monthlyEnt, eraBundle, chromeCollapsed, onSelectDetail)
         else -> NewspaperGamesAndSourcesPage(
             almanac = almanac,
             destLabel = destLabel,
@@ -638,6 +641,7 @@ private fun NewspaperCornerTurnChip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NewspaperSectionBar(
     currentPage: Int,
@@ -661,54 +665,104 @@ private fun NewspaperSectionBar(
         TimeMachineAssetKeys.NP_BADGE_YIR
     }
     val badgeBmp = rememberTimeMachineSprite(badgeKey)
+    val compactLabels = remember { listOf("1. Front", "2. Shop", "3. Arts", "4. Games") }
 
-    Row(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(Color(0xFF241B12))
             .border(1.dp, TimeMachinePalette.BrassMid.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            NEWSPAPER_SECTIONS.forEachIndexed { idx, label ->
-                val active = if (idx == 3) currentPage >= 3 else idx == currentPage
-                val secDesc = stringResource(R.string.tm_a11y_np_section, label)
+        val wide = maxWidth >= 680.dp
+        val controlsRow: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 CockpitActionChip(
-                    label = "${idx + 1}. $label",
-                    desc = secDesc,
-                    accent = if (active) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
-                ) { onSelectPage(idx) }
+                    label = if (isZoomed) "$zoomPercent% ↺" else "ZOOM",
+                    desc = zoomDesc,
+                    accent = if (isZoomed) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                    onClick = onToggleZoom,
+                )
+                if (badgeBmp != null) {
+                    Image(
+                        bitmap = badgeBmp,
+                        contentDescription = editionDesc,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(22.dp).clickable(onClick = onToggleMode),
+                    )
+                }
+                val prevAccent = if (currentPage > 0) {
+                    TimeMachinePalette.BrassBright
+                } else {
+                    TimeMachinePalette.BrassDeep
+                }
+                val nextAccent = if (currentPage < totalPages - 1) {
+                    TimeMachinePalette.BrassBright
+                } else {
+                    TimeMachinePalette.BrassDeep
+                }
+                CockpitActionChip("◀", prevDesc, prevAccent, onPrev)
+                BasicText(
+                    text = "PG ${currentPage + 1}/$totalPages",
+                    style = TextStyle(
+                        color = TimeMachinePalette.Parchment,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                    ),
+                    maxLines = 1,
+                )
+                CockpitActionChip("▶", nextDesc, nextAccent, onNext)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            CockpitActionChip(
-                label = if (isZoomed) "$zoomPercent% ↺" else "ZOOM",
-                desc = zoomDesc,
-                accent = if (isZoomed) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
-                onClick = onToggleZoom,
-            )
-            if (badgeBmp != null) {
-                Image(
-                    bitmap = badgeBmp,
-                    contentDescription = editionDesc,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.height(24.dp).clickable(onClick = onToggleMode),
-                )
+        if (wide) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NEWSPAPER_SECTIONS.forEachIndexed { idx, label ->
+                        val active = if (idx == 3) currentPage >= 3 else idx == currentPage
+                        val secDesc = stringResource(R.string.tm_a11y_np_section, label)
+                        CockpitActionChip(
+                            label = "${idx + 1}. $label",
+                            desc = secDesc,
+                            accent = if (active) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                        ) { onSelectPage(idx) }
+                    }
+                }
+                controlsRow()
             }
-            CockpitActionChip("◀", prevDesc, if (currentPage > 0) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onPrev)
-            BasicText(
-                text = "PG ${currentPage + 1}/$totalPages",
-                style = TextStyle(color = TimeMachinePalette.Parchment, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp),
-            )
-            CockpitActionChip(
-                "▶",
-                nextDesc,
-                if (currentPage < totalPages - 1) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep,
-                onNext,
-            )
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    NEWSPAPER_SECTIONS.forEachIndexed { idx, label ->
+                        val active = if (idx == 3) currentPage >= 3 else idx == currentPage
+                        val secDesc = stringResource(R.string.tm_a11y_np_section, label)
+                        CockpitActionChip(
+                            label = compactLabels.getOrElse(idx) { "${idx + 1}. $label" },
+                            desc = secDesc,
+                            accent = if (active) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
+                        ) { onSelectPage(idx) }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    controlsRow()
+                }
+            }
         }
     }
 }
@@ -719,51 +773,152 @@ private fun FrontPageMasthead(
     destLabel: String,
     totalPages: Int,
     editionMode: NewspaperEditionMode,
+    compact: Boolean,
+    chromeCollapsed: Boolean,
 ) {
     val mastheadBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_MASTHEAD_LARGE)
     val bannerBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_BANNER_SPECIAL)
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        if (bannerBmp != null) {
-            Image(bannerBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.height(36.dp))
+    val modeTag = if (editionMode == NewspaperEditionMode.POINT_IN_TIME) "POINT IN TIME" else "YEAR IN REVIEW"
+
+    if (compact) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = if (chromeCollapsed) 34.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (mastheadBmp != null) {
+                Image(
+                    bitmap = mastheadBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                )
+            } else {
+                BasicText(
+                    text = "GoldenAge Retro Year in Review",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 20.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (bannerBmp != null) {
+                    Image(bannerBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.height(26.dp))
+                }
+                EngravedYearNumerals(year = almanac.year, digitHeight = 28.dp)
+            }
         }
-        if (mastheadBmp != null) {
-            Image(
-                bitmap = mastheadBmp,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.weight(1f).height(68.dp).padding(horizontal = 10.dp),
-            )
-        } else {
-            BasicText(
-                text = "GoldenAge Retro Year in Review",
-                style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 24.sp),
-            )
+    } else {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(end = if (chromeCollapsed) 92.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (bannerBmp != null) {
+                Image(bannerBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.height(36.dp))
+            }
+            if (mastheadBmp != null) {
+                Image(
+                    bitmap = mastheadBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.weight(1f).height(64.dp).padding(horizontal = 10.dp),
+                )
+            } else {
+                BasicText(
+                    text = "GoldenAge Retro Year in Review",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 24.sp,
+                    ),
+                )
+            }
+            EngravedYearNumerals(year = almanac.year, digitHeight = 38.dp)
         }
-        EngravedYearNumerals(year = almanac.year, digitHeight = 40.dp)
     }
     Box(Modifier.fillMaxWidth().height(1.5.dp).background(NewsprintPalette.InkBlack))
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val modeTag = if (editionMode == NewspaperEditionMode.POINT_IN_TIME) "POINT IN TIME" else "YEAR IN REVIEW"
-        BasicText(
-            text = "VOLUME ${almanac.year} — GOLDENAGE RETRO ARCHIVE",
-            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-        )
-        BasicText(
-            text = "${destLabel.uppercase()}  ·  ${almanac.eraTag}",
-            style = TextStyle(color = NewsprintPalette.StampCrimson, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 10.sp, letterSpacing = 0.8.sp),
-        )
-        BasicText(
-            text = "$totalPages PAGES — $modeTag",
-            style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
-        )
+    if (compact) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                text = "${destLabel.uppercase()} · ${almanac.eraTag}",
+                style = TextStyle(
+                    color = NewsprintPalette.StampCrimson,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.5.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            BasicText(
+                text = "$totalPages PGS · $modeTag",
+                style = TextStyle(
+                    color = NewsprintPalette.InkBlack,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.5.sp,
+                ),
+                maxLines = 1,
+            )
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                text = "VOLUME ${almanac.year} — GOLDENAGE RETRO ARCHIVE",
+                style = TextStyle(
+                    color = NewsprintPalette.InkBlack,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                ),
+                maxLines = 1,
+            )
+            BasicText(
+                text = "${destLabel.uppercase()}  ·  ${almanac.eraTag}",
+                style = TextStyle(
+                    color = NewsprintPalette.StampCrimson,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+                maxLines = 1,
+            )
+            BasicText(
+                text = "$totalPages PAGES — $modeTag",
+                style = TextStyle(
+                    color = NewsprintPalette.InkBlack,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                ),
+                maxLines = 1,
+            )
+        }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(NewsprintPalette.InkBlack))
 }
@@ -777,6 +932,7 @@ private fun NewspaperFrontPage(
     destLabel: String,
     totalPages: Int,
     editionMode: NewspaperEditionMode,
+    chromeCollapsed: Boolean,
     monthlyDispatch: MonthlyHistoryDispatch?,
     monthlyEnt: MonthlyEntertainmentDispatch?,
     loadingMonthWire: Boolean,
@@ -796,146 +952,188 @@ private fun NewspaperFrontPage(
     }
     val allMonthEvents = monthlyDispatch?.events.orEmpty()
 
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FrontPageMasthead(almanac, destLabel, totalPages, editionMode)
-
-        // Classic Multi-Column Broadsheet: Left Sidebar (Calendar & World News) + Wide Center Gaming Focus
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 540.dp
+        val hPad = if (compact) 14.dp else 22.dp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = hPad, end = hPad, top = 12.dp, bottom = 54.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FrontPageWorldNewsLeftRail(
-                almanac = almanac,
-                arrivedMonth = arrivedMonth,
-                periodLabel = periodLabel,
-                events = allMonthEvents,
-                monthlyDispatch = monthlyDispatch,
-                loadingMonthWire = loadingMonthWire,
-                openDesc = openDesc,
-                onSelectDetail = onSelectDetail,
-                modifier = Modifier
-                    .weight(0.78f, fill = true)
-                    .widthIn(min = 195.dp),
-            )
+            FrontPageMasthead(almanac, destLabel, totalPages, editionMode, compact, chromeCollapsed)
 
-            Column(
-                Modifier
-                    .weight(1.65f, fill = true)
-                    .widthIn(min = 320.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(
-                        Modifier
-                            .border(1.dp, NewsprintPalette.RuleDark)
-                            .background(NewsprintPalette.InkWash)
-                            .padding(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            val leadStorySection: @Composable (Modifier) -> Unit = { colMod ->
+                Column(colMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FrontPageLeadHeadlineBlock(
+                        almanac = almanac,
+                        editionBanner = editionBanner,
+                        compact = compact,
+                        arcadeBmp = arcadeBmp,
+                        consoleBmp = consoleBmp,
+                        sealBmp = sealBmp,
+                    )
+                    Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (arcadeBmp != null) {
-                                Image(
-                                    arcadeBmp,
-                                    null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(54.dp),
-                                )
-                            }
-                            if (consoleBmp != null) {
-                                Image(
-                                    consoleBmp,
-                                    null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(54.dp),
-                                )
-                            }
-                        }
-                        BasicText(
-                            text = "Arcade & Home Hardware (${almanac.year})",
-                            style = TextStyle(
-                                color = NewsprintPalette.InkMuted,
-                                fontFamily = FontFamily.Serif,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 8.5.sp,
-                            ),
+                        FrontPageGamingCenterColumn(
+                            almanac = almanac,
+                            dispatch = dispatch,
+                            openDesc = openDesc,
+                            onSelectDetail = onSelectDetail,
+                            modifier = Modifier.weight(1.06f, fill = true).widthIn(min = 180.dp),
+                        )
+                        FrontPageGamingRightColumn(
+                            almanac = almanac,
+                            monthName = periodLabel,
+                            monthlyEnt = monthlyEnt,
+                            onSelectDetail = onSelectDetail,
+                            modifier = Modifier.weight(0.94f, fill = true).widthIn(min = 175.dp),
                         )
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        BasicText(
-                            text = editionBanner,
-                            style = TextStyle(
-                                color = NewsprintPalette.StampCrimson,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.8.sp,
-                            ),
-                        )
-                        BasicText(
-                            text = almanac.headline,
-                            style = TextStyle(
-                                color = NewsprintPalette.InkBlack,
-                                fontFamily = FontFamily.Serif,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp,
-                            ),
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            BasicText(
-                                text = "By THE GOLDENAGE RETRO GAMING DESK",
-                                style = TextStyle(
-                                    color = NewsprintPalette.InkMuted,
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    letterSpacing = 0.5.sp,
-                                ),
-                            )
-                            if (sealBmp != null) {
-                                Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(26.dp))
-                            }
-                        }
-                    }
-                }
-
-                Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
-
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FrontPageGamingCenterColumn(
-                        almanac = almanac,
-                        dispatch = dispatch,
-                        openDesc = openDesc,
-                        onSelectDetail = onSelectDetail,
-                        modifier = Modifier.weight(1.06f, fill = true).widthIn(min = 180.dp),
-                    )
-                    FrontPageGamingRightColumn(
-                        almanac = almanac,
-                        monthName = periodLabel,
-                        monthlyEnt = monthlyEnt,
-                        onSelectDetail = onSelectDetail,
-                        modifier = Modifier.weight(0.94f, fill = true).widthIn(min = 175.dp),
-                    )
                 }
             }
+
+            if (compact) {
+                // Portrait: Gaming Lead Story FIRST, then World News & Monthly Calendar cleanly below!
+                leadStorySection(Modifier.fillMaxWidth())
+                DoubleInkRule()
+                FrontPageWorldNewsLeftRail(
+                    almanac = almanac,
+                    arrivedMonth = arrivedMonth,
+                    periodLabel = periodLabel,
+                    events = allMonthEvents,
+                    monthlyDispatch = monthlyDispatch,
+                    loadingMonthWire = loadingMonthWire,
+                    openDesc = openDesc,
+                    onSelectDetail = onSelectDetail,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                // Landscape: Classic Multi-Column Broadsheet (Left Sidebar + Wide Center Gaming Focus)
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FrontPageWorldNewsLeftRail(
+                        almanac = almanac,
+                        arrivedMonth = arrivedMonth,
+                        periodLabel = periodLabel,
+                        events = allMonthEvents,
+                        monthlyDispatch = monthlyDispatch,
+                        loadingMonthWire = loadingMonthWire,
+                        openDesc = openDesc,
+                        onSelectDetail = onSelectDetail,
+                        modifier = Modifier
+                            .weight(0.78f, fill = true)
+                            .widthIn(min = 195.dp),
+                    )
+                    leadStorySection(Modifier.weight(1.65f, fill = true).widthIn(min = 320.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FrontPageLeadHeadlineBlock(
+    almanac: YearInReview,
+    editionBanner: String,
+    compact: Boolean,
+    arcadeBmp: androidx.compose.ui.graphics.ImageBitmap?,
+    consoleBmp: androidx.compose.ui.graphics.ImageBitmap?,
+    sealBmp: androidx.compose.ui.graphics.ImageBitmap?,
+) {
+    val artBox: @Composable () -> Unit = {
+        Column(
+            Modifier
+                .border(1.dp, NewsprintPalette.RuleDark)
+                .background(NewsprintPalette.InkWash)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val imgSz = if (compact) 44.dp else 54.dp
+                if (arcadeBmp != null) {
+                    Image(arcadeBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(imgSz))
+                }
+                if (consoleBmp != null) {
+                    Image(consoleBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(imgSz))
+                }
+            }
+            BasicText(
+                text = "Arcade & Home Hardware (${almanac.year})",
+                style = TextStyle(
+                    color = NewsprintPalette.InkMuted,
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 8.5.sp,
+                ),
+            )
+        }
+    }
+    val headlineCol: @Composable (Modifier) -> Unit = { mod ->
+        Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BasicText(
+                text = editionBanner,
+                style = TextStyle(
+                    color = NewsprintPalette.StampCrimson,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+            )
+            BasicText(
+                text = almanac.headline,
+                style = TextStyle(
+                    color = NewsprintPalette.InkBlack,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = if (compact) 19.sp else 20.sp,
+                    lineHeight = if (compact) 23.sp else 24.sp,
+                ),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(
+                    text = "By THE GOLDENAGE RETRO GAMING DESK",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkMuted,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        letterSpacing = 0.5.sp,
+                    ),
+                )
+                if (sealBmp != null) {
+                    Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+    if (compact) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            headlineCol(Modifier.fillMaxWidth())
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { artBox() }
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            artBox()
+            headlineCol(Modifier.weight(1f))
         }
     }
 }
@@ -1254,6 +1452,7 @@ private fun FrontPageEntertainmentBriefs(
 @Composable
 private fun NewspaperShoppingPage(
     almanac: YearInReview,
+    chromeCollapsed: Boolean,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
     val starburstBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_TAG_STARBURST)
@@ -1261,7 +1460,9 @@ private fun NewspaperShoppingPage(
     val openDesc = stringResource(R.string.tm_a11y_open_link)
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = if (chromeCollapsed) 38.dp else 12.dp, bottom = 54.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
