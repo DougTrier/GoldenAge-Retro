@@ -241,7 +241,10 @@ internal object HapticFeedbackEngine {
                         true
                     }
                 }
-                HapticCue.TYPEWRITER_KEY -> {
+                HapticCue.TYPEWRITER_KEY,
+                HapticCue.TYPEWRITER_SPACE,
+                HapticCue.TYPEWRITER_BACKSPACE,
+                HapticCue.TIME_DIAL_DETENT -> {
                     if (nowMs - lastTypewriterKeyAtMs < TYPEWRITER_KEY_MIN_INTERVAL_MS) false
                     else {
                         lastTypewriterKeyAtMs = nowMs
@@ -277,9 +280,12 @@ internal object HapticFeedbackEngine {
             cancelPending()
         }
         if (view == null || !view.isAttachedToWindow) return
-        val intensity = overrideIntensity ?: uiIntensity(context)
+        val globalUi = uiIntensity(context)
         val arcade = arcadeRumbleEnabled(context)
         if (cue.isArcadeRumble && !arcade) return
+        // Global Haptics: Off acts as master kill switch for all non-arcade UI haptics (including Typewriter & Time Machine).
+        if (!cue.isArcadeRumble && globalUi == HapticIntensity.OFF) return
+        val intensity = overrideIntensity ?: globalUi
         if (!cue.isArcadeRumble && intensity == HapticIntensity.OFF) return
         val caps = cachedCaps ?: probeCapabilities(context)
         val now = SystemClock.uptimeMillis()
@@ -293,6 +299,8 @@ internal object HapticFeedbackEngine {
         if (steps.isEmpty()) return
         dispatchConstant(view, steps[0].second)
         if (steps.size > 1) {
+            // Replace any prior pending multi-step burst so rapid taps never accumulate unbounded Runnables.
+            cancelPending()
             val handler = mainHandler ?: Handler(Looper.getMainLooper()).also { mainHandler = it }
             for (i in 1 until steps.size) {
                 val (delayMs, constant) = steps[i]

@@ -389,4 +389,37 @@ class TimeMachineStateTest {
         assertEquals(today, returned.selectedDestination)
         assertNull(returned.activeJourney)
     }
+
+    @Test fun securityValidatorsBlockQueryInjectionUntrustedHostsAndReDoS() {
+        // AUD-18: MediaWiki section index must strictly be a positive integer
+        assertEquals("12", TimeMachineAlmanac.safeWikiSectionIndex(" 12 "))
+        assertNull(TimeMachineAlmanac.safeWikiSectionIndex("1&page=Evil&prop=links"))
+        assertNull(TimeMachineAlmanac.safeWikiSectionIndex("0"))
+        assertNull(TimeMachineAlmanac.safeWikiSectionIndex("-3"))
+        assertNull(TimeMachineAlmanac.safeWikiSectionIndex("10000"))
+
+        // AUD-19: External reference links must strictly use curated HTTPS hosts
+        assertTrue(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org/wiki/1989_in_video_games"))
+        assertTrue(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://www.mobygames.com/search/?q=1942"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://untrusted.example/phish"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("http://en.wikipedia.org/wiki/1989"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("javascript:alert(1)"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org@evil.example/x"))
+
+        // AUD-20: Pathological ReDoS inputs must complete cleanly in bounded linear time (< 500 ms)
+        val t0 = System.nanoTime()
+        val unclosedComment = TimeMachineAlmanac.cleanWikitext("<!--".repeat(10_000) + "safe")
+        val openParenSpaces = TimeMachineAlmanac.cleanWikitext("(" + " ".repeat(40_000))
+        val badCellTable = TimeMachineAlmanac.parseYearlyVideoGameReleasesByMonth("|-" + "\n|" + " ".repeat(40_000))
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        assertTrue("Pathological wikitext cleaning took ${elapsedMs}ms (expected < 500ms)", elapsedMs < 500L)
+        assertEquals("", unclosedComment)
+        assertEquals("(", openParenSpaces)
+        assertTrue(badCellTable.isEmpty())
+        // Self-closing <ref name="x" /> must NEVER truncate trailing text (AUD-20 regression guard)
+        assertEquals(
+            "Apollo 11 lands on the Moon and returns safely.",
+            TimeMachineAlmanac.cleanWikitext("Apollo 11 lands on the Moon<ref name=\"nasa\" /> and returns safely.<ref>footnote</ref>"),
+        )
+    }
 }

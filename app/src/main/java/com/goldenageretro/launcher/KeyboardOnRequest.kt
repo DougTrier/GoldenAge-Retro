@@ -154,15 +154,18 @@ fun rememberKeyboardOnRequest(): KeyboardOnRequest {
     }
     LaunchedEffect(state.typing, typewriter) {
         if (state.typing) {
-            typewriter?.registerDismissHook { restoreHostFocus ->
+            typewriter?.registerDismissHook(state) { restoreHostFocus ->
                 state.typing = false
                 if (restoreHostFocus) runCatching { box.requestFocus() }
             }
             runCatching { requester.requestFocus() }
             keyboard?.show()
         } else {
-            typewriter?.registerDismissHook(null)
+            typewriter?.unregisterDismissHook(state)
         }
+    }
+    DisposableEffect(typewriter, state) {
+        onDispose { typewriter?.unregisterDismissHook(state) }
     }
     // The keyboard put away (Back, or the keyboard's own close) ends typing and hands focus back to the box, so the D-pad
     // moves on instead of only moving the cursor (found on the Flip 2, 2026-09-29).

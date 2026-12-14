@@ -150,9 +150,10 @@ internal class TimeMachineSqlIndex(context: Context) {
     /** Reads a cached historical newspaper dispatch by `(year, month, category)`. */
     fun readDispatch(year: Int, month: Int, category: String, ttlMs: Long): OnlineYearDispatch? {
         val now = System.currentTimeMillis()
+        var lastAccess = 0L
         val found = readOnly { db ->
             db.prepare(
-                "SELECT summary, source_name, source_url, saved_at FROM newspaper_dispatches " +
+                "SELECT summary, source_name, source_url, saved_at, last_access_at FROM newspaper_dispatches " +
                     "WHERE year = ? AND month = ? AND category = ?",
             ).use { stmt ->
                 stmt.bindLong(1, year.toLong())
@@ -160,6 +161,7 @@ internal class TimeMachineSqlIndex(context: Context) {
                 stmt.bindText(3, category)
                 if (!stmt.step()) return@use null
                 val savedAt = stmt.getLong(3)
+                lastAccess = stmt.getLong(4)
                 if ((now - savedAt) !in 0L..ttlMs) return@use null
                 OnlineYearDispatch(
                     year = year,
@@ -171,7 +173,8 @@ internal class TimeMachineSqlIndex(context: Context) {
                 )
             }
         }
-        if (found != null) {
+        // Avoid write amplification on every cache hit: only touch last_access_at at most once per hour.
+        if (found != null && (now - lastAccess) > ACCESS_TOUCH_INTERVAL_MS) {
             runCatching {
                 readWrite { db ->
                     db.prepare(
@@ -225,8 +228,8 @@ internal class TimeMachineSqlIndex(context: Context) {
                     }
                 }
                 db.prepare(
-                    "DELETE FROM newspaper_dispatches WHERE rowid NOT IN (" +
-                        "SELECT rowid FROM newspaper_dispatches ORDER BY last_access_at DESC LIMIT ?)",
+                    "DELETE FROM newspaper_dispatches WHERE rowid IN (" +
+                        "SELECT rowid FROM newspaper_dispatches ORDER BY last_access_at DESC LIMIT -1 OFFSET ?)",
                 ).use { stmt ->
                     stmt.bindLong(1, maxRows.coerceAtLeast(32).toLong())
                     stmt.step()
@@ -239,33 +242,50 @@ internal class TimeMachineSqlIndex(context: Context) {
         }
     }
 
-    fun clearDispatches() {
-        runCatching {
-            readWrite { db -> db.execSQL("DELETE FROM newspaper_dispatches") }
-        }
-    }
+    fun clearDispatches(): Boolean = readWrite { db ->
+        db.execSQL("DELETE FROM newspaper_dispatches")
+        db.execSQL("VACUUM")
+        true
+    } == true
 
     fun databaseSizeBytes(): Long = dbFile.takeIf { it.isFile }?.length() ?: 0L
 
     private fun <T> readOnly(block: (SQLiteConnection) -> T): T? = synchronized(LOCK) {
         val f = dbFile
-        if (!f.isFile) return@synchronized null
+        if (!f.exists()) return@synchronized null
+        if (isInvalidDbFile(f)) {
+            unlinkWithSidecars(f)
+            return@synchronized null
+        }
         runCatching {
             driver.open(f.absolutePath, SQLITE_OPEN_READONLY or SQLITE_OPEN_NOFOLLOW).use { db ->
-                ensureSchemaReadOnlyCheck(db)
+                db.prepare("PRAGMA busy_timeout = 3000").use { it.step() }
+                if (!hasCoreSchema(db)) return@use null
                 block(db)
             }
+        }.onFailure {
+            unlinkWithSidecars(f)
         }.getOrNull()
     }
 
-    private fun ensureSchemaReadOnlyCheck(db: SQLiteConnection) {
-        // Lightweight presence probe; missing tables fall through to null cleanly
+    private fun hasCoreSchema(db: SQLiteConnection): Boolean =
         db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_game_dates'").use { it.step() }
-    }
 
     private fun <T> readWrite(block: (SQLiteConnection) -> T): T? = synchronized(LOCK) {
         val f = dbFile
         f.parentFile?.mkdirs()
+        if (f.exists() && isInvalidDbFile(f)) {
+            unlinkWithSidecars(f)
+        }
+        val first = runCatching {
+            driver.open(f.absolutePath, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE or SQLITE_OPEN_NOFOLLOW).use { db ->
+                ensureSchema(db)
+                block(db)
+            }
+        }
+        if (first.isSuccess) return@synchronized first.getOrNull()
+        // Self-heal rebuildable index on SQLITE_CORRUPT / SQLITE_NOTADB (never permanent lockout).
+        unlinkWithSidecars(f)
         runCatching {
             driver.open(f.absolutePath, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE or SQLITE_OPEN_NOFOLLOW).use { db ->
                 ensureSchema(db)
@@ -274,9 +294,26 @@ internal class TimeMachineSqlIndex(context: Context) {
         }.getOrNull()
     }
 
+    private fun isInvalidDbFile(f: File): Boolean {
+        val path = f.toPath()
+        if (java.nio.file.Files.isSymbolicLink(path)) return true
+        if (!f.isFile) return true
+        return f.length() > MAX_DB_BYTES
+    }
+
+    private fun unlinkWithSidecars(f: File) {
+        listOf(f, File("${f.path}-journal"), File("${f.path}-wal"), File("${f.path}-shm")).forEach { target ->
+            runCatching {
+                if (target.exists() || java.nio.file.Files.isSymbolicLink(target.toPath())) target.delete()
+            }
+        }
+    }
+
     private fun ensureSchema(db: SQLiteConnection) {
         // DELETE journal mode matches SearchTitleCache & LibrarySearchIndex: leaves zero -wal/-shm sidecars
         // after commit so cold SQLITE_OPEN_READONLY opens never fail or silently drop the cache.
+        db.prepare("PRAGMA busy_timeout = 3000").use { it.step() }
+        db.prepare("PRAGMA max_page_count = $MAX_DB_PAGES").use { it.step() }
         db.prepare("PRAGMA journal_mode = DELETE").use { it.step() }
         db.prepare("PRAGMA synchronous = NORMAL").use { it.step() }
         db.execSQL("CREATE TABLE IF NOT EXISTS index_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
@@ -292,6 +329,9 @@ internal class TimeMachineSqlIndex(context: Context) {
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_tm_year_month ON local_game_dates(release_year, release_month, platform_id)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_tm_platform_year ON local_game_dates(platform_id, release_year, release_month)",
         )
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS newspaper_dispatches (" +
@@ -313,6 +353,9 @@ internal class TimeMachineSqlIndex(context: Context) {
 
     companion object {
         private const val DB_NAME = "time_machine_index.db"
+        private const val ACCESS_TOUCH_INTERVAL_MS = 3_600_000L
+        private const val MAX_DB_BYTES = 128L * 1024L * 1024L
+        private const val MAX_DB_PAGES = 32_768 // ~128 MiB at 4 KiB page size
         private val LOCK = Any()
     }
 }

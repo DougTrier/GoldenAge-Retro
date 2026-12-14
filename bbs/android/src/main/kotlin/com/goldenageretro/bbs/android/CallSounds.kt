@@ -43,16 +43,27 @@ class CallSounds(private val context: Context) {
     private var trackSampleRate: Int = BbsSounds.RATE
     private var trackStartedElapsedMs: Long = 0L
     private var incomingTrack: AudioTrack? = null
+    private var oneShotTrack: AudioTrack? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val playbackLock = Any()
     @Volatile private var foreground = true
     @Volatile private var volumeGain = 1.0f
     @Volatile private var muted = false
     private var released = false
+    @Volatile private var localPlaying: Phase? = null
 
     /** The phase whose sound is playing now, or null (for tests of INV-213 and INV-303). */
     var playing: Phase?
-        get() = nowPlaying
-        private set(value) { nowPlaying = value }
+        get() = localPlaying
+        private set(value) {
+            val prev = localPlaying
+            localPlaying = value
+            if (value != null) {
+                nowPlaying = value
+            } else if (prev != null && nowPlaying == prev) {
+                nowPlaying = null
+            }
+        }
 
     /** How long the recorded dial and connection sounds are, for [com.goldenageretro.bbs.ConnectPacing]. Decodes once. */
     val dialMs: Long get() = durationMs(recorded(Phase.DIALING))
@@ -126,6 +137,12 @@ class CallSounds(private val context: Context) {
         if (!foreground || released || muted || volumeGain <= 0.01f) return
         synchronized(playbackLock) {
             if (!foreground || released || muted) return
+            oneShotTrack?.let { prev ->
+                runCatching { prev.setPlaybackPositionUpdateListener(null) }
+                runCatching { prev.stop() }
+                runCatching { prev.release() }
+            }
+            oneShotTrack = null
             val t = runCatching {
                 AudioTrack.Builder()
                     .setAudioAttributes(attributes())
@@ -137,12 +154,24 @@ class CallSounds(private val context: Context) {
                 t.write(samples, 0, samples.size)
                 t.setVolume(volumeGain)
                 t.setNotificationMarkerPosition(samples.size)
-                t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-                    override fun onMarkerReached(track: AudioTrack?) { runCatching { track?.release() } }
-                    override fun onPeriodicNotification(track: AudioTrack?) = Unit
-                })
+                t.setPlaybackPositionUpdateListener(
+                    object : AudioTrack.OnPlaybackPositionUpdateListener {
+                        override fun onMarkerReached(finished: AudioTrack?) {
+                            synchronized(playbackLock) {
+                                if (oneShotTrack === finished) oneShotTrack = null
+                            }
+                            runCatching { finished?.release() }
+                        }
+                        override fun onPeriodicNotification(track: AudioTrack?) = Unit
+                    },
+                    mainHandler,
+                )
+                oneShotTrack = t
                 t.play()
-            }.onFailure { runCatching { t.release() } }
+            }.onFailure {
+                if (oneShotTrack === t) oneShotTrack = null
+                runCatching { t.release() }
+            }
         }
     }
 
@@ -183,6 +212,12 @@ class CallSounds(private val context: Context) {
         track = null
         incomingTrack?.let { runCatching { it.stop() }; it.release() }
         incomingTrack = null
+        oneShotTrack?.let { prev ->
+            runCatching { prev.setPlaybackPositionUpdateListener(null) }
+            runCatching { prev.stop() }
+            runCatching { prev.release() }
+        }
+        oneShotTrack = null
         playing = null
     }
 

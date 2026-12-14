@@ -34,11 +34,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -78,39 +81,44 @@ internal fun TypewriterDialogHost(
         content()
         return
     }
+    DisposableEffect(controller) {
+        controller.enterDialogHost()
+        onDispose { controller.exitDialogHost() }
+    }
     val hostView = LocalView.current
-    TypewriterTextInputInterceptor(controller) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .onPreviewKeyEvent { event ->
-                    if (controller.active) {
-                        val native = event.nativeKeyEvent
-                        controller.handleControllerKey(native.keyCode, native.action, controller.currentRows, hostView)
-                    } else false
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                content()
-            }
-            PrimaryTypewriterOverlay(controller = controller, modifier = Modifier.fillMaxWidth())
+    // Do NOT nest a second TypewriterTextInputInterceptor — FoundationShell's interceptor already propagates into Dialogs.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .onPreviewKeyEvent { event ->
+                if (controller.active) {
+                    val native = event.nativeKeyEvent
+                    controller.handleControllerKey(native.keyCode, native.action, controller.currentRows, hostView)
+                } else false
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            content()
         }
+        PrimaryTypewriterOverlay(controller = controller, forDialogHost = true, modifier = Modifier.fillMaxWidth())
     }
 }
 
 /**
  * Primary-screen animated bottom-docked mechanical typewriter surface.
- * Automatically hidden when [controller.hostedOnSecondary] is true so dual-screen devices
- * never render duplicate keyboard instances.
+ * Automatically hidden when [controller.hostedOnSecondary] is true or when a [TypewriterDialogHost]
+ * owns the overlay so neither single-screen dialogs nor dual-screen setups ever render duplicate keyboards.
  */
 @Composable
 internal fun PrimaryTypewriterOverlay(
     controller: TypewriterController,
     modifier: Modifier = Modifier,
+    forDialogHost: Boolean = false,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val visible = controller.active && !controller.hostedOnSecondary
+    val ownedByDialog = !forDialogHost && controller.dialogHostCount > 0
+    val visible = controller.active && !controller.hostedOnSecondary && !ownedByDialog
     AnimatedVisibility(
         visible = visible,
         enter = if (reducedMotion) fadeIn() else slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
@@ -276,6 +284,7 @@ internal fun TypewriterKeyboardSurface(
                                 narrowPortrait = availW < 420f,
                                 repeatEnabled = cfg.keyRepeatEnabled && spec.repeatable,
                                 animationsAllowed = animationsAllowed,
+                                sessionIdProvider = { controller.activeSessionId },
                                 onPress = { view -> controller.pressKey(spec, view) },
                                 modifier = Modifier.weight(spec.weight),
                             )
@@ -342,11 +351,14 @@ private fun TypewriterKeyCap(
     narrowPortrait: Boolean,
     repeatEnabled: Boolean,
     animationsAllowed: Boolean,
+    sessionIdProvider: () -> Long,
     onPress: (android.view.View) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val latestOnPress by rememberUpdatedState(onPress)
+    val latestSessionIdProvider by rememberUpdatedState(sessionIdProvider)
     var touchPressed by remember { mutableStateOf(false) }
     val pressed = touchPressed || externallyPressed
 
@@ -391,24 +403,32 @@ private fun TypewriterKeyCap(
             .semantics {
                 role = Role.Button
                 contentDescription = spokenDesc
+                onClick(label = spokenDesc) {
+                    latestOnPress(view)
+                    true
+                }
             }
-            .pointerInput(spec.id, repeatEnabled) {
+            .pointerInput(spec.id, spec.action, repeatEnabled) {
                 detectTapGestures(
                     onPress = {
                         touchPressed = true
-                        onPress(view)
+                        val pressSessionId = latestSessionIdProvider()
+                        latestOnPress(view)
                         val repeatJob = if (repeatEnabled) {
                             scope.launch {
                                 delay(360L)
-                                while (touchPressed) {
-                                    onPress(view)
+                                while (touchPressed && latestSessionIdProvider() == pressSessionId) {
+                                    latestOnPress(view)
                                     delay(65L)
                                 }
                             }
                         } else null
-                        tryAwaitRelease()
-                        repeatJob?.cancel()
-                        touchPressed = false
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            repeatJob?.cancel()
+                            touchPressed = false
+                        }
                     },
                 )
             },

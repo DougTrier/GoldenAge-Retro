@@ -45,13 +45,16 @@ internal class ModemPresentationController {
     /** Live speaker mute override (preserves synchronized visual timeline while muted). */
     var speakerMuted by mutableStateOf(false)
 
-    /** User collapse/expand state for single-screen compact presentation. */
+    /** User collapse/expand state for single-screen and minimal dual-screen presentations. */
     var expandedSingleScreen by mutableStateOf(false)
+    var collapsedSingleScreen by mutableStateOf(false)
 
     /** Live active call hooks registered by the Connect screen when a call is underway. */
     var activePacingPhase by mutableStateOf<ConnectPacing.Phase?>(null)
     var activeCallStatus by mutableStateOf<BbsDialer.Status?>(null)
     var activeCallTarget by mutableStateOf("")
+    /** Local-only simulated RX blink (e.g. Abuse Hotline voice skit) without polluting global [ModemTrafficMeter]. */
+    var simulatedRxActive by mutableStateOf(false)
     var activeAudioPositionProvider: (() -> Long)? = null
     var onSkipPacing: (() -> Unit)? = null
     var onHangUpCall: (() -> Unit)? = null
@@ -67,14 +70,31 @@ internal class ModemPresentationController {
         phaseStartedMs = SystemClock.elapsedRealtime()
         lastEmittedPhase = null
         lastRingPulse = false
+        collapsedSingleScreen = false
+        simulatedRxActive = false
         return sessionId
     }
 
     fun currentSessionId(): Long = sessionId
 
-    fun noteHangUp() {
+    fun noteHangUp(expectedSessionId: Long? = null, clearGlobalMeter: Boolean = true) {
+        if (expectedSessionId != null && expectedSessionId != sessionId) return
         lastHangUpMs = SystemClock.elapsedRealtime()
-        ModemTrafficMeter.clearActivity()
+        simulatedRxActive = false
+        if (clearGlobalMeter) ModemTrafficMeter.clearActivity()
+    }
+
+    fun clearSessionIfCurrent(expectedSessionId: Long) {
+        if (expectedSessionId != sessionId) return
+        activePacingPhase = null
+        activeCallStatus = null
+        activeCallTarget = ""
+        simulatedRxActive = false
+    }
+
+    fun hasPendingHangUpBeat(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        return lastHangUpMs > 0L && (now - lastHangUpMs) in 0L..2_400L && activeCallStatus == null
     }
 
     fun toggleMute() {
@@ -86,16 +106,53 @@ internal class ModemPresentationController {
         frameTickMs = SystemClock.elapsedRealtime()
     }
 
-    /** Evaluates the single authoritative synchronized modem snapshot and emits discrete haptic edges. */
+    /** Pure evaluation of the single authoritative synchronized modem snapshot (no side effects during Composition). */
     fun evaluateSnapshot(
         cfg: ModemConfig,
         hostOnline: Boolean,
         autoAnswerEnabled: Boolean,
         incomingWaitingCount: Int,
         connectedGuests: Int,
-        onHaptic: ((ModemHapticCue) -> Unit)?,
     ): ModemPresentationSnapshot {
         val now = frameTickMs
+        val callPhase = activePacingPhase
+        val elapsedForPhase = when {
+            activeCallStatus != null && callPhase != null && callPhase != ConnectPacing.Phase.DONE -> {
+                val audioPos = activeAudioPositionProvider?.invoke() ?: 0L
+                val mono = (now - phaseStartedMs).coerceAtLeast(0L)
+                if (audioPos > 0L) audioPos else mono
+            }
+            incomingWaitingCount > 0 && incomingStartedMs > 0L -> (now - incomingStartedMs).coerceAtLeast(0L)
+            else -> (now - phaseStartedMs).coerceAtLeast(0L)
+        }
+
+        val hangUpRecent = lastHangUpMs > 0L && (now - lastHangUpMs) in 0L..2_400L && activeCallStatus == null
+        // Query ModemTrafficMeter in its own monotonic clock domain so deep-sleep offset never suppresses RD/SD LEDs.
+        return ModemChoreography.evaluate(
+            pacingPhase = callPhase,
+            phaseElapsedMs = elapsedForPhase,
+            realCallStatus = activeCallStatus,
+            hostOnline = hostOnline,
+            autoAnswerEnabled = autoAnswerEnabled,
+            incomingWaitingCount = incomingWaitingCount,
+            connectedGuests = connectedGuests,
+            realTxActive = ModemTrafficMeter.isTxActive(),
+            realRxActive = ModemTrafficMeter.isRxActive() || simulatedRxActive,
+            showRealActivity = cfg.showRealActivity,
+            profile = cfg.timingProfile,
+            destination = activeCallTarget,
+            hangUpRecent = hangUpRecent,
+        )
+    }
+
+    /** Updates phase timing anchors and emits discrete transition haptics from a Compose effect (never during Composition). */
+    fun syncAnchorsAndHaptics(
+        snapshot: ModemPresentationSnapshot,
+        incomingWaitingCount: Int,
+        cfg: ModemConfig,
+        onHaptic: ((ModemHapticCue) -> Unit)?,
+    ) {
+        val now = SystemClock.elapsedRealtime()
         val callPhase = activePacingPhase
         if (callPhase != lastPacingPhase) {
             lastPacingPhase = callPhase
@@ -106,35 +163,6 @@ internal class ModemPresentationController {
         } else {
             incomingStartedMs = 0L
         }
-
-        val elapsedForPhase = when {
-            activeCallStatus != null && callPhase != null && callPhase != ConnectPacing.Phase.DONE -> {
-                val audioPos = activeAudioPositionProvider?.invoke() ?: 0L
-                val mono = (now - phaseStartedMs).coerceAtLeast(0L)
-                if (audioPos > 0L) audioPos else mono
-            }
-            incomingWaitingCount > 0 -> (now - incomingStartedMs).coerceAtLeast(0L)
-            else -> (now - phaseStartedMs).coerceAtLeast(0L)
-        }
-
-        val hangUpRecent = (now - lastHangUpMs) in 0L..2_400L && activeCallStatus == null
-        val snapshot = ModemChoreography.evaluate(
-            pacingPhase = callPhase,
-            phaseElapsedMs = elapsedForPhase,
-            realCallStatus = activeCallStatus,
-            hostOnline = hostOnline,
-            autoAnswerEnabled = autoAnswerEnabled,
-            incomingWaitingCount = incomingWaitingCount,
-            connectedGuests = connectedGuests,
-            realTxActive = ModemTrafficMeter.isTxActive(now),
-            realRxActive = ModemTrafficMeter.isRxActive(now),
-            showRealActivity = cfg.showRealActivity,
-            profile = cfg.timingProfile,
-            destination = activeCallTarget,
-            hangUpRecent = hangUpRecent,
-        )
-
-        // Emit discrete haptics strictly on state transitions — NEVER per packet or per negotiation burst!
         if (cfg.hapticsEnabled && onHaptic != null) {
             val prev = lastEmittedPhase
             if (snapshot.phase != prev) {
@@ -154,7 +182,6 @@ internal class ModemPresentationController {
             }
             lastRingPulse = snapshot.ringPulse
         }
-        return snapshot
     }
 }
 

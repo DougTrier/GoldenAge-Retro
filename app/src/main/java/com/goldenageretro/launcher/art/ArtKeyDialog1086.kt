@@ -146,6 +146,7 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
     }
     val name = stringResource(art.name)
     Dialog(onDismissRequest = { onClose(kept) }) {
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         Panel(theme) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Copy(stringResource(R.string.keyed1086_key_title, name), theme, MetricRole.HEAD, ColorRole.ACCENT)
@@ -172,6 +173,7 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
                     Action(stringResource(R.string.keyed1086_close), theme) { onClose(kept) }
                 }
             }
+        }
         }
     }
 }

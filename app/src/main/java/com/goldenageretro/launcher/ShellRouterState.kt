@@ -145,6 +145,7 @@ internal class ShellRouterState(
         nativePortsOpen = false
         collectionsOpen = false
         discoverOpen = false
+        discoverLaunch = null
         shortcutsOpen = false
     }
 
@@ -195,6 +196,7 @@ internal class ShellRouterState(
     }
 
     fun openBbsTab() {
+        dismissOverlays()
         if (pageName != Page.BBS.name) artFirst = false
         pageName = Page.BBS.name
     }

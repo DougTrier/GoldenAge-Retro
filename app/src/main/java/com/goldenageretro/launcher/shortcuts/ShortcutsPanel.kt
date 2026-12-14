@@ -85,6 +85,7 @@ internal fun GameShortcutsPanel(theme: Theme, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LibraryDialogInput()
         RegisterLocalCompanionInput()
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         Column(Modifier.widthIn(max = 640.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
@@ -123,6 +124,7 @@ internal fun GameShortcutsPanel(theme: Theme, onClose: () -> Unit) {
             // IMP-30.04: a PC running Sunshine, paired once, its games read straight from it (baseline 646).
             GameStreamSection(theme)
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
+        }
         }
     }
 }

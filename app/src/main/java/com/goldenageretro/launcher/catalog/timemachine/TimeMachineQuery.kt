@@ -27,8 +27,10 @@ import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import com.goldenageretro.launcher.scrape.ScreenScraperJson
 
 /** One historical discovery match returned for an arrived Time Machine destination. */
 internal data class TemporalGameMatch(
@@ -154,15 +156,16 @@ internal object TimeMachineCatalogQuery {
     ): TemporalQueryResult = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val cache = CatalogCache(app)
-        val matcher = runCatching { LibraryMatcher.load(app) }.getOrNull()
-        val platformsToRead = if (platformFilter != null) listOf(platformFilter) else WikidataCatalog.PLATFORMS.keys.toList()
+        val canonicalFilter = platformFilter?.let(SearchLibrary::canonicalSystem)
+        val platformsToRead = if (canonicalFilter != null) listOf(canonicalFilter) else WikidataCatalog.PLATFORMS.keys.toList()
         val matches = LinkedHashMap<String, TemporalGameMatch>()
         var cachedCount = 0
 
-        // 1. Load local library snapshot once for both exact/cross-platform matching and fast SQLite indexing
-        val localGames = runCatching {
+        // 1. Load local library snapshot ONCE (reused for catalog matching + SQLite index; fail-safe on concurrent scan)
+        val localGamesRead = runCatching {
             LibraryShelf.every(app, LibraryBrowseScope.SOURCE_ALL, null)
-        }.getOrDefault(emptyList())
+        }
+        val localGames = localGamesRead.getOrDefault(emptyList())
         val localById = localGames.associateBy { it.gameId.toString() }
         val localByPlainTitle = HashMap<String, LibraryGamePreview>(localGames.size)
         val localByPlatformAndTitle = HashMap<Pair<String, String>, LibraryGamePreview>(localGames.size)
@@ -179,17 +182,17 @@ internal object TimeMachineCatalogQuery {
 
         // 2. Read cached Wikidata discovery catalogs offline (zero network traffic per INV-28)
         for (platformId in platformsToRead) {
+            currentCoroutineContext().ensureActive()
             val cached = runCatching { cache.read(platformId) }.getOrNull() ?: continue
             cachedCount++
             val pName = SearchLibrary.systemName(platformId)
             for (release in cached.releases) {
                 if (!releaseYearMatchesDestination(release.year, destination, precision)) continue
                 val year = release.year ?: continue
-                val (state, exactLocal) = matcher?.match(platformId, release) ?: (MatchState.Checking to null)
                 val plainTitle = normalizedMatchTitle(release.title)
-                val resolvedLocal = exactLocal
-                    ?: localByPlatformAndTitle[platformId to plainTitle]
-                    ?: localByPlainTitle[plainTitle]
+                val exactLocal = localByPlatformAndTitle[platformId to plainTitle]
+                val resolvedLocal = exactLocal ?: localByPlainTitle[plainTitle]
+                val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
                 val key = "$platformId::$plainTitle"
                 matches[key] = TemporalGameMatch(
                     id = release.qid,
@@ -197,8 +200,8 @@ internal object TimeMachineCatalogQuery {
                     platformId = platformId,
                     platformName = pName,
                     releaseYear = year,
-                    inLibrary = state == MatchState.InLibrary || resolvedLocal != null,
-                    matchState = if (exactLocal != null) MatchState.InLibrary else state,
+                    inLibrary = resolvedLocal != null,
+                    matchState = state,
                     qid = release.qid,
                     scores = release.scores,
                     localGame = resolvedLocal,
@@ -207,39 +210,43 @@ internal object TimeMachineCatalogQuery {
             }
         }
 
-        // 3. Query indexed SQLite local release-date index using ONE bulk searchSources() read across ALL games
-        val scrapedDates = readAllScrapedDates(app)
+        // 3. Check lightweight metadata-only stamp BEFORE reading scraped details.json files or rebuilding SQLite index
         val sqlIndex = TimeMachineSqlIndex(app)
-        val stamp = "v2:${localGames.size}:${scrapedDates.size}"
+        val scrapedSig = computeScrapedDirSignature(app)
+        val stamp = "v3:${localGames.size}:$scrapedSig"
         var freshBuilt: List<IndexedLocalGameDate>? = null
-        if (sqlIndex.readStamp() != stamp) {
-            val edits = GameEdits(app)
-            val bulkSources = runCatching { GameLaunches.open(app).searchSources()?.ready }.getOrNull().orEmpty()
+        if (localGamesRead.isSuccess && sqlIndex.readStamp() != stamp) {
+            val scrapedDates = readAllScrapedDates(app)
+            val searchSources = runCatching { GameLaunches.open(app).searchSources() }.getOrNull()
+            val bulkSources = searchSources?.ready.orEmpty()
             val frontEndMedia = FrontEndMedia(app.contentResolver)
             val built = ArrayList<IndexedLocalGameDate>(localGames.size.coerceAtMost(8192))
             for (game in localGames) {
-                val plat = game.platformId ?: continue
+                currentCoroutineContext().ensureActive()
+                val plat = game.platformId?.let(SearchLibrary::canonicalSystem) ?: continue
                 val gameTitle = game.title?.takeIf { it.isNotBlank() } ?: continue
                 val idStr = game.gameId.toString()
-                val rawDate = edits.media(idStr)?.year
-                var year = parseHistoricalYear(rawDate)
-                var month = parseHistoricalMonth(rawDate)
-                var source = "edit"
-                if (year == null) {
-                    val sc = scrapedDates[idStr]
-                    if (sc != null) {
-                        year = sc.first
-                        month = sc.second
-                        source = "scraped"
-                    }
+                var year: Int? = null
+                var month: Int? = null
+                var source = "scraped"
+                val sc = scrapedDates[idStr]
+                if (sc != null) {
+                    year = sc.first
+                    month = sc.second
                 }
-                if (year == null) {
+                if (year == null || month == null) {
                     val src = bulkSources[idStr]
                     if (src != null) {
                         val glRaw = runCatching { frontEndMedia.findYear(src.treeUri.toUri(), src.documentId) }.getOrNull()
-                        year = parseHistoricalYear(glRaw)
-                        month = parseHistoricalMonth(glRaw)
-                        if (year != null) source = "gamelist"
+                        val glYear = parseHistoricalYear(glRaw)
+                        val glMonth = parseHistoricalMonth(glRaw)
+                        if (year == null && glYear != null) {
+                            year = glYear
+                            month = glMonth
+                            source = "gamelist"
+                        } else if (year != null && month == null && glYear == year && glMonth != null) {
+                            month = glMonth
+                        }
                     }
                 }
                 if (year == null) {
@@ -250,7 +257,11 @@ internal object TimeMachineCatalogQuery {
                     built.add(IndexedLocalGameDate(idStr, plat, gameTitle, year, month, source))
                 }
             }
-            sqlIndex.replaceLocalDates(stamp, built)
+            // Never commit a poisoned stamp if searchSources() failed or any ROM root is temporarily unready.
+            val completeSnapshot = searchSources != null && searchSources.unreadyIds.isEmpty()
+            if (completeSnapshot) {
+                sqlIndex.replaceLocalDates(stamp, built)
+            }
             freshBuilt = built
         }
 
@@ -258,11 +269,11 @@ internal object TimeMachineCatalogQuery {
             year = destination.year,
             month = if (precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY) destination.month else null,
             decadeOnly = precision == TemporalPrecision.DECADE,
-            platformFilter = platformFilter,
+            platformFilter = canonicalFilter,
         ).ifEmpty {
             freshBuilt?.filter { row ->
                 releaseYearMatchesDestination(row.releaseYear, destination, precision) &&
-                    (platformFilter == null || row.platformId == platformFilter)
+                    (canonicalFilter == null || row.platformId == canonicalFilter)
             }.orEmpty()
         }
         for (row in indexedMatches) {
@@ -290,7 +301,7 @@ internal object TimeMachineCatalogQuery {
             mergeMonthlyWikipediaReleases(
                 app = app,
                 destination = destination,
-                platformFilter = platformFilter,
+                platformFilter = canonicalFilter,
                 onlineAllowed = onlineMonthlyAllowed,
                 cacheLimitMb = cacheLimitMb,
                 localByPlatformAndTitle = localByPlatformAndTitle,
@@ -370,14 +381,21 @@ internal object TimeMachineCatalogQuery {
         }
     }
 
-    private fun readAllScrapedDates(app: Context): Map<String, Pair<Int, Int?>> {
+    private fun computeScrapedDirSignature(app: Context): String {
+        val dir = File(app.filesDir, "scraped")
+        val names = dir.list() ?: return "0:0"
+        return "${names.size}:${dir.lastModified()}"
+    }
+
+    private suspend fun readAllScrapedDates(app: Context): Map<String, Pair<Int, Int?>> {
         val dir = File(app.filesDir, "scraped")
         val kids = dir.listFiles() ?: return emptyMap()
         val out = HashMap<String, Pair<Int, Int?>>(kids.size)
         for (folder in kids) {
+            currentCoroutineContext().ensureActive()
             if (!folder.isDirectory) continue
-            val details = File(folder, "details.json").takeIf { it.isFile } ?: continue
-            val raw = runCatching { JSONObject(details.readText()).optString("year") }.getOrNull()
+            val details = File(folder, "details.json").takeIf { it.isFile && it.length() in 1L..65_536L } ?: continue
+            val raw = runCatching { ScreenScraperJson.parseObject(details.readText()).optString("year") }.getOrNull()
             val year = parseHistoricalYear(raw)
             if (year != null) out[folder.name] = year to parseHistoricalMonth(raw)
         }

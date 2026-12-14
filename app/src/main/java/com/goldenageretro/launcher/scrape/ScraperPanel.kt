@@ -532,7 +532,7 @@ internal fun SignInField(theme: Theme, label: String, value: String, secret: Boo
                     textStyle = TextStyle(color = theme.ink(ColorRole.TEXT), fontSize = theme.metric(MetricRole.BODY).sp),
                     cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
                     visualTransformation = if (secret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = KeyboardOptions(keyboardType = if (secret && !revealed) KeyboardType.Password else KeyboardType.Text,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
                         autoCorrectEnabled = false))
         }
         if (secret && besideField) Action(stringResource(if (revealed) R.string.secret_hide else R.string.secret_show), theme, compact = true) {

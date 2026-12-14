@@ -347,9 +347,11 @@ internal object TimeMachineAlmanac {
             val json = ScreenScraperJson.parseObject(String(answer.body, Charsets.UTF_8))
             val extract = json.optString("extract").trim().replace(Regex("\\s+"), " ").take(420)
             if (extract.length < 30) return@withContext null
-            val pageUrl = json.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
-                ?.takeIf { it.startsWith("https://") }
-                ?: "https://en.wikipedia.org/wiki/${year}_in_video_games"
+            val rawPageUrl = json.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
+            val pageUrl = rawPageUrl?.let { u ->
+                val parsed = HttpsTarget.parse(u)
+                if (parsed != null && parsed.host.equals("en.wikipedia.org", ignoreCase = true)) u else null
+            } ?: "https://en.wikipedia.org/wiki/${year}_in_video_games"
             val now = System.currentTimeMillis()
             val dispatch = OnlineYearDispatch(
                 year = year,
@@ -553,19 +555,18 @@ internal object TimeMachineAlmanac {
 
     /** Parses Wikipedia `List_of_Billboard_Hot_100_number_ones_of_<year>` into 1..12 month lists of `"Artist — Song"`. */
     internal fun parseBillboardHot100ByMonth(wikitext: String): Map<Int, List<String>> {
-        val start = wikitext.indexOf("{|")
+        val capped = wikitext.take(MAX_WIKITEXT_CHARS)
+        val start = capped.indexOf("{|")
         if (start < 0) return emptyMap()
-        val table = wikitext.substring(start)
+        val table = capped.substring(start)
         val out = LinkedHashMap<Int, LinkedHashSet<String>>()
         var activeSong: String? = null
         var activeArtist: String? = null
-        val monthRe = Regex("\\b(${FULL_MONTH_NAMES.joinToString("|")})\\s+\\d{1,2}\\b", RegexOption.IGNORE_CASE)
-        val quotedSongRe = Regex("\"\\s*(\\[\\[[^\\]]+]]|[^\"|\n]{2,80})\\s*\"")
 
         for (rawRow in table.split("|-")) {
             val row = rawRow.trim()
             if (row.isEmpty() || row.startsWith("! scope=\"col\"") || row.startsWith("!scope=col")) continue
-            val mMatch = monthRe.find(row) ?: continue
+            val mMatch = RE_MONTH_DAY.find(row) ?: continue
             val monthIdx = FULL_MONTH_NAMES.indexOfFirst { it.equals(mMatch.groupValues[1], ignoreCase = true) } + 1
             if (monthIdx !in 1..12) continue
 
@@ -573,11 +574,10 @@ internal object TimeMachineAlmanac {
             var foundSong: String? = null
             var foundArtist: String? = null
             var songLineIdx = -1
-            val cellAttrRe = Regex("^[|!]\\s*(?:[a-zA-Z0-9_\"'=\\-# ]+\\|)?")
             lines.forEachIndexed { idx, ln ->
                 if (foundSong == null) {
-                    val cellValue = ln.replace(cellAttrRe, "").trim()
-                    val qm = quotedSongRe.find(cellValue)
+                    val cellValue = stripLeadingCellAttr(ln)
+                    val qm = RE_QUOTED_SONG.find(cellValue)
                     if (qm != null) {
                         val cleaned = cleanWikitext(qm.groupValues[1]).trim('"', ' ', '†', '*')
                         if (cleaned.length >= 2) {
@@ -588,7 +588,7 @@ internal object TimeMachineAlmanac {
                 }
             }
             if (songLineIdx >= 0 && songLineIdx + 1 < lines.size) {
-                val rawArtist = lines[songLineIdx + 1].replace(cellAttrRe, "").trim()
+                val rawArtist = stripLeadingCellAttr(lines[songLineIdx + 1])
                 val cleanedArtist = cleanWikitext(rawArtist).trim('"', ' ', '†', '*')
                 if (cleanedArtist.length >= 2 && !cleanedArtist.startsWith("http", ignoreCase = true)) {
                     foundArtist = cleanedArtist
@@ -679,8 +679,8 @@ internal object TimeMachineAlmanac {
                 val line = sec.optString("line").lowercase()
                 if (line.contains("hardware") || line.contains("cancelled") || line.contains("canceled") || line.contains("delisted")) continue
                 if (line.contains("games released") || line.contains("notable releases") || line.contains("game releases")) {
-                    releaseSecIdx = sec.optString("index").takeIf { it.isNotBlank() }
-                    break
+                    releaseSecIdx = safeWikiSectionIndex(sec.optString("index"))
+                    if (releaseSecIdx != null) break
                 }
             }
             val secIdx = releaseSecIdx ?: return@withContext emptyList()
@@ -737,11 +737,10 @@ internal object TimeMachineAlmanac {
         val seen = HashSet<String>()
         var activeMonth = 0
         var activeDayLabel = ""
-        val cellAttrRe = Regex("^[|!]\\s*(?:[a-zA-Z0-9_\"'=\\-#% ]+\\|)?")
-        val fullMonthRe = Regex("\\b(${FULL_MONTH_NAMES.joinToString("|")})(?:\\s+(\\d{1,2}))?\\b", RegexOption.IGNORE_CASE)
-        val italicRe = Regex("''\\s*(\\[\\[[^\\]]+]]|[^'|\n]{2,110})\\s*''")
+        val fullMonthRe = RE_FULL_MONTH_OPT_DAY
+        val italicRe = RE_ITALIC_TITLE
 
-        for (rawRow in wikitext.split("|-")) {
+        for (rawRow in wikitext.take(MAX_WIKITEXT_CHARS).split("|-")) {
             val row = rawRow.trim()
             if (row.isEmpty()) continue
             val lines = row.lines().map(String::trim).filter { it.startsWith("|") || it.startsWith("!") }
@@ -749,9 +748,9 @@ internal object TimeMachineAlmanac {
             val cells = ArrayList<String>()
             for (ln in lines) {
                 if (ln.contains("||")) {
-                    ln.trimStart('|', '!').split("||").forEach { cells.add(it.replace(cellAttrRe, "").trim()) }
+                    ln.trimStart('|', '!').split("||").forEach { cells.add(stripLeadingCellAttr(it)) }
                 } else {
-                    cells.add(ln.replace(cellAttrRe, "").trim())
+                    cells.add(stripLeadingCellAttr(ln))
                 }
             }
             // Update activeMonth / activeDayLabel whenever a date cell appears (supporting rowspan carry-forward)
@@ -864,13 +863,16 @@ internal object TimeMachineAlmanac {
         for (i in 0 until secArr.length()) {
             val sec = secArr.optJSONObject(i) ?: continue
             if (sec.optString("line").equals("Events", ignoreCase = true)) {
-                eventsIndex = sec.optString("index").takeIf { it.isNotBlank() }
-                break
+                eventsIndex = safeWikiSectionIndex(sec.optString("index"))
+                if (eventsIndex != null) break
             }
         }
         if (eventsIndex == null || eventsIndex == "1") return direct
         return fetchWikiSectionWikitext(client, agent, year, eventsIndex)
     }
+
+    internal fun safeWikiSectionIndex(raw: String?): String? =
+        raw?.trim()?.toIntOrNull()?.takeIf { it in 1..9999 }?.toString()
 
     private suspend fun fetchWikiSectionWikitext(
         client: com.goldenageretro.security.http.BoundedHttps,
@@ -878,7 +880,8 @@ internal object TimeMachineAlmanac {
         year: Int,
         sectionIndex: String,
     ): String? {
-        val url = "https://en.wikipedia.org/w/api.php?action=parse&page=$year&section=$sectionIndex&prop=wikitext&format=json"
+        val safeIdx = safeWikiSectionIndex(sectionIndex) ?: return null
+        val url = "https://en.wikipedia.org/w/api.php?action=parse&page=$year&section=$safeIdx&prop=wikitext&format=json"
         val target = HttpsTarget.parse(url) ?: return null
         val ans = client.get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered ?: return null
         if (ans.status != 200) return null
@@ -1009,35 +1012,107 @@ internal object TimeMachineAlmanac {
         return "$base…"
     }
 
+    private const val MAX_WIKITEXT_CHARS = 512 * 1024
+    private const val MAX_CELL_CHARS = 2_048
+
+    private val ALLOWED_EXTERNAL_HOSTS = setOf(
+        "en.wikipedia.org",
+        "www.mobygames.com",
+        "archive.org",
+        "www.youtube.com",
+        "musicbrainz.org",
+        "www.imdb.com",
+        "www.google.com",
+    )
+
+    private val RE_MONTH_DAY = Regex("\\b(January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2}\\b", RegexOption.IGNORE_CASE)
+    private val RE_FULL_MONTH_OPT_DAY = Regex("\\b(January|February|March|April|May|June|July|August|September|October|November|December)(?:\\s+(\\d{1,2}))?\\b", RegexOption.IGNORE_CASE)
+    private val RE_QUOTED_SONG = Regex("\"\\s*(\\[\\[[^\\]]+]]|[^\"|\n]{2,80})\\s*\"")
+    private val RE_ITALIC_TITLE = Regex("''\\s*(\\[\\[[^\\]]+]]|[^'|\n]{2,110})\\s*''")
+    private val RE_REF_SELF = Regex("<ref[^>]*/\\s*>", RegexOption.IGNORE_CASE)
+    private val RE_FILE_LINK = Regex("\\[\\[(?:File|Image):[^\\]]*]]", RegexOption.IGNORE_CASE)
+    private val RE_APOS = Regex("\\{\\{(?:'s|apos)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_DASH = Regex("\\{\\{(?:ndash|mdash|snd|spnd)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_CONVERT = Regex("\\{\\{(?:convert|cvt)\\|([0-9.,]+)\\|([a-zA-Z0-9 /]+)(?:\\|[^{}]*)?\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_SORTNAME3 = Regex("\\{\\{sortname\\|([^{}|]+)\\|([^{}|]+)\\|([^{}|]+)(?:\\|[^{}]*)?\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_SORTNAME2 = Regex("\\{\\{sortname\\|([^{}|]+)\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_SORT = Regex("\\{\\{sort\\|[^{}|]+\\|([^{}]+)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_NOWRAP = Regex("\\{\\{nowrap\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_LANG = Regex("\\{\\{(?:lang|transl)\\|[^|{}]+\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE)
+    private val RE_GENERIC_TPL = Regex("\\{\\{[^{}]*\\}\\}")
+    private val RE_WIKILINK_PIPE = Regex("\\[\\[[^\\]|]+\\|([^\\]]+)]]")
+    private val RE_WIKILINK = Regex("\\[\\[([^\\]]+)]]")
+    private val RE_EXTLINK_LABEL = Regex("\\[https?://\\S+\\s+([^\\]]+)]")
+    private val RE_EXTLINK = Regex("\\[https?://\\S+]")
+    private val RE_HTML_TAG = Regex("<[^>]+>")
+    private val RE_EMPTY_PARENS = Regex("\\([\\s,;:\\-–—]*\\)")
+    private val RE_SPACE_PUNCT = Regex("\\s+([.,;:!?])")
+    private val RE_MULTI_SPACE = Regex("\\s+")
+
+    /** Linear-time leading table-cell attribute stripper (zero quadratic regex backtracking). */
+    private fun stripLeadingCellAttr(raw: String): String {
+        val s = raw.take(MAX_CELL_CHARS).trimStart('|', '!').trimStart()
+        val pipe = s.indexOf('|')
+        if (pipe <= 0) return s.trim()
+        val prefix = s.substring(0, pipe)
+        // Only strip if the prefix looks strictly like HTML table attributes (never wikilink `[[A|B]]` or templates `{{...}}`).
+        if ('[' in prefix || '{' in prefix) return s.trim()
+        val attrOnly = prefix.all { c ->
+            c.isLetterOrDigit() || c in " _\"'=-#%;:"
+        }
+        return if (attrOnly) s.substring(pipe + 1).trim() else s.trim()
+    }
+
+    /** Linear-time block stripper for `<!--...-->` and `<ref>...</ref>` (immune to ReDoS on unclosed tokens). */
+    private fun stripTagBlock(input: String, open: String, close: String, ignoreCase: Boolean = false): String {
+        var idx = input.indexOf(open, ignoreCase = ignoreCase)
+        if (idx < 0) return input
+        val sb = StringBuilder(input.length)
+        var cursor = 0
+        while (idx >= 0) {
+            sb.append(input, cursor, idx)
+            val closeIdx = input.indexOf(close, startIndex = idx + open.length, ignoreCase = ignoreCase)
+            if (closeIdx < 0) {
+                cursor = input.length
+                break
+            }
+            cursor = closeIdx + close.length
+            idx = input.indexOf(open, startIndex = cursor, ignoreCase = ignoreCase)
+        }
+        if (cursor < input.length) sb.append(input, cursor, input.length)
+        return sb.toString()
+    }
+
     internal fun cleanWikitext(raw: String): String {
-        var s = raw
-        s = s.replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
-        s = s.replace(Regex("<ref[^>]*>.*?</ref>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), "")
-        s = s.replace(Regex("<ref[^>]*/\\s*>", RegexOption.IGNORE_CASE), "")
+        var s = raw.take(MAX_CELL_CHARS)
+        s = stripTagBlock(s, "<!--", "-->", ignoreCase = false)
+        // Strip self-closing <ref name="..."/> BEFORE paired <ref>...</ref> so self-closing refs never swallow trailing text.
+        s = s.replace(RE_REF_SELF, "")
+        s = stripTagBlock(s, "<ref", "</ref>", ignoreCase = true)
         // Remove embedded File/Image wikilinks before general link unwrapping
-        s = s.replace(Regex("\\[\\[(?:File|Image):[^\\]]*]]", RegexOption.IGNORE_CASE), "")
+        s = s.replace(RE_FILE_LINK, "")
         // Unwrap common readable inline templates before stripping remaining metadata templates
-        s = s.replace(Regex("\\{\\{(?:'s|apos)\\}\\}", RegexOption.IGNORE_CASE), "'s")
-        s = s.replace(Regex("\\{\\{(?:ndash|mdash|snd|spnd)\\}\\}", RegexOption.IGNORE_CASE), " — ")
-        s = s.replace(Regex("\\{\\{(?:convert|cvt)\\|([0-9.,]+)\\|([a-zA-Z0-9 /]+)(?:\\|[^{}]*)?\\}\\}", RegexOption.IGNORE_CASE), "$1 $2")
-        s = s.replace(Regex("\\{\\{sortname\\|([^{}|]+)\\|([^{}|]+)\\|([^{}|]+)(?:\\|[^{}]*)?\\}\\}", RegexOption.IGNORE_CASE), "$3")
-        s = s.replace(Regex("\\{\\{sortname\\|([^{}|]+)\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE), "$1 $2")
-        s = s.replace(Regex("\\{\\{sort\\|[^{}|]+\\|([^{}]+)\\}\\}", RegexOption.IGNORE_CASE), "$1")
-        s = s.replace(Regex("\\{\\{nowrap\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE), "$1")
-        s = s.replace(Regex("\\{\\{(?:lang|transl)\\|[^|{}]+\\|([^{}|]+)\\}\\}", RegexOption.IGNORE_CASE), "$1")
+        s = s.replace(RE_APOS, "'s")
+        s = s.replace(RE_DASH, " — ")
+        s = s.replace(RE_CONVERT, "$1 $2")
+        s = s.replace(RE_SORTNAME3, "$3")
+        s = s.replace(RE_SORTNAME2, "$1 $2")
+        s = s.replace(RE_SORT, "$1")
+        s = s.replace(RE_NOWRAP, "$1")
+        s = s.replace(RE_LANG, "$1")
         repeat(4) {
-            val next = s.replace(Regex("\\{\\{[^{}]*\\}\\}"), "")
+            val next = s.replace(RE_GENERIC_TPL, "")
             if (next == s) return@repeat
             s = next
         }
         // Unwrap [[Target|Display]] -> Display and [[Target]] -> Target
-        s = s.replace(Regex("\\[\\[[^\\]|]+\\|([^\\]]+)]]"), "$1")
-        s = s.replace(Regex("\\[\\[([^\\]]+)]]"), "$1")
+        s = s.replace(RE_WIKILINK_PIPE, "$1")
+        s = s.replace(RE_WIKILINK, "$1")
         // Unwrap external links [https://... label] -> label
-        s = s.replace(Regex("\\[https?://\\S+\\s+([^\\]]+)]"), "$1")
-        s = s.replace(Regex("\\[https?://\\S+]"), "")
+        s = s.replace(RE_EXTLINK_LABEL, "$1")
+        s = s.replace(RE_EXTLINK, "")
         s = s.replace("'''", "").replace("''", "")
-        s = s.replace(Regex("<[^>]+>"), "")
+        s = s.replace(RE_HTML_TAG, "")
         s = s.replace("&nbsp;", " ")
             .replace("&ndash;", "–")
             .replace("&mdash;", "—")
@@ -1045,25 +1120,39 @@ internal object TimeMachineAlmanac {
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
         // Clean up empty parentheses left behind by stripped templates and tidy punctuation spacing
-        s = s.replace(Regex("\\(\\s*[,;:\\-–—]*\\s*\\)"), "")
-        s = s.replace(Regex("\\s+([.,;:!?])"), "$1")
-        return s.replace(Regex("\\s+"), " ").trim()
+        s = s.replace(RE_EMPTY_PARENS, "")
+        s = s.replace(RE_SPACE_PUNCT, "$1")
+        return s.replace(RE_MULTI_SPACE, " ").trim()
     }
 
-    /** Current disk footprint of the bounded SQLite historical cache in bytes. */
+    /** Current disk footprint of the bounded SQLite historical cache in bytes (call off Main thread). */
     fun cacheSizeBytes(context: Context): Long = TimeMachineSqlIndex(context).databaseSizeBytes()
 
-    /** Clears downloaded newspaper enrichment dispatches without touching games or bundled almanac. */
+    /** Clears downloaded newspaper enrichment dispatches without touching games or bundled almanac (call off Main thread). */
     fun clearCache(context: Context): Boolean {
-        TimeMachineSqlIndex(context).clearDispatches()
+        val dbOk = TimeMachineSqlIndex(context).clearDispatches()
         val legacyDir = File(context.applicationContext.filesDir, CACHE_DIR)
-        legacyDir.listFiles()?.forEach { if (it.isFile) it.delete() }
-        return true
+        var dirOk = true
+        if (legacyDir.exists() && !java.nio.file.Files.isSymbolicLink(legacyDir.toPath())) {
+            legacyDir.listFiles()?.forEach { child ->
+                if (!java.nio.file.Files.isSymbolicLink(child.toPath()) && child.isFile) {
+                    if (!child.delete()) dirOk = false
+                }
+            }
+        }
+        return dbOk && dirOk
     }
 
-    /** Opens a validated HTTPS reference link in the device's web browser; never throws on missing browser. */
+    /** Pure curated-host URL validator rejecting non-HTTPS, userinfo, backslashes, and untrusted hosts. */
+    internal fun isAllowedExternalReferenceUrl(url: String): Boolean {
+        val target = HttpsTarget.parse(url.trim()) ?: return false
+        return target.host.lowercase() in ALLOWED_EXTERNAL_HOSTS
+    }
+
+    /** Opens a validated HTTPS reference link on an allowlisted host; never throws on missing browser. */
     fun openExternalLink(context: Context, url: String): Boolean {
-        val uri = runCatching { url.toUri() }.getOrNull() ?: return false
+        if (!isAllowedExternalReferenceUrl(url)) return false
+        val uri = runCatching { url.trim().toUri() }.getOrNull() ?: return false
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) return false
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)

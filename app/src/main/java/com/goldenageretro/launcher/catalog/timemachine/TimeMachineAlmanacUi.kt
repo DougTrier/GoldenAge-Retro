@@ -453,7 +453,8 @@ private fun NewspaperFullPagePill(
     onExpandChrome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    val zoomDesc = stringResource(R.string.tm_a11y_np_zoom)
+    val menuDesc = stringResource(R.string.tm_a11y_np_menu)
     Row(
         modifier
             .clip(RoundedCornerShape(8.dp))
@@ -466,12 +467,12 @@ private fun NewspaperFullPagePill(
         if (isZoomed) {
             CockpitActionChip(
                 label = "$zoomPercent% ↺",
-                desc = tabDesc,
+                desc = zoomDesc,
                 accent = TimeMachinePalette.AmberGlow,
                 onClick = onToggleZoom,
             )
         }
-        CockpitActionChip("☰ MENU", tabDesc, TimeMachinePalette.AmberGlow, onExpandChrome)
+        CockpitActionChip("☰ MENU", menuDesc, TimeMachinePalette.AmberGlow, onExpandChrome)
     }
 }
 
@@ -487,7 +488,10 @@ private fun NewspaperSectionBar(
     onNext: () -> Unit,
     onToggleMode: () -> Unit,
 ) {
-    val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
+    val zoomDesc = stringResource(R.string.tm_a11y_np_zoom)
+    val editionDesc = stringResource(R.string.tm_a11y_np_edition)
+    val prevDesc = stringResource(R.string.tm_a11y_np_prev)
+    val nextDesc = stringResource(R.string.tm_a11y_np_next)
     val badgeKey = if (editionMode == NewspaperEditionMode.POINT_IN_TIME) {
         TimeMachineAssetKeys.NP_BADGE_PIT
     } else {
@@ -508,9 +512,10 @@ private fun NewspaperSectionBar(
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             NEWSPAPER_SECTIONS.forEachIndexed { idx, label ->
                 val active = idx == currentPage
+                val secDesc = stringResource(R.string.tm_a11y_np_section, label)
                 CockpitActionChip(
                     label = "${idx + 1}. $label",
-                    desc = tabDesc,
+                    desc = secDesc,
                     accent = if (active) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
                 ) { onSelectPage(idx) }
             }
@@ -518,24 +523,24 @@ private fun NewspaperSectionBar(
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             CockpitActionChip(
                 label = if (isZoomed) "$zoomPercent% ↺" else "ZOOM",
-                desc = tabDesc,
+                desc = zoomDesc,
                 accent = if (isZoomed) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
                 onClick = onToggleZoom,
             )
             if (badgeBmp != null) {
                 Image(
                     bitmap = badgeBmp,
-                    contentDescription = tabDesc,
+                    contentDescription = editionDesc,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.height(24.dp).clickable(onClick = onToggleMode),
                 )
             }
-            CockpitActionChip("◀", tabDesc, if (currentPage > 0) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onPrev)
+            CockpitActionChip("◀", prevDesc, if (currentPage > 0) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onPrev)
             BasicText(
                 text = "PG ${currentPage + 1}/4",
                 style = TextStyle(color = TimeMachinePalette.Parchment, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 11.sp),
             )
-            CockpitActionChip("▶", tabDesc, if (currentPage < 3) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onNext)
+            CockpitActionChip("▶", nextDesc, if (currentPage < 3) TimeMachinePalette.BrassBright else TimeMachinePalette.BrassDeep, onNext)
         }
     }
 }

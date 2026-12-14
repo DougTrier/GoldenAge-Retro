@@ -386,20 +386,29 @@ private fun rememberOpenTimeMachineForGame(
     appContext: Context,
     router: ShellRouterState,
     scope: CoroutineScope,
-): (com.goldenageretro.persistence.LibraryGamePreview, String?) -> Unit =
-    remember(appContext, router, scope) {
+): (com.goldenageretro.persistence.LibraryGamePreview, String?) -> Unit {
+    val pendingJob = remember { java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(router.pageName) {
+        onDispose { pendingJob.getAndSet(null)?.cancel() }
+    }
+    return remember(appContext, router, scope) {
         { game, mediaYearRaw ->
-            scope.launch {
+            pendingJob.getAndSet(null)?.cancel()
+            val job = scope.launch {
                 val req = com.goldenageretro.launcher.catalog.timemachine.resolveGameHistoricalTargetAsync(
                     context = appContext,
                     game = game,
                     mediaYearRaw = mediaYearRaw,
                 )
-                router.discoverLaunch = req
-                router.discoverOpen = true
+                if (router.page == Page.LIBRARY) {
+                    router.discoverLaunch = req
+                    router.discoverOpen = true
+                }
             }
+            pendingJob.set(job)
         }
     }
+}
 
 // A focusable shell can strand a D-pad start on the whole viewport before the first game loads.
 // Leave the group itself out of traversal, including while the cinema is closed.
@@ -628,7 +637,11 @@ private fun ShellModalsHost(
     if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
     if (router.nativePortsOpen) NativePortsPanel(theme) { router.nativePortsOpen = false }
     if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
-    if (router.discoverOpen) DiscoverPanel(theme, initialLaunch = router.discoverLaunch) {
+    if (router.discoverOpen) DiscoverPanel(
+        theme = theme,
+        initialLaunch = router.discoverLaunch,
+        onClearInitialLaunch = { router.discoverLaunch = null },
+    ) {
         router.discoverOpen = false
         router.discoverLaunch = null
     }

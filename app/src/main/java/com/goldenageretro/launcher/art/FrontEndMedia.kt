@@ -157,7 +157,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         }
         if (cachedFull != null) {
             val details = cachedFull.details[fileName] ?: cachedFull.detailsByTitle[titleKey(fileName)]
-            return details?.year
+            return details?.releaseDate ?: details?.year
         }
         val ft = cachedTitles ?: readTitles(treeUri, parent)?.also { found ->
             synchronized(folders) {
@@ -166,7 +166,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
             }
         } ?: return null
         val entry = ft.entries[fileName] ?: ft.byTitle[titleKey(fileName)]
-        return entry?.year
+        return entry?.releaseDate ?: entry?.year
     }
 
     /** Concurrent requests for the same folder share a listing until the next cache invalidation. */
@@ -231,7 +231,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
 
     internal class Details(val title: String?, val description: String?, val year: String?, val publisher: String?,
         val image: String?, val thumbnail: String? = null, val manual: String? = null, val marquee: String? = null,
-        val video: String? = null, val fanart: String? = null, val genre: String? = null)
+        val video: String? = null, val fanart: String? = null, val genre: String? = null, val releaseDate: String? = null)
 
     /**
      * One game folder: its list details by game file name, pictures by base name, and gamelist image paths. A gamelist may
@@ -249,7 +249,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
         }
     }
 
-    private class TitleEntry(val title: String?, val genre: String? = null, val year: String? = null)
+    private class TitleEntry(val title: String?, val genre: String? = null, val year: String? = null, val releaseDate: String? = null)
 
     private class FolderTitles(val entries: Map<String, TitleEntry>) {
         val byTitle: Map<String, TitleEntry> = byTitle(entries)
@@ -264,7 +264,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
             ?.let { open(treeUri, it.id)?.use { input -> readGamelist(input, details) } }
         if (details.isEmpty()) return EMPTY_TITLES
         val map = HashMap<String, TitleEntry>(details.size)
-        for ((k, v) in details) map[k] = TitleEntry(v.title, v.genre, v.year)
+        for ((k, v) in details) map[k] = TitleEntry(v.title, v.genre, v.year, v.releaseDate)
         return FolderTitles(map)
     }
 
@@ -428,7 +428,7 @@ internal class FrontEndMedia(private val resolver: ContentResolver) {
                     if ('/' in file) continue // Only games directly in this folder are this folder's games.
                     into[file] = Details(fields["name"], fields["desc"], fields["releasedate"]?.take(4)?.takeIf { y -> y.all(Char::isDigit) },
                         fields["publisher"] ?: fields["developer"], inside(fields["image"]), inside(fields["thumbnail"]), inside(fields["manual"]),
-                        inside(fields["marquee"]), inside(fields["video"]), inside(fields["fanart"]), fields["genre"])
+                        inside(fields["marquee"]), inside(fields["video"]), inside(fields["fanart"]), fields["genre"], fields["releasedate"])
                 }
             }
         }

@@ -515,16 +515,26 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     val pacedCall = remember { PacedCallState() }
     val phase by pacedCall::phase
     fun skip() = pacedCall.skip()
-    LaunchedEffect(modemCfg.volume, modemController?.speakerMuted) {
-        sounds.setVolume(modemCfg.volume)
-        sounds.setMuted(modemController?.speakerMuted == true)
+    LaunchedEffect(modemCfg.enabled, modemCfg.volume, modemController?.speakerMuted) {
+        if (modemCfg.enabled) {
+            sounds.setVolume(modemCfg.volume)
+            sounds.setMuted(modemController?.speakerMuted == true)
+        } else {
+            sounds.setVolume(1.0f)
+            sounds.setMuted(false)
+        }
     }
     DisposableEffect(modemController, sounds) {
-        modemController?.activeAudioPositionProvider = sounds::playbackPositionMs
-        modemController?.onToggleMuteCallback = sounds::setMuted
+        val posProvider: () -> Long = { sounds.playbackPositionMs() }
+        val muteHandler: (Boolean) -> Unit = { muted -> sounds.setMuted(muted) }
+        modemController?.activeAudioPositionProvider = posProvider
+        modemController?.onToggleMuteCallback = muteHandler
         onDispose {
-            if (modemController?.activeAudioPositionProvider === sounds::playbackPositionMs) {
+            if (modemController?.activeAudioPositionProvider === posProvider) {
                 modemController.activeAudioPositionProvider = null
+            }
+            if (modemController?.onToggleMuteCallback === muteHandler) {
+                modemController.onToggleMuteCallback = null
             }
             modemController?.activePacingPhase = null
             modemController?.activeCallStatus = null
@@ -571,11 +581,16 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
             }
             // A device that cannot play a sound still gets its call: the sound is skipped, never the screen. The
             // hotline plays its own sounds; this loop leaves them alone (INV-757: it stopped them every half second).
-            val playHandshake = phase != ConnectPacing.Phase.HANDSHAKE || modemCfg.handshakeSoundsEnabled
-            val reducedMode = modemCfg.timingProfile == com.goldenageretro.bbs.ModemTimingProfile.REDUCED
-            if (!hotline && playHandshake && modemCfg.soundsEnabled &&
-                withContext(Dispatchers.IO) { runCatching { sounds.play(phase, reducedMode) }.isFailure }
-            ) skip()
+            val playHandshake = phase != ConnectPacing.Phase.HANDSHAKE || !modemCfg.enabled || modemCfg.handshakeSoundsEnabled
+            val reducedMode = modemCfg.enabled && modemCfg.timingProfile == com.goldenageretro.bbs.ModemTimingProfile.REDUCED
+            val soundsAllowed = !modemCfg.enabled || modemCfg.soundsEnabled
+            if (!hotline) {
+                if (playHandshake && soundsAllowed) {
+                    if (withContext(Dispatchers.IO) { runCatching { sounds.play(phase, reducedMode) }.isFailure }) skip()
+                } else {
+                    withContext(Dispatchers.IO) { runCatching { sounds.stop() } }
+                }
+            }
             live = owner != null || phase != ConnectPacing.Phase.DONE
             if (live) {
                 delay(if (phase == ConnectPacing.Phase.DONE) CALL_POLL_MS else PACING_TICK_MS)
@@ -601,15 +616,26 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         val epoch = pacedCall.dialStarted()
         modemController?.beginSession()
         val paced = withContext(Dispatchers.IO) {
-            val on = AndroidBbs.view(context).sounds && modemCfg.soundsEnabled
-            val profile = if (modemCfg.enabled) modemCfg.timingProfile else com.goldenageretro.bbs.ModemTimingProfile.DISABLED
-            val dialMs = if (on) com.goldenageretro.bbs.ModemChoreography.dialDurationMs(profile) else 0L
-            val handMs = if (on) com.goldenageretro.bbs.ModemChoreography.handshakeDurationMs(profile) else 0L
-            if (on && dialMs > 0L) {
-                runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.relayClick()) }
+            val baseSounds = AndroidBbs.view(context).sounds
+            if (!modemCfg.enabled) {
+                // Disabling Smartmodem restores original baseline BBS call pacing and audio untouched.
+                ConnectPacing(
+                    if (baseSounds) sounds.dialMs else 0L,
+                    if (baseSounds) sounds.handshakeMs else 0L,
+                    baseSounds,
+                    AndroidBbs.elapsed(),
+                )
+            } else {
+                val on = baseSounds && modemCfg.soundsEnabled
+                val profile = modemCfg.timingProfile
+                val dialMs = if (on) com.goldenageretro.bbs.ModemChoreography.dialDurationMs(profile) else 0L
+                val handMs = if (on) com.goldenageretro.bbs.ModemChoreography.handshakeDurationMs(profile) else 0L
+                if (on && dialMs > 0L) {
+                    runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.relayClick()) }
+                }
+                // Paced on the monotonic clock: a clock set back mid-dial never holds the connect screen (INV-322).
+                ConnectPacing(dialMs, handMs, on && dialMs > 0L, AndroidBbs.elapsed())
             }
-            // Paced on the monotonic clock: a clock set back mid-dial never holds the connect screen (INV-322).
-            ConnectPacing(dialMs, handMs, on && dialMs > 0L, AndroidBbs.elapsed())
         }
         if (screen.dialed(withContext(Dispatchers.IO) { AndroidBbs.dial(context, number) })) {
             pacedCall.dialed(paced, epoch, lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))

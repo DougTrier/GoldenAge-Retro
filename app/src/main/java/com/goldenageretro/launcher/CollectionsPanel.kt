@@ -225,6 +225,7 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         RegisterLocalCompanionInput()
         LibraryDialogInput()
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         Column(Modifier.widthIn(max = 720.dp).padding(16.dp)
             .themedSurface(theme)
             .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
@@ -261,6 +262,7 @@ internal fun CollectionsPanel(theme: Theme, onClose: () -> Unit) {
             status?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             GamepadHintBar(theme, stringResource(R.string.hint_collections_bar))
             Action(stringResource(R.string.reel_close), theme, Modifier.fillMaxWidth(), action = onClose)
+        }
         }
     }
 }

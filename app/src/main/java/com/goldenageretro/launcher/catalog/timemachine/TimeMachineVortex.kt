@@ -396,6 +396,18 @@ private fun EasterEggVideoSurface(
     val playerRef = remember { java.util.concurrent.atomic.AtomicReference<MediaPlayer?>(null) }
     val surfaceRef = remember { java.util.concurrent.atomic.AtomicReference<Surface?>(null) }
     val preparedRef = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val finishedOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+    fun releasePlayerSafely(mp: MediaPlayer?) {
+        if (mp == null) return
+        val wasPrepared = preparedRef.getAndSet(false)
+        runCatching { mp.setOnPreparedListener(null) }
+        runCatching { mp.setOnCompletionListener(null) }
+        runCatching { mp.setOnErrorListener(null) }
+        runCatching { mp.setOnVideoSizeChangedListener(null) }
+        if (wasPrepared) runCatching { if (mp.isPlaying) mp.stop() }
+        runCatching { mp.release() }
+    }
 
     LaunchedEffect(vol) {
         if (preparedRef.get()) {
@@ -419,11 +431,7 @@ private fun EasterEggVideoSurface(
 
     DisposableEffect(Unit) {
         onDispose {
-            preparedRef.set(false)
-            playerRef.getAndSet(null)?.let { mp ->
-                runCatching { mp.stop() }
-                runCatching { mp.release() }
-            }
+            releasePlayerSafely(playerRef.getAndSet(null))
             surfaceRef.getAndSet(null)?.let { s ->
                 runCatching { s.release() }
             }
@@ -440,11 +448,7 @@ private fun EasterEggVideoSurface(
                         val surface = Surface(st)
                         surfaceRef.getAndSet(surface)?.let { runCatching { it.release() } }
                         val player = MediaPlayer()
-                        preparedRef.set(false)
-                        playerRef.getAndSet(player)?.let { old ->
-                            runCatching { old.stop() }
-                            runCatching { old.release() }
-                        }
+                        releasePlayerSafely(playerRef.getAndSet(player))
                         try {
                             player.setAudioAttributes(
                                 AudioAttributes.Builder()
@@ -457,29 +461,37 @@ private fun EasterEggVideoSurface(
                             afd.use { fd ->
                                 player.setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
                             }
-                            player.setOnVideoSizeChangedListener { _, vw, vh ->
-                                applyLetterboxTransform(this@apply, width, height, vw, vh)
+                            player.setOnVideoSizeChangedListener { mp, vw, vh ->
+                                if (playerRef.get() !== mp) return@setOnVideoSizeChangedListener
+                                applyLetterboxTransform(this@apply, this@apply.width, this@apply.height, vw, vh)
                             }
                             player.setOnPreparedListener { mp ->
+                                if (playerRef.get() !== mp) return@setOnPreparedListener
                                 preparedRef.set(true)
-                                applyLetterboxTransform(this@apply, width, height, mp.videoWidth, mp.videoHeight)
+                                applyLetterboxTransform(this@apply, this@apply.width, this@apply.height, mp.videoWidth, mp.videoHeight)
                                 mp.setVolume(latestVol, latestVol)
-                                mp.start()
+                                // Never start video/audio if the Activity backgrounded during prepareAsync (INV-213).
+                                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                    mp.start()
+                                }
                             }
-                            player.setOnCompletionListener {
+                            player.setOnCompletionListener { mp ->
+                                if (playerRef.get() !== mp) return@setOnCompletionListener
                                 preparedRef.set(false)
-                                post { latestFinished() }
+                                if (finishedOnce.compareAndSet(false, true)) {
+                                    post { latestFinished() }
+                                }
                             }
-                            player.setOnErrorListener { _, _, _ ->
+                            player.setOnErrorListener { mp, _, _ ->
+                                if (playerRef.get() !== mp) return@setOnErrorListener true
                                 preparedRef.set(false)
                                 post { latestError() }
                                 true
                             }
                             player.prepareAsync()
                         } catch (_: Exception) {
-                            preparedRef.set(false)
                             playerRef.compareAndSet(player, null)
-                            runCatching { player.release() }
+                            releasePlayerSafely(player)
                             post { latestError() }
                         }
                     }
@@ -493,11 +505,7 @@ private fun EasterEggVideoSurface(
                     }
 
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                        preparedRef.set(false)
-                        playerRef.getAndSet(null)?.let { mp ->
-                            runCatching { mp.stop() }
-                            runCatching { mp.release() }
-                        }
+                        releasePlayerSafely(playerRef.getAndSet(null))
                         surfaceRef.getAndSet(null)?.let { s ->
                             runCatching { s.release() }
                         }

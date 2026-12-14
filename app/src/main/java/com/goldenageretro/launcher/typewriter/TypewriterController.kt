@@ -90,8 +90,21 @@ internal class TypewriterController(
 
     @Volatile private var activeInputConnection: InputConnection? = null
     @Volatile private var pendingFallbackSwitch: CompletableDeferred<Unit>? = null
+    @Volatile private var dismissHookOwner: Any? = null
     @Volatile private var onSessionDismissed: ((restoreHostFocus: Boolean) -> Unit)? = null
     @Volatile private var onDismissFallback: (() -> Unit)? = null
+    private val nextSessionCounter = java.util.concurrent.atomic.AtomicLong(1L)
+
+    /** Monotonic token identifying the currently bound text-input session (prevents stale teardown/repeat). */
+    @Volatile var activeSessionId: Long = 0L
+        private set
+
+    /** Active count of mounted [TypewriterDialogHost] overlays so FoundationShell yields without duplicate rendering. */
+    var dialogHostCount by mutableIntStateOf(0)
+        private set
+
+    fun enterDialogHost() { dialogHostCount++ }
+    fun exitDialogHost() { dialogHostCount = (dialogHostCount - 1).coerceAtLeast(0) }
 
     /** Current rendered key rows published by the active surface for exact D-pad navigation. */
     @Volatile var currentRows: List<List<TypewriterKeySpec>> = emptyList()
@@ -170,25 +183,31 @@ internal class TypewriterController(
         nextHandler: PlatformTextInputSession,
     ): Nothing {
         val cfg = TypewriterSettingsStore.config(context)
-        val editorInfo = EditorInfo()
-        val ic = request.createInputConnection(editorInfo)
-
-        if (!cfg.typewriterEnabled || isSensitiveEditorInput(editorInfo.inputType) || sessionUsesAndroidFallback) {
+        if (!cfg.typewriterEnabled || sessionUsesAndroidFallback) {
             // Reset one-shot fallback once the system IME session closes.
+            val hadFallback = sessionUsesAndroidFallback
             try {
                 nextHandler.startInputMethod(request)
             } finally {
-                sessionUsesAndroidFallback = false
+                if (hadFallback) sessionUsesAndroidFallback = false
             }
         }
+        val editorInfo = EditorInfo()
+        val ic = request.createInputConnection(editorInfo)
 
+        if (isSensitiveEditorInput(editorInfo.inputType)) {
+            runCatching { ic.closeConnection() }
+            nextHandler.startInputMethod(request)
+        }
+
+        val sessionId = nextSessionCounter.getAndIncrement()
         val fallbackSignal = CompletableDeferred<Unit>()
-        openSession(ic, editorInfo, fallbackSignal, cfg)
+        openSession(sessionId, ic, editorInfo, fallbackSignal, cfg)
         val switchedToAndroid = try {
             fallbackSignal.await()
             true
         } finally {
-            closeSessionInternal(playSound = !sessionUsesAndroidFallback)
+            closeSessionInternal(expectedSessionId = sessionId, playSound = !sessionUsesAndroidFallback)
         }
 
         if (switchedToAndroid) {
@@ -202,11 +221,13 @@ internal class TypewriterController(
     }
 
     private fun openSession(
+        sessionId: Long,
         ic: InputConnection,
         editorInfo: EditorInfo,
         fallbackSignal: CompletableDeferred<Unit>,
         cfg: TypewriterConfig,
     ) {
+        activeSessionId = sessionId
         activeInputConnection = ic
         pendingFallbackSwitch = fallbackSignal
         imeOptions = editorInfo.imeOptions
@@ -221,12 +242,18 @@ internal class TypewriterController(
         ensureAudio().play(TypewriterSoundEvent.OPEN, cfg)
     }
 
-    private fun closeSessionInternal(playSound: Boolean) {
+    private fun closeSessionInternal(expectedSessionId: Long? = null, playSound: Boolean) {
+        if (expectedSessionId != null && activeSessionId != expectedSessionId) return
         val wasActive = active
+        activeSessionId = 0L
         activeInputConnection = null
         pendingFallbackSwitch = null
         active = false
         pressedKeyId = null
+        paperText = ""
+        paperCursor = 0
+        selectionStart = 0
+        selectionEnd = 0
         activeStrikes.clear()
         if (wasActive && playSound) {
             audio?.play(TypewriterSoundEvent.CLOSE, TypewriterSettingsStore.config(context))
@@ -245,9 +272,9 @@ internal class TypewriterController(
     }
 
     /** Dismisses the custom typewriter cleanly and notifies any active host callback. */
-    fun dismiss(restoreHostFocus: Boolean = true) {
+    fun dismiss(restoreHostFocus: Boolean = true, playSound: Boolean = true) {
         val cb = onSessionDismissed
-        closeSessionInternal(playSound = true)
+        closeSessionInternal(expectedSessionId = null, playSound = playSound)
         if (cb != null) {
             cb.invoke(restoreHostFocus)
         } else {
@@ -255,8 +282,16 @@ internal class TypewriterController(
         }
     }
 
-    fun registerDismissHook(hook: ((restoreHostFocus: Boolean) -> Unit)?) {
+    fun registerDismissHook(owner: Any, hook: (restoreHostFocus: Boolean) -> Unit) {
+        dismissHookOwner = owner
         onSessionDismissed = hook
+    }
+
+    fun unregisterDismissHook(owner: Any) {
+        if (dismissHookOwner === owner) {
+            dismissHookOwner = null
+            onSessionDismissed = null
+        }
     }
 
     fun registerDismissFallback(fallback: (() -> Unit)?) {
@@ -631,7 +666,7 @@ internal fun TypewriterTextInputInterceptor(
     DisposableEffect(lifecycle, controller) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && controller.active) {
-                controller.dismiss(restoreHostFocus = false)
+                controller.dismiss(restoreHostFocus = false, playSound = false)
             }
         }
         lifecycle.addObserver(observer)

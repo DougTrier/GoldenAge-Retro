@@ -31,25 +31,45 @@ import kotlinx.coroutines.delay
 
 /**
  * Drives the centralized 30 Hz monotonic modem LED heartbeat ONLY while active (dialing, ringing,
- * handshake, incoming call, or live connected TX/RX), and manages foreground-only incoming ring audio.
+ * handshake, incoming call, or live connected TX/RX), and manages foreground-only incoming ring audio
+ * ONLY when the incoming-call prompt is rendered on-page ([ownsIncomingRingAudio] == true) so
+ * [IncomingRingSmartmodemStrip] never produces overlapping double rings.
  */
 @Composable
 internal fun ModemLifecycleDriver(
     controller: ModemPresentationController,
     shown: AndroidBbs.View,
     started: Boolean,
+    ownsIncomingRingAudio: Boolean,
 ) {
     val context = LocalContext.current.applicationContext
     val cfg = ModemSettingsStore.rememberConfig()
     val ringPlayer = remember(context) { CallSounds(context) }
 
     val incomingActive = started && shown.on && shown.waiting.isNotEmpty()
-    val ringAudible = incomingActive && cfg.enabled && cfg.incomingRingEnabled &&
+    val ringAudible = ownsIncomingRingAudio && incomingActive && cfg.enabled && cfg.incomingRingEnabled &&
         cfg.soundsEnabled && shown.sounds && !controller.speakerMuted &&
         cfg.timingProfile != ModemTimingProfile.DISABLED
 
-    DisposableEffect(ringPlayer) {
-        onDispose { ringPlayer.release() }
+    DisposableEffect(ringPlayer, context) {
+        val trimCb = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                    ModemSprites.evictAll()
+                }
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                ModemSprites.evictAll()
+            }
+        }
+        context.registerComponentCallbacks(trimCb)
+        onDispose {
+            context.unregisterComponentCallbacks(trimCb)
+            ringPlayer.release()
+            ModemSprites.evictAll()
+        }
     }
     LaunchedEffect(started, ringAudible, cfg.volume, controller.speakerMuted) {
         ringPlayer.setForeground(started)
@@ -62,12 +82,18 @@ internal fun ModemLifecycleDriver(
         controller.activeCallStatus != null ||
             incomingActive ||
             shown.friendsOn > 0 ||
+            controller.simulatedRxActive ||
             ModemTrafficMeter.isTxActive() ||
             ModemTrafficMeter.isRxActive()
         )
-    LaunchedEffect(needsFastTick) {
+    LaunchedEffect(needsFastTick, controller.activeCallStatus) {
         if (!needsFastTick) {
             controller.advanceFrame()
+            // Clear the 2.4 s "NO CARRIER" hang-up beat automatically once it expires so the modem returns to READY.
+            if (controller.hasPendingHangUpBeat()) {
+                delay(2_450L)
+                controller.advanceFrame()
+            }
             return@LaunchedEffect
         }
         while (true) {
@@ -98,17 +124,26 @@ internal fun DualScreenSmartmodemPanel(
         autoAnswerEnabled = shown.devices.isNotEmpty(),
         incomingWaitingCount = shown.waiting.size,
         connectedGuests = shown.friendsOn,
-        onHaptic = hapticDispatch,
     )
+    LaunchedEffect(snapshot.phase, snapshot.ringPulse, controller.activePacingPhase, shown.waiting.size, cfg.hapticsEnabled) {
+        controller.syncAnchorsAndHaptics(snapshot, shown.waiting.size, cfg, hapticDispatch)
+    }
     if (cfg.presentation == ModemPresentationMode.CONNECTION_ONLY && !snapshot.activeCall && !snapshot.incomingCall) {
         return
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val tight = maxWidth < 340.dp
         when {
-            cfg.presentation == ModemPresentationMode.MINIMAL -> MinimalModemPill(
+            cfg.presentation == ModemPresentationMode.MINIMAL && !controller.expandedSingleScreen -> MinimalModemPill(
                 snapshot = snapshot,
-                onExpand = { controller.expandedSingleScreen = !controller.expandedSingleScreen },
+                onExpand = { controller.expandedSingleScreen = true },
+            )
+            cfg.presentation == ModemPresentationMode.MINIMAL && controller.expandedSingleScreen -> CompactSmartmodemFaceplate(
+                snapshot = snapshot,
+                muted = controller.speakerMuted,
+                onToggleMute = controller::toggleMute,
+                onHangUp = controller.onHangUpCall,
+                onCollapse = { controller.expandedSingleScreen = false },
             )
             cfg.presentation == ModemPresentationMode.COMPACT || tight -> CompactSmartmodemFaceplate(
                 snapshot = snapshot,
@@ -150,30 +185,45 @@ internal fun SingleScreenSmartmodemSlot(
         autoAnswerEnabled = shown.devices.isNotEmpty(),
         incomingWaitingCount = shown.waiting.size,
         connectedGuests = shown.friendsOn,
-        onHaptic = hapticDispatch,
     )
+    LaunchedEffect(snapshot.phase, snapshot.ringPulse, controller.activePacingPhase, shown.waiting.size, cfg.hapticsEnabled) {
+        controller.syncAnchorsAndHaptics(snapshot, shown.waiting.size, cfg, hapticDispatch)
+    }
     val inTransientHandshake = snapshot.activeCall && !snapshot.connected
-    val showExpanded = inTransientHandshake || snapshot.incomingCall || controller.expandedSingleScreen ||
-        cfg.presentation == ModemPresentationMode.FULL || cfg.presentation == ModemPresentationMode.COMPACT
+    val wantsExpanded = when (cfg.presentation) {
+        ModemPresentationMode.MINIMAL -> controller.expandedSingleScreen
+        ModemPresentationMode.FULL, ModemPresentationMode.COMPACT -> !controller.collapsedSingleScreen
+        else -> !controller.collapsedSingleScreen && (
+            inTransientHandshake || snapshot.incomingCall || controller.expandedSingleScreen
+            )
+    }
 
     when {
         !snapshot.activeCall && !snapshot.incomingCall && !snapshot.connected &&
             cfg.presentation != ModemPresentationMode.FULL && cfg.presentation != ModemPresentationMode.COMPACT -> return
         snapshot.connected && !cfg.showWhileConnected -> return
-        showExpanded && (!snapshot.connected || !cfg.autoHideSingleScreen || controller.expandedSingleScreen) -> {
+        wantsExpanded && (!snapshot.connected || !cfg.autoHideSingleScreen || controller.expandedSingleScreen) -> {
             CompactSmartmodemFaceplate(
                 snapshot = snapshot,
                 muted = controller.speakerMuted,
                 onToggleMute = controller::toggleMute,
                 onHangUp = controller.onHangUpCall,
-                onCollapse = { controller.expandedSingleScreen = false },
+                onCollapse = {
+                    controller.expandedSingleScreen = false
+                    controller.collapsedSingleScreen = true
+                },
                 modifier = modifier,
             )
         }
-        snapshot.connected || snapshot.activeCall -> {
+        snapshot.connected || snapshot.activeCall || snapshot.incomingCall ||
+            cfg.presentation == ModemPresentationMode.FULL ||
+            cfg.presentation == ModemPresentationMode.COMPACT -> {
             MinimalModemPill(
                 snapshot = snapshot,
-                onExpand = { controller.expandedSingleScreen = true },
+                onExpand = {
+                    controller.collapsedSingleScreen = false
+                    controller.expandedSingleScreen = true
+                },
                 modifier = modifier,
             )
         }
@@ -201,8 +251,25 @@ internal fun IncomingRingSmartmodemStrip(
     val audible = started && callerCount > 0 && cfg.incomingRingEnabled &&
         cfg.soundsEnabled && soundsAllowed && !controller.speakerMuted
 
-    DisposableEffect(ringPlayer) {
-        onDispose { ringPlayer.release() }
+    DisposableEffect(ringPlayer, context) {
+        val trimCb = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                    ModemSprites.evictAll()
+                }
+            }
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                ModemSprites.evictAll()
+            }
+        }
+        context.registerComponentCallbacks(trimCb)
+        onDispose {
+            context.unregisterComponentCallbacks(trimCb)
+            ringPlayer.release()
+            ModemSprites.evictAll()
+        }
     }
     LaunchedEffect(started, audible, cfg.volume, controller.speakerMuted) {
         ringPlayer.setForeground(started)
@@ -222,11 +289,13 @@ internal fun IncomingRingSmartmodemStrip(
     val snapshot = controller.evaluateSnapshot(
         cfg = cfg,
         hostOnline = true,
-        autoAnswerEnabled = true,
+        autoAnswerEnabled = false,
         incomingWaitingCount = callerCount,
         connectedGuests = 0,
-        onHaptic = hapticDispatch,
     )
+    LaunchedEffect(snapshot.phase, snapshot.ringPulse, callerCount, cfg.hapticsEnabled) {
+        controller.syncAnchorsAndHaptics(snapshot, callerCount, cfg, hapticDispatch)
+    }
     CompactSmartmodemFaceplate(
         snapshot = snapshot,
         muted = controller.speakerMuted,

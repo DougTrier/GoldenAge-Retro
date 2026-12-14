@@ -66,8 +66,8 @@ internal fun TypewriterSettingsPanel(
 ) {
     val context = LocalContext.current.applicationContext
     val cfg = rememberTypewriterConfig()
-    val companion = rememberCompanionSurface()
-    val hasSecondaryDisplay = companion.display != null
+    val companion = com.goldenageretro.launcher.LocalCompanionSurface.current
+    val hasSecondaryDisplay = companion?.display != null
     val panelShape = elementShape(theme, theme.element(ThemeElement.PANEL).round)
 
     Column(

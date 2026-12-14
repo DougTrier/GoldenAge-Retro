@@ -93,6 +93,7 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
     }
     Dialog(onDismissRequest = { if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         StorageDialogInput()
+        com.goldenageretro.launcher.typewriter.TypewriterDialogHost {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(theme.metric(MetricRole.PADDING).dp).themedSurface(theme)
             .padding(theme.metric(MetricRole.GAP).dp).testTag(TAG), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
             if (adding) {
@@ -177,6 +178,7 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                     }
                 }
             }
+        }
         }
     }
 }

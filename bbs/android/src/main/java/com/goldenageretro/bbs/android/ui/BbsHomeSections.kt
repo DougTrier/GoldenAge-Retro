@@ -132,32 +132,33 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
     val modemCfg = com.goldenageretro.bbs.android.ui.modem.ModemSettingsStore.rememberConfig()
     var stage by remember { mutableStateOf(HotlineStage.DIALING) }
     DisposableEffect(modem, sounds) {
+        val hotlineSessionId = modem?.beginSession() ?: 0L
         val prevPos = modem?.activeAudioPositionProvider
         val prevMute = modem?.onToggleMuteCallback
         val prevHangUp = modem?.onHangUpCall
-        modem?.activeAudioPositionProvider = { sounds.playbackPositionMs() }
-        modem?.onToggleMuteCallback = { muted -> sounds.setMuted(muted) }
+        val posProvider: () -> Long = { sounds.playbackPositionMs() }
+        val muteHandler: (Boolean) -> Unit = { muted -> sounds.setMuted(muted) }
+        modem?.activeAudioPositionProvider = posProvider
+        modem?.onToggleMuteCallback = muteHandler
         modem?.onHangUpCall = onHangUp
         onDispose {
             voice.release()
             sounds.stop()
             if (modem != null) {
-                modem.noteHangUp()
-                modem.activePacingPhase = null
-                modem.activeCallStatus = null
-                modem.activeCallTarget = ""
-                modem.activeAudioPositionProvider = prevPos
-                modem.onToggleMuteCallback = prevMute
-                modem.onHangUpCall = prevHangUp
+                modem.noteHangUp(expectedSessionId = hotlineSessionId, clearGlobalMeter = false)
+                modem.clearSessionIfCurrent(hotlineSessionId)
+                if (modem.activeAudioPositionProvider === posProvider) modem.activeAudioPositionProvider = prevPos
+                if (modem.onToggleMuteCallback === muteHandler) modem.onToggleMuteCallback = prevMute
+                if (modem.onHangUpCall === onHangUp) modem.onHangUpCall = prevHangUp
             }
         }
     }
     LaunchedEffect(Unit) {
         val on = withContext(Dispatchers.IO) { AndroidBbs.view(context).sounds }
-        sounds.setVolume(modemCfg.volume)
-        sounds.setMuted(modem?.speakerMuted == true)
+        val activeSession = modem?.currentSessionId() ?: 0L
+        sounds.setVolume(if (modemCfg.enabled) modemCfg.volume else 1.0f)
+        sounds.setMuted(modemCfg.enabled && modem?.speakerMuted == true)
         if (on) {
-            modem?.beginSession()
             modem?.activeCallTarget = "ABUSE HOTLINE · 800-555-0199"
             modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.LOOKING
             modem?.activePacingPhase = ConnectPacing.Phase.DIALING
@@ -173,25 +174,28 @@ internal fun ColumnScope.HotlineCall(theme: Theme, sounds: CallSounds, onHangUp:
             delay(withContext(Dispatchers.IO) { sounds.handshakeMs })
             sounds.stop()
             stage = HotlineStage.PLAYING
+            // Offline voice skit keeps CD dark (never implies authenticated network session) & pulses local RX only.
             modem?.activePacingPhase = ConnectPacing.Phase.DONE
-            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTED
+            modem?.activeCallStatus = com.goldenageretro.bbs.BbsDialer.Status.CONNECTING
             val spoke = kotlinx.coroutines.coroutineScope {
                 val rxPulse = launch {
                     while (true) {
-                        com.goldenageretro.bbs.ModemTrafficMeter.noteRx()
-                        delay(220L)
+                        modem?.simulatedRxActive = true
+                        delay(140L)
+                        modem?.simulatedRxActive = false
+                        delay(180L)
                     }
                 }
                 try {
                     voice.speak(words)
                 } finally {
                     rxPulse.cancel()
+                    modem?.simulatedRxActive = false
                 }
             }
             stage = if (spoke) HotlineStage.ENDED else HotlineStage.NO_VOICE
-            modem?.noteHangUp()
-            modem?.activePacingPhase = null
-            modem?.activeCallStatus = null
+            modem?.noteHangUp(expectedSessionId = activeSession, clearGlobalMeter = false)
+            modem?.clearSessionIfCurrent(activeSession)
             if (modemCfg.enabled && modemCfg.disconnectSoundsEnabled && modemCfg.soundsEnabled) {
                 withContext(Dispatchers.IO) {
                     runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.carrierDrop()) }

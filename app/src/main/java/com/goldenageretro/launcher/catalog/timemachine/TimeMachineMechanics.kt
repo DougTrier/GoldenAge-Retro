@@ -195,13 +195,10 @@ private fun BrassCylinderThumbwheel(
         }
     }
 
+    val wheelDesc = stringResource(R.string.tm_a11y_dial_next)
     val shape = RoundedCornerShape(6.dp)
     Box(
-        modifier
-            .width(width)
-            .height(height)
-            .clip(shape)
-            .clipToBounds()
+        modifier.width(width).height(height).clip(shape).clipToBounds()
             .then(
                 if (focused) Modifier.border(2.dp, TimeMachinePalette.FocusGold, shape)
                 else if (interactive) Modifier.border(1.2.dp, TimeMachinePalette.BrassBright.copy(alpha = 0.70f), shape)
@@ -210,7 +207,7 @@ private fun BrassCylinderThumbwheel(
             .onFocusChanged { focused = it.isFocused }
             .then(
                 if (interactive && onStep != null) {
-                    Modifier
+                    Modifier.semantics { contentDescription = "$wheelDesc ($currentLabel)" }
                         .onPreviewKeyEvent { ev ->
                             val native = ev.nativeKeyEvent
                             if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false

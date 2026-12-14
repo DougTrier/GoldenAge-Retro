@@ -160,7 +160,11 @@ internal fun rememberTimeMachineSprite(path: String): ImageBitmap? {
 }
 
 /** Mechanical & cinematic sound cues for Discover: The Time Machine. */
-internal enum class TimeMachineSound(val assetPath: String, val isWarpCue: Boolean = false) {
+internal enum class TimeMachineSound(
+    val assetPath: String,
+    val isWarpCue: Boolean = false,
+    val isPaperCue: Boolean = false,
+) {
     TOGGLE_SWITCH("time-machine/audio/toggle_switch.ogg"),
     RELAY_CLICK("time-machine/audio/relay_click.ogg"),
     DIAL_RATCHET("time-machine/audio/dial_ratchet.ogg"),
@@ -173,8 +177,8 @@ internal enum class TimeMachineSound(val assetPath: String, val isWarpCue: Boole
     ANOMALY_ALARM("time-machine/audio/anomaly_alarm.ogg", isWarpCue = true),
     ABORT_SHUTDOWN("time-machine/audio/abort_shutdown.ogg"),
     CARTRIDGE_BLOW("time-machine/audio/cartridge_blow.ogg", isWarpCue = true),
-    PAGE_TURN("time-machine/audio/page_turn.ogg"),
-    PAPER_UNFOLD("time-machine/audio/paper_unfold.ogg"),
+    PAGE_TURN("time-machine/audio/page_turn.ogg", isPaperCue = true),
+    PAPER_UNFOLD("time-machine/audio/paper_unfold.ogg", isPaperCue = true),
 }
 
 /** Low-latency SoundPool engine with OnLoadCompleteListener readiness gate (INV-576). */
@@ -214,7 +218,8 @@ internal class TimeMachineAudio(context: Context) : AutoCloseable {
     fun play(cue: TimeMachineSound, cfg: TimeMachineConfig) {
         if (released) return
         if (cue.isWarpCue && !cfg.warpAudio) return
-        if (!cue.isWarpCue && !cfg.mechanicalSounds) return
+        if (cue.isPaperCue && !cfg.newspaperPaperSounds) return
+        if (!cue.isWarpCue && !cue.isPaperCue && !cfg.mechanicalSounds) return
         val vol = cfg.soundVolume.coerceIn(0f, 1f)
         if (vol <= 0.01f) return
         val id = soundIds[cue] ?: return

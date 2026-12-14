@@ -258,6 +258,12 @@ internal fun NewspaperGamepadZoomEffect(
         if (!enabled) return@LaunchedEffect
         var lastNs = 0L
         while (true) {
+            // Sleep quietly when analog sticks & triggers are idle (zero 60-120 Hz battery drain at rest).
+            if (axes.stickX == 0f && axes.stickY == 0f && axes.triggerZoom == 0f) {
+                lastNs = 0L
+                kotlinx.coroutines.delay(48L)
+                continue
+            }
             withFrameNanos { nowNs ->
                 if (lastNs != 0L) {
                     val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)

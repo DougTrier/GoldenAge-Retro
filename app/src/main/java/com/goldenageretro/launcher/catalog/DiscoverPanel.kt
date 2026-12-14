@@ -86,6 +86,7 @@ private data class CatalogReadProgress(val done: Int, val total: Int)
 internal fun DiscoverPanel(
     theme: Theme,
     initialLaunch: com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest? = null,
+    onClearInitialLaunch: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -97,6 +98,7 @@ internal fun DiscoverPanel(
             theme = theme,
             initialLaunch = initialLaunch,
             onSwitchToClassic = {
+                onClearInitialLaunch()
                 com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.update(context) {
                     it.copy(discoverMode = com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.CLASSIC_DISCOVER)
                 }

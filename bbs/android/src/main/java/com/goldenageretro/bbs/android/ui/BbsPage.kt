@@ -215,7 +215,17 @@ internal fun BbsPageContent(theme: Theme) {
                 section = Section.CONNECT
             } else section = destination
         }
-        com.goldenageretro.bbs.android.ui.modem.ModemLifecycleDriver(modemController, shown, started)
+        val modemCfg = com.goldenageretro.bbs.android.ui.modem.ModemSettingsStore.rememberConfig()
+        val modemVisible = modemCfg.enabled &&
+            modemCfg.timingProfile != com.goldenageretro.bbs.ModemTimingProfile.DISABLED
+        // Only own incoming ring audio here when incoming calls are rendered on-page (Section.HOME);
+        // otherwise ShowIncomingBoard's IncomingRingSmartmodemStrip owns it so we never double-ring.
+        com.goldenageretro.bbs.android.ui.modem.ModemLifecycleDriver(
+            controller = modemController,
+            shown = shown,
+            started = started,
+            ownsIncomingRingAudio = section == Section.HOME,
+        )
         androidx.compose.runtime.SideEffect {
             onDeckState?.invoke(
                 BbsDeckBridge(
@@ -233,15 +243,17 @@ internal fun BbsPageContent(theme: Theme) {
                     onOpenSection = { key ->
                         Section.entries.firstOrNull { it.name == key }?.let(::navigateBbs)
                     },
-                    modemPanel = { mod ->
-                        com.goldenageretro.bbs.android.ui.modem.DualScreenSmartmodemPanel(
-                            controller = modemController,
-                            shown = shown,
-                            onOpenConnect = { navigateBbs(Section.CONNECT) },
-                            onHaptic = host.onModemHaptic,
-                            modifier = mod,
-                        )
-                    },
+                    modemPanel = if (modemVisible) {
+                        { mod ->
+                            com.goldenageretro.bbs.android.ui.modem.DualScreenSmartmodemPanel(
+                                controller = modemController,
+                                shown = shown,
+                                onOpenConnect = { navigateBbs(Section.CONNECT) },
+                                onHaptic = host.onModemHaptic,
+                                modifier = mod,
+                            )
+                        }
+                    } else null,
                 )
             )
         }
