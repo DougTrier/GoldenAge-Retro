@@ -567,6 +567,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         PlatformButtonSprites.trimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.goldenageretro.launcher.typewriter.TypewriterSprites.evictAll()
+            com.goldenageretro.launcher.catalog.timemachine.TimeMachineSprites.evictAll()
+        }
         super.onTrimMemory(level)
     }
 

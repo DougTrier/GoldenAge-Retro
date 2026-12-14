@@ -1,0 +1,3285 @@
+{
+  "version": 1,
+  "minYear": 1958,
+  "maxYear": 2026,
+  "years": [
+    {
+      "year": 1958,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Tennis for Two Flickers to Life on an Oscilloscope",
+      "industryOut": "Physicist William Higinbotham debuts Tennis for Two on an analog computer at Brookhaven National Laboratory—giving visitors two aluminum controllers with dials and buttons to volley a glowing dot across a 5-inch CRT.",
+      "industryUpcoming": "University mainframes like the PDP-1 are on the horizon, preparing the stage for Spacewar! and the earliest computer games.",
+      "popularSystems": [
+        {
+          "name": "Brookhaven Analog Computer",
+          "price": "Lab Prototype"
+        },
+        {
+          "name": "RCA Color TV Set",
+          "price": "$495"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$6.95 (Reel Tape)",
+        "newGame": "Lab Prototype",
+        "movieTicket": "$0.68",
+        "gasGallon": "$0.24",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "South Pacific",
+        "Auntie Mame",
+        "Cat on a Hot Tin Roof",
+        "Vertigo"
+      ],
+      "musicVibe": "Domenico Modugno - Volare / The Everly Brothers - All I Have to Do Is Dream",
+      "hitSongs": [
+        "Domenico Modugno - Volare",
+        "The Everly Brothers - All I Have to Do Is Dream"
+      ]
+    },
+    {
+      "year": 1959,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Tennis for Two Returns Bigger as Transistor Tech Accelerates",
+      "industryOut": "Brookhaven brings back an upgraded Tennis for Two with a larger monitor and selectable Moon/Jupiter gravity, while electromechanical pinball machines rule neighborhood arcades.",
+      "industryUpcoming": "MIT students will soon receive a DEC PDP-1 minicomputer—sparking the first widely shared digital video game.",
+      "popularSystems": [
+        {
+          "name": "Gottlieb Woodrail Pinball",
+          "price": "Arcade"
+        },
+        {
+          "name": "Transistor Pocket Radio",
+          "price": "$29.95"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$6.95 (Reel Tape)",
+        "newGame": "Lab Prototype",
+        "movieTicket": "$0.70",
+        "gasGallon": "$0.25",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Ben-Hur",
+        "Sleeping Beauty",
+        "North by Northwest",
+        "Some Like It Hot"
+      ],
+      "musicVibe": "Johnny Horton - The Battle of New Orleans / Bobby Darin - Mack the Knife",
+      "hitSongs": [
+        "Johnny Horton - The Battle of New Orleans",
+        "Bobby Darin - Mack the Knife"
+      ]
+    },
+    {
+      "year": 1960,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "The DEC PDP-1 Arrives as Early Computer Graphics Take Shape",
+      "industryOut": "Digital Equipment Corporation ships the PDP-1 with a Type 30 CRT display, laying the technical groundwork for interactive real-time graphics outside military radar rooms.",
+      "industryUpcoming": "Hackers at MIT are already dreaming up interactive demos that will culminate in Spacewar!.",
+      "popularSystems": [
+        {
+          "name": "DEC PDP-1 Minicomputer",
+          "price": "$120,000"
+        },
+        {
+          "name": "Motorola Portable TV",
+          "price": "$199"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$6.95 (Reel Tape)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$0.73",
+        "gasGallon": "$0.25",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Spartacus",
+        "Psycho",
+        "The Apartment",
+        "Swiss Family Robinson"
+      ],
+      "musicVibe": "Percy Faith - Theme from A Summer Place / Elvis Presley - It's Now or Never",
+      "hitSongs": [
+        "Percy Faith - Theme from A Summer Place",
+        "Elvis Presley - It's Now or Never"
+      ]
+    },
+    {
+      "year": 1961,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "MIT's Tech Model Railroad Club Plots a Space Battle on CRT",
+      "industryOut": "Steve Russell, Martin Graetz, and Wayne Wiitanen begin designing a two-player starship duel for MIT's new PDP-1 computer, while electro-mechanical gun games pack boardwalk arcades.",
+      "industryUpcoming": "Spacewar! is months away from its legendary 1962 debut.",
+      "popularSystems": [
+        {
+          "name": "DEC PDP-1 (MIT Lab)",
+          "price": "$120,000"
+        },
+        {
+          "name": "Electro-Mechanical Rifle Arcade",
+          "price": "Boardwalk"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$6.95 (Reel Tape)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$0.75",
+        "gasGallon": "$0.27",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "West Side Story",
+        "101 Dalmatians",
+        "The Guns of Navarone",
+        "Breakfast at Tiffany's"
+      ],
+      "musicVibe": "Bobby Lewis - Tossin' and Turnin' / Ben E. King - Stand by Me",
+      "hitSongs": [
+        "Bobby Lewis - Tossin' and Turnin'",
+        "Ben E. King - Stand by Me"
+      ]
+    },
+    {
+      "year": 1962,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Spacewar! Launches the First True Computer Game Phenomenon",
+      "industryOut": "Steve Russell and friends complete Spacewar! on MIT's PDP-1—complete with two spaceships, torpedoes, hyperspace, and a central gravity star. Copies spread across university labs nationwide.",
+      "industryUpcoming": "Young engineers like Nolan Bushnell will soon discover Spacewar! in college labs and imagine putting it in coin-op cabinets.",
+      "popularSystems": [
+        {
+          "name": "DEC PDP-1",
+          "price": "$120,000"
+        },
+        {
+          "name": "Philco Predicta TV",
+          "price": "$259"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$6.95 (Reel Tape)",
+        "newGame": "Punched Paper Tape",
+        "movieTicket": "$0.80",
+        "gasGallon": "$0.28",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Lawrence of Arabia",
+        "The Longest Day",
+        "To Kill a Mockingbird",
+        "Dr. No"
+      ],
+      "musicVibe": "Ray Charles - I Can't Stop Loving You / The Four Seasons - Sherry",
+      "hitSongs": [
+        "Ray Charles - I Can't Stop Loving You",
+        "The Four Seasons - Sherry"
+      ]
+    },
+    {
+      "year": 1963,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Philips Introduces the Compact Audio Cassette",
+      "industryOut": "Philips unveils the Compact Cassette in Europe—a format that will later carry both 1980s mixtapes and home computer games on Commodore, Spectrum, and Atari micros.",
+      "industryUpcoming": "Interactive CRT experiments spread through universities while Ralph Baer sketches early ideas for playing games on home television sets.",
+      "popularSystems": [
+        {
+          "name": "Philips Cassette Recorder",
+          "price": "$59.95"
+        },
+        {
+          "name": "Pinball & Pitch-and-Bat",
+          "price": "Arcade"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$3.50 (Blank Cassette)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$0.86",
+        "gasGallon": "$0.29",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Cleopatra",
+        "From Russia with Love",
+        "The Birds",
+        "The Great Escape"
+      ],
+      "musicVibe": "Jimmy Gilmer - Sugar Shack / The Ronettes - Be My Baby",
+      "hitSongs": [
+        "Jimmy Gilmer - Sugar Shack",
+        "The Ronettes - Be My Baby"
+      ]
+    },
+    {
+      "year": 1964,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "BASIC Is Born at Dartmouth, Opening Programming to Millions",
+      "industryOut": "John Kemeny and Thomas Kurtz launch BASIC at Dartmouth College, creating the language that will power thousands of early text adventures and home computer games.",
+      "industryUpcoming": "Sega begins building electromechanical arcade classics like Periscope in Japan.",
+      "popularSystems": [
+        {
+          "name": "Dartmouth Time-Sharing Terminal",
+          "price": "University"
+        },
+        {
+          "name": "Zenith Color TV",
+          "price": "$449"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$4.95 (8-Track/Tape)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$0.93",
+        "gasGallon": "$0.30",
+        "arcadePlay": "$0.10 (Pinball)",
+        "pizza": "$1.50",
+        "soda": "$0.10",
+        "comic": "$0.10–$0.12",
+        "colorTv": "$495",
+        "stereo": "$49 (Radio)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Mary Poppins",
+        "Goldfinger",
+        "My Fair Lady",
+        "A Hard Day's Night"
+      ],
+      "musicVibe": "The Beatles - I Want to Hold Your Hand / Roy Orbison - Oh, Pretty Woman",
+      "hitSongs": [
+        "The Beatles - I Want to Hold Your Hand",
+        "Roy Orbison - Oh, Pretty Woman"
+      ]
+    },
+    {
+      "year": 1965,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "8-Track Tapes Hit Cars While Arcade Electromechanicals Boom",
+      "industryOut": "Bill Lear's Stereo 8-track cartridge enters Ford cars as Sega and Namco expand mechanical arcade amusements; Moore's Law is published, predicting the microchip explosion ahead.",
+      "industryUpcoming": "Ralph Baer is about to write his landmark 1966 memo proposing interactive games on ordinary home TVs.",
+      "popularSystems": [
+        {
+          "name": "Stereo 8-Track Car Player",
+          "price": "$129"
+        },
+        {
+          "name": "Sega Electromechanical Games",
+          "price": "Arcade"
+        }
+      ],
+      "prices": {
+        "album": "$3.98 (Vinyl LP)",
+        "cassette": "$5.95 (8-Track)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$1.01",
+        "gasGallon": "$0.31",
+        "arcadePlay": "$0.10 (Arcade)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Sound of Music",
+        "Doctor Zhivago",
+        "Thunderball",
+        "Help!"
+      ],
+      "musicVibe": "The Rolling Stones - (I Can't Get No) Satisfaction / The Beatles - Yesterday",
+      "hitSongs": [
+        "The Rolling Stones - (I Can't Get No) Satisfaction",
+        "The Beatles - Yesterday"
+      ]
+    },
+    {
+      "year": 1966,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Ralph Baer Sketches the Blueprint for Home Video Game Consoles",
+      "industryOut": "At Sanders Associates, Ralph Baer writes a four-page paper detailing a 'TV Game' box capable of playing action, board, and sports games on any television; Sega launches Periscope.",
+      "industryUpcoming": "Baer's engineering team will soon assemble the first playable TV game prototypes.",
+      "popularSystems": [
+        {
+          "name": "Sega Periscope",
+          "price": "Arcade"
+        },
+        {
+          "name": "Sanders TV Game Concept",
+          "price": "Prototype"
+        }
+      ],
+      "prices": {
+        "album": "$4.79 (Vinyl LP)",
+        "cassette": "$5.95 (8-Track)",
+        "newGame": "Prototype",
+        "movieTicket": "$1.09",
+        "gasGallon": "$0.32",
+        "arcadePlay": "$0.25 (Periscope)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Bible",
+        "Hawaii",
+        "Who's Afraid of Virginia Woolf?",
+        "The Good, the Bad and the Ugly"
+      ],
+      "musicVibe": "The Beach Boys - Good Vibrations / The Monkees - I'm a Believer",
+      "hitSongs": [
+        "The Beach Boys - Good Vibrations",
+        "The Monkees - I'm a Believer"
+      ]
+    },
+    {
+      "year": 1967,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "First Working Home TV Chase & Light-Gun Prototypes Run",
+      "industryOut": "Ralph Baer, Bill Harrison, and Bill Rusch play the first chasing-spot and light-gun rifle games on a standard television inside Sanders Associates.",
+      "industryUpcoming": "The legendary 'Brown Box' multi-game prototype is taking shape for 1968.",
+      "popularSystems": [
+        {
+          "name": "Sanders TV Prototype #1",
+          "price": "Lab"
+        },
+        {
+          "name": "Sony Trinitron Preview",
+          "price": "Upcoming"
+        }
+      ],
+      "prices": {
+        "album": "$4.79 (Vinyl LP)",
+        "cassette": "$5.95 (8-Track)",
+        "newGame": "Prototype",
+        "movieTicket": "$1.20",
+        "gasGallon": "$0.33",
+        "arcadePlay": "$0.25 (Arcade)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Graduate",
+        "The Jungle Book",
+        "Guess Who's Coming to Dinner",
+        "Bonnie and Clyde"
+      ],
+      "musicVibe": "The Doors - Light My Fire / Aretha Franklin - Respect",
+      "hitSongs": [
+        "The Doors - Light My Fire",
+        "Aretha Franklin - Respect"
+      ]
+    },
+    {
+      "year": 1968,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "The 'Brown Box' Plays Ping-Pong on a Living-Room Television",
+      "industryOut": "Ralph Baer's team finishes the wood-grain Brown Box—a multi-game console playing table tennis, volleyball, and target shooting; Doug Engelbart demonstrates the computer mouse in 'The Mother of All Demos'.",
+      "industryUpcoming": "Magnavox will license the Brown Box technology to create the world's first commercial home console.",
+      "popularSystems": [
+        {
+          "name": "Sanders 'Brown Box'",
+          "price": "Prototype"
+        },
+        {
+          "name": "Sega Periscope",
+          "price": "Arcade Hit"
+        }
+      ],
+      "prices": {
+        "album": "$4.79 (Vinyl LP)",
+        "cassette": "$5.98 (Cassette/8-Track)",
+        "newGame": "Prototype",
+        "movieTicket": "$1.31",
+        "gasGallon": "$0.34",
+        "arcadePlay": "$0.25 (Arcade)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "2001: A Space Odyssey",
+        "Funny Girl",
+        "Planet of the Apes",
+        "Bullitt"
+      ],
+      "musicVibe": "The Beatles - Hey Jude / Otis Redding - (Sittin' On) The Dock of the Bay",
+      "hitSongs": [
+        "The Beatles - Hey Jude",
+        "Otis Redding - (Sittin' On) The Dock of the Bay"
+      ]
+    },
+    {
+      "year": 1969,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Apollo 11 Lands on the Moon as ARPANET Sends Its First Packet",
+      "industryOut": "Microelectronics from the space race shrink computers while Unix is born at Bell Labs and ARPANET connects UCLA and Stanford—planting the seeds of both modern CPUs and online gaming.",
+      "industryUpcoming": "Coin-operated CRT video games are just two years away from entering arcades.",
+      "popularSystems": [
+        {
+          "name": "Apollo Guidance Computer Tech",
+          "price": "Aerospace"
+        },
+        {
+          "name": "Color Console TV",
+          "price": "$499"
+        }
+      ],
+      "prices": {
+        "album": "$4.98 (Vinyl LP)",
+        "cassette": "$5.98 (Cassette/8-Track)",
+        "newGame": "Mainframe Only",
+        "movieTicket": "$1.42",
+        "gasGallon": "$0.35",
+        "arcadePlay": "$0.25 (Arcade)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Butch Cassidy and the Sundance Kid",
+        "Midnight Cowboy",
+        "Easy Rider",
+        "True Grit"
+      ],
+      "musicVibe": "The Archies - Sugar, Sugar / The Beatles - Come Together",
+      "hitSongs": [
+        "The Archies - Sugar, Sugar",
+        "The Beatles - Come Together"
+      ]
+    },
+    {
+      "year": 1970,
+      "eraTag": "PIONEER LAB ERA",
+      "motif": "pioneer",
+      "headline": "Nolan Bushnell & Ted Dabney Begin Building Computer Space",
+      "industryOut": "Inspired by Spacewar!, engineers Nolan Bushnell and Ted Dabney form Syzygy Engineering to build an affordable coin-operated CRT arcade cabinet without an expensive mainframe.",
+      "industryUpcoming": "Computer Space will hit taverns and arcades in late 1971 as the world's first commercial video arcade game.",
+      "popularSystems": [
+        {
+          "name": "Syzygy Prototype Cabinet",
+          "price": "In Development"
+        },
+        {
+          "name": "Bally Pinball",
+          "price": "Arcade"
+        }
+      ],
+      "prices": {
+        "album": "$4.98 (Vinyl LP)",
+        "cassette": "$5.98 (Cassette)",
+        "newGame": "Mainframe Text",
+        "movieTicket": "$1.55",
+        "gasGallon": "$0.36",
+        "arcadePlay": "$0.25 (Arcade)",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Love Story",
+        "Airport",
+        "M*A*S*H",
+        "Patton"
+      ],
+      "musicVibe": "Simon & Garfunkel - Bridge Over Troubled Water / Jackson 5 - ABC",
+      "hitSongs": [
+        "Simon & Garfunkel - Bridge Over Troubled Water",
+        "Jackson 5 - ABC"
+      ]
+    },
+    {
+      "year": 1971,
+      "eraTag": "FIRST ARCADE ERA",
+      "motif": "pioneer",
+      "headline": "Computer Space & The Oregon Trail Debut; Intel Unveils the 4004",
+      "industryOut": "Nutting Associates releases Computer Space in a space-age fiberglass cabinet—the first commercial arcade video game—while Minnesota teachers code The Oregon Trail and Intel ships the 4004 microprocessor.",
+      "industryUpcoming": "Atari is about to be founded, and both Pong and the Magnavox Odyssey arrive in 1972!",
+      "popularSystems": [
+        {
+          "name": "Computer Space Arcade",
+          "price": "$1,295 (Op)"
+        },
+        {
+          "name": "Intel 4004 CPU",
+          "price": "First Microprocessor"
+        }
+      ],
+      "prices": {
+        "album": "$4.98 (Vinyl LP)",
+        "cassette": "$5.98 (Cassette)",
+        "newGame": "Mainframe/Teletype",
+        "movieTicket": "$1.65",
+        "gasGallon": "$0.36",
+        "arcadePlay": "$0.25",
+        "pizza": "$2.25",
+        "soda": "$0.15",
+        "comic": "$0.12–$0.15",
+        "colorTv": "$449",
+        "stereo": "$69 (8-Track)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Fiddler on the Roof",
+        "The French Connection",
+        "Diamonds Are Forever",
+        "Dirty Harry"
+      ],
+      "musicVibe": "Led Zeppelin - Stairway to Heaven / Marvin Gaye - What's Going On",
+      "hitSongs": [
+        "Led Zeppelin - Stairway to Heaven",
+        "Marvin Gaye - What's Going On"
+      ]
+    },
+    {
+      "year": 1972,
+      "eraTag": "FIRST GENERATION",
+      "motif": "pioneer",
+      "headline": "Pong & Magnavox Odyssey Birth the Video Game Industry",
+      "industryOut": "Magnavox launches the Odyssey—the very first home video game console, complete with translucent screen overlays—while newly founded Atari installs Pong at Andy Capp's Tavern and jams the coin box with quarters.",
+      "industryUpcoming": "Dozens of arcade manufacturers rush to clone Pong as dedicated home consoles prepare to enter living rooms.",
+      "popularSystems": [
+        {
+          "name": "Magnavox Odyssey",
+          "price": "$99.95"
+        },
+        {
+          "name": "Atari Pong Arcade",
+          "price": "25¢ / Play"
+        }
+      ],
+      "prices": {
+        "album": "$4.98 (Vinyl LP)",
+        "cassette": "$6.95 (Cassette)",
+        "newGame": "$19.95 (Odyssey Pack)",
+        "movieTicket": "$1.70",
+        "gasGallon": "$0.36",
+        "arcadePlay": "$0.25",
+        "pizza": "$3.50",
+        "soda": "$0.25",
+        "comic": "$0.25",
+        "colorTv": "$399",
+        "stereo": "$89 (Cassette)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Godfather",
+        "The Poseidon Adventure",
+        "What's Up, Doc?",
+        "Deliverance"
+      ],
+      "musicVibe": "Roberta Flack - The First Time Ever I Saw Your Face / Don McLean - American Pie",
+      "hitSongs": [
+        "Roberta Flack - The First Time Ever I Saw Your Face",
+        "Don McLean - American Pie"
+      ]
+    },
+    {
+      "year": 1973,
+      "eraTag": "FIRST GENERATION",
+      "motif": "pioneer",
+      "headline": "Pong Fever Sweeps Arcades; Space Race & Gotcha Expand Genres",
+      "industryOut": "Arcades and pizza parlors fill with paddle-and-ball cabinets from Atari, Midway, and Ramtek. Atari pushes beyond Pong with Space Race and the maze-chase game Gotcha.",
+      "industryUpcoming": "Early driving games like Gran Trak 10 and first-person maze experiments like Maze War are right around the corner.",
+      "popularSystems": [
+        {
+          "name": "Magnavox Odyssey",
+          "price": "$99.95"
+        },
+        {
+          "name": "Atari Pong / Space Race",
+          "price": "Arcade"
+        }
+      ],
+      "prices": {
+        "album": "$5.98 (Vinyl LP)",
+        "cassette": "$6.98 (Cassette)",
+        "newGame": "$19.95 (Game Card)",
+        "movieTicket": "$1.77",
+        "gasGallon": "$0.39",
+        "arcadePlay": "$0.25",
+        "pizza": "$3.50",
+        "soda": "$0.25",
+        "comic": "$0.25",
+        "colorTv": "$399",
+        "stereo": "$89 (Cassette)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Exorcist",
+        "The Sting",
+        "American Graffiti",
+        "Enter the Dragon"
+      ],
+      "musicVibe": "Pink Floyd - The Dark Side of the Moon / Stevie Wonder - Superstition",
+      "hitSongs": [
+        "Pink Floyd - The Dark Side of the Moon",
+        "Stevie Wonder - Superstition"
+      ]
+    },
+    {
+      "year": 1974,
+      "eraTag": "FIRST GENERATION",
+      "motif": "pioneer",
+      "headline": "Tank, Gran Trak 10 & Maze War Push Arcade Action Forward",
+      "industryOut": "Kee Games scores a massive arcade hit with Tank, Atari delivers the first steering-wheel racing game Gran Trak 10, and Taito enters the coin-op scene in Japan.",
+      "industryUpcoming": "Atari is designing a single-chip Home Pong console for Sears that will dominate Christmas 1975.",
+      "popularSystems": [
+        {
+          "name": "Magnavox Odyssey",
+          "price": "$99.95"
+        },
+        {
+          "name": "Kee Games Tank",
+          "price": "Arcade Hit"
+        }
+      ],
+      "prices": {
+        "album": "$5.98 (Vinyl LP)",
+        "cassette": "$6.98 (Cassette)",
+        "newGame": "Dedicated Hardware",
+        "movieTicket": "$1.89",
+        "gasGallon": "$0.53",
+        "arcadePlay": "$0.25",
+        "pizza": "$3.50",
+        "soda": "$0.25",
+        "comic": "$0.25",
+        "colorTv": "$399",
+        "stereo": "$89 (Cassette)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Blazing Saddles",
+        "The Towering Inferno",
+        "Young Frankenstein",
+        "Chinatown"
+      ],
+      "musicVibe": "Barbra Streisand - The Way We Were / Lynyrd Skynyrd - Sweet Home Alabama",
+      "hitSongs": [
+        "Barbra Streisand - The Way We Were",
+        "Lynyrd Skynyrd - Sweet Home Alabama"
+      ]
+    },
+    {
+      "year": 1975,
+      "eraTag": "FIRST GENERATION",
+      "motif": "pioneer",
+      "headline": "Sears Tele-Games Home Pong Sells Out Everywhere; Gun Fight Uses a CPU",
+      "industryOut": "Atari's Home Pong becomes the must-have Christmas gift through Sears, while Midway's Gun Fight becomes the first arcade game powered by a microprocessor (Intel 8080) instead of hardwired logic.",
+      "industryUpcoming": "Programmable ROM-cartridge consoles led by the Fairchild Channel F are coming in 1976!",
+      "popularSystems": [
+        {
+          "name": "Atari / Sears Home Pong",
+          "price": "$98.95"
+        },
+        {
+          "name": "Altair 8800 Kit",
+          "price": "$439"
+        }
+      ],
+      "prices": {
+        "album": "$6.98 (Vinyl LP)",
+        "cassette": "$6.98 (Cassette)",
+        "newGame": "Built-In Pong",
+        "movieTicket": "$2.03",
+        "gasGallon": "$0.57",
+        "arcadePlay": "$0.25",
+        "pizza": "$3.50",
+        "soda": "$0.25",
+        "comic": "$0.25",
+        "colorTv": "$399",
+        "stereo": "$89 (Cassette)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Jaws",
+        "The Rocky Horror Picture Show",
+        "One Flew Over the Cuckoo's Nest",
+        "Dog Day Afternoon"
+      ],
+      "musicVibe": "Queen - Bohemian Rhapsody / Captain & Tennille - Love Will Keep Us Together",
+      "hitSongs": [
+        "Queen - Bohemian Rhapsody",
+        "Captain & Tennille - Love Will Keep Us Together"
+      ]
+    },
+    {
+      "year": 1976,
+      "eraTag": "CARTRIDGE DAWN",
+      "motif": "arcade_golden",
+      "headline": "Breakout Smash-Hits Arcades & Fairchild Channel F Invents ROM Cartridges",
+      "industryOut": "Steve Jobs and Steve Wozniak engineer Atari's Breakout, Coleco ships the affordable Telstar, and Fairchild launches the Channel F—the first home console with swappable microprocessor ROM cartridges.",
+      "industryUpcoming": "Atari's secret 'Stella' cartridge console (the Atari 2600) and the Apple II are launching next year!",
+      "popularSystems": [
+        {
+          "name": "Fairchild Channel F",
+          "price": "$169.95"
+        },
+        {
+          "name": "Coleco Telstar",
+          "price": "$50"
+        }
+      ],
+      "prices": {
+        "album": "$6.98 (Vinyl LP)",
+        "cassette": "$6.98 (Cassette)",
+        "newGame": "$19.95 (Videocart)",
+        "movieTicket": "$2.13",
+        "gasGallon": "$0.59",
+        "arcadePlay": "$0.25",
+        "pizza": "$3.50",
+        "soda": "$0.25",
+        "comic": "$0.25",
+        "colorTv": "$399",
+        "stereo": "$89 (Cassette)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Rocky",
+        "A Star Is Born",
+        "All the President's Men",
+        "Taxi Driver"
+      ],
+      "musicVibe": "Eagles - Hotel California / Wild Cherry - Play That Funky Music",
+      "hitSongs": [
+        "Eagles - Hotel California",
+        "Wild Cherry - Play That Funky Music"
+      ]
+    },
+    {
+      "year": 1977,
+      "eraTag": "SECOND GENERATION",
+      "motif": "arcade_golden",
+      "headline": "Atari VCS (2600) & The 1977 Home Computer Trinity Arrive",
+      "industryOut": "Atari launches the woodgrain Video Computer System (2600) bundled with Combat and nine launch cartridges, while the Apple II, TRS-80, and Commodore PET ignite the home-computer revolution.",
+      "industryUpcoming": "A Japanese arcade shooter called Space Invaders is about to cause a coin shortage in 1978!",
+      "popularSystems": [
+        {
+          "name": "Atari VCS (2600)",
+          "price": "$199"
+        },
+        {
+          "name": "Apple II (4KB)",
+          "price": "$1,298"
+        },
+        {
+          "name": "TRS-80 Model I",
+          "price": "$599"
+        }
+      ],
+      "prices": {
+        "album": "$6.98 (Vinyl LP)",
+        "cassette": "$7.98 (Cassette)",
+        "newGame": "$19.95–$29.95",
+        "movieTicket": "$2.23",
+        "gasGallon": "$0.62",
+        "arcadePlay": "$0.25",
+        "pizza": "$5.50",
+        "soda": "$0.35",
+        "comic": "$0.40–$0.50",
+        "colorTv": "$379",
+        "stereo": "$119 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Star Wars",
+        "Close Encounters of the Third Kind",
+        "Saturday Night Fever",
+        "Smokey and the Bandit"
+      ],
+      "musicVibe": "Fleetwood Mac - Rumours / Bee Gees - Stayin' Alive",
+      "hitSongs": [
+        "Fleetwood Mac - Rumours",
+        "Bee Gees - Stayin' Alive"
+      ]
+    },
+    {
+      "year": 1978,
+      "eraTag": "GOLDEN AGE OF ARCADES",
+      "motif": "arcade_golden",
+      "headline": "Space Invaders Triggers the Golden Age of Video Arcades",
+      "industryOut": "Taito's Space Invaders storms Japan and arrives in the US via Midway—introducing high-score tables, accelerating heartbeat audio, and waves of alien invaders. Magnavox answers with the Odyssey 2.",
+      "industryUpcoming": "Atari's vector-graphics sensation Asteroids and Namco's color Galaxian are blasting into 1979!",
+      "popularSystems": [
+        {
+          "name": "Atari VCS (2600)",
+          "price": "$199"
+        },
+        {
+          "name": "Magnavox Odyssey 2",
+          "price": "$179"
+        },
+        {
+          "name": "Space Invaders",
+          "price": "Arcade Smash"
+        }
+      ],
+      "prices": {
+        "album": "$7.98 (Vinyl LP)",
+        "cassette": "$7.98 (Cassette)",
+        "newGame": "$24.95",
+        "movieTicket": "$2.34",
+        "gasGallon": "$0.65",
+        "arcadePlay": "$0.25",
+        "pizza": "$5.50",
+        "soda": "$0.35",
+        "comic": "$0.40–$0.50",
+        "colorTv": "$379",
+        "stereo": "$119 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Grease",
+        "Superman",
+        "National Lampoon's Animal House",
+        "Halloween"
+      ],
+      "musicVibe": "Bee Gees - Night Fever / Van Halen - Runnin' with the Devil",
+      "hitSongs": [
+        "Bee Gees - Night Fever",
+        "Van Halen - Runnin' with the Devil"
+      ]
+    },
+    {
+      "year": 1979,
+      "eraTag": "GOLDEN AGE OF ARCADES",
+      "motif": "arcade_golden",
+      "headline": "Asteroids & Galaxian Rule Arcades; Mattel Tests Intellivision",
+      "industryOut": "Atari's crisp vector shooter Asteroids becomes an instant cultural obsession, Namco introduces vibrant RGB color and swooping enemies in Galaxian, and Activision forms as the first third-party game publisher.",
+      "industryUpcoming": "A yellow pizza-shaped character named Pac-Man is about to become the biggest pop-culture icon of 1980!",
+      "popularSystems": [
+        {
+          "name": "Atari 2600",
+          "price": "$189"
+        },
+        {
+          "name": "Mattel Intellivision",
+          "price": "$299"
+        },
+        {
+          "name": "Atari 400/800",
+          "price": "$549/$999"
+        }
+      ],
+      "prices": {
+        "album": "$7.98 (Vinyl LP)",
+        "cassette": "$7.98 (Cassette)",
+        "newGame": "$24.95–$29.95",
+        "movieTicket": "$2.51",
+        "gasGallon": "$0.86",
+        "arcadePlay": "$0.25",
+        "pizza": "$5.50",
+        "soda": "$0.35",
+        "comic": "$0.40–$0.50",
+        "colorTv": "$379",
+        "stereo": "$119 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Kramer vs. Kramer",
+        "Alien",
+        "Apocalypse Now",
+        "Time After Time"
+      ],
+      "musicVibe": "Pink Floyd - The Wall / The Knack - My Sharona",
+      "hitSongs": [
+        "Pink Floyd - The Wall",
+        "The Knack - My Sharona"
+      ]
+    },
+    {
+      "year": 1980,
+      "eraTag": "GOLDEN AGE OF ARCADES",
+      "motif": "arcade_golden",
+      "headline": "Pac-Man, Missile Command & Atari 2600 Space Invaders Explode",
+      "industryOut": "Namco/Midway's Pac-Man brings everyone into arcades, Atari 2600's Space Invaders becomes the first console killer app (quadrupling hardware sales), and Nintendo launches Game & Watch handhelds.",
+      "industryUpcoming": "Donkey Kong, Frogger, Galaga, and Defender are about to make 1981 the peak of arcade magic!",
+      "popularSystems": [
+        {
+          "name": "Atari 2600",
+          "price": "$189.95"
+        },
+        {
+          "name": "Mattel Intellivision",
+          "price": "$299"
+        },
+        {
+          "name": "Nintendo Game & Watch",
+          "price": "$24.95"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (Vinyl LP)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$26.95–$34.95",
+        "movieTicket": "$2.69",
+        "gasGallon": "$1.19",
+        "arcadePlay": "$0.25",
+        "pizza": "$5.50",
+        "soda": "$0.35",
+        "comic": "$0.40–$0.50",
+        "colorTv": "$379",
+        "stereo": "$119 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Empire Strikes Back",
+        "9 to 5",
+        "The Shining",
+        "Airplane!"
+      ],
+      "musicVibe": "Blondie - Call Me / AC/DC - Back in Black",
+      "hitSongs": [
+        "Blondie - Call Me",
+        "AC",
+        "DC - Back in Black"
+      ]
+    },
+    {
+      "year": 1981,
+      "eraTag": "GOLDEN AGE OF ARCADES",
+      "motif": "arcade_golden",
+      "headline": "Donkey Kong Introduces Mario; Galaga, Frogger & Defender Pack Arcades",
+      "industryOut": "Shigeru Miyamoto's Donkey Kong debuts Jumpman (Mario) in arcades alongside Galaga, Centipede, Frogger, Defender, and Tempest. The Commodore VIC-20 becomes the first computer to sell a million units.",
+      "industryUpcoming": "ColecoVision and the legendary Commodore 64 are gearing up for 1982!",
+      "popularSystems": [
+        {
+          "name": "Atari 2600",
+          "price": "$169.95"
+        },
+        {
+          "name": "Commodore VIC-20",
+          "price": "$299.95"
+        },
+        {
+          "name": "Intellivision",
+          "price": "$249"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (Vinyl LP)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$29.95–$34.95",
+        "movieTicket": "$2.78",
+        "gasGallon": "$1.35",
+        "arcadePlay": "$0.25",
+        "pizza": "$5.50",
+        "soda": "$0.35",
+        "comic": "$0.40–$0.50",
+        "colorTv": "$379",
+        "stereo": "$119 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Raiders of the Lost Ark",
+        "On Golden Pond",
+        "Superman II",
+        "Stripes"
+      ],
+      "musicVibe": "Kim Carnes - Bette Davis Eyes / Journey - Don't Stop Believin'",
+      "hitSongs": [
+        "Kim Carnes - Bette Davis Eyes",
+        "Journey - Don't Stop Believin'"
+      ]
+    },
+    {
+      "year": 1982,
+      "eraTag": "GOLDEN AGE OF ARCADES",
+      "motif": "arcade_golden",
+      "headline": "ColecoVision, Commodore 64 & Ms. Pac-Man Peak the Arcade Craze",
+      "industryOut": "ColecoVision brings near-arcade Donkey Kong home, Commodore launches the mighty C64, Pitfall! sets a new bar on Atari 2600, and Ms. Pac-Man, Dig Dug, Joust, Q*bert, and Tron pack malls nationwide.",
+      "industryUpcoming": "An oversaturated North American cartridge market faces a shakeout—while Nintendo quietly readies the Famicom in Japan.",
+      "popularSystems": [
+        {
+          "name": "Commodore 64",
+          "price": "$595"
+        },
+        {
+          "name": "ColecoVision",
+          "price": "$175"
+        },
+        {
+          "name": "Atari 5200",
+          "price": "$269.95"
+        },
+        {
+          "name": "Vectrex",
+          "price": "$199"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (Vinyl LP)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$29.95–$39.95",
+        "movieTicket": "$2.94",
+        "gasGallon": "$1.22",
+        "arcadePlay": "$0.25",
+        "pizza": "$7.50",
+        "soda": "$0.50",
+        "comic": "$0.65–$0.75",
+        "colorTv": "$329",
+        "stereo": "$99 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "E.T. the Extra-Terrestrial",
+        "Tootsie",
+        "Tron",
+        "Blade Runner"
+      ],
+      "musicVibe": "Michael Jackson - Thriller / Survivor - Eye of the Tiger",
+      "hitSongs": [
+        "Michael Jackson - Thriller",
+        "Survivor - Eye of the Tiger"
+      ]
+    },
+    {
+      "year": 1983,
+      "eraTag": "ARCADE & 8-BIT SHIFT",
+      "motif": "eight_bit",
+      "headline": "Famicom Launches in Japan; Dragon's Lair Wows Arcades Amid US Crash",
+      "industryOut": "Nintendo debuts the Famicom and Sega launches the SG-1000 in Japan, LaserDisc hit Dragon's Lair draws huge crowds in US arcades, and home computers (C64, ZX Spectrum) surge as the US console market crashes.",
+      "industryUpcoming": "Nintendo is re-engineering the Famicom into an American 'Entertainment System' while Tetris is invented in 1984.",
+      "popularSystems": [
+        {
+          "name": "Commodore 64",
+          "price": "$299"
+        },
+        {
+          "name": "Atari 2600",
+          "price": "$99"
+        },
+        {
+          "name": "Famicom (Japan)",
+          "price": "¥14,800"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (Vinyl LP)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$29.95 (Crash Bins $5)",
+        "movieTicket": "$3.15",
+        "gasGallon": "$1.16",
+        "arcadePlay": "$0.25–$0.50",
+        "pizza": "$7.50",
+        "soda": "$0.50",
+        "comic": "$0.65–$0.75",
+        "colorTv": "$329",
+        "stereo": "$99 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Return of the Jedi",
+        "WarGames",
+        "Flashdance",
+        "National Lampoon's Vacation"
+      ],
+      "musicVibe": "The Police - Every Breath You Take / Michael Jackson - Billie Jean",
+      "hitSongs": [
+        "The Police - Every Breath You Take",
+        "Michael Jackson - Billie Jean"
+      ]
+    },
+    {
+      "year": 1984,
+      "eraTag": "8-BIT DAWN",
+      "motif": "eight_bit",
+      "headline": "Tetris Is Created; Apple Macintosh & Elite Push Boundaries",
+      "industryOut": "Alexey Pajitnov codes Tetris on an Electronika 60, Elite brings 3D wireframe space trading to home micros, Duck Hunt & Excitebike arrive in Japan, and Punch-Out!! & 1942 rock arcades.",
+      "industryUpcoming": "Super Mario Bros. and the Nintendo Entertainment System are set to revive North American console gaming in 1985!",
+      "popularSystems": [
+        {
+          "name": "Commodore 64",
+          "price": "$199"
+        },
+        {
+          "name": "Apple Macintosh",
+          "price": "$2,495"
+        },
+        {
+          "name": "Tandy 1000 PC",
+          "price": "$1,199"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (Vinyl LP)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$29.95–$39.95",
+        "movieTicket": "$3.36",
+        "gasGallon": "$1.13",
+        "arcadePlay": "$0.25",
+        "pizza": "$7.50",
+        "soda": "$0.50",
+        "comic": "$0.65–$0.75",
+        "colorTv": "$329",
+        "stereo": "$99 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Beverly Hills Cop",
+        "Ghostbusters",
+        "Indiana Jones and the Temple of Doom",
+        "The Karate Kid"
+      ],
+      "musicVibe": "Prince - When Doves Cry / Van Halen - Jump",
+      "hitSongs": [
+        "Prince - When Doves Cry",
+        "Van Halen - Jump"
+      ]
+    },
+    {
+      "year": 1985,
+      "eraTag": "8-BIT RENAISSANCE",
+      "motif": "eight_bit",
+      "headline": "NES Arrives in New York & Super Mario Bros. Changes Gaming Forever",
+      "industryOut": "Nintendo launches the NES Deluxe Set with R.O.B. and Super Mario Bros. in NYC, arcades roar with Gauntlet, Gradius, and Ghosts 'n Goblins, and the Commodore Amiga 1000 & Atari ST bring 16-bit graphics home.",
+      "industryUpcoming": "The Legend of Zelda, Metroid, Castlevania, and the Sega Master System are storming into 1986!",
+      "popularSystems": [
+        {
+          "name": "NES Deluxe Set",
+          "price": "$179.99"
+        },
+        {
+          "name": "Commodore Amiga 1000",
+          "price": "$1,295"
+        },
+        {
+          "name": "Atari 520ST",
+          "price": "$799"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (LP) / $14.98 (CD)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$34.99–$44.99",
+        "movieTicket": "$3.55",
+        "gasGallon": "$1.20",
+        "arcadePlay": "$0.25",
+        "pizza": "$7.50",
+        "soda": "$0.50",
+        "comic": "$0.65–$0.75",
+        "colorTv": "$329",
+        "stereo": "$99 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Back to the Future",
+        "Rambo: First Blood Part II",
+        "Rocky IV",
+        "The Goonies"
+      ],
+      "musicVibe": "Tears for Fears - Everybody Wants to Rule the World / a-ha - Take On Me",
+      "hitSongs": [
+        "Tears for Fears - Everybody Wants to Rule the World",
+        "a-ha - Take On Me"
+      ]
+    },
+    {
+      "year": 1986,
+      "eraTag": "8-BIT RENAISSANCE",
+      "motif": "eight_bit",
+      "headline": "NES Goes Nationwide; Sega Master System, Out Run & Zelda Debut",
+      "industryOut": "Nintendo rolls the NES across America while Sega challenges with the Master System. Japan gets The Legend of Zelda, Dragon Quest, Metroid, and Castlevania; arcades shine with Out Run and Bubble Bobble.",
+      "industryUpcoming": "The gold Legend of Zelda cartridge, Mike Tyson's Punch-Out!!, Mega Man, and Final Fantasy arrive in 1987!",
+      "popularSystems": [
+        {
+          "name": "NES Control Deck",
+          "price": "$99.99"
+        },
+        {
+          "name": "Sega Master System",
+          "price": "$199.99"
+        },
+        {
+          "name": "Atari 7800",
+          "price": "$79.99"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (LP) / $14.98 (CD)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$34.99–$49.99",
+        "movieTicket": "$3.71",
+        "gasGallon": "$0.86",
+        "arcadePlay": "$0.25",
+        "pizza": "$8.99",
+        "soda": "$0.50",
+        "comic": "$0.75–$1.00",
+        "colorTv": "$299",
+        "stereo": "$89 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Top Gun",
+        "Crocodile Dundee",
+        "Aliens",
+        "Ferris Bueller's Day Off"
+      ],
+      "musicVibe": "Bon Jovi - Livin' on a Prayer / Peter Gabriel - Sledgehammer",
+      "hitSongs": [
+        "Bon Jovi - Livin' on a Prayer",
+        "Peter Gabriel - Sledgehammer"
+      ]
+    },
+    {
+      "year": 1987,
+      "eraTag": "8-BIT GOLDEN ERA",
+      "motif": "eight_bit",
+      "headline": "Gold Zelda Cartridges, Final Fantasy, Mega Man & Double Dragon",
+      "industryOut": "The Legend of Zelda introduces battery-backed saves in America alongside Mike Tyson's Punch-Out!!, Contra, Double Dragon, After Burner, and R-Type. In Japan, NEC launches the PC Engine and Square ships Final Fantasy.",
+      "industryUpcoming": "Super Mario Bros. 3, Mega Man 2, and Sega's 16-bit Mega Drive (Japan) are coming in 1988!",
+      "popularSystems": [
+        {
+          "name": "NES Action Set",
+          "price": "$149.99"
+        },
+        {
+          "name": "Sega Master System",
+          "price": "$129.99"
+        },
+        {
+          "name": "Amiga 500",
+          "price": "$699"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (LP) / $15.98 (CD)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$39.99–$49.99",
+        "movieTicket": "$3.91",
+        "gasGallon": "$0.90",
+        "arcadePlay": "$0.25",
+        "pizza": "$8.99",
+        "soda": "$0.50",
+        "comic": "$0.75–$1.00",
+        "colorTv": "$299",
+        "stereo": "$89 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Three Men and a Baby",
+        "Fatal Attraction",
+        "Beverly Hills Cop II",
+        "The Princess Bride"
+      ],
+      "musicVibe": "Guns N' Roses - Sweet Child o' Mine / U2 - With or Without You",
+      "hitSongs": [
+        "Guns N' Roses - Sweet Child o' Mine",
+        "U2 - With or Without You"
+      ]
+    },
+    {
+      "year": 1988,
+      "eraTag": "8-BIT PEAK",
+      "motif": "eight_bit",
+      "headline": "Nintendo Power Launches; Mega Man 2, Contra & Sega Mega Drive (JP)",
+      "industryOut": "NES fever peaks with Contra, Super Mario Bros. 2, Mega Man 2, and Nintendo Power magazine. Sega unveils the 16-bit Mega Drive in Japan while Altered Beast and Ninja Gaiden pack arcades.",
+      "industryUpcoming": "1989 will be legendary: Game Boy, Sega Genesis, and TurboGrafx-16 all hit North America!",
+      "popularSystems": [
+        {
+          "name": "NES Action Set",
+          "price": "$99.99"
+        },
+        {
+          "name": "Sega Mega Drive (JP)",
+          "price": "¥21,000"
+        },
+        {
+          "name": "Amiga 500",
+          "price": "$699"
+        }
+      ],
+      "prices": {
+        "album": "$8.98 (LP) / $15.98 (CD)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$39.99–$49.99",
+        "movieTicket": "$4.11",
+        "gasGallon": "$0.90",
+        "arcadePlay": "$0.25",
+        "pizza": "$8.99",
+        "soda": "$0.50",
+        "comic": "$0.75–$1.00",
+        "colorTv": "$299",
+        "stereo": "$89 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Rain Man",
+        "Who Framed Roger Rabbit",
+        "Coming to America",
+        "Die Hard"
+      ],
+      "musicVibe": "Def Leppard - Pour Some Sugar on Me / Bobby McFerrin - Don't Worry, Be Happy",
+      "hitSongs": [
+        "Def Leppard - Pour Some Sugar on Me",
+        "Bobby McFerrin - Don't Worry, Be Happy"
+      ]
+    },
+    {
+      "year": 1989,
+      "eraTag": "16-BIT & HANDHELD DAWN",
+      "motif": "sixteen_bit",
+      "headline": "Game Boy, Sega Genesis & TurboGrafx-16 Kick Off a New Era",
+      "industryOut": "Nintendo's Game Boy bundles Tetris and turns portable gaming into a global craze, Sega launches the 16-bit Genesis in North America, NEC releases TurboGrafx-16, Atari ships the color Lynx, and Final Fight & TMNT dominate arcades.",
+      "industryUpcoming": "Super Mario Bros. 3 hits the US in early 1990 alongside Neo Geo AES, Game Gear, and Japan's Super Famicom!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Game Boy",
+          "price": "$89.99"
+        },
+        {
+          "name": "Sega Genesis",
+          "price": "$189.99"
+        },
+        {
+          "name": "NES Action Set",
+          "price": "$99.99"
+        },
+        {
+          "name": "TurboGrafx-16",
+          "price": "$199.99"
+        }
+      ],
+      "prices": {
+        "album": "$9.98 (LP) / $15.98 (CD)",
+        "cassette": "$8.98 (Cassette)",
+        "newGame": "$39.99–$54.99",
+        "movieTicket": "$3.99",
+        "gasGallon": "$1.00",
+        "arcadePlay": "$0.25",
+        "pizza": "$8.99",
+        "soda": "$0.50",
+        "comic": "$0.75–$1.00",
+        "colorTv": "$299",
+        "stereo": "$89 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Batman",
+        "Indiana Jones and the Last Crusade",
+        "Lethal Weapon 2",
+        "Back to the Future Part II"
+      ],
+      "musicVibe": "Madonna - Like a Prayer / Phil Collins - Another Day in Paradise",
+      "hitSongs": [
+        "Madonna - Like a Prayer",
+        "Phil Collins - Another Day in Paradise"
+      ]
+    },
+    {
+      "year": 1990,
+      "eraTag": "16-BIT ERA BEGINS",
+      "motif": "sixteen_bit",
+      "headline": "Super Mario Bros. 3 Breaks Records; Neo Geo & Super Famicom Arrive",
+      "industryOut": "Super Mario Bros. 3 becomes a juggernaut on NES, SNK brings arcade-exact hardware home with the Neo Geo AES, Japan lines up around the block for the Super Famicom, and Wing Commander & Monkey Island dazzle PC gamers.",
+      "industryUpcoming": "The Super Nintendo Entertainment System, Sonic the Hedgehog, and Street Fighter II are set to blow the doors off 1991!",
+      "popularSystems": [
+        {
+          "name": "Sega Genesis",
+          "price": "$189.99"
+        },
+        {
+          "name": "Nintendo Game Boy",
+          "price": "$89.99"
+        },
+        {
+          "name": "Neo Geo AES",
+          "price": "$649.99"
+        },
+        {
+          "name": "Super Famicom (JP)",
+          "price": "¥25,000"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.98 (Cassette)",
+        "newGame": "$49.99–$59.99",
+        "movieTicket": "$4.22",
+        "gasGallon": "$1.15",
+        "arcadePlay": "$0.25–$0.50",
+        "pizza": "$8.99",
+        "soda": "$0.50",
+        "comic": "$0.75–$1.00",
+        "colorTv": "$299",
+        "stereo": "$89 (Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Home Alone",
+        "Ghost",
+        "Pretty Woman",
+        "Teenage Mutant Ninja Turtles"
+      ],
+      "musicVibe": "MC Hammer - U Can't Touch This / Sinead O'Connor - Nothing Compares 2 U",
+      "hitSongs": [
+        "MC Hammer - U Can't Touch This",
+        "Sinead O'Connor - Nothing Compares 2 U"
+      ]
+    },
+    {
+      "year": 1991,
+      "eraTag": "16-BIT CONSOLE WARS",
+      "motif": "sixteen_bit",
+      "headline": "Super Nintendo, Sonic the Hedgehog & Street Fighter II Ignite the Console Wars",
+      "industryOut": "SNES launches with Super Mario World and F-Zero, Sega counters with Sonic the Hedgehog and Game Gear, Capcom's Street Fighter II creates lines ten deep at every arcade, and Civilization conquers PCs.",
+      "industryUpcoming": "Mortal Kombat, Sonic the Hedgehog 2, A Link to the Past, and Sega CD are ready to supercharge 1992!",
+      "popularSystems": [
+        {
+          "name": "Super Nintendo (SNES)",
+          "price": "$199.99"
+        },
+        {
+          "name": "Sega Genesis w/ Sonic",
+          "price": "$149.99"
+        },
+        {
+          "name": "Sega Game Gear",
+          "price": "$149.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.98 (Cassette)",
+        "newGame": "$49.99–$59.99",
+        "movieTicket": "$4.21",
+        "gasGallon": "$1.14",
+        "arcadePlay": "$0.50",
+        "pizza": "$9.99",
+        "soda": "$0.65",
+        "comic": "$1.25–$1.50",
+        "colorTv": "$279",
+        "stereo": "$99 (CD Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Terminator 2: Judgment Day",
+        "Robin Hood: Prince of Thieves",
+        "Beauty and the Beast",
+        "The Silence of the Lambs"
+      ],
+      "musicVibe": "Nirvana - Smells Like Teen Spirit / Bryan Adams - (Everything I Do) I Do It for You",
+      "hitSongs": [
+        "Nirvana - Smells Like Teen Spirit",
+        "Bryan Adams - (Everything I Do) I Do It for You"
+      ]
+    },
+    {
+      "year": 1992,
+      "eraTag": "16-BIT CONSOLE WARS",
+      "motif": "sixteen_bit",
+      "headline": "Mortal Kombat, Sonic 2, Zelda: A Link to the Past & Super Mario Kart",
+      "industryOut": "Sega celebrates 'Sonic 2sday' worldwide, SNES shines with A Link to the Past and Super Mario Kart, Wolfenstein 3D pioneers PC first-person shooters, and Mortal Kombat & Street Fighter II: CE rule arcades.",
+      "industryUpcoming": "Doom, Star Fox, NBA Jam, and Virtua Fighter are about to push gaming into the 3D age in 1993!",
+      "popularSystems": [
+        {
+          "name": "Super Nintendo",
+          "price": "$149.99"
+        },
+        {
+          "name": "Sega Genesis",
+          "price": "$129.99"
+        },
+        {
+          "name": "Sega CD Add-On",
+          "price": "$299.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.98 (Cassette)",
+        "newGame": "$49.99–$64.99",
+        "movieTicket": "$4.15",
+        "gasGallon": "$1.13",
+        "arcadePlay": "$0.50",
+        "pizza": "$9.99",
+        "soda": "$0.65",
+        "comic": "$1.25–$1.50",
+        "colorTv": "$279",
+        "stereo": "$99 (CD Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Aladdin",
+        "Home Alone 2",
+        "Batman Returns",
+        "Wayne's World"
+      ],
+      "musicVibe": "Whitney Houston - I Will Always Love You / Sir Mix-a-Lot - Baby Got Back",
+      "hitSongs": [
+        "Whitney Houston - I Will Always Love You",
+        "Sir Mix-a-Lot - Baby Got Back"
+      ]
+    },
+    {
+      "year": 1993,
+      "eraTag": "16-BIT & 3D DAWN",
+      "motif": "sixteen_bit",
+      "headline": "Doom, Star Fox, NBA Jam & Myst Push Polygons & CD-ROMs",
+      "industryOut": "id Software's Doom turns office LANs into deathmatch arenas, Star Fox brings Super FX polygons to SNES, NBA Jam ('He's on fire!') dominates arcades, and 3DO & Atari Jaguar tease the 32/64-bit future.",
+      "industryUpcoming": "Donkey Kong Country, Super Metroid, Final Fantasy VI, and the Japanese launches of PlayStation & Saturn arrive in 1994!",
+      "popularSystems": [
+        {
+          "name": "Super Nintendo",
+          "price": "$129.99"
+        },
+        {
+          "name": "Sega Genesis Model 2",
+          "price": "$99.99"
+        },
+        {
+          "name": "3DO Interactive",
+          "price": "$699.95"
+        },
+        {
+          "name": "Atari Jaguar",
+          "price": "$249.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.98 (Cassette)",
+        "newGame": "$49.99–$69.99",
+        "movieTicket": "$4.14",
+        "gasGallon": "$1.11",
+        "arcadePlay": "$0.50",
+        "pizza": "$9.99",
+        "soda": "$0.65",
+        "comic": "$1.25–$1.50",
+        "colorTv": "$279",
+        "stereo": "$99 (CD Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Jurassic Park",
+        "Mrs. Doubtfire",
+        "The Fugitive",
+        "Schindler's List"
+      ],
+      "musicVibe": "Meat Loaf - I'd Do Anything for Love / Dr. Dre - Nuthin' but a 'G' Thang",
+      "hitSongs": [
+        "Meat Loaf - I'd Do Anything for Love",
+        "Dr. Dre - Nuthin' but a 'G' Thang"
+      ]
+    },
+    {
+      "year": 1994,
+      "eraTag": "16-BIT MASTERPIECES",
+      "motif": "sixteen_bit",
+      "headline": "Super Metroid, Donkey Kong Country, Final Fantasy VI & Sony PlayStation (JP)",
+      "industryOut": "The 16-bit era hits artistic perfection with Super Metroid, Final Fantasy VI, Donkey Kong Country, and Sonic 3 & Knuckles. Meanwhile in Japan, Sega Saturn and Sony PlayStation launch the 32-bit CD-ROM era!",
+      "industryUpcoming": "Sony PlayStation ($299) and Sega Saturn ($399) square off in North America in 1995 alongside Chrono Trigger!",
+      "popularSystems": [
+        {
+          "name": "Super Nintendo",
+          "price": "$129.99"
+        },
+        {
+          "name": "Sega Genesis",
+          "price": "$99.99"
+        },
+        {
+          "name": "Sega 32X",
+          "price": "$159.99"
+        },
+        {
+          "name": "PlayStation (JP)",
+          "price": "¥39,800"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.98 (Cassette)",
+        "newGame": "$54.99–$74.99",
+        "movieTicket": "$4.18",
+        "gasGallon": "$1.11",
+        "arcadePlay": "$0.50",
+        "pizza": "$9.99",
+        "soda": "$0.65",
+        "comic": "$1.25–$1.50",
+        "colorTv": "$279",
+        "stereo": "$99 (CD Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Lion King",
+        "Forrest Gump",
+        "True Lies",
+        "Pulp Fiction"
+      ],
+      "musicVibe": "Ace of Base - The Sign / Green Day - Dookie",
+      "hitSongs": [
+        "Ace of Base - The Sign",
+        "Green Day - Dookie"
+      ]
+    },
+    {
+      "year": 1995,
+      "eraTag": "32-BIT REVOLUTION",
+      "motif": "thirtytwo_bit",
+      "headline": "PlayStation '$299', Sega Saturn & Chrono Trigger Define an Era",
+      "industryOut": "At the very first E3, Sony drops the mic with '$299' as PlayStation arrives with Ridge Racer and Wipeout; Sega surprises with an early Saturn launch; SNES bows out in glory with Chrono Trigger and Yoshi's Island.",
+      "industryUpcoming": "Nintendo 64, Super Mario 64, Resident Evil, Tomb Raider, and Quake are about to redefine 3D gaming in 1996!",
+      "popularSystems": [
+        {
+          "name": "Sony PlayStation",
+          "price": "$299"
+        },
+        {
+          "name": "Sega Saturn",
+          "price": "$399"
+        },
+        {
+          "name": "Nintendo Virtual Boy",
+          "price": "$179.95"
+        },
+        {
+          "name": "SNES",
+          "price": "$99.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$10.49 (Cassette)",
+        "newGame": "$49.99–$69.99",
+        "movieTicket": "$4.35",
+        "gasGallon": "$1.15",
+        "arcadePlay": "$0.50",
+        "pizza": "$9.99",
+        "soda": "$0.65",
+        "comic": "$1.25–$1.50",
+        "colorTv": "$279",
+        "stereo": "$99 (CD Boombox)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Toy Story",
+        "Batman Forever",
+        "Apollo 13",
+        "GoldenEye"
+      ],
+      "musicVibe": "Coolio - Gangsta's Paradise / TLC - Waterfalls",
+      "hitSongs": [
+        "Coolio - Gangsta's Paradise",
+        "TLC - Waterfalls"
+      ]
+    },
+    {
+      "year": 1996,
+      "eraTag": "3D REVOLUTION",
+      "motif": "thirtytwo_bit",
+      "headline": "Nintendo 64, Super Mario 64, Resident Evil, Tomb Raider & Pokémon (JP)",
+      "industryOut": "Super Mario 64 invents the 3D analog-stick platformer on Nintendo 64, PlayStation brings cinematic survival horror in Resident Evil and Tomb Raider, Quake pushes true 3D PC shooters, and Pokémon launches in Japan.",
+      "industryUpcoming": "Final Fantasy VII, GoldenEye 007, Castlevania: Symphony of the Night, and Gran Turismo arrive in 1997!",
+      "popularSystems": [
+        {
+          "name": "Nintendo 64",
+          "price": "$199.99"
+        },
+        {
+          "name": "Sony PlayStation",
+          "price": "$199"
+        },
+        {
+          "name": "Sega Saturn",
+          "price": "$199"
+        },
+        {
+          "name": "Game Boy Pocket",
+          "price": "$59.99"
+        }
+      ],
+      "prices": {
+        "album": "$16.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99–$69.99",
+        "movieTicket": "$4.42",
+        "gasGallon": "$1.23",
+        "arcadePlay": "$0.50–$0.75",
+        "pizza": "$10.99",
+        "soda": "$0.75",
+        "comic": "$1.99",
+        "colorTv": "$249",
+        "stereo": "$89 (Discman)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Independence Day",
+        "Twister",
+        "Mission: Impossible",
+        "Scream"
+      ],
+      "musicVibe": "Los del Rio - Macarena / Tupac - California Love",
+      "hitSongs": [
+        "Los del Rio - Macarena",
+        "Tupac - California Love"
+      ]
+    },
+    {
+      "year": 1997,
+      "eraTag": "32/64-BIT GOLDEN AGE",
+      "motif": "thirtytwo_bit",
+      "headline": "Final Fantasy VII, GoldenEye 007 & Symphony of the Night Make History",
+      "industryOut": "Final Fantasy VII turns JRPGs into mainstream blockbusters on PlayStation, GoldenEye 007 owns 4-player N64 couch nights, Castlevania: Symphony of the Night perfects Metroidvania, and Fallout & Diablo hook PC players.",
+      "industryUpcoming": "1998 is shaping up as arguably the greatest single year in video game history—Zelda: Ocarina of Time, Metal Gear Solid, Half-Life, and StarCraft!",
+      "popularSystems": [
+        {
+          "name": "Sony PlayStation",
+          "price": "$149"
+        },
+        {
+          "name": "Nintendo 64",
+          "price": "$149.99"
+        },
+        {
+          "name": "Sega Saturn",
+          "price": "$149"
+        }
+      ],
+      "prices": {
+        "album": "$16.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99–$59.99",
+        "movieTicket": "$4.59",
+        "gasGallon": "$1.23",
+        "arcadePlay": "$0.50–$0.75",
+        "pizza": "$10.99",
+        "soda": "$0.75",
+        "comic": "$1.99",
+        "colorTv": "$249",
+        "stereo": "$89 (Discman)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Titanic",
+        "Men in Black",
+        "The Lost World: Jurassic Park",
+        "The Fifth Element"
+      ],
+      "musicVibe": "Elton John - Candle in the Wind '97 / Puff Daddy - I'll Be Missing You",
+      "hitSongs": [
+        "Elton John - Candle in the Wind '97",
+        "Puff Daddy - I'll Be Missing You"
+      ]
+    },
+    {
+      "year": 1998,
+      "eraTag": "GREATEST YEAR IN GAMING",
+      "motif": "thirtytwo_bit",
+      "headline": "Ocarina of Time, Metal Gear Solid, Half-Life, StarCraft & Pokémon Fever",
+      "industryOut": "An unmatched avalanche of classics lands: The Legend of Zelda: Ocarina of Time, Metal Gear Solid, Resident Evil 2, Half-Life, StarCraft, Baldur's Gate, and Banjo-Kazooie—while Pokémon Red & Blue sweep America on Game Boy Color.",
+      "industryUpcoming": "Sega's 128-bit Dreamcast launches in North America on 9/9/99!",
+      "popularSystems": [
+        {
+          "name": "Game Boy Color",
+          "price": "$79.99"
+        },
+        {
+          "name": "Sony PlayStation",
+          "price": "$129"
+        },
+        {
+          "name": "Nintendo 64",
+          "price": "$129.99"
+        },
+        {
+          "name": "Sega Dreamcast (JP)",
+          "price": "¥29,800"
+        }
+      ],
+      "prices": {
+        "album": "$16.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99–$59.99",
+        "movieTicket": "$4.69",
+        "gasGallon": "$1.06",
+        "arcadePlay": "$0.50–$0.75",
+        "pizza": "$10.99",
+        "soda": "$0.75",
+        "comic": "$1.99",
+        "colorTv": "$249",
+        "stereo": "$89 (Discman)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Saving Private Ryan",
+        "Armageddon",
+        "There's Something About Mary",
+        "The Truman Show"
+      ],
+      "musicVibe": "Aerosmith - I Don't Want to Miss a Thing / Cher - Believe",
+      "hitSongs": [
+        "Aerosmith - I Don't Want to Miss a Thing",
+        "Cher - Believe"
+      ]
+    },
+    {
+      "year": 1999,
+      "eraTag": "128-BIT DAWN",
+      "motif": "millennium",
+      "headline": "9/9/99: Sega Dreamcast Launches With Soulcalibur & Online Built-In",
+      "industryOut": "Sega's Dreamcast debuts with arcade-surpassing Soulcalibur, Sonic Adventure, and a built-in 56k modem; Tony Hawk's Pro Skater, Silent Hill, Super Smash Bros., EverQuest, and Unreal Tournament keep players up till dawn.",
+      "industryUpcoming": "Sony's DVD-playing PlayStation 2 is set to ignite massive launch lines in 2000!",
+      "popularSystems": [
+        {
+          "name": "Sega Dreamcast",
+          "price": "$199.99"
+        },
+        {
+          "name": "PlayStation",
+          "price": "$99"
+        },
+        {
+          "name": "Nintendo 64",
+          "price": "$99.99"
+        },
+        {
+          "name": "Neo Geo Pocket Color",
+          "price": "$69.95"
+        }
+      ],
+      "prices": {
+        "album": "$16.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99",
+        "movieTicket": "$5.08",
+        "gasGallon": "$1.17",
+        "arcadePlay": "$0.50–$1.00",
+        "pizza": "$10.99",
+        "soda": "$0.75",
+        "comic": "$1.99",
+        "colorTv": "$249",
+        "stereo": "$89 (Discman)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Star Wars: Episode I",
+        "The Sixth Sense",
+        "Toy Story 2",
+        "The Matrix"
+      ],
+      "musicVibe": "Santana - Smooth / Britney Spears - ...Baby One More Time",
+      "hitSongs": [
+        "Santana - Smooth",
+        "Britney Spears - ...Baby One More Time"
+      ]
+    },
+    {
+      "year": 2000,
+      "eraTag": "MILLENNIUM CONSOLES",
+      "motif": "millennium",
+      "headline": "PlayStation 2 Launches; Diablo II, Deus Ex, Majora's Mask & Jet Set Radio",
+      "industryOut": "Sony's PlayStation 2 sells out instantly as both a powerhouse console and an affordable DVD player. Dreamcast shines with Jet Set Radio and Shenmue; PC gets Diablo II, Deus Ex, The Sims, and Counter-Strike 1.0.",
+      "industryUpcoming": "2001 brings a historic three-way handheld and console wave: Game Boy Advance, GameCube, and Microsoft Xbox with Halo!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 2",
+          "price": "$299"
+        },
+        {
+          "name": "Sega Dreamcast",
+          "price": "$149.99"
+        },
+        {
+          "name": "PSone Mini",
+          "price": "$99"
+        },
+        {
+          "name": "Game Boy Color",
+          "price": "$69.99"
+        }
+      ],
+      "prices": {
+        "album": "$17.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99",
+        "movieTicket": "$5.39",
+        "gasGallon": "$1.51",
+        "arcadePlay": "$0.75–$1.00",
+        "pizza": "$10.99",
+        "soda": "$0.75",
+        "comic": "$1.99",
+        "colorTv": "$249",
+        "stereo": "$89 (Discman)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "How the Grinch Stole Christmas",
+        "Cast Away",
+        "Mission: Impossible 2",
+        "Gladiator"
+      ],
+      "musicVibe": "Faith Hill - Breathe / NSYNC - Bye Bye Bye",
+      "hitSongs": [
+        "Faith Hill - Breathe",
+        "NSYNC - Bye Bye Bye"
+      ]
+    },
+    {
+      "year": 2001,
+      "eraTag": "SIXTH GENERATION",
+      "motif": "millennium",
+      "headline": "Xbox, GameCube & Game Boy Advance Launch; GTA III & Halo Redefine Genres",
+      "industryOut": "Microsoft enters consoles with Xbox & Halo: Combat Evolved, Nintendo ships GameCube (Luigi's Mansion, Super Smash Bros. Melee) and Game Boy Advance, and PS2 dominates with Grand Theft Auto III, Metal Gear Solid 2, and Final Fantasy X.",
+      "industryUpcoming": "Metroid Prime, GTA: Vice City, Morrowind, and Xbox Live are coming in 2002!",
+      "popularSystems": [
+        {
+          "name": "Microsoft Xbox",
+          "price": "$299"
+        },
+        {
+          "name": "Nintendo GameCube",
+          "price": "$199"
+        },
+        {
+          "name": "PlayStation 2",
+          "price": "$299"
+        },
+        {
+          "name": "Game Boy Advance",
+          "price": "$99.99"
+        }
+      ],
+      "prices": {
+        "album": "$17.98 (CD)",
+        "cassette": "$10.98 (Cassette)",
+        "newGame": "$49.99 (GBA $29.99)",
+        "movieTicket": "$5.66",
+        "gasGallon": "$1.46",
+        "arcadePlay": "$0.75–$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Harry Potter and the Sorcerer's Stone",
+        "The Lord of the Rings: Fellowship of the Ring",
+        "Monsters, Inc.",
+        "Shrek"
+      ],
+      "musicVibe": "Lifehouse - Hanging by a Moment / Alicia Keys - Fallin'",
+      "hitSongs": [
+        "Lifehouse - Hanging by a Moment",
+        "Alicia Keys - Fallin'"
+      ]
+    },
+    {
+      "year": 2002,
+      "eraTag": "SIXTH GENERATION",
+      "motif": "millennium",
+      "headline": "GTA: Vice City, Metroid Prime, Morrowind & Xbox Live Debut",
+      "industryOut": "Grand Theft Auto: Vice City brings neon 1980s nostalgia to PS2, Metroid Prime & Resident Evil Remake stun on GameCube, Elder Scrolls III: Morrowind opens vast PC/Xbox worlds, and Xbox Live launches broadband console multiplayer.",
+      "industryUpcoming": "Game Boy Advance SP's front-lit clamshell, Knights of the Old Republic, and Wind Waker arrive in 2003!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 2",
+          "price": "$199"
+        },
+        {
+          "name": "Microsoft Xbox",
+          "price": "$199"
+        },
+        {
+          "name": "Nintendo GameCube",
+          "price": "$149"
+        },
+        {
+          "name": "GBA",
+          "price": "$79.99"
+        }
+      ],
+      "prices": {
+        "album": "$17.98 (CD)",
+        "cassette": "$10.98 (Tape/CD-R)",
+        "newGame": "$49.99",
+        "movieTicket": "$5.81",
+        "gasGallon": "$1.36",
+        "arcadePlay": "$0.75–$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Spider-Man",
+        "The Lord of the Rings: The Two Towers",
+        "Star Wars: Episode II",
+        "My Big Fat Greek Wedding"
+      ],
+      "musicVibe": "Nickelback - How You Remind Me / Eminem - Lose Yourself",
+      "hitSongs": [
+        "Nickelback - How You Remind Me",
+        "Eminem - Lose Yourself"
+      ]
+    },
+    {
+      "year": 2003,
+      "eraTag": "SIXTH GENERATION",
+      "motif": "millennium",
+      "headline": "GBA SP, Wind Waker, KOTOR, Prince of Persia & Steam Launch",
+      "industryOut": "Nintendo's clamshell GBA SP fixes portable screen lighting, Star Wars: KOTOR & Zelda: The Wind Waker win hearts, Call of Duty debuts on PC, and Valve quietly launches a digital platform called Steam.",
+      "industryUpcoming": "2004 explodes with World of Warcraft, Half-Life 2, Halo 2, GTA: San Andreas, and the dual-screen Nintendo DS!",
+      "popularSystems": [
+        {
+          "name": "Game Boy Advance SP",
+          "price": "$99.99"
+        },
+        {
+          "name": "PlayStation 2",
+          "price": "$179"
+        },
+        {
+          "name": "Nintendo GameCube",
+          "price": "$99.99"
+        },
+        {
+          "name": "Xbox",
+          "price": "$179"
+        }
+      ],
+      "prices": {
+        "album": "$16.98 (CD)",
+        "cassette": "$0.99 / Song (iTunes)",
+        "newGame": "$49.99",
+        "movieTicket": "$6.03",
+        "gasGallon": "$1.59",
+        "arcadePlay": "$0.75–$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Lord of the Rings: Return of the King",
+        "Finding Nemo",
+        "Pirates of the Caribbean",
+        "Elf"
+      ],
+      "musicVibe": "50 Cent - In da Club / Outkast - Hey Ya!",
+      "hitSongs": [
+        "50 Cent - In da Club",
+        "Outkast - Hey Ya!"
+      ]
+    },
+    {
+      "year": 2004,
+      "eraTag": "SIXTH GEN PEAK",
+      "motif": "millennium",
+      "headline": "Halo 2, GTA: San Andreas, Half-Life 2, World of Warcraft & Nintendo DS",
+      "industryOut": "Midnight launch lines wrap around stores for Halo 2 and GTA: San Andreas, Half-Life 2 & World of Warcraft transform PC gaming, Metal Gear Solid 3 stuns on PS2, and Nintendo launches the dual-screen DS (with PSP arriving in Japan).",
+      "industryUpcoming": "Resident Evil 4, Shadow of the Colossus, PSP (US), and the HD Xbox 360 kick off 2005!",
+      "popularSystems": [
+        {
+          "name": "Nintendo DS",
+          "price": "$149.99"
+        },
+        {
+          "name": "PS2 Slim",
+          "price": "$149.99"
+        },
+        {
+          "name": "Xbox",
+          "price": "$149.99"
+        },
+        {
+          "name": "GameCube",
+          "price": "$99.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$49.99",
+        "movieTicket": "$6.21",
+        "gasGallon": "$1.88",
+        "arcadePlay": "$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Shrek 2",
+        "Spider-Man 2",
+        "The Incredibles",
+        "The Passion of the Christ"
+      ],
+      "musicVibe": "Usher - Yeah! / Green Day - American Idiot",
+      "hitSongs": [
+        "Usher - Yeah!",
+        "Green Day - American Idiot"
+      ]
+    },
+    {
+      "year": 2005,
+      "eraTag": "HD TRANSITION",
+      "motif": "hd_era",
+      "headline": "Resident Evil 4, Shadow of the Colossus, Sony PSP & Xbox 360 Arrive",
+      "industryOut": "Resident Evil 4 reinvents third-person action, Shadow of the Colossus & God of War cap the PS2's golden run, Sony's widescreen PSP brings portable 3D gaming to America, and Microsoft launches the HD Xbox 360.",
+      "industryUpcoming": "Nintendo Wii and PlayStation 3 are set to arrive in November 2006!",
+      "popularSystems": [
+        {
+          "name": "Xbox 360",
+          "price": "$299 / $399"
+        },
+        {
+          "name": "Sony PSP",
+          "price": "$249.99"
+        },
+        {
+          "name": "Nintendo DS",
+          "price": "$129.99"
+        },
+        {
+          "name": "PS2 Slim",
+          "price": "$149"
+        }
+      ],
+      "prices": {
+        "album": "$15.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$49.99–$59.99",
+        "movieTicket": "$6.41",
+        "gasGallon": "$2.30",
+        "arcadePlay": "$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Star Wars: Episode III",
+        "The Chronicles of Narnia",
+        "Harry Potter and the Goblet of Fire",
+        "Batman Begins"
+      ],
+      "musicVibe": "Mariah Carey - We Belong Together / Gorillaz - Feel Good Inc.",
+      "hitSongs": [
+        "Mariah Carey - We Belong Together",
+        "Gorillaz - Feel Good Inc."
+      ]
+    },
+    {
+      "year": 2006,
+      "eraTag": "SEVENTH GENERATION",
+      "motif": "hd_era",
+      "headline": "Nintendo Wii, PlayStation 3, Gears of War & Elder Scrolls IV: Oblivion",
+      "industryOut": "Wii Sports turns every living room into a bowling alley, PS3 launches with Blu-ray, Gears of War & Oblivion showcase HD graphics on Xbox 360, and Nintendo DS Lite becomes a runaway bestseller.",
+      "industryUpcoming": "2007 brings BioShock, Halo 3, Super Mario Galaxy, Portal, Mass Effect, and Call of Duty 4: Modern Warfare!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Wii",
+          "price": "$249.99"
+        },
+        {
+          "name": "PlayStation 3",
+          "price": "$499 / $599"
+        },
+        {
+          "name": "Xbox 360",
+          "price": "$299 / $399"
+        },
+        {
+          "name": "Nintendo DS Lite",
+          "price": "$129.99"
+        }
+      ],
+      "prices": {
+        "album": "$14.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99 (Wii $49.99)",
+        "movieTicket": "$6.55",
+        "gasGallon": "$2.59",
+        "arcadePlay": "$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Pirates of the Caribbean: Dead Man's Chest",
+        "Night at the Museum",
+        "Cars",
+        "Casino Royale"
+      ],
+      "musicVibe": "Gnarls Barkley - Crazy / Justin Timberlake - SexyBack",
+      "hitSongs": [
+        "Gnarls Barkley - Crazy",
+        "Justin Timberlake - SexyBack"
+      ]
+    },
+    {
+      "year": 2007,
+      "eraTag": "HD GOLDEN YEAR",
+      "motif": "hd_era",
+      "headline": "Super Mario Galaxy, BioShock, Halo 3, Portal & Modern Warfare",
+      "industryOut": "Another all-timer year: Super Mario Galaxy, BioShock, Halo 3, Call of Duty 4: Modern Warfare, Mass Effect, Crysis, and The Orange Box (Portal & Team Fortress 2). Plus the first iPhone hints at mobile gaming's future.",
+      "industryUpcoming": "GTA IV, Fallout 3, Left 4 Dead, Persona 4, and Braid ignite the indie boom in 2008!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Wii",
+          "price": "$249.99"
+        },
+        {
+          "name": "Xbox 360",
+          "price": "$349"
+        },
+        {
+          "name": "PlayStation 3 (40GB)",
+          "price": "$399"
+        },
+        {
+          "name": "PSP-2000 Slim",
+          "price": "$169.99"
+        }
+      ],
+      "prices": {
+        "album": "$14.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99",
+        "movieTicket": "$6.88",
+        "gasGallon": "$2.80",
+        "arcadePlay": "$1.00",
+        "pizza": "$11.99",
+        "soda": "$1.00",
+        "comic": "$2.50–$2.99",
+        "colorTv": "$399 (Flat CRT/LCD)",
+        "stereo": "$199 (MP3 Player)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Spider-Man 3",
+        "Shrek the Third",
+        "Transformers",
+        "Ratatouille"
+      ],
+      "musicVibe": "Rihanna - Umbrella / Kanye West - Stronger",
+      "hitSongs": [
+        "Rihanna - Umbrella",
+        "Kanye West - Stronger"
+      ]
+    },
+    {
+      "year": 2008,
+      "eraTag": "HD & INDIE WAVE",
+      "motif": "hd_era",
+      "headline": "GTA IV, Fallout 3, Metal Gear Solid 4, Dead Space & Indie Classics",
+      "industryOut": "Grand Theft Auto IV shatters entertainment sales records, Fallout 3 & Dead Space thrill HD consoles, Persona 4 caps PS2's legacy, and Braid & World of Goo prove small indie teams can rival big studios.",
+      "industryUpcoming": "Uncharted 2, Batman: Arkham Asylum, Demon's Souls, and an early sandbox alpha called Minecraft arrive in 2009!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Wii",
+          "price": "$249.99"
+        },
+        {
+          "name": "Xbox 360 Arcade",
+          "price": "$199"
+        },
+        {
+          "name": "PlayStation 3",
+          "price": "$399"
+        },
+        {
+          "name": "DS Lite",
+          "price": "$129.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99",
+        "movieTicket": "$7.18",
+        "gasGallon": "$3.27",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Dark Knight",
+        "Iron Man",
+        "Indiana Jones and the Kingdom of the Crystal Skull",
+        "WALL-E"
+      ],
+      "musicVibe": "Coldplay - Viva la Vida / Katy Perry - I Kissed a Girl",
+      "hitSongs": [
+        "Coldplay - Viva la Vida",
+        "Katy Perry - I Kissed a Girl"
+      ]
+    },
+    {
+      "year": 2009,
+      "eraTag": "HD & INDIE WAVE",
+      "motif": "hd_era",
+      "headline": "Uncharted 2, Arkham Asylum, Demon's Souls & Minecraft Alpha",
+      "industryOut": "Uncharted 2 raises cinematic set-pieces, Batman: Arkham Asylum sets the superhero gold standard, Demon's Souls sparks the Soulslike genre, Street Fighter IV revives fighting games, and Minecraft opens its alpha.",
+      "industryUpcoming": "Red Dead Redemption, Mass Effect 2, Super Mario Galaxy 2, and StarCraft II headline 2010!",
+      "popularSystems": [
+        {
+          "name": "PS3 Slim",
+          "price": "$299"
+        },
+        {
+          "name": "Xbox 360",
+          "price": "$199–$299"
+        },
+        {
+          "name": "Nintendo Wii",
+          "price": "$199.99"
+        },
+        {
+          "name": "Nintendo DSi",
+          "price": "$169.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99",
+        "movieTicket": "$7.50",
+        "gasGallon": "$2.35",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Avatar",
+        "Transformers: Revenge of the Fallen",
+        "Harry Potter and the Half-Blood Prince",
+        "Up"
+      ],
+      "musicVibe": "Black Eyed Peas - I Gotta Feeling / Lady Gaga - Poker Face",
+      "hitSongs": [
+        "Black Eyed Peas - I Gotta Feeling",
+        "Lady Gaga - Poker Face"
+      ]
+    },
+    {
+      "year": 2010,
+      "eraTag": "SEVENTH GEN PEAK",
+      "motif": "hd_era",
+      "headline": "Mass Effect 2, Red Dead Redemption, Super Mario Galaxy 2 & StarCraft II",
+      "industryOut": "BioWare delivers Mass Effect 2, Rockstar rides into the Wild West with Red Dead Redemption, Super Mario Galaxy 2 dazzles on Wii, and Super Meat Boy & Limbo showcase indie craft.",
+      "industryUpcoming": "Skyrim, Dark Souls, Portal 2, and the glasses-free 3D Nintendo 3DS arrive in 2011!",
+      "popularSystems": [
+        {
+          "name": "Xbox 360 S",
+          "price": "$299"
+        },
+        {
+          "name": "PS3 Slim",
+          "price": "$299"
+        },
+        {
+          "name": "Nintendo Wii",
+          "price": "$199"
+        },
+        {
+          "name": "DSi XL",
+          "price": "$189.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99",
+        "movieTicket": "$7.89",
+        "gasGallon": "$2.79",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Toy Story 3",
+        "Alice in Wonderland",
+        "Iron Man 2",
+        "Inception"
+      ],
+      "musicVibe": "Eminem & Rihanna - Love the Way You Lie / CeeLo Green - Forget You",
+      "hitSongs": [
+        "Eminem & Rihanna - Love the Way You Lie",
+        "CeeLo Green - Forget You"
+      ]
+    },
+    {
+      "year": 2011,
+      "eraTag": "SEVENTH GEN PEAK",
+      "motif": "hd_era",
+      "headline": "Skyrim, Dark Souls, Portal 2, Minecraft 1.0 & Nintendo 3DS",
+      "industryOut": "The Elder Scrolls V: Skyrim becomes a generational obsession, Dark Souls challenges millions, Portal 2 & Arkham City shine, Minecraft hits 1.0, and Nintendo launches the 3DS (with PS Vita arriving in Japan).",
+      "industryUpcoming": "Journey, Dishonored, XCOM, PS Vita (US), and Nintendo Wii U land in 2012!",
+      "popularSystems": [
+        {
+          "name": "Nintendo 3DS",
+          "price": "$249.99 -> $169.99"
+        },
+        {
+          "name": "Xbox 360",
+          "price": "$199–$299"
+        },
+        {
+          "name": "PS3",
+          "price": "$249"
+        }
+      ],
+      "prices": {
+        "album": "$13.98 (CD)",
+        "cassette": "$9.99 (Digital Album)",
+        "newGame": "$59.99 (3DS $39.99)",
+        "movieTicket": "$7.93",
+        "gasGallon": "$3.53",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Harry Potter and the Deathly Hallows Pt. 2",
+        "Transformers: Dark of the Moon",
+        "The Twilight Saga",
+        "Fast Five"
+      ],
+      "musicVibe": "Adele - Rolling in the Deep / Foster the People - Pumped Up Kicks",
+      "hitSongs": [
+        "Adele - Rolling in the Deep",
+        "Foster the People - Pumped Up Kicks"
+      ]
+    },
+    {
+      "year": 2012,
+      "eraTag": "EIGHTH GEN DAWN",
+      "motif": "hd_era",
+      "headline": "PS Vita, Wii U, Journey, Borderlands 2, Dishonored & Hotline Miami",
+      "industryOut": "Sony ships the OLED PlayStation Vita in the West, Nintendo launches the GamePad-driven Wii U, Journey proves games are pure art, and Persona 4 Golden, XCOM, and FTL: Faster Than Light steal hundreds of hours.",
+      "industryUpcoming": "PlayStation 4, Xbox One, GTA V, and The Last of Us are set to shake up 2013!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Wii U",
+          "price": "$299 / $349"
+        },
+        {
+          "name": "PlayStation Vita",
+          "price": "$249.99"
+        },
+        {
+          "name": "Nintendo 3DS XL",
+          "price": "$199.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.98 (CD) / $19.99 (Vinyl)",
+        "cassette": "$9.99 (Digital/Stream)",
+        "newGame": "$59.99",
+        "movieTicket": "$7.96",
+        "gasGallon": "$3.64",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Avengers",
+        "The Dark Knight Rises",
+        "The Hunger Games",
+        "Skyfall"
+      ],
+      "musicVibe": "Gotye - Somebody That I Used to Know / Carly Rae Jepsen - Call Me Maybe",
+      "hitSongs": [
+        "Gotye - Somebody That I Used to Know",
+        "Carly Rae Jepsen - Call Me Maybe"
+      ]
+    },
+    {
+      "year": 2013,
+      "eraTag": "EIGHTH GENERATION",
+      "motif": "modern",
+      "headline": "PlayStation 4, Xbox One, GTA V, The Last of Us & A Link Between Worlds",
+      "industryOut": "PS4 and Xbox One kick off the eighth console generation while PS3/360 go out swinging with The Last of Us, Grand Theft Auto V, and BioShock Infinite. Nintendo 3DS rules portables with Zelda: A Link Between Worlds and Fire Emblem Awakening.",
+      "industryUpcoming": "Shovel Knight, Mario Kart 8, Bayonetta 2, and Alien: Isolation arrive in 2014!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 4",
+          "price": "$399"
+        },
+        {
+          "name": "Xbox One",
+          "price": "$499"
+        },
+        {
+          "name": "Nintendo 3DS XL",
+          "price": "$199.99"
+        },
+        {
+          "name": "Nintendo 2DS",
+          "price": "$129.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $21.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$8.13",
+        "gasGallon": "$3.51",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Frozen",
+        "Iron Man 3",
+        "Despicable Me 2",
+        "The Hunger Games: Catching Fire"
+      ],
+      "musicVibe": "Daft Punk - Get Lucky / Lorde - Royals",
+      "hitSongs": [
+        "Daft Punk - Get Lucky",
+        "Lorde - Royals"
+      ]
+    },
+    {
+      "year": 2014,
+      "eraTag": "EIGHTH GENERATION",
+      "motif": "modern",
+      "headline": "Shovel Knight, Mario Kart 8, Bayonetta 2 & Smash Bros. on Wii U/3DS",
+      "industryOut": "Yacht Club's Shovel Knight ignites a full-blown modern 8-bit revival, Mario Kart 8 & Super Smash Bros. energize Wii U, Hearthstone & Divinity: Original Sin captivate PC players, and Alien: Isolation revives sci-fi tension.",
+      "industryUpcoming": "The Witcher 3, Bloodborne, Undertale, Rocket League, and Metal Gear Solid V headline 2015!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 4",
+          "price": "$399"
+        },
+        {
+          "name": "Xbox One (No Kinect)",
+          "price": "$399"
+        },
+        {
+          "name": "Wii U",
+          "price": "$299"
+        },
+        {
+          "name": "3DS XL",
+          "price": "$199"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $22.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$8.17",
+        "gasGallon": "$3.36",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Guardians of the Galaxy",
+        "American Sniper",
+        "The Hunger Games: Mockingjay",
+        "Interstellar"
+      ],
+      "musicVibe": "Pharrell Williams - Happy / Taylor Swift - Shake It Off",
+      "hitSongs": [
+        "Pharrell Williams - Happy",
+        "Taylor Swift - Shake It Off"
+      ]
+    },
+    {
+      "year": 2015,
+      "eraTag": "EIGHTH GENERATION",
+      "motif": "modern",
+      "headline": "The Witcher 3, Bloodborne, Undertale, Rocket League & Super Mario Maker",
+      "industryOut": "The Witcher 3 sets the open-world RPG bar, Bloodborne mesmerizes PS4 owners, Toby Fox's Undertale wins over retro RPG lovers, Rocket League takes over multiplayer nights, and Super Mario Maker puts level design in everyone's hands.",
+      "industryUpcoming": "NES Classic Edition, DOOM (2016), Stardew Valley, Overwatch, and Uncharted 4 arrive in 2016!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 4",
+          "price": "$349"
+        },
+        {
+          "name": "Xbox One",
+          "price": "$349"
+        },
+        {
+          "name": "New Nintendo 3DS XL",
+          "price": "$199.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $23.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$8.43",
+        "gasGallon": "$2.43",
+        "arcadePlay": "$1.00",
+        "pizza": "$13.50",
+        "soda": "$1.25",
+        "comic": "$3.99",
+        "colorTv": "$449 (HDTV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Star Wars: The Force Awakens",
+        "Jurassic World",
+        "Avengers: Age of Ultron",
+        "Mad Max: Fury Road"
+      ],
+      "musicVibe": "Mark Ronson & Bruno Mars - Uptown Funk / The Weeknd - Can't Feel My Face",
+      "hitSongs": [
+        "Mark Ronson & Bruno Mars - Uptown Funk",
+        "The Weeknd - Can't Feel My Face"
+      ]
+    },
+    {
+      "year": 2016,
+      "eraTag": "RETRO REVIVAL",
+      "motif": "modern",
+      "headline": "Stardew Valley, DOOM, Overwatch, Titanfall 2 & NES Classic Edition",
+      "industryOut": "Nintendo's palm-sized NES Classic Edition sparks a huge mini-console boom, Stardew Valley becomes a cozy classic, DOOM (2016) & Titanfall 2 revitalize shooters, and Pokémon Go sends millions walking outdoors.",
+      "industryUpcoming": "Nintendo Switch, Breath of the Wild, Super Mario Odyssey, Hollow Knight, and Cuphead are set to make 2017 unforgettable!",
+      "popularSystems": [
+        {
+          "name": "NES Classic Edition",
+          "price": "$59.99"
+        },
+        {
+          "name": "PS4 Slim / Pro",
+          "price": "$299 / $399"
+        },
+        {
+          "name": "Xbox One S",
+          "price": "$299"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $24.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$8.65",
+        "gasGallon": "$2.14",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Rogue One",
+        "Finding Dory",
+        "Captain America: Civil War",
+        "Deadpool"
+      ],
+      "musicVibe": "Drake - One Dance / Justin Timberlake - Can't Stop the Feeling!",
+      "hitSongs": [
+        "Drake - One Dance",
+        "Justin Timberlake - Can't Stop the Feeling!"
+      ]
+    },
+    {
+      "year": 2017,
+      "eraTag": "HYBRID & RETRO BOOM",
+      "motif": "modern",
+      "headline": "Nintendo Switch, Breath of the Wild, Hollow Knight, Cuphead & SNES Classic",
+      "industryOut": "Nintendo Switch fuses home and portable play with Breath of the Wild and Super Mario Odyssey; Sonic Mania, Cuphead, and Hollow Knight delight retro fans; SNES Classic sells out instantly; and Persona 5 & NieR: Automata dazzle.",
+      "industryUpcoming": "God of War, Red Dead Redemption 2, Celeste, and Super Smash Bros. Ultimate arrive in 2018!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Switch",
+          "price": "$299.99"
+        },
+        {
+          "name": "SNES Classic Edition",
+          "price": "$79.99"
+        },
+        {
+          "name": "Xbox One X",
+          "price": "$499"
+        },
+        {
+          "name": "PS4 Pro",
+          "price": "$399"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $24.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$8.97",
+        "gasGallon": "$2.42",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Star Wars: The Last Jedi",
+        "Beauty and the Beast",
+        "Wonder Woman",
+        "Spider-Man: Homecoming"
+      ],
+      "musicVibe": "Ed Sheeran - Shape of You / Luis Fonsi - Despacito",
+      "hitSongs": [
+        "Ed Sheeran - Shape of You",
+        "Luis Fonsi - Despacito"
+      ]
+    },
+    {
+      "year": 2018,
+      "eraTag": "MODERN CLASSICS",
+      "motif": "modern",
+      "headline": "Celeste, God of War, Red Dead Redemption 2, Dead Cells & Smash Ultimate",
+      "industryOut": "Pixel-art platforming soars with Celeste and Dead Cells, God of War and Red Dead Redemption 2 deliver blockbuster storytelling, Marvel's Spider-Man swings onto PS4, and Smash Bros. Ultimate brings 'Everyone Is Here!' to Switch.",
+      "industryUpcoming": "Sekiro, Resident Evil 2 Remake, Disco Elysium, and dedicated retro handhelds surge in 2019!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Switch",
+          "price": "$299.99"
+        },
+        {
+          "name": "PS4 Slim",
+          "price": "$299"
+        },
+        {
+          "name": "Xbox One S",
+          "price": "$299"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $25.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$9.11",
+        "gasGallon": "$2.72",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Black Panther",
+        "Avengers: Infinity War",
+        "Incredibles 2",
+        "Spider-Man: Into the Spider-Verse"
+      ],
+      "musicVibe": "Drake - God's Plan / Childish Gambino - This Is America",
+      "hitSongs": [
+        "Drake - God's Plan",
+        "Childish Gambino - This Is America"
+      ]
+    },
+    {
+      "year": 2019,
+      "eraTag": "MODERN CLASSICS",
+      "motif": "modern",
+      "headline": "Resident Evil 2 Remake, Sekiro, Disco Elysium, Outer Wilds & Switch Lite",
+      "industryOut": "Capcom's Resident Evil 2 Remake sets the gold standard for remakes, Sekiro wins Game of the Year, Outer Wilds & Disco Elysium earn cult status, Switch Lite launches, and pocket retro emulation handhelds start booming.",
+      "industryUpcoming": "PlayStation 5, Xbox Series X|S, Hades, Animal Crossing: New Horizons, and Final Fantasy VII Remake arrive in 2020!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Switch Lite",
+          "price": "$199.99"
+        },
+        {
+          "name": "Nintendo Switch",
+          "price": "$299.99"
+        },
+        {
+          "name": "PS4 Pro",
+          "price": "$399"
+        },
+        {
+          "name": "Sega Genesis Mini",
+          "price": "$79.99"
+        }
+      ],
+      "prices": {
+        "album": "$13.99 (CD) / $26.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99",
+        "movieTicket": "$9.16",
+        "gasGallon": "$2.60",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Avengers: Endgame",
+        "The Lion King",
+        "Frozen II",
+        "Toy Story 4"
+      ],
+      "musicVibe": "Lil Nas X - Old Town Road / Billie Eilish - Bad Guy",
+      "hitSongs": [
+        "Lil Nas X - Old Town Road",
+        "Billie Eilish - Bad Guy"
+      ]
+    },
+    {
+      "year": 2020,
+      "eraTag": "NINTH GENERATION",
+      "motif": "modern",
+      "headline": "PS5, Xbox Series X|S, Hades, Animal Crossing & Streets of Rage 4",
+      "industryOut": "PlayStation 5 and Xbox Series X|S launch with ultra-fast SSDs while Animal Crossing: New Horizons connects players worldwide; Hades, Streets of Rage 4, Final Fantasy VII Remake, and Ghost of Tsushima shine.",
+      "industryUpcoming": "Metroid Dread, It Takes Two, Forza Horizon 5, and Nintendo Switch OLED arrive in 2021!",
+      "popularSystems": [
+        {
+          "name": "PlayStation 5",
+          "price": "$399 / $499"
+        },
+        {
+          "name": "Xbox Series X / S",
+          "price": "$499 / $299"
+        },
+        {
+          "name": "Nintendo Switch",
+          "price": "$299.99"
+        }
+      ],
+      "prices": {
+        "album": "$14.99 (CD) / $27.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99–$69.99",
+        "movieTicket": "$9.16",
+        "gasGallon": "$2.17",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Bad Boys for Life",
+        "Sonic the Hedgehog",
+        "Tenet",
+        "The Invisible Man"
+      ],
+      "musicVibe": "The Weeknd - Blinding Lights / Dua Lipa - Don't Start Now",
+      "hitSongs": [
+        "The Weeknd - Blinding Lights",
+        "Dua Lipa - Don't Start Now"
+      ]
+    },
+    {
+      "year": 2021,
+      "eraTag": "HANDHELD RENAISSANCE",
+      "motif": "modern",
+      "headline": "Metroid Dread, Switch OLED, Forza Horizon 5 & Valve Announces Steam Deck",
+      "industryOut": "Nintendo revives classic 2D Metroid with Metroid Dread and ships the vibrant Switch OLED, It Takes Two wins Game of the Year, and Valve's Steam Deck announcement alongside Retroid & Anbernic handhelds supercharges portable retro gaming.",
+      "industryUpcoming": "Elden Ring, Steam Deck, Vampire Survivors, and TMNT: Shredder's Revenge take over 2022!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Switch OLED",
+          "price": "$349.99"
+        },
+        {
+          "name": "PlayStation 5",
+          "price": "$499"
+        },
+        {
+          "name": "Xbox Series X",
+          "price": "$499"
+        }
+      ],
+      "prices": {
+        "album": "$14.99 (CD) / $28.99 (Vinyl)",
+        "cassette": "$9.99/mo (Streaming)",
+        "newGame": "$59.99–$69.99",
+        "movieTicket": "$9.57",
+        "gasGallon": "$3.01",
+        "arcadePlay": "$1.00",
+        "pizza": "$15.00",
+        "soda": "$1.75",
+        "comic": "$3.99–$4.99",
+        "colorTv": "$399 (4K TV)",
+        "stereo": "$129 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Spider-Man: No Way Home",
+        "Shang-Chi",
+        "Dune",
+        "No Time to Die"
+      ],
+      "musicVibe": "Olivia Rodrigo - Drivers License / Dua Lipa - Levitating",
+      "hitSongs": [
+        "Olivia Rodrigo - Drivers License",
+        "Dua Lipa - Levitating"
+      ]
+    },
+    {
+      "year": 2022,
+      "eraTag": "HANDHELD RENAISSANCE",
+      "motif": "modern",
+      "headline": "Elden Ring, Steam Deck, Vampire Survivors & TMNT: Shredder's Revenge",
+      "industryOut": "Elden Ring captivates the world, Valve begins shipping the Steam Deck, Vampire Survivors & Tunic thrill retro-minded fans, and TMNT: Shredder's Revenge delivers pure 1990s arcade co-op joy.",
+      "industryUpcoming": "Baldur's Gate 3, Tears of the Kingdom, Sea of Stars, and Super Mario Bros. Wonder pack 2023!",
+      "popularSystems": [
+        {
+          "name": "Steam Deck",
+          "price": "$399–$649"
+        },
+        {
+          "name": "Nintendo Switch OLED",
+          "price": "$349.99"
+        },
+        {
+          "name": "Retroid Pocket 3+",
+          "price": "$149"
+        },
+        {
+          "name": "PS5",
+          "price": "$499"
+        }
+      ],
+      "prices": {
+        "album": "$14.99 (CD) / $29.99 (Vinyl)",
+        "cassette": "$10.99/mo (Streaming)",
+        "newGame": "$59.99–$69.99",
+        "movieTicket": "$10.53",
+        "gasGallon": "$3.95",
+        "arcadePlay": "$1.00",
+        "pizza": "$17.99",
+        "soda": "$2.25",
+        "comic": "$4.99",
+        "colorTv": "$349 (4K TV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Top Gun: Maverick",
+        "Avatar: The Way of Water",
+        "The Batman",
+        "Sonic the Hedgehog 2"
+      ],
+      "musicVibe": "Harry Styles - As It Was / Kate Bush - Running Up That Hill (Revival)",
+      "hitSongs": [
+        "Harry Styles - As It Was",
+        "Kate Bush - Running Up That Hill (Revival)"
+      ]
+    },
+    {
+      "year": 2023,
+      "eraTag": "MODERN GOLDEN YEAR",
+      "motif": "modern",
+      "headline": "Baldur's Gate 3, Tears of the Kingdom, Super Mario Wonder & Sea of Stars",
+      "industryOut": "A powerhouse year: Baldur's Gate 3, Zelda: Tears of the Kingdom, Super Mario Bros. Wonder, Resident Evil 4 Remake, Alan Wake 2, Street Fighter 6, and Chrono-inspired Sea of Stars. OLED and Android retro handhelds flourish.",
+      "industryUpcoming": "Astro Bot, Balatro, Metaphor: ReFantazio, and powerhouse Snapdragon Android handhelds arrive in 2024!",
+      "popularSystems": [
+        {
+          "name": "Steam Deck OLED",
+          "price": "$549"
+        },
+        {
+          "name": "ASUS ROG Ally",
+          "price": "$699"
+        },
+        {
+          "name": "AYN Odin 2",
+          "price": "$299+"
+        },
+        {
+          "name": "Switch OLED",
+          "price": "$349.99"
+        }
+      ],
+      "prices": {
+        "album": "$14.99 (CD) / $31.99 (Vinyl)",
+        "cassette": "$10.99/mo (Streaming)",
+        "newGame": "$69.99",
+        "movieTicket": "$10.78",
+        "gasGallon": "$3.52",
+        "arcadePlay": "$1.00",
+        "pizza": "$17.99",
+        "soda": "$2.25",
+        "comic": "$4.99",
+        "colorTv": "$349 (4K TV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Barbie",
+        "The Super Mario Bros. Movie",
+        "Oppenheimer",
+        "Spider-Man: Across the Spider-Verse"
+      ],
+      "musicVibe": "Miley Cyrus - Flowers / Taylor Swift - Cruel Summer",
+      "hitSongs": [
+        "Miley Cyrus - Flowers",
+        "Taylor Swift - Cruel Summer"
+      ]
+    },
+    {
+      "year": 2024,
+      "eraTag": "RETRO HANDHELD BOOM",
+      "motif": "modern",
+      "headline": "Astro Bot, Balatro, Metaphor: ReFantazio & OLED Retro Handhelds Shine",
+      "industryOut": "Astro Bot celebrates 30 years of PlayStation, Balatro becomes a poker-roguelike obsession, UFO 50 delivers 50 fictional 1980s classics in one pack, and OLED Android handhelds (Retroid Pocket 5, RG556) bring console-grade retro anywhere.",
+      "industryUpcoming": "Nintendo Switch 2 and dual-screen clamshell Android handhelds lead the charge into 2025!",
+      "popularSystems": [
+        {
+          "name": "Retroid Pocket 5",
+          "price": "$219"
+        },
+        {
+          "name": "Anbernic RG556",
+          "price": "$175"
+        },
+        {
+          "name": "PS5 Pro",
+          "price": "$699"
+        },
+        {
+          "name": "Steam Deck OLED",
+          "price": "$549"
+        }
+      ],
+      "prices": {
+        "album": "$14.99 (CD) / $32.99 (Vinyl)",
+        "cassette": "$11.99/mo (Streaming)",
+        "newGame": "$69.99",
+        "movieTicket": "$11.31",
+        "gasGallon": "$3.30",
+        "arcadePlay": "$1.00",
+        "pizza": "$17.99",
+        "soda": "$2.25",
+        "comic": "$4.99",
+        "colorTv": "$349 (4K TV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "Inside Out 2",
+        "Deadpool & Wolverine",
+        "Dune: Part Two",
+        "Sonic the Hedgehog 3"
+      ],
+      "musicVibe": "Sabrina Carpenter - Espresso / Kendrick Lamar - Not Like Us",
+      "hitSongs": [
+        "Sabrina Carpenter - Espresso",
+        "Kendrick Lamar - Not Like Us"
+      ]
+    },
+    {
+      "year": 2025,
+      "eraTag": "DUAL-SCREEN & NEXT-GEN",
+      "motif": "modern",
+      "headline": "Nintendo Switch 2, Clamshell Handhelds & Classic Gaming Preservation",
+      "industryOut": "Nintendo launches Switch 2, clamshell and dual-screen Android retro handhelds like Retroid Pocket Flip 2 and AYN Thor bring authentic DS/3DS/Command-Deck ergonomics home, and indie pixel/retro craft thrives across every platform.",
+      "industryUpcoming": "New open-source frontends, preservation tools, and dual-screen retro experiences push forward into 2026!",
+      "popularSystems": [
+        {
+          "name": "Nintendo Switch 2",
+          "price": "$449.99"
+        },
+        {
+          "name": "Retroid Pocket Flip 2",
+          "price": "$229"
+        },
+        {
+          "name": "AYN Thor",
+          "price": "$299+"
+        },
+        {
+          "name": "Steam Deck OLED",
+          "price": "$549"
+        }
+      ],
+      "prices": {
+        "album": "$15.99 (CD) / $34.99 (Vinyl)",
+        "cassette": "$11.99/mo (Streaming)",
+        "newGame": "$69.99–$79.99",
+        "movieTicket": "$11.75",
+        "gasGallon": "$3.15",
+        "arcadePlay": "$1.00",
+        "pizza": "$17.99",
+        "soda": "$2.25",
+        "comic": "$4.99",
+        "colorTv": "$349 (4K TV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "A Minecraft Movie",
+        "Lilo & Stitch",
+        "Superman",
+        "Zootopia 2"
+      ],
+      "musicVibe": "Retro synthwave & 90s nostalgia remain strong across streaming & vinyl revivals",
+      "hitSongs": [
+        "Retro synthwave & 90s nostalgia remain strong across streaming & vinyl revivals"
+      ]
+    },
+    {
+      "year": 2026,
+      "eraTag": "PRESENT DAY",
+      "motif": "modern",
+      "headline": "GoldenAge Retro Present Day — The Entire History of Play in Your Hands",
+      "industryOut": "Today's retro gaming ecosystem spans nearly 70 years of interactive history—from 1958 oscilloscopes and 1980s arcades to dual-screen OLED clamshell handhelds running GoldenAge Retro.",
+      "industryUpcoming": "Spin the brass combination-lock wheels to any month & year from 1958 forward to explore gaming history—or dial before 1958 if you dare!",
+      "popularSystems": [
+        {
+          "name": "AYN Thor Dual-Screen",
+          "price": "Handheld"
+        },
+        {
+          "name": "Retroid Pocket Flip 2 / Duo",
+          "price": "Handheld"
+        },
+        {
+          "name": "Nintendo Switch 2",
+          "price": "$449.99"
+        }
+      ],
+      "prices": {
+        "album": "$15.99 (CD) / $35.00 (Vinyl)",
+        "cassette": "$11.99/mo (Streaming)",
+        "newGame": "$69.99",
+        "movieTicket": "$12.00",
+        "gasGallon": "$3.20",
+        "arcadePlay": "$1.00",
+        "pizza": "$17.99",
+        "soda": "$2.25",
+        "comic": "$4.99",
+        "colorTv": "$349 (4K TV)",
+        "stereo": "$149 (BT Speaker)",
+        "priceBasis": "US Historical Average / Retail MSRP"
+      },
+      "boxOfficeMovies": [
+        "The Super Mario Galaxy Movie",
+        "Toy Story 5",
+        "The Odyssey",
+        "Avengers: Doomsday"
+      ],
+      "musicVibe": "Vinyl sales & retro gaming preservation reach all-time highs worldwide",
+      "hitSongs": [
+        "Vinyl sales & retro gaming preservation reach all-time highs worldwide"
+      ]
+    }
+  ]
+}

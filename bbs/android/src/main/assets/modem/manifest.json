@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "fullHousing": {
+    "asset": "modem/housing_full_dark.webp",
+    "width": 545,
+    "height": 226,
+    "ledWidthFrac": 0.05688,
+    "ledHeightFrac": 0.12389,
+    "leds": {
+      "AA": {
+        "cx": 0.42834,
+        "cy": 0.6019
+      },
+      "CD": {
+        "cx": 0.50412,
+        "cy": 0.6019
+      },
+      "OH": {
+        "cx": 0.57972,
+        "cy": 0.6019
+      },
+      "RD": {
+        "cx": 0.65136,
+        "cy": 0.6019
+      },
+      "SD": {
+        "cx": 0.72642,
+        "cy": 0.6019
+      },
+      "TR": {
+        "cx": 0.79821,
+        "cy": 0.6019
+      },
+      "MR": {
+        "cx": 0.87176,
+        "cy": 0.6019
+      }
+    }
+  },
+  "compactFaceplate": {
+    "asset": "modem/faceplate_compact_dark.webp",
+    "width": 475,
+    "height": 106,
+    "ledWidthFrac": 0.09053,
+    "ledHeightFrac": 0.36792,
+    "leds": {
+      "AA": {
+        "cx": 0.11523,
+        "cy": 0.41058
+      },
+      "CD": {
+        "cx": 0.24724,
+        "cy": 0.41058
+      },
+      "OH": {
+        "cx": 0.37925,
+        "cy": 0.41058
+      },
+      "RD": {
+        "cx": 0.51126,
+        "cy": 0.41058
+      },
+      "SD": {
+        "cx": 0.64326,
+        "cy": 0.41058
+      },
+      "TR": {
+        "cx": 0.77527,
+        "cy": 0.41058
+      },
+      "MR": {
+        "cx": 0.90728,
+        "cy": 0.41058
+      }
+    }
+  }
+}

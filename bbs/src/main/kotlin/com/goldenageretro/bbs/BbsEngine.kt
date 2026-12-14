@@ -481,6 +481,7 @@ class BbsEngine(
                 deliver = { channel, message ->
                     val exact = meeting.channel
                     if (exact != null && currentSelected(meeting) && meeting.closingAt == null) {
+                        ModemTrafficMeter.noteRx()
                         if (channel == ReliableLink.BULK) host.receiveFileBulk(admission.fingerprint, exact, message)
                         else host.receiveFileControl(admission.fingerprint, exact, message)
                     }
@@ -493,6 +494,7 @@ class BbsEngine(
                     val exact = meeting.channel
                     if (exact != null && meeting.approvalCurrent && meeting.admission.active &&
                         meeting.closingAt == null && meetings.any { it === meeting }) {
+                        ModemTrafficMeter.noteRx()
                         if (channel == ReliableLink.BULK) host.receiveFileBulk(admission.fingerprint, exact, message)
                         else host.receiveFileControl(admission.fingerprint, exact, message)
                     }
@@ -505,6 +507,7 @@ class BbsEngine(
                 deliver = { channel, message ->
                     // Nothing more is taken from a call the BBS is closing: its friend has gone, or another call replaced it.
                     if (meeting.closingAt == null) {
+                        ModemTrafficMeter.noteRx()
                         if (channel == ReliableLink.BULK) host.receiveBulk(admission.fingerprint, message) else host.receive(admission.fingerprint, message)
                     }
                 },
@@ -577,14 +580,26 @@ class BbsEngine(
             m.joined = true
             m.slowFileMode = m.selectedAttempted && state == Rendezvous.State.SLOW_LANE
             val channel = object : BbsHost.Channel {
-                override fun send(message: ByteArray) = callOperation(m, false) { m.rendezvous.send(ReliableLink.CHAT, message) }
-                override fun sendBulk(message: ByteArray) = callOperation(m, false) { m.rendezvous.send(ReliableLink.BULK, message) }
+                override fun send(message: ByteArray) = callOperation(m, false) {
+                    ModemTrafficMeter.noteTx()
+                    m.rendezvous.send(ReliableLink.CHAT, message)
+                }
+                override fun sendBulk(message: ByteArray) = callOperation(m, false) {
+                    ModemTrafficMeter.noteTx()
+                    m.rendezvous.send(ReliableLink.BULK, message)
+                }
                 override val publicStreamFiles get() = publicFileRoute != null
                 override val relayFileControlOnly get() = m.slowFileMode
                 override val relayFileLimit get() = (if (m.slowFileMode)
                     selectedOperation<Long?>(m, null) { m.rendezvous.relayFileLimit } else null).also { m.observedFileLimit = it }
-                override fun sendFileControl(message: ByteArray) = selectedOperation(m, false) { m.rendezvous.sendFileControl(message) }
-                override fun sendFileBulk(message: ByteArray) = selectedOperation(m, false) { m.rendezvous.sendFileBulk(message) }
+                override fun sendFileControl(message: ByteArray) = selectedOperation(m, false) {
+                    ModemTrafficMeter.noteTx()
+                    m.rendezvous.sendFileControl(message)
+                }
+                override fun sendFileBulk(message: ByteArray) = selectedOperation(m, false) {
+                    ModemTrafficMeter.noteTx()
+                    m.rendezvous.sendFileBulk(message)
+                }
                 override val canSendFiles get() = m.rendezvous.state == Rendezvous.State.DIRECT
                 // Closed once its goodbye has gone (above); a reason queued just before is not cut off with the link.
                 override fun close() { if (m.closingAt == null) m.closingAt = clock() }

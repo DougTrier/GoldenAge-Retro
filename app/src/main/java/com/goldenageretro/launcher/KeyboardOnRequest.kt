@@ -115,6 +115,7 @@ fun Modifier.keyboardField(entry: KeyboardOnRequest): Modifier = this
 @Composable
 fun rememberKeyboardShown(): Boolean {
     val view = LocalView.current
+    val typewriter = com.goldenageretro.launcher.typewriter.LocalTypewriterController.current
     var shown by remember { mutableStateOf(false) }
     DisposableEffect(view) {
         val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
@@ -124,7 +125,7 @@ fun rememberKeyboardShown(): Boolean {
         view.viewTreeObserver.addOnGlobalLayoutListener(listener)
         onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
     }
-    return shown
+    return shown || (typewriter != null && typewriter.active && !typewriter.hostedOnSecondary)
 }
 
 /**
@@ -144,9 +145,24 @@ fun rememberKeyboardOnRequest(): KeyboardOnRequest {
     val box = remember { FocusRequester() }
     val state = remember { KeyboardOnRequest(requester, box) }
     val keyboard = LocalSoftwareKeyboardController.current
-    SideEffect { state.hide = { keyboard?.hide() } }
-    LaunchedEffect(state.typing) {
-        if (state.typing) { runCatching { requester.requestFocus() }; keyboard?.show() }
+    val typewriter = com.goldenageretro.launcher.typewriter.LocalTypewriterController.current
+    SideEffect {
+        state.hide = {
+            keyboard?.hide()
+            if (typewriter != null && typewriter.active) typewriter.dismiss()
+        }
+    }
+    LaunchedEffect(state.typing, typewriter) {
+        if (state.typing) {
+            typewriter?.registerDismissHook { restoreHostFocus ->
+                state.typing = false
+                if (restoreHostFocus) runCatching { box.requestFocus() }
+            }
+            runCatching { requester.requestFocus() }
+            keyboard?.show()
+        } else {
+            typewriter?.registerDismissHook(null)
+        }
     }
     // The keyboard put away (Back, or the keyboard's own close) ends typing and hands focus back to the box, so the D-pad
     // moves on instead of only moving the cursor (found on the Flip 2, 2026-09-29).

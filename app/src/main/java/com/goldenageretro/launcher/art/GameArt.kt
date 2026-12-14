@@ -128,6 +128,14 @@ internal class GameArt(private val context: Context) {
         media.findGenre(source.treeUri.toUri(), source.documentId)
     }
 
+    /**
+     * Lightweight `gamelist.xml` / `.dat` release-year lookup for the Time Machine; never walks media subfolders.
+     */
+    suspend fun gamelistYear(gameId: String): String? = withContext(Dispatchers.IO) {
+        val source = launches.source(gameId) as? LaunchSource.Ready ?: return@withContext null
+        media.findYear(source.treeUri.toUri(), source.documentId)
+    }
+
     /** The person's own edits for [gameId] alone (IMP-32.04). */
     suspend fun edits(gameId: String): GameMedia? = withContext(Dispatchers.IO) { edits.media(gameId) }
 

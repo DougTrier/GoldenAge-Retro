@@ -23,7 +23,7 @@ import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.art.MediaKind
 
 /** Active top-level modal that owns the companion Lower Deck (prevents stale lower-screen content). */
-internal enum class ThorDeckModal { NONE, UPPER_ONLY, RANDOM, COLLECTIONS, DISCOVER, BROADCAST }
+internal enum class ThorDeckModal { NONE, UPPER_ONLY, RANDOM, COLLECTIONS, DISCOVER, BROADCAST, TYPEWRITER }
 
 internal fun ShellRouterState.deckModal(): ThorDeckModal = when {
     quickOpen || androidOpen || nativePortsOpen || shortcutsOpen -> ThorDeckModal.UPPER_ONLY
@@ -169,9 +169,11 @@ internal data class ThorDiscoverDeckState(
     val onSelectEra: (String) -> Unit,
     val onAllPlatforms: () -> Unit,
     val onClose: () -> Unit,
+    val timeMachinePanel: (@Composable (androidx.compose.ui.Modifier) -> Unit)? = null,
 ) {
     fun sameData(other: ThorDiscoverDeckState): Boolean =
-        selectedPlatformName == other.selectedPlatformName && activeEra == other.activeEra && eras == other.eras
+        selectedPlatformName == other.selectedPlatformName && activeEra == other.activeEra && eras == other.eras &&
+            (timeMachinePanel != null) == (other.timeMachinePanel != null)
 }
 
 /** Read-only snapshot + callbacks owned by AppsPage for the Lower App Category & Inspector Deck. */
@@ -204,11 +206,13 @@ internal data class ThorBbsDeckState(
     val activeSection: String,
     val onTogglePower: () -> Unit,
     val onOpenSection: (String) -> Unit,
+    val modemPanel: (@Composable (androidx.compose.ui.Modifier) -> Unit)? = null,
 ) {
     fun sameData(other: ThorBbsDeckState): Boolean =
         online == other.online && boardName == other.boardName && number == other.number &&
             friendsOn == other.friendsOn && limit == other.limit && missed == other.missed &&
-            activeSection == other.activeSection
+            activeSection == other.activeSection &&
+            (modemPanel != null) == (other.modemPanel != null)
 }
 
 /** Read-only snapshot + callbacks owned by ManualWorkspace for the Lower Dual-Screen Manual Deck. */
@@ -305,7 +309,9 @@ internal class ThorDeckSlot<T : Any>(
  */
 internal class ThorDeckBus(private val shellModal: () -> ThorDeckModal = { ThorDeckModal.NONE }) {
     var activePage by mutableStateOf(Page.LIBRARY)
+    var typewriterController by mutableStateOf<com.goldenageretro.launcher.typewriter.TypewriterController?>(null)
     val activeModal: ThorDeckModal get() = when {
+        typewriterController?.let { it.active && it.hostedOnSecondary } == true -> ThorDeckModal.TYPEWRITER
         broadcast != null -> ThorDeckModal.BROADCAST
         else -> shellModal()
     }

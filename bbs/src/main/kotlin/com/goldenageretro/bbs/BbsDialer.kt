@@ -584,6 +584,7 @@ class BbsDialer(
                 maxBulkMessageBytes = SessionProtocol.Bulk.HEADER + SessionProtocol.Bulk.CHUNK,
                 deliver = { channel, message ->
                     if (currentSelected(c)) {
+                        ModemTrafficMeter.noteRx()
                         synchronizeFileMode()
                         reconcileFileEnd()
                         if (channel == ReliableLink.BULK) guest.receiveFileBulk(message) else guest.receiveFileControl(message)
@@ -593,6 +594,7 @@ class BbsDialer(
                 check(selectedEndpoint == null)
                 Rendezvous.PublicFiles(factory(), deliver = { channel, message ->
                     if (running && call === c && c.state == BbsCall.State.APPROVED && guest.state != BbsGuest.State.ENDED) {
+                        ModemTrafficMeter.noteRx()
                         synchronizeFileMode()
                         reconcileFileEnd()
                         if (channel == ReliableLink.BULK) guest.receiveFileBulk(message) else guest.receiveFileControl(message)
@@ -603,6 +605,7 @@ class BbsDialer(
             }
             rendezvous = Rendezvous(session, s, clock,
                 deliver = { channel, message ->
+                    ModemTrafficMeter.noteRx()
                     synchronizeFileMode() // SLOW must latch before the first synchronous WELCOME is parsed.
                     if (channel == ReliableLink.BULK) guest.receiveBulk(message) else guest.receive(message)
                 }, signal = { packet -> publish(c.sendAfter(packet)) },
@@ -628,7 +631,10 @@ class BbsDialer(
         heard = r.drain(MAX_DATAGRAMS_PER_TURN)
         // An upload's bytes, as the bulk channel has room (INV-231).
         synchronizeFileMode()
-        if (!slowFileMode) guest.pump { bytes -> r.send(ReliableLink.BULK, bytes) }
+        if (!slowFileMode) guest.pump { bytes ->
+            ModemTrafficMeter.noteTx()
+            r.send(ReliableLink.BULK, bytes)
+        }
         when (guest.state) {
             BbsGuest.State.IN -> {
                 if (view.status != Status.CONNECTED) pin(guest.bbsName)
@@ -654,6 +660,7 @@ class BbsDialer(
      * reported in the same view that says the call ended, so nobody reading "ended" sees a file still downloading.
      */
     private fun finish(status: Status, reason: String? = null) {
+        ModemTrafficMeter.clearActivity()
         pendingListing = null
         guest.end()
         view = view.copy(status = status, endReason = reason, downloading = null, sending = null,
@@ -666,7 +673,10 @@ class BbsDialer(
     }
 
     private fun sendMain(channel: Int, message: ByteArray): Boolean = rendezvous?.let { r ->
-        callOperation(false) { r.send(channel, message) }
+        callOperation(false) {
+            ModemTrafficMeter.noteTx()
+            r.send(channel, message)
+        }
     } ?: false
 
     private fun currentSelected(c: BbsCall): Boolean {

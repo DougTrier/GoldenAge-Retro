@@ -20,6 +20,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +93,12 @@ import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
+import com.goldenageretro.launcher.typewriter.PrimaryTypewriterOverlay
+import com.goldenageretro.launcher.typewriter.TypewriterController
+import com.goldenageretro.launcher.typewriter.TypewriterTextInputInterceptor
+import com.goldenageretro.launcher.typewriter.rememberTypewriterConfig
+import com.goldenageretro.launcher.typewriter.rememberTypewriterController
+import com.goldenageretro.launcher.typewriter.shouldUseSecondaryTypewriter
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.UpdateController
 import com.goldenageretro.launcher.update.UpdateFeed
@@ -247,6 +254,9 @@ internal fun FoundationShell(
     val liveProjection by rememberUpdatedState(projection)
     val liveLibraryAvailable by rememberUpdatedState(!libraryPaused)
     val navigationView = LocalView.current
+    val typewriter = rememberTypewriterController(
+        onRequestVoice = { if (!libraryPaused) router.openSettingsSection("voice") },
+    )
     LaunchedEffect(page, router.section) { router.reconcileLanding() }
     val navigation = remember(projection, router.navigationTurn, router.pageName, router.section) {
         val issuedTurn = router.navigationTurn
@@ -257,7 +267,10 @@ internal fun FoundationShell(
             current = { liveProjection },
             open = { place, from, query, heard, scope ->
                 router.openLocalPlace(place, from, liveProjection, query, heard, scope).also { opened ->
-                    if (opened) putKeyboardAway(navigationView)
+                    if (opened) {
+                        if (typewriter.active) typewriter.dismiss(restoreHostFocus = false)
+                        putKeyboardAway(navigationView)
+                    }
                 }
             },
             openSettings = { router.openSettingsSection("") },
@@ -318,6 +331,20 @@ internal fun FoundationShell(
     val shellView = LocalView.current
     SideEffect { CompanionLaunches.publishLibrary(shellView.display?.displayId) }
     val reducedMotion = rememberReducedMotion(appContext)
+    val typewriterConfig = rememberTypewriterConfig()
+    val companionWallOn = CompanionWall.rememberOn()
+    val secondaryTypewriterUsable = companion.display != null &&
+        !companion.reservedForGames &&
+        !companionWallOn &&
+        companion.occupation.details == 0 &&
+        router.section != "arrange"
+    SideEffect {
+        typewriter.hostedOnSecondary = shouldUseSecondaryTypewriter(
+            placement = typewriterConfig.placement,
+            secondaryAvailable = secondaryTypewriterUsable,
+        )
+        thorDeckBus.typewriterController = typewriter
+    }
     CompositionLocalProvider(
         LocalThorDeckBus provides thorDeckBus,
         LocalReducedMotion provides reducedMotion,
@@ -329,6 +356,7 @@ internal fun FoundationShell(
     val themeNavigation = rememberThemeContextRoot(themeContext) { target ->
         router.selectTab(target.page, target.section)
     }
+    val openTimeMachineForGame = rememberOpenTimeMachineForGame(appContext, router, steer)
     CompositionLocalProvider(
         LocalPrimary provides primary,
         LocalShellNavigation provides navigation,
@@ -337,18 +365,41 @@ internal fun FoundationShell(
         LocalThemeContextHost provides themeNavigation,
         LocalThorDeckBus provides thorDeckBus,
         LocalReducedMotion provides reducedMotion,
+        com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame provides openTimeMachineForGame,
     ) {
-        FoundationShellSurface(
-            theme = theme, page = page, router = router, settingsDeps = settingsDeps,
-            librarySession = librarySession, appContext = appContext, shellActivity = shellActivity,
-            captureShortcut = captureShortcut, gap = gap, padding = padding, primary = primary,
-            steered = steered, onSteered = { steered = true }, input = input, steer = steer,
-            thorDeckBus = thorDeckBus, globalVoice = globalVoice, themeContext = themeContext,
-            themeNavigation = themeNavigation, libraryPaused = libraryPaused, voiceReturn = voiceReturn,
-            voiceHooks = voiceHooks, openHomeSettings = openHomeSettings,
-        )
+        TypewriterTextInputInterceptor(typewriter) {
+            FoundationShellSurface(
+                theme = theme, page = page, router = router, settingsDeps = settingsDeps,
+                librarySession = librarySession, appContext = appContext, shellActivity = shellActivity,
+                captureShortcut = captureShortcut, gap = gap, padding = padding, primary = primary,
+                steered = steered, onSteered = { steered = true }, input = input, steer = steer,
+                thorDeckBus = thorDeckBus, typewriter = typewriter, globalVoice = globalVoice,
+                themeContext = themeContext, themeNavigation = themeNavigation, libraryPaused = libraryPaused,
+                voiceReturn = voiceReturn, voiceHooks = voiceHooks, openHomeSettings = openHomeSettings,
+            )
+        }
     }
 }
+
+@Composable
+private fun rememberOpenTimeMachineForGame(
+    appContext: Context,
+    router: ShellRouterState,
+    scope: CoroutineScope,
+): (com.goldenageretro.persistence.LibraryGamePreview, String?) -> Unit =
+    remember(appContext, router, scope) {
+        { game, mediaYearRaw ->
+            scope.launch {
+                val req = com.goldenageretro.launcher.catalog.timemachine.resolveGameHistoricalTargetAsync(
+                    context = appContext,
+                    game = game,
+                    mediaYearRaw = mediaYearRaw,
+                )
+                router.discoverLaunch = req
+                router.discoverOpen = true
+            }
+        }
+    }
 
 // A focusable shell can strand a D-pad start on the whole viewport before the first game loads.
 // Leave the group itself out of traversal, including while the cinema is closed.
@@ -373,6 +424,7 @@ private fun FoundationShellSurface(
     input: InputModeManager,
     steer: CoroutineScope,
     thorDeckBus: ThorDeckBus,
+    typewriter: TypewriterController,
     globalVoice: GlobalSettingsVoice,
     themeContext: ThemeContext?,
     themeNavigation: ThemeContextHost,
@@ -422,16 +474,26 @@ private fun FoundationShellSurface(
         ShellModalsHost(theme, router, appContext)
         val cinemaOpen = thorDeckBus.cinemaMedia != null
         val focusManager = LocalFocusManager.current
+        val shellHostView = LocalView.current
+        SideEffect { typewriter.registerDismissFallback { focusManager.clearFocus() } }
         LaunchedEffect(cinemaOpen) { if (cinemaOpen) focusManager.clearFocus(force = true) }
         val pageInset = when (page) {
             Page.BBS -> padding / 3
             Page.LIBRARY -> (padding / 4).coerceAtMost(6.dp)
             else -> (padding / 2).coerceAtMost(10.dp)
         }
+        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         ShellViewports(
             Modifier.fillMaxSize()
                 .then(if (cinemaOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
                 .onPreviewKeyEvent {
+                    if (typewriter.active) {
+                        val native = it.nativeKeyEvent
+                        if (typewriter.handleControllerKey(native.keyCode, native.action, typewriter.currentRows, shellHostView)) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     val code = it.nativeKeyEvent.keyCode
                     if (code == captureShortcut) {
                         if (it.nativeKeyEvent.action == KeyEvent.ACTION_UP) {
@@ -530,7 +592,11 @@ private fun FoundationShellSurface(
                 }
             },
         )
+        }
+        PrimaryTypewriterOverlay(controller = typewriter, modifier = Modifier.fillMaxWidth())
+        }
         Scanlines(theme)
+        BackHandler(enabled = typewriter.active) { typewriter.dismiss() }
         BackHandler(enabled = cinemaOpen) { thorDeckBus.cinemaSlot.act { it.onClose() } }
         ThorUpperCinemaOverlay(theme, thorDeckBus)
     }
@@ -562,7 +628,10 @@ private fun ShellModalsHost(
     if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
     if (router.nativePortsOpen) NativePortsPanel(theme) { router.nativePortsOpen = false }
     if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
-    if (router.discoverOpen) DiscoverPanel(theme) { router.discoverOpen = false }
+    if (router.discoverOpen) DiscoverPanel(theme, initialLaunch = router.discoverLaunch) {
+        router.discoverOpen = false
+        router.discoverLaunch = null
+    }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
 }
 

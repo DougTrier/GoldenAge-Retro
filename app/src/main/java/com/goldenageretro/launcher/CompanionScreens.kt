@@ -223,7 +223,11 @@ internal fun CompanionDialog(onDismissRequest: () -> Unit, dismissOnClickOutside
                 }
             }
         }
-        content()
+        if (entry == null) {
+            com.goldenageretro.launcher.typewriter.TypewriterDialogHost { content() }
+        } else {
+            content()
+        }
         }
     }
 }

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "profiles": {
+    "classic-modem-authentic": {
+      "dialAsset": "res/raw/bbs_dial.ogg",
+      "dialDurationMs": 3150,
+      "ringbackCycleMs": 6000,
+      "ringbackOnMs": 2000,
+      "handshakeAsset": "res/raw/bbs_handshake.ogg",
+      "handshakeDurationMs": 20220,
+      "busyDurationMs": 4000,
+      "dialCues": [
+        { "offsetMs": 0,    "endMs": 145,  "phase": "OFF_HOOK", "status": "OFF HOOK",   "oh": true, "sd": false, "rd": false, "haptic": "RELAY_CLICK" },
+        { "offsetMs": 145,  "endMs": 895,  "phase": "OFF_HOOK", "status": "DIAL TONE",  "oh": true, "sd": false, "rd": false },
+        { "offsetMs": 900,  "endMs": 1020, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 1100, "endMs": 1225, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 1300, "endMs": 1425, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 1500, "endMs": 1625, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 1700, "endMs": 1825, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 1900, "endMs": 2025, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 2100, "endMs": 2225, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 2300, "endMs": 2425, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 2500, "endMs": 2625, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 2700, "endMs": 2825, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false },
+        { "offsetMs": 2900, "endMs": 3030, "phase": "DIALING",  "status": "DIALING...", "oh": true, "sd": true,  "rd": false }
+      ],
+      "handshakeCues": [
+        { "offsetMs": 0,     "endMs": 700,   "phase": "REMOTE_ANSWER", "status": "REMOTE MODEM ANSWERED", "rd": true,  "sd": false, "cdGate": false },
+        { "offsetMs": 750,   "endMs": 1450,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": false, "sd": true,  "cdGate": false },
+        { "offsetMs": 1450,  "endMs": 1650,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": false, "sd": false, "cdGate": false },
+        { "offsetMs": 1650,  "endMs": 2400,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": true,  "sd": false, "cdGate": false },
+        { "offsetMs": 2400,  "endMs": 2680,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": false, "sd": true,  "cdGate": false },
+        { "offsetMs": 2680,  "endMs": 3680,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": false, "sd": false, "cdGate": false },
+        { "offsetMs": 3680,  "endMs": 5650,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": true,  "sd": false, "cdGate": false },
+        { "offsetMs": 5650,  "endMs": 7200,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": true,  "sd": true,  "cdGate": false },
+        { "offsetMs": 7200,  "endMs": 8450,  "phase": "NEGOTIATING",   "status": "NEGOTIATING...",        "rd": true,  "sd": true,  "cdGate": false },
+        { "offsetMs": 8450,  "endMs": 10900, "phase": "NEGOTIATING",   "status": "TRAINING CARRIER...",   "rd": true,  "sd": true,  "cdGate": false },
+        { "offsetMs": 10900, "endMs": 15150, "phase": "NEGOTIATING",   "status": "TRAINING CARRIER...",   "rd": true,  "sd": false, "cdGate": false },
+        { "offsetMs": 15150, "endMs": 17400, "phase": "NEGOTIATING",   "status": "RATE NEGOTIATION...",   "rd": false, "sd": true,  "cdGate": false },
+        { "offsetMs": 17400, "endMs": 19800, "phase": "NEGOTIATING",   "status": "LOCKING CARRIER...",    "rd": true,  "sd": true,  "cdGate": false },
+        { "offsetMs": 19800, "endMs": 20220, "phase": "CONNECTED",     "status": "CONNECTED",             "rd": false, "sd": false, "cdGate": true, "haptic": "CARRIER_LOCK" }
+      ]
+    },
+    "classic-modem-reduced": {
+      "dialDurationMs": 1400,
+      "ringbackCycleMs": 6000,
+      "ringbackOnMs": 2000,
+      "handshakeDurationMs": 5710,
+      "busyDurationMs": 2500
+    }
+  }
+}

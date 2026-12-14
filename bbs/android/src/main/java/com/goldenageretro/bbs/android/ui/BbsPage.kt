@@ -169,12 +169,17 @@ internal fun BbsPageContent(theme: Theme) {
         }
     }
     val shown = view
-    val onDeckState = LocalBbsUiHost.current.onDeckState
+    val host = LocalBbsUiHost.current
+    val onDeckState = host.onDeckState
+    val modemController = remember { com.goldenageretro.bbs.android.ui.modem.ModemPresentationController() }
     val frameShape = RoundedCornerShape(6.dp)
     val innerShape = RoundedCornerShape(4.dp)
     DisposableEffect(onDeckState) { onDispose { onDeckState?.invoke(null) } }
     val termRole = if (shown?.green == true) ColorRole.TERMINAL_GREEN else ColorRole.TERMINAL_TEXT
-    androidx.compose.runtime.CompositionLocalProvider(LocalTermText provides termRole) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTermText provides termRole,
+        com.goldenageretro.bbs.android.ui.modem.LocalModemController provides modemController,
+    ) {
     val frameInk = theme.ink(LocalTermText.current)
     Column(Modifier.fillMaxSize().testTag(FRAME_TAG)
         .background(theme.ink(ColorRole.TERMINAL).copy(alpha = 0.96f), frameShape)
@@ -210,6 +215,7 @@ internal fun BbsPageContent(theme: Theme) {
                 section = Section.CONNECT
             } else section = destination
         }
+        com.goldenageretro.bbs.android.ui.modem.ModemLifecycleDriver(modemController, shown, started)
         androidx.compose.runtime.SideEffect {
             onDeckState?.invoke(
                 BbsDeckBridge(
@@ -227,7 +233,23 @@ internal fun BbsPageContent(theme: Theme) {
                     onOpenSection = { key ->
                         Section.entries.firstOrNull { it.name == key }?.let(::navigateBbs)
                     },
+                    modemPanel = { mod ->
+                        com.goldenageretro.bbs.android.ui.modem.DualScreenSmartmodemPanel(
+                            controller = modemController,
+                            shown = shown,
+                            onOpenConnect = { navigateBbs(Section.CONNECT) },
+                            onHaptic = host.onModemHaptic,
+                            modifier = mod,
+                        )
+                    },
                 )
+            )
+        }
+        if (!host.hasSecondaryDeck) {
+            com.goldenageretro.bbs.android.ui.modem.SingleScreenSmartmodemSlot(
+                controller = modemController,
+                shown = shown,
+                onHaptic = host.onModemHaptic,
             )
         }
         val navSection = if (section == Section.CONNECT && connectedCall) when (callerTab.value) {
@@ -568,6 +590,12 @@ internal fun IncomingCallContent(theme: Theme) {
                 Box(Modifier.semantics { heading() }) {
                     Term(stringResource(R.string.bbs_incoming), theme, size = MetricRole.HEAD, bold = true)
                 }
+                com.goldenageretro.bbs.android.ui.modem.IncomingRingSmartmodemStrip(
+                    callerCount = waiting.size,
+                    started = started,
+                    soundsAllowed = activeEngine?.state?.sounds != false,
+                    onHaptic = LocalBbsUiHost.current.onModemHaptic,
+                )
                 Boxed(theme, Modifier.fillMaxWidth().focusRequester(here).focusable()
                     .semantics { contentDescription = "${caller.name} ${caller.number}" }) {
                     Term(caller.name, theme, size = MetricRole.TITLE, bold = true)

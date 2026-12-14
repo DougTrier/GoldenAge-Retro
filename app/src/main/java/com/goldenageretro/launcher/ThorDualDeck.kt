@@ -106,8 +106,16 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val broadcast = bus.broadcast
+            val typewriter = bus.typewriterController
             val modal = bus.activeModal
             when {
+                modal == ThorDeckModal.TYPEWRITER && typewriter != null && typewriter.active && typewriter.hostedOnSecondary -> {
+                    com.goldenageretro.launcher.typewriter.TypewriterKeyboardSurface(
+                        controller = typewriter,
+                        onSecondaryDisplay = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 modal == ThorDeckModal.BROADCAST && broadcast != null -> {
                     BroadcastLowerDeck(theme, broadcast, bus)
                 }
@@ -925,6 +933,11 @@ private fun ColumnScope.CollectionsLowerDeck(theme: Theme, state: ThorCollection
 
 @Composable
 private fun ColumnScope.DiscoverLowerDeck(theme: Theme, state: ThorDiscoverDeckState, bus: ThorDeckBus) {
+    val tmPanel = state.timeMachinePanel
+    if (tmPanel != null) {
+        tmPanel(Modifier.fillMaxSize())
+        return
+    }
     DeckHeader(theme, stringResource(R.string.deck_discover_badge),
         state.selectedPlatformName ?: stringResource(R.string.deck_discover_default)) {
         DeckChip(theme, stringResource(R.string.deck_close), spriteKey = "ui-close") {

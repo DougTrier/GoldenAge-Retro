@@ -72,6 +72,21 @@ internal enum class HapticCue(val isArcadeRumble: Boolean = false) {
     SLOT_SPIN_TICK(isArcadeRumble = true),
     SLOT_REEL_STOP(isArcadeRumble = true),
     SLOT_JACKPOT(isArcadeRumble = true),
+    TYPEWRITER_KEY,
+    TYPEWRITER_SPACE,
+    TYPEWRITER_BACKSPACE,
+    TYPEWRITER_RETURN,
+    TYPEWRITER_BELL,
+    MODEM_RELAY_CLICK,
+    MODEM_RING,
+    MODEM_CARRIER_LOCK,
+    MODEM_HANGUP,
+    MODEM_ERROR,
+    TIME_DIAL_DETENT,
+    TIME_SWITCH_TOGGLE,
+    TIME_WARP_ENGAGE,
+    TIME_ARRIVAL,
+    TIME_ANOMALY,
 }
 
 /** Detected vibration & controller rumble capability snapshot for graceful handheld/TV behavior. */
@@ -100,6 +115,7 @@ internal object HapticFeedbackEngine {
     private const val KEY_ARCADE_RUMBLE = "arcade_rumble"
     private const val DPAD_MIN_INTERVAL_MS = 35L
     private const val SPIN_TICK_MIN_INTERVAL_MS = 75L
+    private const val TYPEWRITER_KEY_MIN_INTERVAL_MS = 22L
 
     @Volatile private var uiInitialized = false
     @Volatile private var arcadeInitialized = false
@@ -109,6 +125,7 @@ internal object HapticFeedbackEngine {
     private val throttleLock = Any()
     private var lastDpadAtMs = -DPAD_MIN_INTERVAL_MS
     private var lastSpinTickAtMs = -SPIN_TICK_MIN_INTERVAL_MS
+    private var lastTypewriterKeyAtMs = -TYPEWRITER_KEY_MIN_INTERVAL_MS
     private val pendingRunnables = ArrayList<Runnable>(4)
     @Volatile private var mainHandler: Handler? = null
 
@@ -224,6 +241,13 @@ internal object HapticFeedbackEngine {
                         true
                     }
                 }
+                HapticCue.TYPEWRITER_KEY -> {
+                    if (nowMs - lastTypewriterKeyAtMs < TYPEWRITER_KEY_MIN_INTERVAL_MS) false
+                    else {
+                        lastTypewriterKeyAtMs = nowMs
+                        true
+                    }
+                }
                 else -> true
             }
         }
@@ -240,11 +264,20 @@ internal object HapticFeedbackEngine {
 
     /** Fires a non-blocking tactile response for [cue] on [view]. Safe to call on TVs and headless devices. */
     fun emit(view: View?, context: Context, cue: HapticCue) {
+        emitInternal(view, context, cue, overrideIntensity = null)
+    }
+
+    /** Fires [cue] with an explicit intensity override (used by independent Keyboard Haptics settings). */
+    fun emitWithIntensity(view: View?, context: Context, cue: HapticCue, intensity: HapticIntensity) {
+        emitInternal(view, context, cue, overrideIntensity = intensity)
+    }
+
+    private fun emitInternal(view: View?, context: Context, cue: HapticCue, overrideIntensity: HapticIntensity?) {
         if (cue == HapticCue.LAUNCH_GAME) {
             cancelPending()
         }
         if (view == null || !view.isAttachedToWindow) return
-        val intensity = uiIntensity(context)
+        val intensity = overrideIntensity ?: uiIntensity(context)
         val arcade = arcadeRumbleEnabled(context)
         if (cue.isArcadeRumble && !arcade) return
         if (!cue.isArcadeRumble && intensity == HapticIntensity.OFF) return
@@ -305,6 +338,21 @@ internal object HapticFeedbackEngine {
             HapticCue.SLOT_SPIN_TICK -> listOf(0L to light)
             HapticCue.SLOT_REEL_STOP -> listOf(0L to scaledPrimary)
             HapticCue.SLOT_JACKPOT -> listOf(0L to light, 85L to firm, 185L to scaledStrong)
+            HapticCue.TYPEWRITER_KEY -> listOf(0L to scaledPrimary)
+            HapticCue.TYPEWRITER_SPACE -> listOf(0L to if (intensity == HapticIntensity.LIGHT) click else firm)
+            HapticCue.TYPEWRITER_BACKSPACE -> listOf(0L to if (intensity == HapticIntensity.STRONG) click else light)
+            HapticCue.TYPEWRITER_RETURN -> listOf(0L to scaledStrong)
+            HapticCue.TYPEWRITER_BELL -> listOf(0L to scaledPrimary, 65L to light)
+            HapticCue.MODEM_RELAY_CLICK -> listOf(0L to scaledPrimary)
+            HapticCue.MODEM_RING -> listOf(0L to light, 95L to scaledPrimary)
+            HapticCue.MODEM_CARRIER_LOCK -> listOf(0L to light, 80L to scaledStrong)
+            HapticCue.MODEM_HANGUP -> listOf(0L to if (intensity == HapticIntensity.STRONG) click else light)
+            HapticCue.MODEM_ERROR -> listOf(0L to reject, 85L to scaledPrimary)
+            HapticCue.TIME_DIAL_DETENT -> listOf(0L to if (intensity == HapticIntensity.STRONG) click else light)
+            HapticCue.TIME_SWITCH_TOGGLE -> listOf(0L to scaledPrimary)
+            HapticCue.TIME_WARP_ENGAGE -> listOf(0L to firm, 85L to scaledStrong)
+            HapticCue.TIME_ARRIVAL -> listOf(0L to scaledStrong, 90L to light)
+            HapticCue.TIME_ANOMALY -> listOf(0L to reject, 75L to firm, 155L to reject)
         }
     }
 
@@ -324,6 +372,7 @@ internal object HapticFeedbackEngine {
         synchronized(throttleLock) {
             lastDpadAtMs = -DPAD_MIN_INTERVAL_MS
             lastSpinTickAtMs = -SPIN_TICK_MIN_INTERVAL_MS
+            lastTypewriterKeyAtMs = -TYPEWRITER_KEY_MIN_INTERVAL_MS
         }
     }
 }

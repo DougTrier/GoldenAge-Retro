@@ -88,6 +88,11 @@ internal enum class LocalNavigationDestination(
         NavigationKind.SETTING, "setting.device-setup",
         R.string.device_setup_title, R.array.navigation_aliases_device_setup,
     ),
+    // Appended: Mechanical Typewriter Keyboard settings under Device & Controls.
+    KEYBOARD_TILE(
+        NavigationKind.SETTING, "setting.keyboard",
+        R.string.keyboard_tile_title, R.array.navigation_aliases_keyboard,
+    ),
     ;
 
     /** True when [availability] shows this destination. */

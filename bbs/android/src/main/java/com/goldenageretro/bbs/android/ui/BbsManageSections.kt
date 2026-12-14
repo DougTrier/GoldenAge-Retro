@@ -310,6 +310,7 @@ internal fun ColumnScope.Manage(theme: Theme, view: AndroidBbs.View, onGreen: (B
                         .bbs_sounds_now_off), theme)
                 }
                 KeepOn(theme)
+                com.goldenageretro.bbs.android.ui.modem.ModemSettingsSection(theme)
             }
             SettingsPanel.CONNECTION -> RelaySettings(theme, view)
             SettingsPanel.IDENTITY -> Unit

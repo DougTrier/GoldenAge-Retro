@@ -168,8 +168,8 @@ internal fun ColumnScope.ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, b
         }
     }
     Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (state.modemPanel != null) 8.dp else 14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DeckTile(
@@ -211,6 +211,7 @@ internal fun ColumnScope.ModemLowerDeck(theme: Theme, state: ThorBbsDeckState, b
                 spriteKey = "deck-bbs-manage",
             ) { bus.bbsSlot.act { it.onOpenSection("MANAGE") } }
         }
+        state.modemPanel?.invoke(Modifier.fillMaxWidth())
     }
 }
 

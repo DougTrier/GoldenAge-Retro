@@ -509,10 +509,29 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
     // The paced call (baseline 87; INV-302): dial tone and keypad, ringing while it waits, the dial-up connection, then
     // Connected. Only what is shown and heard is paced; the real call underneath is never held.
     val sounds = remember { CallSounds(context.applicationContext) }
+    val modemController = com.goldenageretro.bbs.android.ui.modem.LocalModemController.current
+    val modemCfg = com.goldenageretro.bbs.android.ui.modem.ModemSettingsStore.rememberConfig()
     // The pacing, its phase and how often the screen left the front, with their rules (INV-869).
     val pacedCall = remember { PacedCallState() }
     val phase by pacedCall::phase
     fun skip() = pacedCall.skip()
+    LaunchedEffect(modemCfg.volume, modemController?.speakerMuted) {
+        sounds.setVolume(modemCfg.volume)
+        sounds.setMuted(modemController?.speakerMuted == true)
+    }
+    DisposableEffect(modemController, sounds) {
+        modemController?.activeAudioPositionProvider = sounds::playbackPositionMs
+        modemController?.onToggleMuteCallback = sounds::setMuted
+        onDispose {
+            if (modemController?.activeAudioPositionProvider === sounds::playbackPositionMs) {
+                modemController.activeAudioPositionProvider = null
+            }
+            modemController?.activePacingPhase = null
+            modemController?.activeCallStatus = null
+            modemController?.onSkipPacing = null
+            modemController?.onHangUpCall = null
+        }
+    }
     // Never over a game (INV-213): leaving the front skips the pacing and stops the sound; leaving the page releases
     // it.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -544,9 +563,19 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
             val owner = AndroidBbs.call
             call = owner?.let { CallerPresentation(it, it.view) }
             pacedCall.follow(call?.view?.status, AndroidBbs.elapsed())
+            if (!hotline) {
+                modemController?.activePacingPhase = if (call != null) phase else null
+                modemController?.activeCallStatus = call?.view?.status
+                modemController?.activeCallTarget = call?.view?.let { it.bbsName.ifBlank { it.number } }.orEmpty()
+                modemController?.onSkipPacing = if (phase != ConnectPacing.Phase.DONE) ({ skip() }) else null
+            }
             // A device that cannot play a sound still gets its call: the sound is skipped, never the screen. The
             // hotline plays its own sounds; this loop leaves them alone (INV-757: it stopped them every half second).
-            if (!hotline && withContext(Dispatchers.IO) { runCatching { sounds.play(phase) }.isFailure }) skip()
+            val playHandshake = phase != ConnectPacing.Phase.HANDSHAKE || modemCfg.handshakeSoundsEnabled
+            val reducedMode = modemCfg.timingProfile == com.goldenageretro.bbs.ModemTimingProfile.REDUCED
+            if (!hotline && playHandshake && modemCfg.soundsEnabled &&
+                withContext(Dispatchers.IO) { runCatching { sounds.play(phase, reducedMode) }.isFailure }
+            ) skip()
             live = owner != null || phase != ConnectPacing.Phase.DONE
             if (live) {
                 delay(if (phase == ConnectPacing.Phase.DONE) CALL_POLL_MS else PACING_TICK_MS)
@@ -555,16 +584,32 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         }
     }
     // Hanging up waits for the call's worker to stop: never on the main thread, so the screen never freezes.
-    fun hangUp() = scope.launch { withContext(Dispatchers.IO) { AndroidBbs.hangUp() }; tick++ }
+    fun hangUp() = scope.launch {
+        modemController?.noteHangUp()
+        if (modemCfg.enabled && modemCfg.disconnectSoundsEnabled && modemCfg.soundsEnabled) {
+            withContext(Dispatchers.IO) { runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.carrierDrop()) } }
+        }
+        withContext(Dispatchers.IO) { AndroidBbs.hangUp() }
+        tick++
+    }
+    androidx.compose.runtime.SideEffect {
+        modemController?.onHangUpCall = if (call != null) ({ hangUp() }) else null
+    }
     fun dial(number: String) {
         if (!screen.dial(AbuseHotline.answers(number))) return
         withLocalAccess { scope.launch {
         val epoch = pacedCall.dialStarted()
+        modemController?.beginSession()
         val paced = withContext(Dispatchers.IO) {
-            val on = AndroidBbs.view(context).sounds
+            val on = AndroidBbs.view(context).sounds && modemCfg.soundsEnabled
+            val profile = if (modemCfg.enabled) modemCfg.timingProfile else com.goldenageretro.bbs.ModemTimingProfile.DISABLED
+            val dialMs = if (on) com.goldenageretro.bbs.ModemChoreography.dialDurationMs(profile) else 0L
+            val handMs = if (on) com.goldenageretro.bbs.ModemChoreography.handshakeDurationMs(profile) else 0L
+            if (on && dialMs > 0L) {
+                runCatching { sounds.playOneShot(com.goldenageretro.bbs.BbsSounds.relayClick()) }
+            }
             // Paced on the monotonic clock: a clock set back mid-dial never holds the connect screen (INV-322).
-            ConnectPacing(if (on) CallSounds.DIAL_MS else 0, if (on) CallSounds.HANDSHAKE_MS else 0, on,
-                AndroidBbs.elapsed())
+            ConnectPacing(dialMs, handMs, on && dialMs > 0L, AndroidBbs.elapsed())
         }
         if (screen.dialed(withContext(Dispatchers.IO) { AndroidBbs.dial(context, number) })) {
             pacedCall.dialed(paced, epoch, lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
@@ -583,12 +628,44 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         return
     }
     Term(stringResource(R.string.bbs_connect), theme, size = MetricRole.HEAD, bold = true)
-    if (current != null && shown != null) Column(
+    if (current != null && shown != null) {
+        ActiveCallProgressSection(theme, gap, current, shown, phase, onSkip = ::skip, onHangUp = { hangUp() })
+        return
+    }
+    BackHandler(onBack = onBack)
+    DialFormSection(
+        theme = theme, gap = gap, screen = screen, book = book, forgetNote = forgetNote,
+        onDial = ::dial, onBack = onBack,
+        onForget = { number ->
+            scope.launch {
+                val forgetting = withContext(Dispatchers.IO) { AndroidBbs.book(context).forget(number) }
+                forgetNote = when (forgetting) {
+                    PhoneBook.Forgetting.FORGOTTEN -> null
+                    PhoneBook.Forgetting.KEPT -> ForgetNote(R.string.bbs_forget_failed, number)
+                    PhoneBook.Forgetting.UNCONFIRMED -> ForgetNote(R.string.bbs_forget_unconfirmed, number)
+                }
+                tick++
+            }
+        },
+    )
+}
+
+@Composable
+private fun ColumnScope.ActiveCallProgressSection(
+    theme: Theme,
+    gap: androidx.compose.ui.unit.Dp,
+    current: BbsDialer.View,
+    shown: BbsDialer.Status,
+    phase: ConnectPacing.Phase,
+    onSkip: () -> Unit,
+    onHangUp: () -> Unit,
+) {
+    Column(
         Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) skip()
+                    if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press) onSkip()
                 }
             }
         },
@@ -620,34 +697,16 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
             if (current.welcome.isNotEmpty()) Term(current.welcome, theme)
         }
         if (shown == BbsDialer.Status.WAITING) WaitingVoice(theme, current)
-        run {
-            Spacer(Modifier.weight(1f))
-            val live = shown in setOf(
-                BbsDialer.Status.LOOKING, BbsDialer.Status.WAITING, BbsDialer.Status.CONNECTING,
-            )
-            TermButton(
-                stringResource(if (live) R.string.bbs_hang_up else R.string.bbs_call_done), theme,
-                primary = true,
-            ) { hangUp() }
-        }
+        Spacer(Modifier.weight(1f))
+        val live = shown in setOf(
+            BbsDialer.Status.LOOKING, BbsDialer.Status.WAITING, BbsDialer.Status.CONNECTING,
+        )
+        TermButton(
+            stringResource(if (live) R.string.bbs_hang_up else R.string.bbs_call_done), theme,
+            primary = true,
+            onClick = onHangUp,
+        )
     }
-    if (current != null) return
-    BackHandler(onBack = onBack)
-    DialFormSection(
-        theme = theme, gap = gap, screen = screen, book = book, forgetNote = forgetNote,
-        onDial = ::dial, onBack = onBack,
-        onForget = { number ->
-            scope.launch {
-                val forgetting = withContext(Dispatchers.IO) { AndroidBbs.book(context).forget(number) }
-                forgetNote = when (forgetting) {
-                    PhoneBook.Forgetting.FORGOTTEN -> null
-                    PhoneBook.Forgetting.KEPT -> ForgetNote(R.string.bbs_forget_failed, number)
-                    PhoneBook.Forgetting.UNCONFIRMED -> ForgetNote(R.string.bbs_forget_unconfirmed, number)
-                }
-                tick++
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

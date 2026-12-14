@@ -88,6 +88,7 @@ internal class ShellRouterState(
     var nativePortsOpen by mutableStateOf(false)
     var collectionsOpen by mutableStateOf(false)
     var discoverOpen by mutableStateOf(false)
+    var discoverLaunch by mutableStateOf<com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest?>(null)
     var shortcutsOpen by mutableStateOf(false)
 
     // In-memory local-navigation return, tile highlight, Manual topic, and Library handback/platform landing.

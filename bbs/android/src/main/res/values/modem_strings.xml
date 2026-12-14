@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Private BBS
+A Trier OS Technology
+
+Copyright © 2026 Doug Trier
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+-->
+
+<resources>
+    <string name="modem_a11y_unit">Vintage Smartmodem status unit</string>
+    <string name="modem_a11y_speaker">Toggle modem speaker sound</string>
+    <string name="modem_a11y_connect">Connect or skip dialing</string>
+    <string name="modem_a11y_hangup">Hang up call</string>
+    <string name="modem_a11y_minimize">Collapse modem panel</string>
+    <string name="modem_a11y_expand">Expand modem panel</string>
+    <string name="modem_settings_heading">Vintage Smartmodem</string>
+    <string name="modem_settings_sub">Synchronized dial-up LEDs, measured handshake timing, and real traffic indicators.</string>
+</resources>
