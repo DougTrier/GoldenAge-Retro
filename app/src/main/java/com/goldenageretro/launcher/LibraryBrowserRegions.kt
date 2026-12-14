@@ -785,8 +785,7 @@ private fun LibraryBrowserViewportBody(
                     at === token && sel.currentSelection() === owner && vm.current.selecting && vm.current.started &&
                         s.hostView.hasWindowFocus() && renderedAuthority.matches(liveAuthority())
                 },
-                onOfferedHeight = onOfferedHeight, onOpenFolders = onOpenFolders, onOpenEmulators = onOpenEmulators,
-                onOpenSettings = onOpenSettings, onPick = onPick, onRetry = onRetry,
+                onOfferedHeight = onOfferedHeight, onOpenFolders = onOpenFolders, onPick = onPick, onRetry = onRetry,
                 onShowBatchProgress = { sel.batch.started() }, onCapture = shelfActions::captureSelection,
                 onOpenFavoriteJobs = {
                     sel.selection?.let { LibraryFavoriteWork.abandon(it) }

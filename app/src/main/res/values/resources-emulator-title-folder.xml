@@ -18,7 +18,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="note25_scummvm">Add the game in ScummVM first. Its .scummvm or .svm file must contain the exact configured target ID, not the game-data path.</string>
     <string name="launch_needs_native_target">Add this game inside ScummVM first, then use a .scummvm or .svm text file containing its exact configured target ID.</string>
     <string name="launch_needs_ps3_folder">Choose the complete unpacked PS3 game folder in GoldenAge and select its EBOOT.BIN boot file. Give the emulator access to that same game folder first.</string>
-    <string name="note25_aps3e">aPS3e needs firmware and access to the complete unpacked PS3 title. Select EBOOT.BIN inside its USRDIR folder. A PKG installer or an ISO is not this launch option.</string>
+    <string name="note25_aps3e">aPS3e needs firmware and access to the complete unpacked PS3 title. Select the matching .ps3folder file beside the title folder or EBOOT.BIN in USRDIR. A PKG installer or an ISO is not this launch option.</string>
     <string name="note25_panda">Add your games in Panda3DS first, then import its app.GameUtils.json once from this platform’s Library menu. Save and exit the native game before choosing another. Reimport after changing its library or emulator installation.</string>
     <string name="launch_needs_panda_library">Open this platform’s Library menu and import Panda3DS’s app.GameUtils.json. The selected file must be in that native library. RetroArch is optional.</string>
     <string name="panda_library_title">Panda3DS library</string>

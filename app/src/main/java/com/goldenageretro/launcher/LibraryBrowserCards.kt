@@ -477,7 +477,7 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
     }
     val sprite = rememberPlatformButtonSprite(
         spriteKey,
-        enabled = !theme.hasElementOverride(element) && !customLabelOverride,
+        enabled = useButtonArtwork(theme) && !theme.hasElementOverride(element) && !customLabelOverride,
     )
     Box(
         modifier.defaultMinSize(minHeight = touchHeight)
@@ -555,7 +555,6 @@ internal const val HIDE_REPORT = 25
 
 /** The tick box a card shows while picking. */
 internal val TICK = 30.dp
-internal val NARROW_JUMP = 30.dp
 internal val NARROW_ROW = 40.dp
 internal const val PICKER_HEIGHT = 0.8f
 internal const val SHEET_GLASS = 0.97f

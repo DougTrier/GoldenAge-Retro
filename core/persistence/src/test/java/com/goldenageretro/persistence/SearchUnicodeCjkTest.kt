@@ -40,6 +40,13 @@ class SearchUnicodeCjkTest {
     }
 
     @Test
+    fun foldingLatinAccentsPreservesDistinctCyrillicLetters() {
+        assertEquals("pokemon май мои", SearchInterpreter.normalise("Pokémon МАЙ МОИ"))
+        assertEquals("май", SearchInterpreter.normalise("МАИ\u0306"))
+        assertTrue(SearchMatcher.titleKey("Май") != SearchMatcher.titleKey("Маи"))
+    }
+
+    @Test
     fun supplementaryCjkCodePointsSurviveNormalisationWithoutSurrogateSplit() {
         val extB = "\uD840\uDC00" // U+20000 CJK Extension B ideograph
         val norm = SearchInterpreter.normalise("${extB}伝説")

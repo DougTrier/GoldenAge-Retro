@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
@@ -106,7 +107,7 @@ internal fun HeaderTab(
     val ink = if (current || focused) theme.color(ColorRole.FOCUS) else style.content ?: theme.color(ColorRole.TEXT)
     val barWidth by rememberAnimatedDp(MotionTokens.tabUnderlineTarget(current || focused))
     val unit = rememberHeaderUnit(role)
-    val allowSprite = customLabel == null && !theme.hasElementOverride(ThemeElement.TAB)
+    val allowSprite = useButtonArtwork(theme) && customLabel == null && !theme.hasElementOverride(ThemeElement.TAB)
     val sprite = rememberPlatformButtonSprite("tab-${role.name.lowercase()}", enabled = allowSprite)
     val tabLayout = LocalHeaderTabLayout.current
     Column(
@@ -114,7 +115,8 @@ internal fun HeaderTab(
             .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .semantics {
                 selected = current
-                if (sprite != null || shown != label) contentDescription = label
+                if (sprite != null) text = androidx.compose.ui.text.AnnotatedString(label)
+                else if (shown != label) contentDescription = label
             }
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Tab) {
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)

@@ -110,6 +110,7 @@ import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.ImageRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
+import com.goldenageretro.theme.ThemeElement
 import com.goldenageretro.theme.ThemeLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -587,7 +588,7 @@ private fun ShellHeaderBar(
         val narrow = maxWidth < NARROW || (windowHeight < NARROW && maxWidth < NARROW * headerScale)
         val short = !narrow && windowHeight < SHORT_WINDOW
         val brandUnit = rememberHeaderUnit(BRAND_UNIT)
-        val polishedTabs = rememberPolishedButtons() && !theme.hasElementOverride(com.goldenageretro.theme.ThemeElement.TAB)
+        val polishedTabs = useButtonArtwork(theme) && !theme.hasElementOverride(ThemeElement.TAB)
         val brandScale = when {
             narrow -> NARROW_BRAND
             polishedTabs && maxWidth < 680.dp -> 0.46f

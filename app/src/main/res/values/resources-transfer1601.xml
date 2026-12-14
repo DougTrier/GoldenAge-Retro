@@ -54,6 +54,9 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="other">Save %1$d shared files to Download/Goldenage/Received?</item>
     </plurals>
     <string name="share_confirm_save">Save files</string>
+    <string name="share_saving">Saving shared files…</string>
+    <string name="share_stopping">Stopping the transfer…</string>
+    <string name="share_stopped">Transfer stopped. Files saved: %1$d</string>
     <string name="share_picker_unavailable">Android’s file picker is unavailable. Save the file from the sharing app instead.</string>
     <string name="share_picker_interrupted">File selection was interrupted. Share the file again to continue.</string>
     <string name="share_received">Saved to Download, Goldenage, Received: %1$d</string>

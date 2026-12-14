@@ -50,24 +50,27 @@ class ManualSetupContentTest {
 
     // 01
     @Test fun foldersAreAddedFromSettingsOrAnEmptyLibrary() = manual.assertTopic(FOLDERS_TITLE, FOLDERS,
-        "it names the Game folders route" to "Open Settings › Game folders and choose Add folder,",
-        "it names the empty Library route" to "or choose Add game folders in an empty Library.")
+        "it names the Game folders route" to "open Settings › Library and files › Game folders and choose Add folder.",
+        "it names the empty Library route" to "In Library, choose a drive or Choose another folder.",
+        "it resumes after one approval" to "Choose second folder resumes setup.")
 
     // 02
     @Test fun addingAFolderCopiesNothingAndARefusalAddsNothing() = manual.assertTopic(FOLDERS_TITLE, FOLDERS,
         "nothing is copied, moved or changed" to "Nothing is copied, moved or changed.",
-        "a cancel or refusal adds no folder" to
-            "If you cancel, or Android doesn’t give read access, no folder is added and your library is unchanged.")
+        "a cancel or refusal skips this folder" to
+            "If you cancel or Android refuses access, that folder is skipped.")
 
     // 03
     @Test fun removingAFolderDeletesNoFiles() = manual.assertTopic(FOLDERS_TITLE, FOLDERS,
         "Remove folder deletes no files" to
-            "Remove folder deletes no files; its games leave your library until you add the folder again.")
+            "Remove folder deletes no files. Its games leave your library until you add the folder again.")
 
     // 04
     @Test fun aScanOnlyStartsWhenChosen() = manual.assertTopic(SCANNING_TITLE, SCANNING,
-        "adding a folder never starts a scan" to
-            "Adding a folder never starts a scan by itself: choose Scan games in Settings › Game folders.")
+        "both drives need approval" to "select Scan both drives and approve one folder on each drive.",
+        "the last approval starts a scan" to "Scanning starts automatically after the last approval.",
+        "the manual route still needs a scan" to
+            "If you add folders in Settings › Library and files › Game folders, choose Scan games there.")
 
     // 05
     @Test fun aStoppedScanKeepsItsWorkAndContinues() = manual.assertTopic(SCANNING_TITLE, SCANNING,
@@ -80,8 +83,9 @@ class ManualSetupContentTest {
     @Test fun theLibraryOnlyChangesWhenAScanFinishes() = manual.assertTopic(SCANNING_TITLE, SCANNING,
         "a stopped or failed scan leaves the library" to
             "Your library only changes when a scan finishes, so a stopped or failed scan leaves it as it was.",
-        "it names Needs review" to ("Files that need you to choose a system wait in Settings › Needs review: pick a " +
-            "system under a game, test that it starts, then keep it; Other system… has the full list."))
+        "it names Needs review" to ("Files that need you to choose a system wait in Settings › " +
+            "Library and files › Needs review. Pick a " +
+            "system under a game, test that it starts, then keep it. Other system… has the full list."))
 
     // 07
     @Test fun aNewControllerIsAskedWhichButtonIsY() = manual.assertTopic(CONTROLLER_TITLE, CONTROLLER,
@@ -119,12 +123,14 @@ class ManualSetupContentTest {
         "a result is chosen by hand or by voice" to
             "Choose a result, or hold Y and say its number, “yes”, “more”, “cancel” or new words.",
         "it needs a scanned library and the microphone" to
-            "Voice needs your games scanned and the microphone allowed; Settings › Voice search turns it on or off.")
+            "Voice needs your games scanned and the microphone allowed; Settings › Device and " +
+            "controls › Voice search turns it on or off.")
 
     // 13
     @Test fun screenScraperIsSignedIntoFromSettings() = manual.assertTopic(SCRAPER_TITLE, SCRAPER,
         "it names the sign-in route where ScreenScraper is available" to
-            "When ScreenScraper is available in your copy of Goldenage, open Settings › ScreenScraper, enter your " +
+            "When ScreenScraper is available in your copy of Goldenage, open Settings › Online " +
+            "services › ScreenScraper, enter your " +
                 "ScreenScraper user name and password, and choose Sign in;",
         "it says the page tells when ScreenScraper is not available" to "when it isn’t, that page says so.",
         "Sign out is a request to remove the login" to
@@ -156,7 +162,8 @@ class ManualSetupContentTest {
     // 17
     @Test fun settingsOffersTheLiveAppearanceEditor() = manual.assertTopic(APPEARANCE_TITLE, APPEARANCE,
         "the live Theming editor is reachable" to
-            "Open Settings › Theming to change each element, such as buttons, cards, tabs and panels, one at a time " +
+            "Open Settings › Theming and panels › Theming to change each element, such as " +
+            "buttons, cards, tabs and panels, one at a time " +
                 "or all together with Match all: slide its colour, roundness, height and width, or rename its words.",
         "the older look settings are still named" to "Colors, sizes, fonts and background pictures are there too.",
         "ordinary changes are kept at once" to "Each change is kept as soon as you make it.",

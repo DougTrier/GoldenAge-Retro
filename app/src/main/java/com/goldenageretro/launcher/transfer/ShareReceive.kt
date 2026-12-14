@@ -34,7 +34,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -59,9 +59,28 @@ import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.ThemeResolver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+
+/** One share activity owns one selection and at most one copy batch. The worker also observes Stop. */
+internal class ShareReceiveSession {
+    enum class Phase { OFFERED, PICKING, SAVING, STOPPING, CLOSED }
+
+    private val phase = MutableStateFlow(Phase.OFFERED)
+    val state = phase.asStateFlow()
+    fun pick() = phase.compareAndSet(Phase.OFFERED, Phase.PICKING)
+    fun save(fromPicker: Boolean) =
+        phase.compareAndSet(if (fromPicker) Phase.PICKING else Phase.OFFERED, Phase.SAVING)
+
+    fun stopOrDismiss(): Boolean {
+        if (phase.compareAndSet(Phase.SAVING, Phase.STOPPING)) return false
+        return phase.compareAndSet(Phase.OFFERED, Phase.CLOSED)
+    }
+}
 
 /**
  * Files shared to Goldenage from another app (IMP-16.06: Android's system sharing, where it is available): each one is
@@ -74,10 +93,10 @@ import java.io.IOException
  * Android 15 and newer verify the share sender's access. Saved files appear in File Transfer's folder.
  */
 internal class ShareReceiveActivity : ComponentActivity() {
-    private var pickerOpen = false
+    private val session = ShareReceiveSession()
+    private val pickerOpen get() = session.state.value == ShareReceiveSession.Phase.PICKING
     private val pickDocuments = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (!pickerOpen) return@registerForActivityResult
-        pickerOpen = false
         val selection = result.data
         if (result.resultCode != RESULT_OK || selection == null) {
             finish()
@@ -91,7 +110,7 @@ internal class ShareReceiveActivity : ComponentActivity() {
                     }
                 }
             } else emptyList()
-            save(granted, picked.size)
+            save(granted, picked.size, fromPicker = true)
         }
     }
 
@@ -112,61 +131,17 @@ internal class ShareReceiveActivity : ComponentActivity() {
                 save(emptyList(), offered.size)
                 return
             }
-            val base = ThemeResolver.bundled().resolve(emptyMap()).theme
-            setContent {
-                val look by Appearance.shown.collectAsState()
-                val theme = remember(look) { Appearance.theme(base, look) }
-                BackHandler { finish() }
-                Box(
-                    Modifier.fillMaxSize().background(Color(theme.color(ColorRole.BACKGROUND)).copy(alpha = 0.88f))
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                        Panel(theme) {
-                            Copy(stringResource(R.string.share_label), theme, MetricRole.HEAD, ColorRole.ACCENT)
-                            Copy(
-                                resources.getQuantityString(R.plurals.share_confirm_message, granted.size, granted.size),
-                                theme,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
-                                Action(stringResource(R.string.share_confirm_save), theme, primary = true) {
-                                    save(granted, offered.size)
-                                }
-                                Action(stringResource(android.R.string.cancel), theme, action = ::finish)
-                            }
-                        }
-                    }
-                }
+            prompt(resources.getQuantityString(R.plurals.share_confirm_message, granted.size, granted.size),
+                R.string.share_confirm_save) {
+                save(granted, offered.size)
             }
         } else {
             // Android 11–14 cannot check the sender's access (initialCaller is API 35), and a URI Goldenage can read
             // itself passes Android's own grant check. Only a fresh user selection authorizes this read: never inspect
             // or open the sender's URIs here (P3-006; the direct path GA-FA-03 asked for is unverifiable, U-004).
             // The prompt uses the theme renderer (GA-FA-10).
-            val base = ThemeResolver.bundled().resolve(emptyMap()).theme
-            setContent {
-                val look by Appearance.shown.collectAsState()
-                val theme = remember(look) { Appearance.theme(base, look) }
-                BackHandler { finish() }
-                Box(
-                    Modifier.fillMaxSize().background(Color(theme.color(ColorRole.BACKGROUND)).copy(alpha = 0.88f))
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                        Panel(theme) {
-                            Copy(stringResource(R.string.share_label), theme, MetricRole.HEAD, ColorRole.ACCENT)
-                            Copy(stringResource(R.string.share_choose_message), theme)
-                            Row(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
-                                Action(stringResource(R.string.share_choose_files), theme, primary = true) {
-                                    openDocumentPicker()
-                                }
-                                Action(stringResource(android.R.string.cancel), theme, action = ::finish)
-                            }
-                        }
-                    }
-                }
+            prompt(getString(R.string.share_choose_message), R.string.share_choose_files) {
+                openDocumentPicker()
             }
         }
     }
@@ -177,19 +152,16 @@ internal class ShareReceiveActivity : ComponentActivity() {
     }
 
     private fun openDocumentPicker() {
+        if (!session.pick()) return
         val request = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         val component = systemDocumentPicker(request)
         if (component != null) {
             try {
-                pickerOpen = true
                 pickDocuments.launch(request.setComponent(component))
                 return
-            } catch (_: ActivityNotFoundException) {
-                pickerOpen = false
-            } catch (_: SecurityException) {
-                pickerOpen = false
-            }
+            } catch (_: ActivityNotFoundException) { /* report below */ }
+            catch (_: SecurityException) { /* report below */ }
         }
         Toast.makeText(applicationContext, R.string.share_picker_unavailable, Toast.LENGTH_LONG).show()
         finish()
@@ -212,14 +184,61 @@ internal class ShareReceiveActivity : ComponentActivity() {
         )
     }
 
-    private fun save(admitted: List<Uri>, offeredCount: Int) {
+    private fun stopOrDismiss() {
+        if (session.stopOrDismiss()) finish()
+    }
+
+    private fun prompt(message: String, confirm: Int, onConfirm: () -> Unit) {
+        val base = ThemeResolver.bundled().resolve(emptyMap()).theme
+        setContent {
+            val look by Appearance.shown.collectAsState()
+            val theme = remember(look) { Appearance.theme(base, look) }
+            val phase by session.state.collectAsState()
+            BackHandler { stopOrDismiss() }
+            Box(
+                Modifier.fillMaxSize().background(Color(theme.color(ColorRole.BACKGROUND)).copy(alpha = 0.88f))
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+                    Panel(theme) {
+                        Copy(stringResource(R.string.share_label), theme, MetricRole.HEAD, ColorRole.ACCENT)
+                        when (phase) {
+                            ShareReceiveSession.Phase.OFFERED -> {
+                                Copy(message, theme)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.metric(MetricRole.GAP).dp)) {
+                                    Action(stringResource(confirm), theme, primary = true, action = onConfirm)
+                                    Action(stringResource(android.R.string.cancel), theme, action = ::stopOrDismiss)
+                                }
+                            }
+                            ShareReceiveSession.Phase.SAVING -> {
+                                Copy(stringResource(R.string.share_saving), theme)
+                                // Keep Stop away from the leading Save button when a second tap lands.
+                                Action(stringResource(R.string.transfer_stop), theme,
+                                    modifier = Modifier.align(Alignment.End), action = ::stopOrDismiss)
+                            }
+                            ShareReceiveSession.Phase.STOPPING -> Copy(stringResource(R.string.share_stopping), theme)
+                            ShareReceiveSession.Phase.PICKING, ShareReceiveSession.Phase.CLOSED -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun save(admitted: List<Uri>, offeredCount: Int, fromPicker: Boolean = false) {
+        if (!session.save(fromPicker)) return
         lifecycleScope.launch {
             val kept = withContext(Dispatchers.IO) {
                 sweepStalePending(applicationContext)
-                admitted.count { copy(applicationContext, it) }
+                fun running() = isActive && session.state.value == ShareReceiveSession.Phase.SAVING
+                admitted.asSequence().takeWhile { running() }.count { copy(applicationContext, it, ::running) }
             }
-            val message = if (kept == offeredCount && kept > 0) getString(R.string.share_received, kept)
-                else getString(R.string.share_partly, kept, offeredCount)
+            val message = when {
+                kept == offeredCount && kept > 0 -> getString(R.string.share_received, kept)
+                session.state.value == ShareReceiveSession.Phase.STOPPING -> getString(R.string.share_stopped, kept)
+                else -> getString(R.string.share_partly, kept, offeredCount)
+            }
             Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
             finish()
         }
@@ -278,14 +297,14 @@ internal class ShareReceiveActivity : ComponentActivity() {
         }
 
         /** Copies one shared stream as a new Received file; true once it is whole and published. */
-        fun copy(context: Context, source: Uri): Boolean {
+        private fun copy(context: Context, source: Uri, running: () -> Boolean): Boolean {
             val resolver = context.contentResolver
             val (name, size) = try {
                 resolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { row ->
                     if (!row.moveToFirst()) null else (row.getString(0) ?: "shared") to (if (row.isNull(1)) -1L else row.getLong(1))
                 }
-            } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null } ?: return false
-            if (size > MAX_BYTES) return false
+            } catch (_: RuntimeException) { null } ?: return false
+            if (!running() || size > MAX_BYTES) return false
             fun free() = runCatching { android.os.StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0L)
             if (free() - maxOf(size, 0L) < HEADROOM) return false
             val room = ShareRoom(HEADROOM, ROOM_CHECK, ::free)
@@ -306,8 +325,10 @@ internal class ShareReceiveActivity : ComponentActivity() {
                     resolver.openOutputStream(target, "w")?.use { output ->
                         val buffer = ByteArray(256 * 1024)
                         while (true) {
+                            if (!running()) throw IOException("stopped")
                             val n = input.read(buffer)
                             if (n < 0) break
+                            if (n == 0) throw IOException("no progress")
                             copied += n
                             if (copied > MAX_BYTES) throw IOException("too large")
                             output.write(buffer, 0, n)
@@ -318,7 +339,7 @@ internal class ShareReceiveActivity : ComponentActivity() {
                 if (size >= 0 && copied != size) throw IOException("length")
                 // Not published is not received: the catch below settles our own file (the inventory sweep after
                 // Codex's seventeenth re-audit).
-                check(OwnedDownloads.publish(resolver, target))
+                check(running() && OwnedDownloads.publish(resolver, target))
                 end = OwnedDownloads.State.VISIBLE
                 true
             } catch (_: Exception) {

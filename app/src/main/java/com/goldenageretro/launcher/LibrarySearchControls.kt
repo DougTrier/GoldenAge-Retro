@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -351,7 +351,7 @@ private fun SearchSpriteOrAction(
     widthDp: Int,
     onClick: () -> Unit,
 ) {
-    val sprite = rememberPlatformButtonSprite(spriteKey)
+    val sprite = rememberPlatformButtonSprite(spriteKey, enabled = useButtonArtwork(theme))
     if (sprite == null) {
         Action(label, theme, compact = true, description = description, action = onClick)
         return
@@ -388,7 +388,6 @@ internal fun LetterRow(
     theme: Theme,
     letter: String?,
     withGames: Set<String>?,
-    narrow: Boolean,
     enabled: Set<String>? = null,
     words: String? = null,
     onSearch: () -> Unit,
@@ -416,15 +415,13 @@ internal fun LetterRow(
             dim = withGames != null && key !in withGames,
             enabled = enabled == null || key in enabled,
         ) { onLetter(key) }
-        if (narrow) {
-            LazyRow(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { items(JUMP) { key -> Key(key, Modifier.width(NARROW_JUMP)) } }
-        } else {
-            JUMP.forEach { key -> Key(key, Modifier.weight(1f)) }
-        }
+        // Keep each touch target usable even when 27 keys cannot fit side by side.
+        // A non-lazy row supports intrinsic sizing and lets the current key request focus off screen.
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { JUMP.forEach { key -> Key(key, Modifier.widthIn(min = 48.dp)) } }
     }
 }
 
@@ -645,7 +642,7 @@ internal fun PlatformRow(
         elementShape(theme, style.round)
     } else RoundedCornerShape(10.dp)
     val accentArgb = PlatformButtonPalette.accentArgb(accentKey) ?: theme.color(ColorRole.ACCENT)
-    val sprite = rememberPlatformButtonSprite(accentKey, enabled = !customRowOverride)
+    val sprite = rememberPlatformButtonSprite(accentKey, enabled = useButtonArtwork(theme) && !customRowOverride)
     val exactCountText = games?.let { NumberFormat.getIntegerInstance().format(it) }
     val ovalCountText = games?.let { formatOvalCount(it) }
     val rowModifier = modifier.fillMaxWidth()
@@ -808,7 +805,8 @@ private fun PlatformProceduralRow(
             Box(Modifier.weight(1f)) {
                 Copy(
                     name, theme, MetricRole.CAPTION, ink = ink,
-                    weight = if (selected || focused) 600 else null, maxLines = 1, scale = SIDEBAR_TEXT,
+                    weight = if (selected || focused) 600 else null,
+                    maxLines = if (usesEnlargedLabels(theme)) 3 else 1, scale = SIDEBAR_TEXT,
                 )
             }
             if (countText != null) {
@@ -867,7 +865,8 @@ private fun PlatformProceduralRow(
             Box(Modifier.weight(1f)) {
                 Copy(
                     name, theme, MetricRole.CAPTION, ink = ink,
-                    weight = if (selected || focused) 600 else null, maxLines = 1, scale = SIDEBAR_TEXT,
+                    weight = if (selected || focused) 600 else null,
+                    maxLines = if (usesEnlargedLabels(theme)) 3 else 1, scale = SIDEBAR_TEXT,
                 )
             }
             if (countText != null) {

@@ -109,7 +109,7 @@ object SearchInterpreter {
     private val START = listOf("play", "start", "launch", "open", "run")
     private val FIND = listOf("search for", "look for", "where is", "show me", "search", "find", "show")
 
-    private fun isLatinDiacritic(cp: Int): Boolean =
+    private fun isCombiningDiacritic(cp: Int): Boolean =
         cp in 0x0300..0x036F || cp in 0x1AB0..0x1AFF || cp in 0x1DC0..0x1DFF
 
     /** Lower case, NFKC, Latin diacritics folded, code-point safe, "&" read as "and", spaces collapsed (DEF-05). */
@@ -117,10 +117,17 @@ object SearchInterpreter {
         val decomposed = Normalizer.normalize(Normalizer.normalize(text, Normalizer.Form.NFKC), Normalizer.Form.NFD)
         val stripped = buildString(decomposed.length) {
             var i = 0
+            var base = 0
             while (i < decomposed.length) {
                 val cp = decomposed.codePointAt(i)
                 i += Character.charCount(cp)
-                if (!isLatinDiacritic(cp)) appendCodePoint(cp)
+                // NFD also decomposes letters such as Cyrillic Й. Preserve their marks for NFC.
+                if (isCombiningDiacritic(cp)) {
+                    if (Character.UnicodeScript.of(base) == Character.UnicodeScript.LATIN) continue
+                } else {
+                    base = cp
+                }
+                appendCodePoint(cp)
             }
         }
         val folded = Normalizer.normalize(stripped, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace("&", " and ")

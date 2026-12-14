@@ -17,7 +17,7 @@ import com.goldenageretro.persistence.ManualRestoreIssue
 import java.util.UUID
 
 /** The bundled Manual's content revision: raised whenever a topic id or text changes, so old anchors are not reused. */
-internal const val MANUAL_CONTENT_REVISION = 2
+internal const val MANUAL_CONTENT_REVISION = 3
 
 /** What the Manual pane shows for a place and its search answer (baseline 178). */
 internal enum class ManualView { Reading, Results, NoResults, TooLong, InvalidQuery, Article }

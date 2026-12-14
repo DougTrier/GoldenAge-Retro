@@ -32,6 +32,38 @@ import org.junit.runner.RunWith
 class DurableStoreWalReaderConcurrencyTest {
 
     @Test
+    fun firstRolledBackWriterDoesNotPublishMetadataToReaders() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "wal-rollback-${UUID.randomUUID()}.db"
+        val store = DurableStore.open(context, name)
+        try {
+            val failure = IllegalStateException("roll back the first metadata insert")
+            val rolledBack = runCatching { store.assetTransaction<Unit> { throw failure } }
+            assertTrue(rolledBack.exceptionOrNull() === failure)
+            val generation = withTimeout(5_000) { store.readTransaction { it.generation } }
+            assertEquals(store.snapshot().generation.toString(), generation)
+        } finally {
+            store.close()
+            DatabaseGenerations.directory(context, name).deleteRecursively()
+        }
+    }
+
+    @Test
+    fun firstSearchSnapshotPreparesTheActiveGeneration() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "wal-search-${UUID.randomUUID()}.db"
+        val store = DurableStore.open(context, name)
+        try {
+            val generation = store.librarySearchRead { meta, live -> live(); meta.generation }
+            assertEquals(store.snapshot().generation.toString(), generation)
+            assertEquals(generation, store.readTransaction { it.generation })
+        } finally {
+            store.close()
+            DatabaseGenerations.directory(context, name).deleteRecursively()
+        }
+    }
+
+    @Test
     fun readTransactionCompletesWhileWriterHoldsAdmission() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "wal-read-${UUID.randomUUID().toString().take(8)}.db"

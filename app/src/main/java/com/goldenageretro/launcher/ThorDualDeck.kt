@@ -189,7 +189,7 @@ internal fun DeckChip(
     } else Modifier.clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = fireClick)
     var focused by remember { mutableStateOf(false) }
     val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.BUTTON)
-    val sprite = rememberPlatformButtonSprite(spriteKey, enabled = polished)
+    val sprite = rememberPlatformButtonSprite(spriteKey, enabled = polished && useButtonArtwork(theme))
     if (sprite != null) {
         val pillShape = RoundedCornerShape(9.dp)
         val naturalAspect = (sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()).coerceIn(1.6f, 6.8f)
@@ -305,7 +305,7 @@ internal fun DeckTile(
         onClick()
     }
     val polished = rememberPolishedButtons() && !theme.hasElementOverride(ThemeElement.BUTTON)
-    val sprite = rememberPlatformButtonSprite(spriteKey, enabled = polished)
+    val sprite = rememberPlatformButtonSprite(spriteKey, enabled = polished && useButtonArtwork(theme))
     if (sprite != null) {
         val pillShape = RoundedCornerShape(10.dp)
         val a11y = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }).joinToString(" — ")

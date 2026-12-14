@@ -6,7 +6,7 @@ This release introduces the Polished Neon-Gold arcade presentation (with an inst
 
 - **Polished Neon-Gold Presentation, Classic Toggle & Optional Local Button Sprites (`TileFrame.kt`, `PlatformButtonSprites.kt`, `PlatformButtonPalette.kt`, `MainShellPanels.kt`, `LibraryBrowserCards.kt`, `AppearancePage.kt`):**
   - Added metallic Neon-Gold beveled buttons, platform-colored sidebar accents, gold-framed game cards and pop-up windows, and an expanded single-row Title Bar with full-width tab spacing and the live REC jewel.
-  - Added an instant **Buttons: Polished Neon-Gold / Classic minimal text** toggle under **Settings › Theming**, while automatically yielding individual elements to custom on-device or Computer Theme Editor overrides.
+  - Added an instant **Buttons: Polished Neon-Gold / Classic minimal text** toggle under **Settings › Theming and panels › Theming**, while automatically yielding individual elements to custom on-device or Computer Theme Editor overrides.
   - Bundled all **109 Polished Neon-Gold arcade button sprites** (Title Bar tabs, REC jewel, sidebar platforms & utilities, card actions, and all five dual-screen Command Center decks) directly inside the APK as optimized RGBA WebP assets with byte-bounded 24 MiB LRU caching, optional local overrides in `<externalFilesDir>/platform-buttons/`, pre-decode pixel limits, symlink/containment guards, and `onTrimMemory` eviction.
   - Enabled edge-to-edge full-screen immersion (hiding Android status and navigation bars with swipe-to-reveal) on controller-equipped handhelds.
 - **Tactile UI Haptics, Arcade Rumble & 120 ms Button Motion (`HapticFeedbackEngine.kt`, `AppearancePage.kt`, `MainActivity.kt`, `CompanionActivity.kt`, `RandomGame.kt`):**

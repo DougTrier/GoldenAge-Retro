@@ -18,7 +18,8 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
 2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
-3. Open GoldenAge Retro and choose your game folders. Select a game in the Library and press **Play**. GoldenAge uses the one compatible emulator installed for that system, or asks you to pick a default when it finds several.
+3. In Build 39, choose a drive in **Library** and approve its game folder. For **Scan both drives**, approve a folder on each drive. The last approval starts the scan. For manual setup, open **Settings › Library and files › Game folders**, add a folder and choose **Scan games**.
+4. Select a game in **Library** and press **Play**. GoldenAge uses the one compatible emulator installed for that system, or asks you to pick a default when it finds several.
 
 **RetroArch is optional.** Install your preferred standalone emulator, finish its setup and confirm a game opens there. In GoldenAge, open a game and choose **Play with…** to select it. If it is missing, use **Add installed emulator…** and **Refresh emulators**. See the [emulator setup and compatibility guide](docs/EMULATORS.md).
 
@@ -84,7 +85,7 @@ Your library, play history and settings stay on your device. The launcher has no
 - **Library ordering and formats.** A–Z ordering uses original filenames. Unpacked PS3 folder dumps are indexed via `.ps3folder` stub files (which resolve automatically to `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN` for ARMSX3 and to the sibling title directory for aPS3e) while raw inner asset trees stay pruned out of the Library.
 - **Background work.** Android can interrupt a long scan or transfer in the background. GoldenAge reports the interruption and preserves eligible completed work; reopen the app to continue.
 - **Sharing from other Android apps.** Android 11–14 asks you to choose the shared file again so GoldenAge can verify access. Android 15 and later support direct sharing after the sender's access is checked.
-- **Android TV storage.** TVs that cannot browse internal storage need a game folder on a USB drive. Select it in **Settings › Game folders**. The tested Sansui Google TV required this setup.
+- **Android TV storage.** TVs that cannot browse internal storage need a game folder on a USB drive. Select it in **Settings › Library and files › Game folders**. The tested Sansui Google TV required this setup.
 
 The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cover connection setup, storage choices and recovery steps.
 

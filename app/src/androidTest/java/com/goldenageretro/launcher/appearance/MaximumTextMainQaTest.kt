@@ -15,6 +15,7 @@ import android.os.Process
 import android.system.Os
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import com.goldenageretro.launcher.PlatformButtonStyle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.getOrNull
@@ -71,6 +72,7 @@ class MaximumTextMainQaTest {
     private var priorPictures: File? = null
     private var originals: Map<String, ByteArray?> = emptyMap()
     private var bound = false
+    private var originalButtons: Boolean? = null
 
     @Before fun bindPrivateLook() {
         assertEquals("com.goldenageretro.launcher.themeproof", context.packageName)
@@ -79,6 +81,11 @@ class MaximumTextMainQaTest {
         assertEquals("operator", InstrumentationRegistry.getArguments().getString("maximumTextQa-mode"))
         val nonce = InstrumentationRegistry.getArguments().getString("maximumTextQa-capture").orEmpty()
         require(nonce.matches(Regex("[0-9a-f]{32}")))
+        // Classic supplies a measurable baseline. Exercise Polished at maximum size.
+        ui.runOnUiThread {
+            originalButtons = PlatformButtonStyle.isPolished(context)
+            PlatformButtonStyle.setPolished(context, false)
+        }
         ui.waitUntil(STARTUP_MS) {
             ui.onAllNodesWithText(context.getString(R.string.library)).fetchSemanticsNodes().isNotEmpty()
         }
@@ -112,6 +119,7 @@ class MaximumTextMainQaTest {
                 }
             }
         } finally {
+            originalButtons?.let { saved -> ui.runOnUiThread { PlatformButtonStyle.setPolished(context, saved) } }
             if (::lookRoot.isInitialized && lookRoot.exists()) {
                 owned(lookRoot)
                 check(lookRoot.deleteRecursively())
@@ -133,6 +141,7 @@ class MaximumTextMainQaTest {
             MetricRole.HEAD to 48f, MetricRole.CAPTION to 24f)
         maxima.forEach { (role, maximum) -> assertEquals(maximum, role.permitted.endInclusive, 0f) }
         assertThrows(AssertionError::class.java) { requireLarger(baseline, baseline) }
+        ui.runOnUiThread { PlatformButtonStyle.setPolished(context, true) }
         assertTrue(Appearance.setMany(maxima.mapKeys { "metric." + it.key.key }.mapValues { it.value.toString() }))
         ui.waitForIdle()
         val resolver = ThemeResolver.bundled()
@@ -164,6 +173,7 @@ class MaximumTextMainQaTest {
         val maxima = mapOf(MetricRole.BODY to 32f, MetricRole.TITLE to 64f, MetricRole.BRAND to 72f,
             MetricRole.HEAD to 48f, MetricRole.CAPTION to 24f)
         maxima.forEach { (role, maximum) -> assertEquals(maximum, role.permitted.endInclusive, 0f) }
+        ui.runOnUiThread { PlatformButtonStyle.setPolished(context, true) }
         assertTrue(Appearance.setMany(maxima.mapKeys { "metric." + it.key.key }.mapValues { it.value.toString() }))
         ui.waitForIdle()
         val resolved = ThemeResolver.bundled().resolve(Appearance.shown.value.overrides)

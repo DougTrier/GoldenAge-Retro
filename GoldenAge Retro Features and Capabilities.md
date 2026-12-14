@@ -50,7 +50,7 @@ them. Compatible emulators handle gameplay.
 - **Optional Android Home app.** Choose GoldenAge Retro as the device's launcher through Android's Home-app chooser,
   or use it as an ordinary app.
 - **Controller and touch navigation.** Browse with a controller, use touch, and enter text with Android's keyboard. On controller-equipped handhelds, GoldenAge hides Android's status and navigation bars edge-to-edge (swipe down to reveal them temporarily).
-- **Tactile UI Haptics and Arcade Rumble.** Consistent 10-cue tactile feedback across D-pad navigation, button clicks, platform switching, game launches, favorites, Back/Cancel, errors, and Slot Machine reels. Configure **UI Haptics** (`Off`, `Light`, `Medium`, `Strong`) and **Arcade Rumble** (`On`/`Off`) independently under **Settings › Theming**; TVs and motorless devices fall back silently, and pending UI pulses cancel before emulator launch so emulator-controlled rumble stays untouched.
+- **Tactile UI Haptics and Arcade Rumble.** Consistent 10-cue tactile feedback across D-pad navigation, button clicks, platform switching, game launches, favorites, Back/Cancel, errors, and Slot Machine reels. Configure **UI Haptics** (`Off`, `Light`, `Medium`, `Strong`) and **Arcade Rumble** (`On`/`Off`) independently under **Settings › Theming and panels › Theming**; TVs and motorless devices fall back silently, and pending UI pulses cancel before emulator launch so emulator-controlled rumble stays untouched.
 - **Contextual button hints.** See the controls that apply to the current page, selection or dialog.
 - **Android apps page.** Browse installed launchable apps with their icons, open them, and reach Android's app
   management actions. The list responds to installations and removals.
@@ -251,7 +251,7 @@ Customize a few details or build a substantially different presentation while ke
 | Library presentation | List, grid and carousel choices, including platform-specific selections |
 | Game presentation | Local covers, logos, fan art, screenshots and cartridge/case overlays |
 | App icons | Installed app icons, compatible icon packs and supported personal icon choices |
-| Button style & haptics | Built-in Polished Neon-Gold metallic arcade button sprites (with optional local overrides in `<externalFilesDir>/platform-buttons/`) or Classic minimal text, plus independent UI Haptics (`Off`/`Light`/`Medium`/`Strong`), Arcade Rumble, and 120 ms tactile button motion |
+| Button style & haptics | Built-in Polished Neon-Gold metallic arcade button sprites (with optional local overrides in `<externalFilesDir>/platform-buttons/`) or Classic minimal text, plus independent UI Haptics (`Off`/`Light`/`Medium`/`Strong`), Arcade Rumble, and 120 ms tactile button motion. Button labels use scalable text with larger Android fonts, body above 18 sp or captions above 15 sp. |
 | Motion and sound | Optional launch animations, cover/disc spin, local platform intro videos, background music and UI sounds |
 
 - **Basic and detailed editing.** Start with straightforward controls and open more detail when you want it.
@@ -268,7 +268,7 @@ Customize a few details or build a substantially different presentation while ke
 
 ## Live theme editing from a computer
 
-Open **Settings → Theming → Computer editor** on the handheld, start the editor, and connect a browser on the same
+Open **Settings → Theming and panels → Theming → Computer theme editor** on the handheld, choose **Start computer editor**, and connect a browser on the same
 network using the address and pairing information shown on the device. The browser workspace uses GoldenAge's
 visual style and edits the device's own theme.
 

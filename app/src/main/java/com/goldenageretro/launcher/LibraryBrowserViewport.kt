@@ -100,11 +100,15 @@ internal fun LibraryBrowserViewportShell(
     val reserve = theme.metric(MetricRole.ACTION).dp
     val reportFloor = LocalPageFloor.current
     val density = LocalDensity.current
+    val enlargedLabels = usesEnlargedLabels(theme)
+    // Leave room for the count badge without splitting "platforms" at the largest caption size.
+    val sidebarWidth = if (enlargedLabels) SIDEBAR + 24.dp else SIDEBAR
     val topUnit = if (narrow) maxOf(reserve, with(density) { platformTall.toDp() }) else reserve
     val quick = LocalQuickScan.current
     val quickInProgress = quick != null && (quick.plan.pick != null || quick.plan.retry != null ||
         (quick.plan.token != null && quick.plan.token == ScanSession.folders.collectAsState().value.owner))
-    val fullBleedOnboarding = (quickInProgress || (activeOffer == Offer.ADD_FOLDERS && !publishedEmptyLibrary)) &&
+    val needsFirstFolder = activeOffer == Offer.ADD_FOLDERS && !publishedEmptyLibrary
+    val fullBleedOnboarding = (needsFirstFolder || quickInProgress) &&
         onOpenEmulators != null && wordsBlank && !lettersMode && !selecting && !picking
     val footerNeeded = !fullBleedOnboarding && (narrow || activeOffer != null || selecting ||
         hasActiveBatchStrip || (!narrow && !keyboardShown))
@@ -127,115 +131,123 @@ internal fun LibraryBrowserViewportShell(
             onSetup = if (publishedEmptyLibrary && !fullBleedOnboarding) LocalOpenDeviceSetup.current else null,
         )
     }
-    if (fullBleedOnboarding) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            topChrome()
-            val emptyScroll = rememberScrollState()
-            Box(
-                Modifier.weight(1f).fillMaxWidth().fadeWhenMoreBelow(emptyScroll).verticalScroll(emptyScroll),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Keep the primary folder action above optional shelf links on short displays.
-                    if (quick != null) {
-                        QuickScanActions(theme, quick, onOpenFolders) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                LocalOpenDeviceSetup.current?.let {
-                                    Action(stringResource(R.string.device_setup_title), theme,
-                                        compact = true, action = it)
-                                }
-                                Action(stringResource(R.string.onboarding_step2_action), theme, compact = true,
-                                    action = onOpenEmulators)
-                                onOpenSettings?.let {
-                                    Action(stringResource(R.string.onboarding_step3_action), theme,
-                                        compact = true, action = it)
-                                }
+    val onboarding: @Composable (() -> Unit) -> Unit = { openEmulators ->
+        val emptyScroll = rememberScrollState()
+        Box(
+            Modifier.fillMaxSize().fadeWhenMoreBelow(emptyScroll).verticalScroll(emptyScroll),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Keep the primary folder action above optional shelf links on short displays.
+                if (quick != null) {
+                    QuickScanActions(theme, quick, onOpenFolders) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LocalOpenDeviceSetup.current?.let {
+                                Action(stringResource(R.string.device_setup_title), theme,
+                                    compact = true, action = it)
+                            }
+                            Action(stringResource(R.string.onboarding_step2_action), theme, compact = true,
+                                action = openEmulators)
+                            onOpenSettings?.let {
+                                Action(stringResource(R.string.onboarding_step3_action), theme,
+                                    compact = true, action = it)
                             }
                         }
-                    } else LibraryEmptyOnboarding(
-                        theme = theme,
-                        onOpenFolders = onOpenFolders,
-                        onOpenEmulators = onOpenEmulators,
-                        onOpenSettings = onOpenSettings,
-                    )
-                    if (!quickInProgress) openInstalled()
-                }
+                    }
+                } else LibraryEmptyOnboarding(
+                    theme = theme,
+                    onOpenFolders = onOpenFolders,
+                    onOpenEmulators = openEmulators,
+                    onOpenSettings = onOpenSettings,
+                )
+                if (!quickInProgress) openInstalled()
             }
-            val hint = if (quick != null) R.string.quick_scan_hint else R.string.hint_onboarding_bar
-            GamepadHintBar(theme, stringResource(hint))
         }
-    } else {
-        CompositionLocalProvider(
-            LocalPrimary provides (
-                if (!anchorSettled || anchorFocusKey != null) anchorPrimary else LocalPrimary.current
-            ),
-        ) {
-            ChromeViewports(
-                Modifier.fillMaxSize().countsInput(pageInput)
-                    .onPreviewKeyEvent {
-                        if (it.type == KeyEventType.KeyDown) {
+    }
+    CompositionLocalProvider(
+        LocalPrimary provides (
+            if (!fullBleedOnboarding && (!anchorSettled || anchorFocusKey != null)) anchorPrimary
+            else LocalPrimary.current
+        ),
+    ) {
+        ChromeViewports(
+            if (fullBleedOnboarding) Modifier.fillMaxSize() else Modifier.fillMaxSize().countsInput(pageInput)
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) {
+                        anchorInput.bump(); onDismissProofPreview()
+                    }
+                    false
+                }
+                .pointerInput(anchorInput) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
                             anchorInput.bump(); onDismissProofPreview()
                         }
-                        false
                     }
-                    .pointerInput(anchorInput) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Initial)
-                                anchorInput.bump(); onDismissProofPreview()
-                            }
+                }
+                .onFocusChanged { anchor.pageFocused = it.hasFocus }
+                .onPreviewKeyEvent { event ->
+                    if (nativePortsSelected) return@onPreviewKeyEvent false
+                    if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+                        if (hasPlayWith()) return@onPreviewKeyEvent true
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                            onVoiceDown()
                         }
+                        if (event.type == KeyEventType.KeyUp) onVoiceUp()
+                        return@onPreviewKeyEvent true
                     }
-                    .onFocusChanged { anchor.pageFocused = it.hasFocus }
-                    .onPreviewKeyEvent { event ->
-                        if (nativePortsSelected) return@onPreviewKeyEvent false
-                        if (event.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-                            if (hasPlayWith()) return@onPreviewKeyEvent true
-                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                                onVoiceDown()
-                            }
-                            if (event.type == KeyEventType.KeyUp) onVoiceUp()
-                            return@onPreviewKeyEvent true
-                        }
-                        val by = when (event.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_BUTTON_L1 -> -1
-                            KeyEvent.KEYCODE_BUTTON_R1 -> 1
-                            else -> return@onPreviewKeyEvent false
-                        }
-                        if (event.type == KeyEventType.KeyDown) onStepLetter(by)
-                        true
-                    },
-                chromeGap, if (keyboardShown) 0.dp else bodyReserve,
-                top = {
-                    if (quick != null && platformPanelActions.onDeviceSetup != null &&
-                        wordsBlank && !lettersMode && !picking && !selecting && !nativePortsSelected) {
-                        Column {
-                            topChrome()
-                            QuickScanActions(theme, quick, onOpenFolders, compact = true, wrapDrives = narrow)
-                        }
-                    } else topChrome()
+                    val by = when (event.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_BUTTON_L1 -> -1
+                        KeyEvent.KEYCODE_BUTTON_R1 -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) onStepLetter(by)
+                    true
                 },
-                body = {
-                    if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            chromeGap, if (keyboardShown) 0.dp else bodyReserve,
+            top = {
+                // Mount the field once. Changing the body or the quick-scan strip must not restart the IME.
+                Column {
+                    topChrome()
+                    if (!fullBleedOnboarding && quick != null && platformPanelActions.onDeviceSetup != null &&
+                        wordsBlank && !lettersMode && !picking && !selecting && !nativePortsSelected) {
+                        QuickScanActions(
+                            theme, quick, onOpenFolders, compact = true, wrapDrives = narrow || enlargedLabels,
+                        )
+                    }
+                }
+            },
+            body = {
+                if (fullBleedOnboarding) onboarding(onOpenEmulators)
+                else if (narrow) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
+                    else LibraryCardsArea(theme, cardsData, cardsActions, openInstalled)
+                } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    LibraryPlatformPanel(
+                        theme, platformPanelData, platformPanelActions,
+                        Modifier.width(sidebarWidth).fillMaxHeight(),
+                    )
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                         if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
                         else LibraryCardsArea(theme, cardsData, cardsActions, openInstalled)
-                    } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        LibraryPlatformPanel(
-                            theme, platformPanelData, platformPanelActions,
-                            Modifier.width(SIDEBAR).fillMaxHeight(),
-                        )
-                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                            if (nativePortsSelected && nativePortsContent != null) nativePortsContent()
-                            else LibraryCardsArea(theme, cardsData, cardsActions, openInstalled)
-                        }
                     }
-                },
-                footer = if (footerNeeded) footerChrome else null,
-            )
-        }
+                }
+            },
+            footer = when {
+                fullBleedOnboarding -> {
+                    {
+                        val hint = if (quick != null) R.string.quick_scan_hint else R.string.hint_onboarding_bar
+                        GamepadHintBar(theme, stringResource(hint))
+                    }
+                }
+                footerNeeded -> footerChrome
+                else -> null
+            },
+        )
     }
 }
 

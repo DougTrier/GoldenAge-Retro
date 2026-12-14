@@ -14,15 +14,18 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.core.content.edit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.theme.ElementProperty
+import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import com.goldenageretro.theme.ThemeElement
 import java.io.ByteArrayOutputStream
@@ -54,13 +57,6 @@ internal object PlatformButtonStyle {
         return state
     }
 
-    fun warm(context: Context) {
-        val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_POLISHED, true)
-        initialized = true
-        if (state != loaded) state = loaded
-    }
-
     fun setPolished(context: Context, polished: Boolean): Boolean {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean(KEY_POLISHED, polished)
@@ -78,13 +74,17 @@ internal object PlatformButtonStyle {
 }
 
 @Composable
-internal fun rememberPolishedButtons(): Boolean {
-    val context = LocalContext.current.applicationContext
-    androidx.compose.runtime.LaunchedEffect(context) {
-        withContext(Dispatchers.IO) { PlatformButtonStyle.warm(context) }
-    }
-    return PlatformButtonStyle.isPolished(context)
-}
+internal fun rememberPolishedButtons(): Boolean =
+    PlatformButtonStyle.isPolished(LocalContext.current.applicationContext)
+
+/** Text embedded in an image cannot follow larger Android or theme fonts. */
+@Composable
+internal fun useButtonArtwork(theme: Theme): Boolean =
+    rememberPolishedButtons() && !usesEnlargedLabels(theme)
+
+@Composable
+internal fun usesEnlargedLabels(theme: Theme): Boolean =
+    LocalDensity.current.fontScale > 1f || theme.metric(MetricRole.BODY) > 18f || theme.metric(MetricRole.CAPTION) > 15f
 
 /** True when the user explicitly customized any style property of [element] via the on-device or Web Theme Editor. */
 internal fun Theme.hasElementOverride(element: ThemeElement): Boolean =
@@ -309,9 +309,10 @@ internal fun rememberPlatformButtonSprite(accentKey: String?, enabled: Boolean =
     val polished = rememberPolishedButtons()
     if (!enabled || !polished || accentKey.isNullOrBlank()) return null
     val context = LocalContext.current.applicationContext
-    val initial = androidx.compose.runtime.remember(accentKey) { PlatformButtonSprites.peekCached(accentKey) }
-    val loaded by produceState(initialValue = initial, key1 = accentKey, key2 = context) {
-        value = PlatformButtonSprites.load(context, accentKey)
+    // A reused control (such as Record becoming Stop) must drop the previous action's image immediately.
+    var loaded by remember(accentKey, context) { mutableStateOf(PlatformButtonSprites.peekCached(accentKey)) }
+    LaunchedEffect(accentKey, context) {
+        loaded = PlatformButtonSprites.load(context, accentKey)
     }
     return loaded
 }

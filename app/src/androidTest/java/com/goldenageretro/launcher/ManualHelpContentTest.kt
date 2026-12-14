@@ -62,7 +62,7 @@ class ManualHelpContentTest {
     // 02
     @Test fun screensAreArrangedFromSettingsAndNumbersAloneRememberNothing() =
         manual.assertTopic(ARRANGE_TITLE, ARRANGE,
-        "it names the route" to "Open Settings › Arrange your screens.",
+        "it names the route" to "Open Settings › Device and controls › Arrange your screens.",
         "it says the numbers alone remember nothing" to "The numbers alone remember nothing.")
 
     // 03
@@ -109,7 +109,9 @@ class ManualHelpContentTest {
         "it says how to open the menu" to "In Library, hold a platform or press Select on it.",
         "it says what the menu counts" to
             "The menu counts the games without art and estimates how many requests they need.",
-        "scraping is an explicit choice" to "Scraping starts only when you choose Scrape all titles.")
+        "the account action opens a review" to
+            "ScreenScraper for all titles to review the choices. Choose Get to start.",
+        "the free action starts immediately" to "Free box art for all titles starts a separate download immediately")
 
     // 11
     @Test fun hidingAPlatformLeavesTheGameFilesAlone() = manual.assertTopic(ARTWORK_TITLE, ARTWORK,

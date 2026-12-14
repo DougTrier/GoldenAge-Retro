@@ -124,15 +124,8 @@ internal object HapticFeedbackEngine {
         return uiState
     }
 
-    fun warm(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val loadedUi = HapticIntensity.fromStorage(prefs.getString(KEY_UI_INTENSITY, HapticIntensity.MEDIUM.storageKey))
-        val loadedArcade = prefs.getBoolean(KEY_ARCADE_RUMBLE, true)
-        uiInitialized = true
-        arcadeInitialized = true
-        if (uiState != loadedUi) uiState = loadedUi
-        if (arcadeState != loadedArcade) arcadeState = loadedArcade
-        if (cachedCaps == null) cachedCaps = probeCapabilities(context)
+    fun warmCapabilities(context: Context) {
+        if (cachedCaps == null) probeCapabilities(context)
     }
 
     fun setUiIntensity(context: Context, intensity: HapticIntensity): Boolean {
@@ -338,16 +331,13 @@ internal object HapticFeedbackEngine {
 @Composable
 internal fun rememberUiHapticIntensity(): HapticIntensity {
     val context = LocalContext.current.applicationContext
-    LaunchedEffect(context) { withContext(Dispatchers.IO) { HapticFeedbackEngine.warm(context) } }
+    LaunchedEffect(context) { withContext(Dispatchers.IO) { HapticFeedbackEngine.warmCapabilities(context) } }
     return HapticFeedbackEngine.uiIntensity(context)
 }
 
 @Composable
-internal fun rememberArcadeRumbleEnabled(): Boolean {
-    val context = LocalContext.current.applicationContext
-    LaunchedEffect(context) { withContext(Dispatchers.IO) { HapticFeedbackEngine.warm(context) } }
-    return HapticFeedbackEngine.arcadeRumbleEnabled(context)
-}
+internal fun rememberArcadeRumbleEnabled(): Boolean =
+    HapticFeedbackEngine.arcadeRumbleEnabled(LocalContext.current.applicationContext)
 
 /**
  * Smooth 120 ms GPU-accelerated tactile button motion:

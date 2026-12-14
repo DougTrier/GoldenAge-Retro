@@ -140,8 +140,8 @@ class ManualPlaceTest {
     }
 
     // 16
-    @Test fun theContentRevisionStartsAtOne() {
-        assertEquals("the first bundle was revision 1; the reviewed topic update is revision 2", 2,
+    @Test fun theContentRevisionTracksReviewedTopicChanges() {
+        assertEquals("revised setup, scanning and PS3 guidance require fresh anchors", 3,
             MANUAL_CONTENT_REVISION)
     }
 

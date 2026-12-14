@@ -29,7 +29,8 @@ internal object ManualHelpText {
         "Select on it and choose Play with from Options."
     const val ARRANGE_TITLE = "Arrange your screens"
     const val ARRANGE =
-        "Open Settings › Arrange your screens. Identify shows a large number on each screen, so " +
+        "Open Settings › Device and controls › Arrange your screens. Identify shows a large " +
+        "number on each screen, so " +
         "you can choose where each screen sits and what it shows. The numbers alone remember " +
         "nothing."
     const val KEEP_TITLE = "Keep or Undo"
@@ -58,8 +59,10 @@ internal object ManualHelpText {
     const val ARTWORK_TITLE = "Artwork from the platform menu"
     const val ARTWORK =
         "In Library, hold a platform or press Select on it. The menu counts the games without " +
-        "art and estimates how many requests they need. Choose Scrape all titles to review the choices; " +
-        "scraping starts only when you choose Get. Hide platform only changes the list; your game files are left alone. " +
+        "art and estimates how many requests they need. If ScreenScraper is set up, choose " +
+        "ScreenScraper for all titles to review the choices. Choose Get to start. Free box art for all titles " +
+        "starts a separate download immediately for games missing covers. Hide platform only changes the list; " +
+        "your game files are left alone. " +
         "Cancel closes the menu."
 
     /** Every heading, in reading order: the two kept topics first, then the screen and artwork help. */

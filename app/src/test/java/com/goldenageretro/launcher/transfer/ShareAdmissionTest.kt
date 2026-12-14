@@ -21,6 +21,35 @@ class ShareAdmissionTest {
     private val own = setOf("com.goldenageretro.launcher.ownedfolders", "com.goldenageretro.launcher.debug.ownedfolders")
     private fun isOwn(authority: String) = authority in own
 
+    @Test fun repeatedConfirmAdmitsOnlyOneCopyAndStopWaitsForCleanup() {
+        val session = ShareReceiveSession()
+        assertTrue(session.save(fromPicker = false))
+        repeat(20) { assertFalse(session.save(fromPicker = false)) }
+        assertFalse(session.pick())
+        assertFalse(session.stopOrDismiss())
+        assertEquals(ShareReceiveSession.Phase.STOPPING, session.state.value)
+        assertFalse(session.stopOrDismiss())
+        assertFalse(session.save(fromPicker = false))
+    }
+
+    @Test fun aPickerOnlyOpensOnceAndOnlyItsFirstResultCanStartSaving() {
+        val session = ShareReceiveSession()
+        assertFalse(session.save(fromPicker = true))
+        assertTrue(session.pick())
+        assertFalse(session.pick())
+        assertFalse(session.save(fromPicker = false))
+        assertTrue(session.save(fromPicker = true))
+        assertFalse(session.save(fromPicker = true))
+        assertEquals(ShareReceiveSession.Phase.SAVING, session.state.value)
+    }
+
+    @Test fun afterDismissalStaleClicksCannotStartARead() {
+        val session = ShareReceiveSession()
+        assertTrue(session.stopOrDismiss())
+        assertFalse(session.save(fromPicker = false))
+        assertFalse(session.pick())
+    }
+
     @Test fun aStreamFromThisAppsOwnProviderIsRefusedBeforeItIsOpened() {
         own.forEach { assertFalse(it, ShareAdmission.admits("content", it, ::isOwn)) }
     }

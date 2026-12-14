@@ -16,23 +16,26 @@ package com.goldenageretro.launcher
 internal object ManualSetupText {
     const val FOLDERS_TITLE = "Adding your game folders"
     const val FOLDERS =
-        "Open Settings › Game folders and choose Add folder, or choose Add game folders in an " +
-        "empty Library. In Android’s folder picker, choose the folder that holds your games, " +
-        "such as the one on your SD card. Nothing is copied, moved or changed. If you cancel, " +
-        "or Android doesn’t give read access, no folder is added and your library is " +
-        "unchanged. Remove folder deletes no files; its games leave your library until you add " +
-        "the folder again."
+        "In Library, choose a drive or Choose another folder. To add folders later, open Settings " +
+        "› Library and files › Game folders and choose Add folder. In Android’s folder picker, " +
+        "select the folder that holds your games, such as the one on your SD card. Nothing is " +
+        "copied, moved or changed. If you cancel or Android refuses access, that folder is " +
+        "skipped. If you already approved the first drive, Choose second folder resumes setup. " +
+        "Remove folder deletes no files. Its games leave your library until you add the folder " +
+        "again."
     const val SCANNING_TITLE = "Scanning and picking up again"
     // Baseline 1122 added testing a system before keeping it to the last sentence (cdd10d60).
     const val SCANNING =
-        "Adding a folder never starts a scan by itself: choose Scan games in Settings › Game " +
-        "folders. Stop scan keeps everything checked so far, and Continue picks up from there; " +
-        "Start fresh checks everything again. Your library only changes when a scan finishes, " +
-        "so a stopped or failed scan leaves it as it was. If the last scan didn’t finish, " +
-        "Continue picks up where it left off. Files that need you to choose a system wait in " +
-        "Settings › Needs review: pick a system under a game, test that it starts, then keep " +
-        "it; Other system… has the full list. If a game is under the wrong system, open it and " +
-        "choose Change system."
+        "On first launch, choose a drive in Library and approve its game folder. To scan both, " +
+        "select Scan both drives and approve one folder on each drive. Scanning starts " +
+        "automatically after the last approval. If you add folders in Settings › Library and files " +
+        "› Game folders, choose Scan games there. Stop scan keeps everything checked so far, and " +
+        "Continue picks up from there; Start fresh checks everything again. Your library only " +
+        "changes when a scan finishes, so a stopped or failed scan leaves it as it was. If the " +
+        "last scan didn’t finish, Continue picks up where it left off. Files that need you to " +
+        "choose a system wait in Settings › Library and files › Needs review. Pick a system under " +
+        "a game, test that it starts, then keep it. Other system… has the full list. If a game is " +
+        "under the wrong system, open it and choose Change system."
     const val CONTROLLER_TITLE = "Teaching Goldenage your controller"
     const val CONTROLLER =
         "When you press X or Y on a new controller, GoldenAge may ask “Which button is Y?” Press the button " +
@@ -50,11 +53,11 @@ internal object ManualSetupText {
         "speech service needs the internet, Goldenage asks first: that service may send what " +
         "you say to its provider. Not now keeps voice off. Choose a result, or hold Y and say " +
         "its number, “yes”, “more”, “cancel” or new words. Voice needs your games scanned and " +
-        "the microphone allowed; Settings › Voice search turns it on or off."
+        "the microphone allowed; Settings › Device and controls › Voice search turns it on or off."
     const val SCRAPER_TITLE = "Signing in to ScreenScraper"
     const val SCRAPER =
         "When ScreenScraper is available in your copy of Goldenage, open Settings › " +
-        "ScreenScraper, enter your ScreenScraper user name and password, and choose Sign in; " +
+        "Online services › ScreenScraper, enter your ScreenScraper user name and password, and choose Sign in; " +
         "when it isn’t, that page says so. Check account shows your account’s limits, and Sign " +
         "out asks for the login to be removed from this device. If ScreenScraper doesn’t " +
         "accept the login, check the user name and password and sign in again. If the " +
@@ -65,7 +68,8 @@ internal object ManualSetupText {
     const val APPEARANCE_TITLE = "How Goldenage looks"
     const val APPEARANCE =
         "Goldenage’s main pages use its built-in Goldenage theme: its colors, spacing and " +
-        "type, over the arcade backdrop. Open Settings › Theming to change each element, such as buttons, cards, " +
+        "type, over the arcade backdrop. Open Settings › Theming and panels › Theming to change " +
+        "each element, such as buttons, cards, " +
         "tabs and panels, one at a time or all together with Match all: slide its colour, roundness, height and " +
         "width, or rename its words. Colors, sizes, fonts and background pictures are there too. Each change is " +
         "kept as soon as you make it. Undo goes back one change; Reset shows the theme’s " +

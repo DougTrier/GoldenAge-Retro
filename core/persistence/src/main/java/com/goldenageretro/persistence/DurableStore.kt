@@ -55,6 +55,7 @@ internal class DurableStore private constructor(private val context: Context, pr
         return true
     }
     @Volatile private var db: StoreDatabase? = null
+    // Readers may bypass admission only after the writer that created store_meta has committed.
     @Volatile private var metaInitialized = false
     private val admission = Mutex()
     /**
@@ -157,10 +158,12 @@ internal class DurableStore private constructor(private val context: Context, pr
     private suspend fun <T> librarySnapshotRead(onCapacity: () -> Nothing,
         block: suspend PooledConnection.(StoreMeta, () -> Unit) -> T): T = withContext(Dispatchers.IO) {
         libraryReaderLease.withLock {
-            val activeWal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
-            val target = if (db != null && metaInitialized && !closed && !recovering && activeWal.length() <= CAPTURE_WAL_LIMIT) {
-                SnapshotTarget(requireNotNull(db), activeWal)
-            } else {
+            // A cold store has no active manifest until database() prepares its first generation.
+            val ready = db?.takeIf { metaInitialized && !closed && !recovering }
+            val target = ready?.let {
+                val wal = java.io.File(DatabaseGenerations.activeFile(context, name).path + "-wal")
+                if (wal.length() <= CAPTURE_WAL_LIMIT) SnapshotTarget(it, wal) else null
+            } ?: run {
                 admission.withLock {
                     val writerAcquiredAt = System.nanoTime()
                     try {
@@ -250,7 +253,8 @@ internal class DurableStore private constructor(private val context: Context, pr
             concurrentReaders.withPermit {
                 check(!closed)
                 if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")
-                val database = db ?: throw DatabaseRecoveryRequired("Recovery inspection is active")
+                val database = db?.takeIf { metaInitialized }
+                    ?: throw DatabaseRecoveryRequired("Recovery inspection is active")
                 val readerRequested = System.nanoTime()
                 database.useReaderConnection { reader ->
                     ScanTrace.elapsed("wal.reader_acquire", readerRequested)
@@ -395,6 +399,7 @@ internal class DurableStore private constructor(private val context: Context, pr
                                         bodyEnd = ScanTrace.walkStarted()
                                     }
                                 }
+                                metaInitialized = true
                                 ScanTrace.walkElapsed("walk.db.commit_boundary", bodyEnd)
                                 committed
                             }
@@ -604,6 +609,7 @@ internal class DurableStore private constructor(private val context: Context, pr
                         read(this, metadata(this))
                     }
                 }
+                metaInitialized = true
                 action(observed)
             }
         }
@@ -871,6 +877,7 @@ internal class DurableStore private constructor(private val context: Context, pr
                         TransactionProbe.reached(TransactionStep.BeforeBegin, policy)
                         val outcome =
                             writer.withTransaction(Transactor.SQLiteTransactionType.IMMEDIATE) { transaction() }
+                        metaInitialized = true
                         afterCommit(writer, outcome)
                         outcome
                     }
@@ -893,7 +900,7 @@ internal class DurableStore private constructor(private val context: Context, pr
                     val meta = metadata(this)
                     StoreSnapshot(UUID.fromString(meta.generation), meta.revision, meta.epoch,
                         SettingKey.entries.associateWith { field(this, it) }, policy)
-                }
+                }.also { metaInitialized = true }
             }
         }
     }
@@ -1089,7 +1096,6 @@ internal class DurableStore private constructor(private val context: Context, pr
 
     private suspend fun initialize(connection: PooledConnection) {
         DurableStoreSql.initializeMeta(connection)
-        metaInitialized = true
     }
 
     internal suspend fun metadata(connection: PooledConnection): StoreMeta = DurableStoreSql.readMeta(connection)

@@ -21,7 +21,7 @@ SPDX-License-Identifier: Apache-2.0
     <!-- Title for Adding game folders offline help topic. -->
     <string name="manual284_folder_access_title">Adding game folders</string>
     <!-- Body text for Adding game folders offline help topic. -->
-    <string name="manual284_folder_access_body">Library folders use the Android system folder picker when available. If it cannot open, GoldenAge offers its built-in controller folder browser. BBS shared and download folders open that built-in browser directly; choose Android folder picker if you prefer it. Only accessible folders can be selected, including available USB drives, SD cards and previously authorized folders. Browsing grants no Android permission. Cancelling changes nothing. Private app storage and restricted system directories cannot be opened.</string>
+    <string name="manual284_folder_access_body">Library folders use the Android system folder picker when available. If it cannot open, GoldenAge offers its built-in controller folder browser. BBS shared and download folders open that built-in browser directly; choose Android folder picker if you prefer it. Only accessible folders can be selected, including available USB drives, SD cards and previously authorized folders. Browsing grants no Android permission. Cancelling skips that folder. Any folder you already approved stays saved. Private app storage and restricted system directories cannot be opened.</string>
 
     <!-- Title for Managing bulk favorites offline help topic. -->
     <string name="manual284_favorite_jobs_title">Managing bulk favorites</string>

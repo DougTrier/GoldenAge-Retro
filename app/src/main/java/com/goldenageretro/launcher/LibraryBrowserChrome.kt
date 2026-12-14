@@ -186,7 +186,7 @@ internal fun LibraryTopChrome(
             val known = if (query != null) orderedMatches?.initials else lettersWithGames
             val enabled = if (query != null) orderedMatches?.initials else null
             LetterRow(
-                theme, activeKey, known, narrow, enabled = enabled,
+                theme, activeKey, known, enabled = enabled,
                 words = words.takeIf { query != null },
                 onSearch = onHideLetters,
                 onLetter = onPickLetter,
@@ -272,8 +272,6 @@ internal fun LibraryFooterChrome(
     canEndSelecting: (Any) -> Boolean,
     onOfferedHeight: (Int) -> Unit,
     onOpenFolders: () -> Unit,
-    onOpenEmulators: (() -> Unit)?,
-    onOpenSettings: (() -> Unit)?,
     onPick: (PlatformLibraryView?) -> Unit,
     onRetry: () -> Unit,
     onShowBatchProgress: () -> Unit,
@@ -285,19 +283,10 @@ internal fun LibraryFooterChrome(
     Column(verticalArrangement = Arrangement.spacedBy(STACK_GAP)) {
         when (offer) {
             Offer.ADD_FOLDERS -> Box(Modifier.onSizeChanged { onOfferedHeight(it.height) }) {
-                if (!publishedEmptyLibrary && !searching && onOpenEmulators != null) {
-                    LibraryEmptyOnboarding(
-                        theme, onOpenFolders,
-                        onOpenEmulators = onOpenEmulators, onOpenSettings = onOpenSettings,
-                    )
-                } else {
-                    Action(
-                        stringResource(
-                            if (publishedEmptyLibrary) R.string.browser_check_folders else R.string.browser_add_folders,
-                        ),
-                        theme, primary = true, action = onOpenFolders,
-                    )
-                }
+                // The full setup card uses BoxWithConstraints. Keep it in the dedicated onboarding viewport.
+                // A-Z mode needs a footer that ChromeViewports can measure intrinsically.
+                val label = if (publishedEmptyLibrary) R.string.browser_check_folders else R.string.browser_add_folders
+                Action(stringResource(label), theme, primary = true, action = onOpenFolders)
             }
             Offer.OPEN_HIDDEN -> Box(Modifier.onSizeChanged { onOfferedHeight(it.height) }) {
                 Action(stringResource(R.string.browser_open_hidden), theme, primary = true) {
