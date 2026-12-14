@@ -155,8 +155,16 @@ internal class TimeMachineSessionController(
         }
     }
 
-    fun refreshTodayCeiling() {
-        session = session.withPresentDate(TemporalDate.today())
+    fun refreshTodayCeiling(today: TemporalDate = TemporalDate.today()) {
+        val beforePhase = session.phase
+        session = session.withPresentDate(today)
+        if (beforePhase == TemporalPhase.DESTINATION_RESULTS && session.phase != TemporalPhase.DESTINATION_RESULTS) {
+            activeQueryJob?.cancel()
+            activeQueryJob = null
+            queryGeneration++
+            committedJourneyId = 0L
+            queryResult = null
+        }
     }
 
     fun stepYear(delta: Int, view: View?, cfg: TimeMachineConfig) {
@@ -425,7 +433,16 @@ internal class TimeMachineSessionController(
             session.currentOrigin == destination &&
             session.originPrecision == precision &&
             committedPlatform == platformFilter
-        if (queryGeneration == gen && (stillInFlight || stillArrived)) {
+        val existing = queryResult
+        val pendingAfterTerminal = res.onlineMonthlyStatus == OnlineFetchStatus.PENDING &&
+            existing != null &&
+            existing.journeyId == journeyId &&
+            existing.destination == destination &&
+            existing.precision == precision &&
+            existing.platformFilter == platformFilter &&
+            existing.onlineMonthlyStatus != OnlineFetchStatus.PENDING &&
+            existing.onlineMonthlyStatus != OnlineFetchStatus.NOT_REQUESTED
+        if (queryGeneration == gen && (stillInFlight || stillArrived) && !pendingAfterTerminal) {
             queryResult = res
         }
     }
@@ -509,18 +526,18 @@ internal fun TimeMachineDiscoverDialog(
                     .getOrDefault(TemporalPrecision.MONTH)
                 selectedPlatform = savedPlatform
                 committedPlatform = savedPlatform
-                session = session.copy(
-                    currentOrigin = restoredOrigin,
-                    originPrecision = restoredPrec,
-                    selectedDestination = restoredOrigin,
-                    precision = restoredPrec,
-                    phase = if (savedInResults) TemporalPhase.DESTINATION_RESULTS else TemporalPhase.COCKPIT_READY,
-                    nextJourneyId = if (savedInResults) maxOf(session.nextJourneyId, 2L) else session.nextJourneyId,
+                session = session.restoreSavedOrigin(
+                    savedOrigin = restoredOrigin,
+                    savedPrecision = restoredPrec,
+                    savedInResults = savedInResults,
+                    today = TemporalDate.today(),
                 )
-                if (savedInResults) {
+                if (session.phase == TemporalPhase.DESTINATION_RESULTS) {
                     committedJourneyId = 1L
                     launchOfflineQuery(
-                        TemporalJourney(1L, restoredOrigin, restoredOrigin, restoredPrec, false, false, null),
+                        TemporalJourney(
+                            1L, session.currentOrigin, session.currentOrigin, restoredPrec, false, false, null,
+                        ),
                         onlineAllowed = cfg.newspaperOnlineEnrichment,
                         cacheLimitMb = cfg.newspaperCacheLimitMb,
                     )
@@ -1173,6 +1190,15 @@ private fun TimeMachineResultsView(
                 )
             }
             ctrl.fetchProgressText?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            if (result?.archiveTruncated == true && !showingAlmanac) {
+                Copy(
+                    "Showing ${items.size} of ${result.totalArchiveMatches} archive releases — " +
+                        "filter by platform to view all.",
+                    theme,
+                    MetricRole.CAPTION,
+                    ColorRole.ACCENT,
+                )
+            }
             result?.error?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             gameNotice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             TimeMachineResultsContent(

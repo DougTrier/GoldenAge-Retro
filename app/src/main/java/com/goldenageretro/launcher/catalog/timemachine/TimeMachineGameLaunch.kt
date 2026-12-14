@@ -199,11 +199,13 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         if (mediaMonth == null && indexedMonth == null) {
             val canonicalPlatform = game.platformId?.let(SearchLibrary::canonicalSystem)
             if (canonicalPlatform != null) {
-                // Strip ROM extensions & parenthetical region/rev tags before matching archive normalized_title.
+                // Strip ROM extensions & parenthetical region/rev tags before matching archive normalized_title,
+                // while preserving the ROM's explicit territory tag for region-aware archive selection (CFC-006).
                 val cleanTitle = normalizedMatchTitle(title)
+                val preferredRegion = LocalOwnershipMatcher.extractExplicitRegion(title)
                 val archivePlain = HistoricalIntegrityRules.normalizeArchiveTitle(cleanTitle)
                 val archiveHit = runCatching {
-                    HistoricalArchiveStore(app).lookupGameRelease(canonicalPlatform, archivePlain)
+                    HistoricalArchiveStore(app).lookupGameRelease(canonicalPlatform, archivePlain, preferredRegion)
                 }.getOrNull()
                 if (archiveHit != null) {
                     val archiveHasExactMonth =

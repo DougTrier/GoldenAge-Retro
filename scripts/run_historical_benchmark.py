@@ -24,10 +24,15 @@ import argparse
 import csv
 import json
 import sqlite3
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_historical_archive as _builder_mod
 
 DB_PATH = Path("app/src/main/assets/time-machine/historical_archive.db")
 MANIFEST_PATH = Path("app/src/main/assets/time-machine/historical_archive_manifest.json")
@@ -137,7 +142,7 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR, db_path: Path = DB_PATH, quie
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
 
-    # 1. Verify structural invariants across ALL 61,372 releases in the live archive (100% population audit!)
+    # 1. Verify structural invariants across ALL releases in the live archive (100% population audit!)
     population_audits = {
         "total_releases": con.execute("SELECT COUNT(*) FROM historical_releases").fetchone()[0],
         "total_entities": con.execute("SELECT COUNT(*) FROM historical_entities").fetchone()[0],
@@ -173,11 +178,14 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR, db_path: Path = DB_PATH, quie
             "SELECT COUNT(*) FROM historical_releases WHERE category = 'GAME' AND release_type = 'GENERAL_RELEASE'"
         ).fetchone()[0],
         "prelaunch_impossible_platform_rows": sum(
-            con.execute(
-                "SELECT COUNT(*) FROM historical_releases WHERE category = 'GAME' AND platform_id = ? AND year < ?",
-                (plat_k, min_y),
-            ).fetchone()[0]
-            for plat_k, min_y in PLATFORM_FIRST_COMMERCIAL_YEAR.items()
+            1
+            for row in con.execute(
+                "SELECT platform_id, region, year, month, day FROM historical_releases "
+                "WHERE category = 'GAME' AND platform_id IS NOT NULL"
+            ).fetchall()
+            if _builder_mod.is_before_platform_launch(
+                row["platform_id"], row["region"], row["year"], row["month"], row["day"]
+            )
         ),
         "impossible_port_negative_control_leaks": sum(
             con.execute(
@@ -249,29 +257,45 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR, db_path: Path = DB_PATH, quie
             })
             continue
 
-        # Pick closest matching region row if present, else best row
-        best = next((r for r in rows if r["region"] == exp_reg), rows[0])
+        # CFC-009: Score ALL matching rows (not just rows[0]) and fail if ANY matching row for the
+        # same entity/platform/region conflicts with the expected date (excluding labeled REISSUE rows).
+        eligible_rows = [r for r in rows if r["event_type"] != "REISSUE"] or rows
+        reg_rows = [r for r in eligible_rows if r["region"] == exp_reg] or eligible_rows
+        best = reg_rows[0]
         act_y, act_m, act_d = best["year"], best["month"], best["day"]
         act_prec = best["date_precision"]
         act_date_str = f"{act_y:04d}" + (f"-{act_m:02d}" if act_m else "") + (f"-{act_d:02d}" if act_d else "")
 
-        if plat and best["platform_id"] != plat:
+        if plat and any(r["platform_id"] != plat for r in reg_rows):
             cross_platform_errors += 1
 
-        # ASTRA-FINAL-005: Separate exact precision match from honest coarser-precision partial credit.
-        # Deleting a required day or month MUST NEVER still score PASS_EXACT!
-        year_ok = (act_y == exp_y)
-        month_conflict = (exp_m is not None and act_m is not None and act_m != exp_m)
-        day_conflict = (exp_d is not None and act_d is not None and act_d != exp_d)
-        exact_month_present = (exp_m is None or act_m == exp_m)
-        exact_day_present = (exp_d is None or act_d == exp_d)
+        # ASTRA-FINAL-005 & CFC-009: Separate exact precision match from honest coarser-precision partial credit,
+        # and flag CONFLICT_OR_MISMATCH if ANY matching row disagrees with the expected date.
         prec_rank = {"YEAR_ONLY": 1, "EXACT_MONTH": 2, "EXACT_DAY": 3}
-        prec_sufficient = prec_rank.get(act_prec, 0) >= prec_rank.get(exp_prec, 0)
 
-        if not year_ok or month_conflict or day_conflict:
+        def _row_conflicts(r: sqlite3.Row) -> bool:
+            ry, rm, rd = r["year"], r["month"], r["day"]
+            if ry != exp_y:
+                return True
+            if exp_m is not None and rm is not None and rm != exp_m:
+                return True
+            if exp_d is not None and rd is not None and rd != exp_d:
+                return True
+            return False
+
+        any_conflict = any(_row_conflicts(r) for r in reg_rows)
+        any_exact = any(
+            (not _row_conflicts(r))
+            and (exp_m is None or r["month"] == exp_m)
+            and (exp_d is None or r["day"] == exp_d)
+            and prec_rank.get(r["date_precision"], 0) >= prec_rank.get(exp_prec, 0)
+            for r in reg_rows
+        )
+
+        if any_conflict:
             date_mismatches += 1
             status = "CONFLICT_OR_MISMATCH"
-        elif exact_month_present and exact_day_present and prec_sufficient:
+        elif any_exact:
             matched_exact += 1
             status = "PASS_EXACT"
         else:
@@ -296,7 +320,7 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR, db_path: Path = DB_PATH, quie
     # 4. Real SQLite Performance Benchmarks across 1k, 5k, 7.5k, 10k, 25k, 50k synthetic libraries + archive queries
     perf_results: dict[str, Any] = {"archive_queries_ms": {}, "library_scale_benchmarks": []}
 
-    # Cold & Warm queries on actual 61,372-release historical_archive.db
+    # Cold & Warm queries on actual bundled historical_archive.db
     for label, q_sql, q_params in [
         ("dec1989_month_games", "SELECT r.release_id, e.canonical_title FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id WHERE r.category='GAME' AND r.year=1989 AND (r.month=12 OR r.month IS NULL) LIMIT 220", ()),
         ("year1989_games", "SELECT r.release_id, e.canonical_title FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id WHERE r.category='GAME' AND r.year=1989 LIMIT 220", ()),
@@ -448,7 +472,32 @@ def run_mutation_self_test() -> None:
         assert m2["date_mismatches"] == base_summary["gold_standard_summary"]["date_mismatches"] + 1, (
             f"Wrong day MUST increment date_mismatches! mut={m2}"
         )
-    print("PASS benchmark mutation self-test (ASTRA-FINAL-001 & ASTRA-FINAL-005)")
+
+        # Mutation 3 (CFC-009): Append a conflicting duplicate row alongside the valid Golden Axe row
+        mut3_db = td_path / "mut_dup_conflict.db"
+        shutil.copy2(DB_PATH, mut3_db)
+        c3 = sqlite3.connect(str(mut3_db))
+        ga = c3.execute(
+            "SELECT r.entity_id, r.category, r.platform_id, r.region, r.edition, r.release_type, r.event_type, "
+            "r.verification_status, r.evidence_tier, r.conflict_status, r.primary_provider_id, r.primary_record_id, "
+            "r.evidence_url, r.lineage_count, r.publisher, r.developer, r.original_price, r.media_upload_date "
+            "FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id "
+            "WHERE r.platform_id = 'mega-drive' AND r.region = 'JP' AND e.normalized_title = 'golden axe' LIMIT 1"
+        ).fetchone()
+        assert ga is not None, "Golden Axe row missing for Mutation 3"
+        next_rid = c3.execute("SELECT MAX(release_id) + 1 FROM historical_releases").fetchone()[0]
+        c3.execute(
+            "INSERT INTO historical_releases VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (next_rid, ga[0], ga[1], ga[2], ga[3], ga[4], ga[5], ga[6], 1990, 5, 1, "EXACT_DAY",
+             ga[7], ga[8], ga[9], ga[10], ga[11] + "-dup", ga[12], ga[13], ga[14], ga[15], ga[16], ga[17], "dupconflict1"),
+        )
+        c3.commit()
+        c3.close()
+        m3 = run_benchmark(td_path / "m3", db_path=mut3_db, quiet=True)["gold_standard_summary"]
+        assert m3["date_mismatches"] == base_summary["gold_standard_summary"]["date_mismatches"] + 1, (
+            f"Conflicting duplicate row MUST increment date_mismatches (CFC-009)! mut={m3}"
+        )
+    print("PASS benchmark mutation self-test (ASTRA-FINAL-001, ASTRA-FINAL-005 & CFC-009)")
 
 
 if __name__ == "__main__":

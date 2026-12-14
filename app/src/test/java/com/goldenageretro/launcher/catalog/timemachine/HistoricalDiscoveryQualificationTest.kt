@@ -431,4 +431,173 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals(1989, resolveUnambiguousCatalogYear(listOf(r1989, r1989Dup), "shinobi"))
         assertEquals(1989, resolveUnambiguousCatalogYear(listOf(r1989Dup, r1989), "shinobi"))
     }
+
+    @Test fun explicitRegionMismatchRejectedBeforeSingleCandidateShortcutAndSameRegionDuplicatesOwned_D02_CFC002() {
+        fun rom(id: String, title: String) = LibraryGamePreview(
+            gameId = UUID.fromString(id),
+            platformId = "super-nintendo",
+            title = title,
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val usaRom = rom("00000000-0000-0000-0000-000000000101", "Super Mario Kart (USA).sfc")
+        val usaRev1 = rom("00000000-0000-0000-0000-000000000102", "Super Mario Kart (USA) (Rev 1).sfc")
+        val worldRom = rom("00000000-0000-0000-0000-000000000103", "Super Mario Kart (World).sfc")
+        val dualTagRom = rom("00000000-0000-0000-0000-000000000104", "Super Mario Kart (USA, Europe).sfc")
+
+        // D02: Even when ONLY a sole JP archive row exists in Aug 1992, a (USA) ROM must NEVER bind to it!
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRom), "JP", setOf("JP")))
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRom), "EU", setOf("EU")))
+        // Same (USA) ROM binds cleanly to its own NA release.
+        assertEquals(
+            usaRom.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRom), "NA", setOf("NA"))?.gameId,
+        )
+
+        // CFC-002: Two same-region dumps ((USA) + (USA) (Rev 1)) remain deterministically owned in BOTH orders.
+        val fwd = LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRom, usaRev1), "NA", setOf("JP", "NA"))
+        val rev = LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRev1, usaRom), "NA", setOf("JP", "NA"))
+        assertEquals(usaRom.gameId, fwd?.gameId)
+        assertEquals(usaRom.gameId, rev?.gameId)
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaRom, usaRev1), "JP", setOf("JP", "NA")))
+
+        // (World) and multi-region (USA, Europe) tags bind cleanly to matching territories and reject non-matching.
+        val allRegs = setOf("JP", "NA", "EU")
+        assertEquals(
+            worldRom.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(worldRom), "JP", setOf("JP", "NA"))?.gameId,
+        )
+        assertEquals(
+            dualTagRom.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(dualTagRom), "NA", allRegs)?.gameId,
+        )
+        assertEquals(
+            dualTagRom.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(dualTagRom), "EU", allRegs)?.gameId,
+        )
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(dualTagRom), "JP", allRegs))
+    }
+
+    @Test fun savedFutureOriginAndTimezoneRollbackClampSafelyToCockpit_D03_CFC003() {
+        val eastToday = TemporalDate(2026, 12, 15)
+        val westToday = TemporalDate(2026, 12, 14)
+
+        // Activity restore after timezone rollback: saved Dec 15 results MUST NOT restore on Dec 14.
+        val restored = TemporalSession.startFresh(1L, westToday).restoreSavedOrigin(
+            savedOrigin = eastToday,
+            savedPrecision = TemporalPrecision.DAY,
+            savedInResults = true,
+            today = westToday,
+        )
+        assertEquals(westToday, restored.currentOrigin)
+        assertEquals(TemporalPhase.COCKPIT_READY, restored.phase)
+
+        // Valid historical origin restores cleanly.
+        val historical = TemporalDate(1989, 12, 23)
+        val restoredHist = TemporalSession.startFresh(1L, westToday).restoreSavedOrigin(
+            savedOrigin = historical,
+            savedPrecision = TemporalPrecision.MONTH,
+            savedInResults = true,
+            today = westToday,
+        )
+        assertEquals(historical, restoredHist.currentOrigin)
+        assertEquals(TemporalPhase.DESTINATION_RESULTS, restoredHist.phase)
+
+        // withPresentDate after timezone rollback clamps future currentOrigin and exits future DESTINATION_RESULTS,
+        // while preserving valid historical origins untouched.
+        val futureInResults = TemporalSession.startFresh(1L, eastToday).copy(phase = TemporalPhase.DESTINATION_RESULTS)
+        val resumed = futureInResults.withPresentDate(westToday)
+        assertEquals(westToday, resumed.currentOrigin)
+        assertEquals(TemporalPhase.COCKPIT_READY, resumed.phase)
+
+        val histInResults = restoredHist.withPresentDate(westToday)
+        assertEquals(historical, histInResults.currentOrigin)
+        assertEquals(TemporalPhase.DESTINATION_RESULTS, histInResults.phase)
+
+        // Rejected Warp from a fresh session whose origin became future after rollback must not retain future origin.
+        val warpingFromEast = TemporalSession.startFresh(1L, eastToday).engageWarp(today = eastToday)
+        val rejected = warpingFromEast.completeArrival(warpingFromEast.activeJourney!!.journeyId, today = westToday)
+        assertEquals(westToday, rejected.currentOrigin)
+        assertEquals(TemporalPhase.COCKPIT_READY, rejected.phase)
+    }
+
+    @Test fun filteredDiscoveryDerivesLocalFallbackWhenSharedIndexAbsentOrStale_D04() {
+        // Absent index + platform filter -> must derive filtered local fallback (not return 0 hits!).
+        assertEquals(
+            LocalIndexAction.DERIVE_FILTERED_FALLBACK,
+            decideLocalDateIndexAction(true, "nes", null, "v5:change:1:0", 1_000L, 0L, 30_000L),
+        )
+        // Unfiltered query with absent index -> rebuilds shared full index.
+        assertEquals(
+            LocalIndexAction.REBUILD_SHARED_INDEX,
+            decideLocalDateIndexAction(true, null, null, "v5:change:1:0", 1_000L, 0L, 30_000L),
+        )
+        // Filtered query with matching fresh shared index -> reads persisted SQLite index directly.
+        assertEquals(
+            LocalIndexAction.USE_PERSISTED_INDEX,
+            decideLocalDateIndexAction(true, "nes", "v5:change:1:0", "v5:change:1:0", 2_000L, 0L, 30_000L),
+        )
+        // Filtered query after library replacement -> derives filtered fallback immediately.
+        assertEquals(
+            LocalIndexAction.DERIVE_FILTERED_FALLBACK,
+            decideLocalDateIndexAction(true, "nes", "v5:change:1:0", "v5:change:2:0", 3_000L, 0L, 30_000L),
+        )
+        // Failed snapshot read -> uses persisted index safely.
+        assertEquals(
+            LocalIndexAction.USE_PERSISTED_INDEX,
+            decideLocalDateIndexAction(false, "nes", "v5:change:1:0", "v5:change:2:0", 3_000L, 0L, 30_000L),
+        )
+    }
+
+    @Test fun pocketWatchArchiveSelectorHonorsExplicitRegionAndExcludesReissues_CFC006_CFC008() {
+        fun rec(
+            id: Long,
+            region: String,
+            year: Int,
+            month: Int,
+            eventType: String = "ORIGINAL_RELEASE",
+            tier: HistoricalEvidenceTier = HistoricalEvidenceTier.B,
+        ) = HistoricalArchiveRecord(
+            releaseId = id, entityId = 1L, category = HistoricalCategory.GAME,
+            title = "Super Mario World", originalTitle = null, originalLanguage = "en",
+            platformId = "super-nintendo", region = region, edition = null,
+            releaseType = if (eventType == "REISSUE") "BUDGET_REISSUE" else "PHYSICAL_PACKAGE",
+            eventType = eventType, year = year, month = month, day = 21,
+            datePrecision = HistoricalDatePrecision.EXACT_DAY,
+            primaryProviderId = "madb", primaryRecordId = "M$id",
+            primaryRecordUrl = "https://mediaarts-db.artmuseums.go.jp/",
+            evidenceUrl = "https://mediaarts-db.artmuseums.go.jp/",
+            verificationStatus = HistoricalVerificationStatus.SOURCED_SECONDARY,
+            evidenceTier = tier, conflictStatus = HistoricalConflictStatus.NONE,
+            lineageCount = 1, publisher = "Nintendo", developer = null, originalPrice = null,
+            mediaUploadDate = null, contentFingerprint = "fp$id",
+            primaryProviderName = "MADB", license = "CC0-1.0", attribution = "MADB",
+        )
+        val jpOriginal = rec(1L, "JP", 1990, 11, "ORIGINAL_RELEASE", HistoricalEvidenceTier.B)
+        val naOriginal = rec(2L, "NA", 1991, 8, "ORIGINAL_RELEASE", HistoricalEvidenceTier.D)
+        val jpReissue = rec(3L, "JP", 2002, 1, "REISSUE", HistoricalEvidenceTier.B)
+
+        // CFC-006: Super Mario World (USA) must land on Aug 1991 (NA), NOT Nov 1990 (JP).
+        val naPick = selectBestPocketWatchRecord(listOf(jpOriginal, naOriginal), "NA")
+        assertEquals(1991, naPick?.year)
+        assertEquals(8, naPick?.month)
+        assertEquals("NA", naPick?.region)
+
+        // Untagged ROM with disagreeing regional dates falls back honestly to YEAR_ONLY (no fabricated regional month).
+        val untaggedPick = selectBestPocketWatchRecord(listOf(jpOriginal, naOriginal), null)
+        assertEquals(1990, untaggedPick?.year)
+        assertEquals(null, untaggedPick?.month)
+        assertEquals(HistoricalDatePrecision.YEAR_ONLY, untaggedPick?.datePrecision)
+
+        // CFC-008: Budget/digital REISSUE rows never override ORIGINAL_RELEASE rows.
+        val origOverReissue = selectBestPocketWatchRecord(listOf(jpReissue, jpOriginal), "JP")
+        assertEquals(1990, origOverReissue?.year)
+        assertEquals("ORIGINAL_RELEASE", origOverReissue?.eventType)
+    }
 }

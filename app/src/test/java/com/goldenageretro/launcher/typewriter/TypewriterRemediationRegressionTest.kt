@@ -90,10 +90,21 @@ class TypewriterRemediationRegressionTest {
             "\uD83C\uDFAE\uD83D\uDE80\uD83C\uDFB2\uD83C\uDFC6",
         )
         for (sample in samples) {
-            // Every possible maxLength cut must never leave a dangling high surrogate at the tail.
+            // D08: Assert exact valid UTF-16 prefix for EVERY possible cut (kills destructive empty-return mutants).
             for (maxLen in 0..sample.length + 2) {
                 val cut = TypewriterController.safeTruncateUtf16(sample, maxLen)
-                assertTrue(cut.length <= maxLen)
+                val expectedLen = when {
+                    maxLen <= 0 -> 0
+                    maxLen >= sample.length -> sample.length
+                    sample[maxLen - 1].isHighSurrogate() -> maxLen - 1
+                    else -> maxLen
+                }
+                val expectedPrefix = sample.substring(0, expectedLen)
+                assertEquals(
+                    "Exact valid UTF-16 prefix mismatch at maxLen=$maxLen for '$sample'",
+                    expectedPrefix,
+                    cut,
+                )
                 if (cut.isNotEmpty()) {
                     assertFalse(
                         "Cut at $maxLen left unpaired high surrogate in '$sample'",
@@ -101,7 +112,13 @@ class TypewriterRemediationRegressionTest {
                     )
                 }
             }
-            // Stepping forward from 0 to end must visit only valid code-point boundaries and reverse symmetrically.
+            // Stepping forward from 0 to end must visit the exact code-point boundaries and reverse symmetrically.
+            val expectedOffsets = mutableListOf(0)
+            var idx = 0
+            while (idx < sample.length) {
+                idx += Character.charCount(Character.codePointAt(sample, idx))
+                expectedOffsets.add(idx)
+            }
             val visited = mutableListOf(0)
             var pos = 0
             while (pos < sample.length) {
@@ -116,7 +133,7 @@ class TypewriterRemediationRegressionTest {
                 visited.add(next)
                 pos = next
             }
-            assertEquals(sample.length, visited.last())
+            assertEquals("Exact forward code-point cursor sequence mismatch for '$sample'", expectedOffsets, visited)
             for (i in visited.lastIndex downTo 1) {
                 val back = TypewriterController.stepCursorCodePoint(sample, visited[i], -1)
                 assertEquals("Reverse step must match forward boundary", visited[i - 1], back)

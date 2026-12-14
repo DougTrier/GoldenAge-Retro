@@ -2,11 +2,11 @@
   "schema_version": 1,
   "builder_version": "1.0.0",
   "dataset_revision": "2026-12-14-r1",
-  "built_utc": "2026-12-14T15:16:30.552558+00:00",
+  "built_utc": "2026-12-14T16:44:45.454823+00:00",
   "database_file": "historical_archive.db",
-  "database_bytes": 29679616,
-  "database_deflate_bytes": 6557167,
-  "database_sha256": "f3b57002d2a9a70f96fa4a24721cdba464583ce4d90bb5c2964777ef4b622ff5",
+  "database_bytes": 29958144,
+  "database_deflate_bytes": 6617677,
+  "database_sha256": "81c2df4db56e15d84a79ef5251a5c027af190ded5026f91f2479a01af893a3a2",
   "sqlite_checks": {
     "integrity_check": "ok",
     "quick_check": "ok",
@@ -27,10 +27,10 @@
     ]
   },
   "counts": {
-    "distinct_entities": 50188,
-    "distinct_releases": 53600,
-    "evidence_rows": 56875,
-    "conflicts": 35,
+    "distinct_entities": 50202,
+    "distinct_releases": 54956,
+    "evidence_rows": 56874,
+    "conflicts": 33,
     "december_1989_exact_month_or_day": {
       "FILM_TV": 4,
       "GAME": 129,
@@ -39,19 +39,21 @@
     }
   },
   "stats": {
-    "ingested_gamedb_game": 2749,
+    "ingested_gamedb_game": 2746,
     "ingested_gps_game": 5724,
     "ingested_gps_print": 3037,
     "ingested_madb_film_tv": 314,
-    "ingested_madb_game": 39770,
+    "ingested_madb_game": 39766,
     "ingested_musicbrainz_music": 754,
-    "ingested_wikidata_film_tv": 1890,
-    "ingested_wikidata_game": 3233,
+    "ingested_wikidata_film_tv": 1904,
+    "ingested_wikidata_game": 3226,
     "ingested_wikidata_hardware": 79,
-    "prec_EXACT_DAY": 41849,
-    "prec_EXACT_MONTH": 4054,
-    "prec_YEAR_ONLY": 7697,
-    "quarantined_prelaunch_platform_year": 20,
+    "prec_EXACT_DAY": 43209,
+    "prec_EXACT_MONTH": 4056,
+    "prec_YEAR_ONLY": 7691,
+    "quarantined_madb_postlife_typo": 1,
+    "quarantined_prelaunch_platform_date": 33,
+    "quarantined_wd_tv_nonpreferred_secondary": 1,
     "quarantined_wd_unqualified_platform": 10456,
     "rejected_gps_nodate": 97,
     "rejected_madb_nodate": 1049,
@@ -60,8 +62,8 @@
     "skipped_gps_unmapped_platform": 730,
     "skipped_madb_unmapped_platform": 10996,
     "skipped_mb_non_original": 104,
-    "status_SOURCED_SECONDARY": 53355,
-    "status_VERIFIED_CORROBORATED": 245
+    "status_SOURCED_SECONDARY": 54709,
+    "status_VERIFIED_CORROBORATED": 247
   },
   "providers": [
     {
@@ -73,7 +75,7 @@
       "source_url": "https://www.wikidata.org/wiki/Wikidata:Data_access",
       "snapshot_version": "sparql-snapshot-2026-12-14",
       "source_sha256": "9fc337f7426524770b2d5be37884dfffdaad948af6d9e5ea2564873e473fe3d8",
-      "retrieved_utc": "2026-12-14T15:16:30.552558+00:00",
+      "retrieved_utc": "2026-12-14T16:44:45.454823+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -85,7 +87,7 @@
       "source_url": "https://github.com/gamepres/gacn",
       "snapshot_version": "gacn-2026-08-27",
       "source_sha256": "c54299904de58493fcf5b175da12f9aae270eeff61822412b62c7977d0940bb0",
-      "retrieved_utc": "2026-12-14T15:16:30.552558+00:00",
+      "retrieved_utc": "2026-12-14T16:44:45.454823+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -97,7 +99,7 @@
       "source_url": "https://github.com/mediaarts-db/dataset/releases/tag/1.2.22",
       "snapshot_version": "1.2.22",
       "source_sha256": "81f256511eac56e4a96906ecea975683837ae3255bf5a046e50c2e85e09ba839",
-      "retrieved_utc": "2026-12-14T15:16:30.552558+00:00",
+      "retrieved_utc": "2026-12-14T16:44:45.454823+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -109,7 +111,7 @@
       "source_url": "https://jasonsperske.github.io/game-db/data/v1/",
       "snapshot_version": "v1-2026-11-27",
       "source_sha256": "f3035c20a807668bce0d4a89dc8aa3f8c77c4c9f849ac5b6c939a08e49c6bf48",
-      "retrieved_utc": "2026-12-14T15:16:30.552558+00:00",
+      "retrieved_utc": "2026-12-14T16:44:45.454823+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -121,7 +123,7 @@
       "source_url": "https://musicbrainz.org/doc/About/Data_License",
       "snapshot_version": "ws2-cc0-2026-12-14",
       "source_sha256": "e907bdeffc0bdc0f753ca17a3a067d70349d4d7434522616400fc04f25b0db55",
-      "retrieved_utc": "2026-12-14T15:16:30.552558+00:00",
+      "retrieved_utc": "2026-12-14T16:44:45.454823+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     }
   ]

@@ -14,6 +14,7 @@ clickable relative file links, without exposing any private records or personal 
 
 import argparse
 from collections import defaultdict
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -48,14 +49,19 @@ CANONICAL_CONTRACT_SUMMARIES: dict[str, str] = {
     ),
 }
 
-# Security & integrity contract keywords that MUST remain present in docs/INVARIANTS.md summaries
-# so future doc/comment edits can never silently dilute a security invariant (ASTRA-FINAL-008).
-REQUIRED_CONTRACT_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "INV-290": ("pin", "refuse", "forget"),
-    "INV-921": ("password", "bypass"),
-    "INV-923": ("provider", "provenance"),
-    "INV-926": ("platform", "pq:p400"),
-    "INV-938": ("sha-256", "quick_check"),
+# Security & integrity contract summary SHA-256 pins in docs/INVARIANTS.md (ASTRA-FINAL-008 & CFC-010).
+# Pinning the exact SHA-256 digest of each canonical summary kills semantic-negation or keyword-preserving
+# dilution mutants (e.g. changing "refuses any different key" to "never refuses a different key").
+PINNED_CONTRACT_SUMMARY_SHA256: dict[str, str] = {
+    "INV-28": "fd579decb95c9011899f9c0aaf28921cfb38cb219f8ec36378be44947c986d70",
+    "INV-179": "05f09b155591c0c4aef93956832a7866736b88bc17a8f2251d649ddac6a29017",
+    "INV-290": "f6aba7d76ff2e9532ac39b4381683ee0636ee843d2f64f83ca7f5938035daada",
+    "INV-613": "d74defa49d603feaf24015772c6031c90b275bd96c54d1272748743a0cafc2c1",
+    "INV-860": "4cd0a3be400d377f5a1a8a9623b3bec723006bd06efd0bf59d820b7a51cb432c",
+    "INV-921": "5176062980f1189f50b94e5133eb97adf9bb151ac28daa57828345ad404ee90f",
+    "INV-923": "6ae32b981e78ba4136f689a1fe5224d0e11eef7ea3b0cdc425d9e00f983f52a2",
+    "INV-926": "af406aab63f4a3122beebce89f6b9d408b7674977b77916411f0535349cb1bfa",
+    "INV-938": "5d49d9a598e3c0fae6405c01ff1cd996fca51f3b7cfb24ab7f18c28aacae2e89",
 }
 
 
@@ -527,17 +533,17 @@ def check_freshness(root: Path) -> list[str]:
         return ["docs/INVARIANTS.md is out of date (run scripts/generate_invariants_index.py --write)"]
     parsed = parse_index_table(actual)
     contract_errors: list[str] = []
-    for inv_id, keywords in REQUIRED_CONTRACT_KEYWORDS.items():
+    for inv_id, expected_sha in PINNED_CONTRACT_SUMMARY_SHA256.items():
         entry = parsed.get(inv_id)
         if entry is None:
             contract_errors.append(f"{inv_id} missing from docs/INVARIANTS.md")
             continue
-        summary_lower = entry[1].lower()
-        for kw in keywords:
-            if kw not in summary_lower:
-                contract_errors.append(
-                    f"{inv_id} summary drifted: missing required contract keyword {kw!r} in {entry[1]!r}"
-                )
+        actual_sha = hashlib.sha256(entry[1].encode("utf-8")).hexdigest()
+        if actual_sha != expected_sha:
+            contract_errors.append(
+                f"{inv_id} canonical summary drifted (sha256={actual_sha[:12]} != pinned {expected_sha[:12]}): "
+                f"{entry[1]!r}"
+            )
     return contract_errors
 
 

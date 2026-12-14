@@ -230,6 +230,85 @@ internal class HistoricalArchiveStore internal constructor(
         )
     } ?: HistoricalEraBundle.EMPTY
 
+    /** Bounded page of historical games paired with the exact total matching release count (CFC-007). */
+    data class ArchiveGamesPage(
+        val records: List<HistoricalArchiveRecord>,
+        val totalCount: Int,
+    )
+
+    fun queryGamesPage(
+        year: Int,
+        month: Int?,
+        decadeOnly: Boolean,
+        platformFilter: String?,
+        limit: Int = 220,
+    ): ArchiveGamesPage = withReadOnly { db ->
+        val records = queryCategoryOnConn(
+            db, HistoricalCategory.GAME, year, month, decadeOnly, platformFilter, limit,
+        )
+        val totalCount = countCategoryOnConn(
+            db, HistoricalCategory.GAME, year, month, decadeOnly, platformFilter,
+        )
+        ArchiveGamesPage(records = records, totalCount = maxOf(totalCount, records.size))
+    } ?: ArchiveGamesPage(emptyList(), 0)
+
+    /**
+     * Queries all distinct verified regions recorded in the archive for the given [entityIds]
+     * using `idx_rel_entity` (CFC-002: makes regional ownership ambiguity independent of query window).
+     */
+    fun queryEntityRegions(entityIds: Set<Long>): Map<Long, Set<String>> {
+        if (entityIds.isEmpty()) return emptyMap()
+        return withReadOnly { db ->
+            val out = HashMap<Long, MutableSet<String>>(entityIds.size)
+            for (chunk in entityIds.chunked(200)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val sql = "SELECT DISTINCT entity_id, region FROM historical_releases " +
+                    "WHERE entity_id IN ($placeholders) " +
+                    "AND verification_status NOT IN ('UNVERIFIED','REJECTED')"
+                db.prepare(sql).use { stmt ->
+                    chunk.forEachIndexed { i, id -> stmt.bindLong(i + 1, id) }
+                    while (stmt.step()) {
+                        out.getOrPut(stmt.getLong(0)) { mutableSetOf() }.add(stmt.getText(1))
+                    }
+                }
+            }
+            out
+        }.orEmpty()
+    }
+
+    private fun countCategoryOnConn(
+        db: SQLiteConnection,
+        category: HistoricalCategory,
+        year: Int,
+        month: Int?,
+        decadeOnly: Boolean,
+        platformFilter: String?,
+    ): Int {
+        val minY = if (decadeOnly) (year / 10) * 10 else year
+        val maxY = if (decadeOnly) minY + 9 else year
+        val singleYear = minY == maxY
+        val sql = buildString {
+            append("SELECT COUNT(*) FROM historical_releases r ")
+            if (singleYear) {
+                append(" WHERE r.category = ? AND r.year = ? ")
+            } else {
+                append(" WHERE r.category = ? AND r.year BETWEEN ? AND ? ")
+            }
+            append(" AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') ")
+            if (platformFilter != null) append(" AND r.platform_id = ? ")
+            if (month != null && !decadeOnly) append(" AND (r.month = ? OR r.month IS NULL) ")
+        }
+        return db.prepare(sql).use { stmt ->
+            var idx = 1
+            stmt.bindText(idx++, category.name)
+            stmt.bindLong(idx++, minY.toLong())
+            if (!singleYear) stmt.bindLong(idx++, maxY.toLong())
+            if (platformFilter != null) stmt.bindText(idx++, platformFilter)
+            if (month != null && !decadeOnly) stmt.bindLong(idx, month.toLong())
+            if (stmt.step()) stmt.getLong(0).toInt() else 0
+        }
+    }
+
     private fun queryCategoryOnConn(
         db: SQLiteConnection,
         category: HistoricalCategory,
@@ -253,12 +332,14 @@ internal class HistoricalArchiveStore internal constructor(
             if (platformFilter != null) append(" AND r.platform_id = ? ")
             if (month != null && !decadeOnly) {
                 append(" AND (r.month = ? OR r.month IS NULL) ")
-                append(" ORDER BY CASE WHEN r.month = ? THEN 0 ELSE 1 END, ")
+                append(" ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, ")
+                append(" CASE WHEN r.month = ? THEN 0 ELSE 1 END, ")
                 append(" r.lineage_count DESC, ")
                 append(TIER_ORDER_SQL)
                 append(" r.year ASC, COALESCE(r.day, 99) ASC, LOWER(e.canonical_title) ASC LIMIT ?")
             } else {
-                append(" ORDER BY r.lineage_count DESC, ")
+                append(" ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, ")
+                append(" r.lineage_count DESC, ")
                 append(TIER_ORDER_SQL)
                 append(" r.year ASC, COALESCE(r.month, 99) ASC, LOWER(e.canonical_title) ASC LIMIT ?")
             }
@@ -281,21 +362,32 @@ internal class HistoricalArchiveStore internal constructor(
     }
 
     /**
-     * Exact same-platform game lookup for Pocket Watch (`INV-926`, `INV-927`):
-     * never falls back across platforms and prefers highest authority tier + corroboration.
+     * Exact same-platform game lookup for Pocket Watch (`INV-926`, `INV-927`, `CFC-006`, `CFC-008`):
+     * never falls back across platforms, prefers ORIGINAL_RELEASE over budget/digital reissues,
+     * honors the ROM's explicit [preferredRegion] when present, and falls back to year-only when
+     * an untagged ROM has disagreeing regional archive dates.
      */
-    fun lookupGameRelease(platformId: String, normalizedTitle: String): HistoricalArchiveRecord? {
+    fun lookupGameRelease(
+        platformId: String,
+        normalizedTitle: String,
+        preferredRegion: String? = null,
+    ): HistoricalArchiveRecord? {
         if (platformId.isBlank() || normalizedTitle.length < 2) return null
+        val targetRegion = preferredRegion?.takeIf { it != "UNSPECIFIED" && it != "WORLD" }
         return withReadOnly { db ->
             val sql = "$SELECT_RECORD_COLS " +
                 "WHERE e.category = 'GAME' AND e.platform_id = ? AND e.normalized_title = ? " +
                 "AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') " +
-                "ORDER BY $TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC LIMIT 1"
-            db.prepare(sql).use { stmt ->
+                "ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, " +
+                "$TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC LIMIT 16"
+            val candidates = db.prepare(sql).use { stmt ->
                 stmt.bindText(1, platformId)
                 stmt.bindText(2, normalizedTitle)
-                if (stmt.step()) readArchiveRecord(stmt) else null
+                buildList {
+                    while (stmt.step()) add(readArchiveRecord(stmt))
+                }
             }
+            selectBestPocketWatchRecord(candidates, targetRegion)
         }
     }
 
@@ -500,3 +592,32 @@ private const val SELECT_RECORD_COLS =
         "FROM historical_releases r " +
         "JOIN historical_entities e ON e.entity_id = r.entity_id " +
         "JOIN providers p ON p.provider_id = r.primary_provider_id"
+
+/**
+ * Pure, deterministic Pocket Watch archive record selector (CFC-006 / CFC-008):
+ * - Excludes REISSUE rows whenever an ORIGINAL_RELEASE row exists.
+ * - Honors explicit ROM territory ([preferredRegion]) when a matching regional release exists.
+ * - Falls back to YEAR_ONLY precision when an untagged ROM matches multiple regional rows
+ *   with disagreeing release months/years rather than guessing a single territory's month.
+ */
+internal fun selectBestPocketWatchRecord(
+    candidates: List<HistoricalArchiveRecord>,
+    preferredRegion: String?,
+): HistoricalArchiveRecord? {
+    if (candidates.isEmpty()) return null
+    val pool = candidates.filter { it.eventType == "ORIGINAL_RELEASE" }.ifEmpty { candidates }
+    val targetRegion = preferredRegion?.takeIf { it != "UNSPECIFIED" && it != "WORLD" }
+    if (targetRegion != null) {
+        pool.firstOrNull { it.region == targetRegion }?.let { return it }
+    }
+    val best = pool.first()
+    val distinctRegions = pool.mapNotNull { it.region.takeIf { r -> r != "UNSPECIFIED" } }.toSet()
+    if (distinctRegions.size > 1) {
+        val distinctYearMonths = pool.map { it.year to it.month }.toSet()
+        if (distinctYearMonths.size > 1) {
+            val earliest = pool.minBy { it.year }
+            return earliest.copy(month = null, day = null, datePrecision = HistoricalDatePrecision.YEAR_ONLY)
+        }
+    }
+    return best
+}

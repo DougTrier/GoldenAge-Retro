@@ -372,16 +372,18 @@ class CompanionActivity : ComponentActivity() {
         }
     }
 
-    private var companionVisible by mutableStateOf(true)
+    private var companionVisible by mutableStateOf(false)
 
     override fun onStart() {
         super.onStart()
         companionVisible = true
+        renderings.forEach { (bound, view) -> bound.rendered = view.isAttachedToWindow }
     }
 
     override fun onStop() {
         HapticFeedbackEngine.cancelPending()
         companionVisible = false
+        renderings.keys.forEach { it.rendered = false }
         firstRestingFocus?.let { it.refused = true; finish() }
         firstRestingFocus = null
         super.onStop()
@@ -399,7 +401,7 @@ class CompanionActivity : ComponentActivity() {
                     LocalCompanionEntry provides bound) { bound.content() }
             }
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(view: View) { bound.rendered = true }
+                override fun onViewAttachedToWindow(view: View) { bound.rendered = companionVisible }
                 override fun onViewDetachedFromWindow(view: View) { bound.rendered = false }
             })
         }

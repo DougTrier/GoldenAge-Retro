@@ -167,6 +167,201 @@ REGION_MAP: dict[str, str] = {
 TIER_RANK = {"A": 5, "B": 4, "C": 3, "D": 2, "E": 1}
 PREC_RANK = {"EXACT_DAY": 4, "EXACT_MONTH": 3, "YEAR_ONLY": 2, "APPROXIMATE": 1, "UNKNOWN": 0}
 
+# Authoritative commercial hardware launch dates (year, month, day) per platform — global earliest
+# plus regional launch dates where distinct (D01 / CFC-001 / ASTRA-FINAL-001).
+PLATFORM_LAUNCH_DATES: dict[str, dict[str, tuple[int, int, int]]] = {
+    "arcade": {"GLOBAL": (1971, 1, 1)},
+    "apple-ii": {"GLOBAL": (1977, 6, 10)},
+    "atari-2600": {"GLOBAL": (1977, 9, 11), "NA": (1977, 9, 11)},
+    "intellivision": {"GLOBAL": (1979, 12, 1), "NA": (1979, 12, 1)},
+    "dos": {"GLOBAL": (1981, 8, 12)},
+    "pc-6000": {"GLOBAL": (1981, 11, 1), "JP": (1981, 11, 1)},
+    "pc-88": {"GLOBAL": (1981, 11, 1), "JP": (1981, 11, 1)},
+    "atari-5200": {"GLOBAL": (1982, 11, 1), "NA": (1982, 11, 1)},
+    "c64": {"GLOBAL": (1982, 8, 1)},
+    "colecovision": {"GLOBAL": (1982, 8, 1), "NA": (1982, 8, 1)},
+    "fm-7": {"GLOBAL": (1982, 11, 1), "JP": (1982, 11, 1)},
+    "pc-98": {"GLOBAL": (1982, 10, 1), "JP": (1982, 10, 1)},
+    "sharp-x1": {"GLOBAL": (1982, 11, 1), "JP": (1982, 11, 1)},
+    "zx-spectrum": {"GLOBAL": (1982, 4, 23), "EU": (1982, 4, 23)},
+    "msx": {"GLOBAL": (1983, 10, 1)},
+    "nes": {"GLOBAL": (1983, 7, 15), "JP": (1983, 7, 15), "NA": (1985, 10, 18), "EU": (1986, 9, 1)},
+    "sg-1000": {"GLOBAL": (1983, 7, 15), "JP": (1983, 7, 15)},
+    "atari-7800": {"GLOBAL": (1984, 5, 1), "NA": (1984, 5, 1)},
+    "amiga": {"GLOBAL": (1985, 7, 23)},
+    "atari-st": {"GLOBAL": (1985, 6, 1)},
+    "master-system": {"GLOBAL": (1985, 10, 20), "JP": (1985, 10, 20), "NA": (1986, 9, 1), "EU": (1987, 6, 1)},
+    "windows": {"GLOBAL": (1985, 11, 20)},
+    "famicom-disk": {"GLOBAL": (1986, 2, 21), "JP": (1986, 2, 21)},
+    "pc-engine": {"GLOBAL": (1987, 10, 30), "JP": (1987, 10, 30), "NA": (1989, 8, 29)},
+    "sharp-x68000": {"GLOBAL": (1987, 3, 28), "JP": (1987, 3, 28)},
+    "mega-drive": {"GLOBAL": (1988, 10, 29), "JP": (1988, 10, 29), "NA": (1989, 8, 14), "EU": (1990, 9, 1)},
+    "pc-engine-cd": {"GLOBAL": (1988, 12, 4), "JP": (1988, 12, 4), "NA": (1989, 11, 1)},
+    "atari-lynx": {"GLOBAL": (1989, 9, 1), "NA": (1989, 9, 1)},
+    "fm-towns": {"GLOBAL": (1989, 2, 28), "JP": (1989, 2, 28)},
+    "gameboy": {"GLOBAL": (1989, 4, 21), "JP": (1989, 4, 21), "NA": (1989, 7, 31), "EU": (1990, 9, 28)},
+    "game-gear": {"GLOBAL": (1990, 10, 6), "JP": (1990, 10, 6), "NA": (1991, 4, 1), "EU": (1991, 4, 1)},
+    "neo-geo": {"GLOBAL": (1990, 4, 26), "JP": (1990, 4, 26)},
+    "super-nintendo": {"GLOBAL": (1990, 11, 21), "JP": (1990, 11, 21), "NA": (1991, 8, 23), "EU": (1992, 4, 11)},
+    "sega-cd": {"GLOBAL": (1991, 12, 12), "JP": (1991, 12, 12), "NA": (1992, 10, 15), "EU": (1993, 4, 2)},
+    "3do": {"GLOBAL": (1993, 10, 4), "NA": (1993, 10, 4), "JP": (1994, 3, 20)},
+    "atari-jaguar": {"GLOBAL": (1993, 11, 23), "NA": (1993, 11, 23)},
+    "neo-geo-cd": {"GLOBAL": (1994, 9, 9), "JP": (1994, 9, 9)},
+    "pc-fx": {"GLOBAL": (1994, 12, 23), "JP": (1994, 12, 23)},
+    "playstation": {"GLOBAL": (1994, 12, 3), "JP": (1994, 12, 3), "NA": (1995, 9, 9), "EU": (1995, 9, 29)},
+    "saturn": {"GLOBAL": (1994, 11, 22), "JP": (1994, 11, 22), "NA": (1995, 5, 11), "EU": (1995, 7, 8)},
+    "sega-32x": {"GLOBAL": (1994, 11, 21), "NA": (1994, 11, 21), "EU": (1994, 12, 1), "JP": (1994, 12, 3)},
+    "virtual-boy": {"GLOBAL": (1995, 7, 21), "JP": (1995, 7, 21), "NA": (1995, 8, 14)},
+    "nintendo-64": {"GLOBAL": (1996, 6, 23), "JP": (1996, 6, 23), "NA": (1996, 9, 26), "EU": (1997, 3, 1)},
+    "dreamcast": {"GLOBAL": (1998, 11, 27), "JP": (1998, 11, 27), "NA": (1999, 9, 9), "EU": (1999, 10, 14)},
+    "gameboy-color": {"GLOBAL": (1998, 10, 21), "JP": (1998, 10, 21), "NA": (1998, 11, 18), "EU": (1998, 11, 23)},
+    "neo-geo-pocket": {"GLOBAL": (1998, 10, 28), "JP": (1998, 10, 28)},
+    "wonderswan": {"GLOBAL": (1999, 3, 4), "JP": (1999, 3, 4)},
+    "playstation-2": {"GLOBAL": (2000, 3, 4), "JP": (2000, 3, 4), "NA": (2000, 10, 26), "EU": (2000, 11, 24)},
+    "gameboy-advance": {"GLOBAL": (2001, 3, 21), "JP": (2001, 3, 21), "NA": (2001, 6, 11), "EU": (2001, 6, 22)},
+    "gamecube": {"GLOBAL": (2001, 9, 14), "JP": (2001, 9, 14), "NA": (2001, 11, 18), "EU": (2002, 5, 3)},
+    "xbox": {"GLOBAL": (2001, 11, 15), "NA": (2001, 11, 15), "JP": (2002, 2, 22), "EU": (2002, 3, 14)},
+    "nintendo-ds": {"GLOBAL": (2004, 11, 21), "NA": (2004, 11, 21), "JP": (2004, 12, 2), "EU": (2005, 3, 11)},
+    "psp": {"GLOBAL": (2004, 12, 12), "JP": (2004, 12, 12), "NA": (2005, 3, 24), "EU": (2005, 9, 1)},
+    "xbox-360": {"GLOBAL": (2005, 11, 22), "NA": (2005, 11, 22), "EU": (2005, 12, 2), "JP": (2005, 12, 10)},
+    "playstation-3": {"GLOBAL": (2006, 11, 11), "JP": (2006, 11, 11), "NA": (2006, 11, 17), "EU": (2007, 3, 23)},
+    "wii": {"GLOBAL": (2006, 11, 19), "NA": (2006, 11, 19), "JP": (2006, 12, 2), "EU": (2006, 12, 8)},
+    "nintendo-3ds": {"GLOBAL": (2011, 2, 26), "JP": (2011, 2, 26), "EU": (2011, 3, 25), "NA": (2011, 3, 27)},
+    "ps-vita": {"GLOBAL": (2011, 12, 17), "JP": (2011, 12, 17), "NA": (2012, 2, 15), "EU": (2012, 2, 22)},
+    "wii-u": {"GLOBAL": (2012, 11, 18), "NA": (2012, 11, 18), "EU": (2012, 11, 30), "JP": (2012, 12, 8)},
+    "switch": {"GLOBAL": (2017, 3, 3), "JP": (2017, 3, 3), "NA": (2017, 3, 3), "EU": (2017, 3, 3)},
+}
+
+# Backwards-compatible year-only view derived from PLATFORM_LAUNCH_DATES.
+PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
+    plat: dates["GLOBAL"][0] for plat, dates in PLATFORM_LAUNCH_DATES.items()
+}
+
+# Discontinued console MADB physical-catalog upper bounds (catches decade-typo dates like 1998 for a 1988 Famicom release).
+MADB_PLATFORM_MAX_COMMERCIAL_YEAR: dict[str, int] = {
+    "sg-1000": 1987,
+    "famicom-disk": 1992,
+    "master-system": 1991,
+    "nes": 1995,
+    "virtual-boy": 1996,
+    "sega-32x": 1996,
+    "pc-fx": 1999,
+}
+
+# Canonical Wikidata QIDs per platform for strict pq:P400 stmtPlat verification (D06 / CFC-001).
+WIKIDATA_PLATFORM_QIDS: dict[str, frozenset[str]] = {
+    "3do": frozenset({"Q229429"}),
+    "amiga": frozenset({"Q100047"}),
+    "apple-ii": frozenset({"Q201652"}),
+    "arcade": frozenset({"Q192851"}),
+    "atari-2600": frozenset({"Q206261"}),
+    "atari-5200": frozenset({"Q743222"}),
+    "atari-7800": frozenset({"Q753600"}),
+    "atari-jaguar": frozenset({"Q650601"}),
+    "atari-lynx": frozenset({"Q499630"}),
+    "atari-st": frozenset({"Q627302"}),
+    "c64": frozenset({"Q99775"}),
+    "colecovision": frozenset({"Q1046862"}),
+    "dos": frozenset({"Q47604"}),
+    "dreamcast": frozenset({"Q184198"}),
+    "famicom-disk": frozenset({"Q135321"}),
+    "game-gear": frozenset({"Q751719"}),
+    "gameboy": frozenset({"Q186437"}),
+    "gameboy-advance": frozenset({"Q188642"}),
+    "gameboy-color": frozenset({"Q203992"}),
+    "gamecube": frozenset({"Q182172"}),
+    "intellivision": frozenset({"Q1061441"}),
+    "master-system": frozenset({"Q209868"}),
+    "mega-drive": frozenset({"Q10676"}),
+    "msx": frozenset({"Q106834"}),
+    "neo-geo": frozenset({"Q1054350"}),
+    "neo-geo-cd": frozenset({"Q1054363"}),
+    "neo-geo-pocket": frozenset({"Q1060205"}),
+    "nes": frozenset({"Q172742"}),
+    "nintendo-3ds": frozenset({"Q203597"}),
+    "nintendo-64": frozenset({"Q184839"}),
+    "nintendo-ds": frozenset({"Q170323"}),
+    "pc-engine": frozenset({"Q1057377"}),
+    "pc-engine-cd": frozenset({"Q1057377", "Q1153559"}),
+    "pc-fx": frozenset({"Q1070353"}),
+    "playstation": frozenset({"Q10677"}),
+    "playstation-2": frozenset({"Q10680"}),
+    "playstation-3": frozenset({"Q10683"}),
+    "ps-vita": frozenset({"Q188808"}),
+    "psp": frozenset({"Q170325"}),
+    "saturn": frozenset({"Q200912"}),
+    "sega-32x": frozenset({"Q1063978"}),
+    "sega-cd": frozenset({"Q1047516"}),
+    "sg-1000": frozenset({"Q1136956"}),
+    "super-nintendo": frozenset({"Q183259"}),
+    "switch": frozenset({"Q19610114"}),
+    "virtual-boy": frozenset({"Q164651"}),
+    "wii": frozenset({"Q8079"}),
+    "wii-u": frozenset({"Q56942"}),
+    "wonderswan": frozenset({"Q1065792"}),
+    "xbox": frozenset({"Q132020"}),
+    "xbox-360": frozenset({"Q48263"}),
+    "zx-spectrum": frozenset({"Q23882"}),
+}
+
+MADB_DIGITAL_REISSUE_RE = re.compile(
+    r"(?:ダウンロード版|DL版|バーチャルコンソール|ゲームアーカイブス|PS2アーカイブス|PCエンジンアーカイブス|Virtual\s+Console)",
+    re.IGNORECASE,
+)
+MADB_BUDGET_REISSUE_RE = re.compile(
+    r"(?:PS\s*one\s*Books|PlayStation\s*2?\s*the\s*Best|PSP\s*the\s*Best|PS3\s*the\s*Best|"
+    r"KONAMI\s*the\s*Best|\bthe\s+Best\b|Best版|ベスト版|廉価版|Ultimate\s+Hits|アルティメット\s*ヒッツ|"
+    r"Mega\s+Hits|メガヒッツ|サタコレ|ドリコレ|CapKore|カプコレ|定番シリーズ|"
+    r"Best\s+Collection|Best\s+Selection|Value\s+Selection|Happy\s+Price\s+Selection|ハッピープライス|"
+    r"Nintendo\s+Selects|Player'?s\s+Choice|Greatest\s+Hits|Platinum\s+Hits|EA\s+BEST\s+HITS)",
+    re.IGNORECASE,
+)
+DISALLOWED_FILM_TYPE_RE = re.compile(
+    r"(?:home\s*video|dvd|blu-?ray|vhs|streaming|direct-to-video|disc|video\s*game|manga|comic|television|tv\s*series)",
+    re.IGNORECASE,
+)
+DISALLOWED_TV_TYPE_RE = re.compile(
+    r"(?:manga|comic|film|movie|video\s*game|novel|book|franchise|ova|home\s*video|disc)",
+    re.IGNORECASE,
+)
+
+
+def is_before_platform_launch(
+    platform_id: str | None,
+    region: str | None,
+    year: int,
+    month: int | None,
+    day: int | None,
+) -> bool:
+    """Returns True if (year, month, day) precedes the platform's global or regional commercial launch date."""
+    if not platform_id:
+        return False
+    floors = PLATFORM_LAUNCH_DATES.get(platform_id)
+    if not floors:
+        return False
+    reg_key = (region or "").upper()
+    checks = [floors["GLOBAL"]]
+    if reg_key in floors:
+        checks.append(floors[reg_key])
+    for ly, lm, ld in checks:
+        if year < ly:
+            return True
+        if year == ly and month is not None:
+            if month < lm:
+                return True
+            if month == lm and day is not None and day < ld:
+                return True
+    return False
+
+
+def parse_wikidata_qid(raw: str | None) -> str:
+    """Extracts a canonical Wikidata QID (e.g. Q170323) from an entity IRI or bare QID; returns '' if invalid."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    m = re.fullmatch(r"(?:https?://www\.wikidata\.org/entity/)?(Q\d+)", s)
+    return m.group(1) if m else ""
+
 
 def map_gps_platform(raw_id: str) -> str | None:
     s = raw_id.replace("gps:", "").strip().upper()
@@ -416,38 +611,6 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     # Each observation carries full provenance + lineage_group so shared GPS/MADB lineage never inflates corroboration!
     observations: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
 
-    # Authoritative first commercial hardware release year per platform (ASTRA-FINAL-001).
-    # Any GAME observation dated prior to the platform's commercial release year is quarantined.
-    PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
-        "arcade": 1971, "apple-ii": 1977, "atari-2600": 1977, "intellivision": 1979,
-        "dos": 1981, "pc-6000": 1981, "pc-88": 1981,
-        "atari-5200": 1982, "c64": 1982, "colecovision": 1982, "fm-7": 1982, "pc-98": 1982,
-        "sharp-x1": 1982, "zx-spectrum": 1982,
-        "msx": 1983, "nes": 1983, "sg-1000": 1983,
-        "atari-7800": 1984,
-        "amiga": 1985, "atari-st": 1985, "master-system": 1985, "windows": 1985,
-        "famicom-disk": 1986,
-        "pc-engine": 1987, "sharp-x68000": 1987,
-        "mega-drive": 1988, "pc-engine-cd": 1988,
-        "atari-lynx": 1989, "fm-towns": 1989, "gameboy": 1989,
-        "game-gear": 1990, "neo-geo": 1990, "super-nintendo": 1990,
-        "sega-cd": 1991,
-        "3do": 1993, "atari-jaguar": 1993,
-        "neo-geo-cd": 1994, "pc-fx": 1994, "playstation": 1994, "saturn": 1994, "sega-32x": 1994,
-        "virtual-boy": 1995,
-        "nintendo-64": 1996,
-        "dreamcast": 1998, "gameboy-color": 1998, "neo-geo-pocket": 1998,
-        "wonderswan": 1999,
-        "playstation-2": 2000,
-        "gameboy-advance": 2001, "gamecube": 2001, "xbox": 2001,
-        "nintendo-ds": 2004, "psp": 2004,
-        "xbox-360": 2005,
-        "playstation-3": 2006, "wii": 2006,
-        "nintendo-3ds": 2011, "ps-vita": 2011,
-        "wii-u": 2012,
-        "switch": 2017,
-    }
-
     def add_obs(obs: dict[str, Any]) -> None:
         norm = normalize_title(obs["display_title"])
         if len(norm) < 2:
@@ -458,14 +621,18 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             stats["rejected_invalid_date"] += 1
             return
         y, mo, d, prec = vdate
-        # Commercial launch-year sanity floor across all providers (ASTRA-FINAL-001):
-        # never emit a game release dated before the platform existed commercially.
+        # Commercial launch-date sanity floor (exact Y/M/D, global + regional) across all providers (D01 / CFC-001):
+        # never emit a game release dated before the platform existed commercially in its territory.
         plat_id_check = obs.get("platform_id")
         if obs["category"] == "GAME" and plat_id_check:
-            min_plat_year = PLATFORM_FIRST_COMMERCIAL_YEAR.get(plat_id_check)
-            if min_plat_year is not None and y < min_plat_year:
-                stats["quarantined_prelaunch_platform_year"] += 1
+            if is_before_platform_launch(plat_id_check, obs.get("region"), y, mo, d):
+                stats["quarantined_prelaunch_platform_date"] += 1
                 return
+            if obs.get("provider_id") == "madb":
+                max_madb_y = MADB_PLATFORM_MAX_COMMERCIAL_YEAR.get(plat_id_check)
+                if max_madb_y is not None and y > max_madb_y:
+                    stats["quarantined_madb_postlife_typo"] += 1
+                    return
         obs["year"], obs["month"], obs["day"], obs["precision"] = y, mo, d, prec
         obs["normalized_title"] = norm
         # Each periodical PRINT issue (e.g. monthly magazine Technopolis/Comptiq) is its own distinct issue,
@@ -606,6 +773,16 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 pub = pub[0]
             price_raw = node.get("schema:price")
             price_str = f"¥{price_raw}" if price_raw else None
+            genre_raw = str(node.get("ma:additionalGenre") or "").strip()
+            if genre_raw == "オンラインパッケージ" or MADB_DIGITAL_REISSUE_RE.search(title):
+                madb_rel_type = "DIGITAL_REISSUE"
+                madb_ev_type = "REISSUE"
+            elif MADB_BUDGET_REISSUE_RE.search(title):
+                madb_rel_type = "BUDGET_REISSUE"
+                madb_ev_type = "REISSUE"
+            else:
+                madb_rel_type = "PHYSICAL_PACKAGE"
+                madb_ev_type = "ORIGINAL_RELEASE"
             add_obs({
                 "provider_id": "madb",
                 "provider_record_id": madb_id,
@@ -616,9 +793,9 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "category": "GAME",
                 "platform_id": plat_id,
                 "region": "JP",
-                "edition": str(node.get("ma:additionalGenre") or "")[:50] or None,
-                "release_type": "PHYSICAL_PACKAGE",
-                "event_type": "ORIGINAL_RELEASE",
+                "edition": genre_raw[:50] or None,
+                "release_type": madb_rel_type,
+                "event_type": madb_ev_type,
                 "display_title": title[:140],
                 "original_title": title[:140],
                 "original_language": "ja",
@@ -628,7 +805,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "developer": None,
                 "original_price": price_str,
                 "media_upload_date": None,
-                "provenance_note": f"MADB v1.2.22 GamePackage (dataPublisher={data_pub or 'MADB'})",
+                "provenance_note": f"MADB v1.2.22 GamePackage (dataPublisher={data_pub or 'MADB'}, type={madb_rel_type})",
             })
 
     # Provider I via MADB Anime Movies (an205)
@@ -768,11 +945,11 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                     stats["rejected_wd_low_precision"] += 1
                     continue
                 stmt_id = row.get("stmt", {}).get("value", "").rsplit("/", 1)[-1]
-                has_stmt_plat = "stmtPlat" in row
-                # ASTRA-FINAL-001: Strictly require an explicit pq:P400 platform qualifier on Wikidata
-                # game publication statements. Never assign an unqualified general release date across
-                # unrelated ports or later digital re-releases (PS3/PSP/PS2/Wii/3DS/Switch).
-                if not has_stmt_plat:
+                stmt_plat_qid = parse_wikidata_qid((row.get("stmtPlat") or {}).get("value"))
+                expected_qids = WIKIDATA_PLATFORM_QIDS.get(plat_id, frozenset())
+                # D06 / CFC-001 / ASTRA-FINAL-001: Strictly require a parsed, non-empty pq:P400 platform
+                # qualifier QID that matches the target platform's canonical Wikidata entity QID.
+                if not stmt_plat_qid or (expected_qids and stmt_plat_qid not in expected_qids) or not expected_qids:
                     stats["quarantined_wd_unqualified_platform"] += 1
                     continue
                 reg_label = row.get("regionLabel", {}).get("value")
@@ -800,7 +977,8 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                     "developer": None,
                     "original_price": None,
                     "media_upload_date": None,
-                    "provenance_note": f"Wikidata P577 statement (precision={prec_num}, platQualified={has_stmt_plat})",
+                    "rank_priority": 2 if "PreferredRank" in rank else 1,
+                    "provenance_note": f"Wikidata P577 statement (precision={prec_num}, stmtPlat={stmt_plat_qid})",
                 })
 
     # --- 5. Provider A: Wikidata Gaming Hardware Launches ---
@@ -868,6 +1046,14 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
         rank = row.get("rank", {}).get("value", "")
         if "DeprecatedRank" in rank:
             continue
+        # D07: Enforce upstream film/theatrical type guard when type or release-channel hints are present.
+        film_type_hints = " ".join(
+            str((row.get(k) or {}).get("value") or "")
+            for k in ("instanceOf", "instanceOfLabel", "releaseType", "distributionFormat", "mediaType")
+        ).strip()
+        if film_type_hints and DISALLOWED_FILM_TYPE_RE.search(film_type_hints):
+            stats["rejected_wd_film_non_theatrical"] += 1
+            continue
         prec_num = int(row.get("precision", {}).get("value", "0") or 0)
         m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", row.get("pubDate", {}).get("value", ""))
         if not m:
@@ -912,54 +1098,101 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     # --- 6b. Provider I: Wikidata Television Series Premieres (P580, CC0) ---
     if wd_tv_file.exists():
         tv_bindings = json.loads(wd_tv_file.read_text(encoding="utf-8")).get("results", {}).get("bindings", [])
+        tv_by_qid: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in tv_bindings:
-            qid = row.get("tv", {}).get("value", "").rsplit("/", 1)[-1]
-            title = row.get("tvLabel", {}).get("value", "").strip()
-            if not title or re.match(r"^Q\d+$", title):
-                continue
-            rank = row.get("rank", {}).get("value", "")
-            if "DeprecatedRank" in rank:
-                continue
-            prec_num = int(row.get("precision", {}).get("value", "0") or 0)
-            m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", row.get("startDate", {}).get("value", ""))
-            if not m:
-                continue
-            y, mo_raw, d_raw = int(m.group(1)), int(m.group(2)), int(m.group(3))
-            if prec_num >= 11:
-                if mo_raw == 1 and d_raw == 1:
-                    prec, mo, d = "YEAR_ONLY", None, None
+            qid = parse_wikidata_qid((row.get("tv") or {}).get("value"))
+            if qid:
+                tv_by_qid[qid].append(row)
+        for qid, qid_rows in tv_by_qid.items():
+            has_preferred = any(
+                "PreferredRank" in str((r.get("rank") or {}).get("value") or "")
+                and not any(
+                    str((r.get(pk) or {}).get("value") or "").strip()
+                    for pk in ("placeOfPublication", "placeOfPublicationLabel", "placeLabel", "regionLabel")
+                )
+                for r in qid_rows
+            )
+            for row in qid_rows:
+                title = (row.get("tvLabel") or {}).get("value", "").strip()
+                if not title or re.match(r"^Q\d+$", title):
+                    continue
+                rank = str((row.get("rank") or {}).get("value") or "")
+                if "DeprecatedRank" in rank:
+                    continue
+                # D07: Reject non-TV upstream types (e.g., manga, film, video game, franchise) if supplied.
+                tv_type_hints = " ".join(
+                    str((row.get(k) or {}).get("value") or "")
+                    for k in ("instanceOf", "instanceOfLabel", "mediaType")
+                ).strip()
+                if tv_type_hints and DISALLOWED_TV_TYPE_RE.search(tv_type_hints):
+                    stats["rejected_wd_tv_non_tv"] += 1
+                    continue
+                prec_num = int((row.get("precision") or {}).get("value", "0") or 0)
+                m = re.match(r"^[+]?(\d{4})-(\d{2})-(\d{2})", str((row.get("startDate") or {}).get("value") or ""))
+                if not m:
+                    continue
+                y, mo_raw, d_raw = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                if prec_num >= 11:
+                    if mo_raw == 1 and d_raw == 1:
+                        prec, mo, d = "YEAR_ONLY", None, None
+                    else:
+                        prec, mo, d = "EXACT_DAY", mo_raw, d_raw
+                elif prec_num == 10:
+                    prec, mo, d = "EXACT_MONTH", mo_raw, None
                 else:
-                    prec, mo, d = "EXACT_DAY", mo_raw, d_raw
-            elif prec_num == 10:
-                prec, mo, d = "EXACT_MONTH", mo_raw, None
-            else:
-                continue
-            reg = normalize_region(row.get("countryLabel", {}).get("value"), default="UNSPECIFIED")
-            stmt_id = row.get("stmt", {}).get("value", "").rsplit("/", 1)[-1]
-            add_obs({
-                "provider_id": "wikidata",
-                "provider_record_id": f"{qid}#{stmt_id}" if stmt_id else qid,
-                "provider_record_url": f"https://www.wikidata.org/wiki/{qid}",
-                "evidence_url": f"https://www.wikidata.org/wiki/{qid}",
-                "lineage_group": "wikidata",
-                "tier": "C",
-                "category": "FILM_TV",
-                "platform_id": None,
-                "region": reg,
-                "edition": "TV Series Premiere",
-                "release_type": "TV_SERIES_PREMIERE",
-                "event_type": "TV_PREMIERE",
-                "display_title": title[:140],
-                "original_title": title[:140],
-                "original_language": "en",
-                "aliases": [],
-                "year": y, "month": mo, "day": d, "precision": prec,
-                "publisher": None,
-                "developer": None,
-                "original_price": None,
-                "media_upload_date": None,
-                "provenance_note": f"Wikidata TV series premiere P580 (precision={prec_num})",
-            })
+                    continue
+                # D05: Respect statement-level place-of-publication (pq:P291) and rank. Never stamp
+                # country-of-origin (P495) onto a foreign broadcast airing or secondary NormalRank row.
+                place_raw = next(
+                    (
+                        str((row.get(pk) or {}).get("value") or "").strip()
+                        for pk in ("placeOfPublication", "placeOfPublicationLabel", "placeLabel", "regionLabel")
+                        if str((row.get(pk) or {}).get("value") or "").strip()
+                    ),
+                    "",
+                )
+                country_reg = normalize_region((row.get("countryLabel") or {}).get("value"), default="UNSPECIFIED")
+                is_preferred = "PreferredRank" in rank
+                if place_raw:
+                    reg = normalize_region(place_raw, default="UNSPECIFIED")
+                    is_foreign_airing = country_reg != "UNSPECIFIED" and reg != country_reg
+                    tv_rel_type = "REGIONAL_BROADCAST" if is_foreign_airing else "TV_SERIES_PREMIERE"
+                    tv_ev_type = "REGIONAL_BROADCAST" if is_foreign_airing else "TV_PREMIERE"
+                    tv_edition = f"Regional Broadcast ({place_raw[:32]})" if is_foreign_airing else "TV Series Premiere"
+                else:
+                    if has_preferred and not is_preferred:
+                        stats["quarantined_wd_tv_nonpreferred_secondary"] += 1
+                        continue
+                    reg = country_reg
+                    tv_rel_type = "TV_SERIES_PREMIERE"
+                    tv_ev_type = "TV_PREMIERE"
+                    tv_edition = "TV Series Premiere"
+                stmt_id = str((row.get("stmt") or {}).get("value") or "").rsplit("/", 1)[-1]
+                add_obs({
+                    "provider_id": "wikidata",
+                    "provider_record_id": f"{qid}#{stmt_id}" if stmt_id else qid,
+                    "provider_record_url": f"https://www.wikidata.org/wiki/{qid}",
+                    "evidence_url": f"https://www.wikidata.org/wiki/{qid}",
+                    "lineage_group": "wikidata",
+                    "tier": "C",
+                    "category": "FILM_TV",
+                    "platform_id": None,
+                    "region": reg,
+                    "edition": tv_edition,
+                    "release_type": tv_rel_type,
+                    "event_type": tv_ev_type,
+                    "display_title": title[:140],
+                    "original_title": title[:140],
+                    "original_language": "en",
+                    "aliases": [],
+                    "year": y, "month": mo, "day": d, "precision": prec,
+                    "publisher": None,
+                    "developer": None,
+                    "original_price": None,
+                    "media_upload_date": None,
+                    "rank_priority": 2 if is_preferred else 1,
+                    "provenance_note": f"Wikidata TV P580 (precision={prec_num}, rank={'Preferred' if is_preferred else 'Normal'}, place={place_raw or 'origin'})",
+                })
 
     # --- 7. Provider G: MusicBrainz CC0 Core Metadata (Original Soundtracks, Albums & Singles) ---
     if mb_file.exists():
@@ -1057,10 +1290,21 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             entity_id = seen_entities[ent_key]
 
         # Group asserted dates by independent lineage_group to check corroboration & conflicts!
+        # Within one lineage, prefer higher tier -> PreferredRank -> higher precision -> earliest original date.
+        def _lineage_obs_key(o: dict[str, Any]) -> tuple[int, int, int, int, int, int]:
+            return (
+                TIER_RANK[o["tier"]],
+                int(o.get("rank_priority", 1)),
+                PREC_RANK[o["precision"]],
+                -int(o["year"]),
+                -(int(o["month"]) if o["month"] is not None else 99),
+                -(int(o["day"]) if o["day"] is not None else 99),
+            )
+
         by_lineage: dict[str, dict[str, Any]] = {}
         for o in obs_list:
             lg = o["lineage_group"]
-            if lg not in by_lineage or (TIER_RANK[o["tier"]], PREC_RANK[o["precision"]]) > (TIER_RANK[by_lineage[lg]["tier"]], PREC_RANK[by_lineage[lg]["precision"]]):
+            if lg not in by_lineage or _lineage_obs_key(o) > _lineage_obs_key(by_lineage[lg]):
                 by_lineage[lg] = o
 
         # Detect date conflicts across independent lineages (same year+month vs disagreeing year/month/day)

@@ -137,5 +137,12 @@ class HistoricalArchiveAccuracyRegressionTest {
             assertTrue("$path must pass restingShown presence", text.contains("restingShown ="))
             assertTrue("$path must pass restingRefused guard", text.contains("restingRefused ="))
         }
+        // CFC-004: CompanionActivity.onStop() must clear rendered presence when covered by another app.
+        val compActivity = SourceRule.structural(
+            "src/main/java/com/goldenageretro/launcher/CompanionActivity.kt",
+            rule = "CompanionActivity must clear bound.rendered onStop when covered by another app (CFC-004)",
+        )
+        val onStopBlock = compActivity.substringAfter("override fun onStop()").substringBefore("super.onStop()")
+        assertTrue("onStop() must clear rendered state on covered deck", onStopBlock.contains(".rendered = false"))
     }
 }

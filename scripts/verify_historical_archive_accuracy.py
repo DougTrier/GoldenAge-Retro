@@ -22,14 +22,21 @@ Verifies:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+import build_historical_archive as _builder_mod
+
 DB_PATH = ROOT / "app/src/main/assets/time-machine/historical_archive.db"
 MANIFEST_PATH = ROOT / "app/src/main/assets/time-machine/historical_archive_manifest.json"
 
@@ -54,35 +61,8 @@ HOT_INDEXED_QUERIES: list[tuple[str, str, tuple]] = [
     ("conflict_entity_lookup", "SELECT conflict_id FROM historical_conflicts WHERE entity_id = 1", ()),
 ]
 
-PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
-    "arcade": 1971, "apple-ii": 1977, "atari-2600": 1977, "intellivision": 1979,
-    "dos": 1981, "pc-6000": 1981, "pc-88": 1981,
-    "atari-5200": 1982, "c64": 1982, "colecovision": 1982, "fm-7": 1982, "pc-98": 1982,
-    "sharp-x1": 1982, "zx-spectrum": 1982,
-    "msx": 1983, "nes": 1983, "sg-1000": 1983,
-    "atari-7800": 1984,
-    "amiga": 1985, "atari-st": 1985, "master-system": 1985, "windows": 1985,
-    "famicom-disk": 1986,
-    "pc-engine": 1987, "sharp-x68000": 1987,
-    "mega-drive": 1988, "pc-engine-cd": 1988,
-    "atari-lynx": 1989, "fm-towns": 1989, "gameboy": 1989,
-    "game-gear": 1990, "neo-geo": 1990, "super-nintendo": 1990,
-    "sega-cd": 1991,
-    "3do": 1993, "atari-jaguar": 1993,
-    "neo-geo-cd": 1994, "pc-fx": 1994, "playstation": 1994, "saturn": 1994, "sega-32x": 1994,
-    "virtual-boy": 1995,
-    "nintendo-64": 1996,
-    "dreamcast": 1998, "gameboy-color": 1998, "neo-geo-pocket": 1998,
-    "wonderswan": 1999,
-    "playstation-2": 2000,
-    "gameboy-advance": 2001, "gamecube": 2001, "xbox": 2001,
-    "nintendo-ds": 2004, "psp": 2004,
-    "xbox-360": 2005,
-    "playstation-3": 2006, "wii": 2006,
-    "nintendo-3ds": 2011, "ps-vita": 2011,
-    "wii-u": 2012,
-    "switch": 2017,
-}
+PLATFORM_LAUNCH_DATES = _builder_mod.PLATFORM_LAUNCH_DATES
+PLATFORM_FIRST_COMMERCIAL_YEAR = _builder_mod.PLATFORM_FIRST_COMMERCIAL_YEAR
 
 # Exact positive assertions: (label, category, title_substr, platform_id, region, release_type, y, m, d, prec)
 POSITIVE_CASES: list[tuple[str, str, str, str | None, str | None, str | None, int, int | None, int | None, str]] = [
@@ -151,6 +131,8 @@ POSITIVE_CASES: list[tuple[str, str, str, str | None, str | None, str | None, in
     ("TV-1989-DragonBallZ", "FILM_TV", "dragon ball z", None, "JP", "TV_SERIES_PREMIERE", 1989, 4, 26, "EXACT_DAY"),
     ("TV-1989-Seinfeld", "FILM_TV", "seinfeld", None, "NA", "TV_SERIES_PREMIERE", 1989, 7, 5, "EXACT_DAY"),
     ("TV-Dec89-TheSimpsons", "FILM_TV", "the simpsons", None, "NA", "TV_SERIES_PREMIERE", 1989, 12, 17, "EXACT_DAY"),
+    ("TV-1990-LawAndOrderNA", "FILM_TV", "law & order", None, "NA", "TV_SERIES_PREMIERE", 1990, 9, 13, "EXACT_DAY"),
+    ("TV-1993-LawAndOrderEU", "FILM_TV", "law & order", None, "EU", "REGIONAL_BROADCAST", 1993, 7, 13, "EXACT_DAY"),
 ]
 
 # Negative controls that MUST return 0 matching rows
@@ -158,6 +140,9 @@ NEGATIVE_CASES: list[tuple[str, str, tuple]] = [
     ("NEG-Bonk-PS3-1989", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='playstation-3' AND r.year=1989 AND LOWER(e.canonical_title) LIKE '%bonk%'", ()),
     ("NEG-Bonk-PSP-1989", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='psp' AND r.year=1989 AND LOWER(e.canonical_title) LIKE '%bonk%'", ()),
     ("NEG-Periscope-PS2-1966", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='playstation-2' AND r.year=1966", ()),
+    ("NEG-PS2-PreLaunch-2000", "SELECT COUNT(*) FROM historical_releases r WHERE r.category='GAME' AND r.platform_id='playstation-2' AND r.year=2000 AND (r.month < 3 OR (r.month = 3 AND r.day < 4))", ()),
+    ("NEG-DS-PreLaunch-2004", "SELECT COUNT(*) FROM historical_releases r WHERE r.category='GAME' AND r.platform_id='nintendo-ds' AND r.year=2004 AND (r.month < 11 OR (r.month = 11 AND r.day < 21))", ()),
+    ("NEG-NES-MADB-Post1995", "SELECT COUNT(*) FROM historical_releases r WHERE r.category='GAME' AND r.platform_id='nes' AND r.primary_provider_id='madb' AND r.year > 1995", ()),
     ("NEG-PacMan-SNES-1980", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='super-nintendo' AND r.year=1980", ()),
     ("NEG-AceAttorney-Switch-2014", "SELECT COUNT(*) FROM historical_releases r WHERE r.category='GAME' AND r.platform_id='switch' AND r.year < 2017", ()),
     ("NEG-SuperMarioLand-NotDec89", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='gameboy' AND r.year=1989 AND r.month=12 AND LOWER(e.canonical_title)='super mario land'", ()),
@@ -167,7 +152,68 @@ NEGATIVE_CASES: list[tuple[str, str, tuple]] = [
     ("NEG-SpiritedAway-No2024Outlier", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='FILM_TV' AND r.year=2024 AND LOWER(e.canonical_title)='spirited away'", ()),
     ("NEG-DragonBallManga-NotTV", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.release_type='TV_SERIES_PREMIERE' AND r.year=1984 AND LOWER(e.canonical_title)='dragon ball'", ()),
     ("NEG-Seinfeld-NotDec89", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.release_type='TV_SERIES_PREMIERE' AND r.year=1989 AND r.month=12 AND LOWER(e.canonical_title)='seinfeld'", ()),
+    ("NEG-LawAndOrder-Not1993NA", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='FILM_TV' AND r.region='NA' AND r.year=1993 AND LOWER(e.canonical_title)='law & order'", ()),
+    ("NEG-PSoneBooks-NotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.event_type='ORIGINAL_RELEASE' AND LOWER(e.canonical_title) LIKE '%ps one books%'", ()),
+    ("NEG-MHP2ndG-OnlineNotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='psp' AND r.event_type='ORIGINAL_RELEASE' AND r.edition='オンラインパッケージ'", ()),
 ]
+
+
+def run_synthetic_importer_admission_self_test() -> None:
+    """D01/D05/D06/D07 deterministic importer admission self-test against synthetic adversarial inputs."""
+    def v(x: str) -> dict[str, str]:
+        return {"value": x}
+
+    with tempfile.TemporaryDirectory() as td:
+        lab = Path(td)
+        raw = lab / "raw"
+        raw.mkdir()
+        # D01 + D06: missing stmtPlat, wrong-platform stmtPlat, blank stmtPlat, day-before-launch, day-of-launch, unknown-month in launch year
+        (raw / "wikidata_games_qualified.json").write_text(json.dumps({
+            "platforms": {
+                "nintendo-ds": {
+                    "rows": [
+                        {"game": v("http://www.wikidata.org/entity/Q1"), "gameLabel": v("Missing Qual"), "precision": v("11"), "pubDate": v("2005-05-20T00:00:00Z"), "regionLabel": v("Japan")},
+                        {"game": v("http://www.wikidata.org/entity/Q2"), "gameLabel": v("Wrong Plat"), "precision": v("11"), "pubDate": v("2005-05-20T00:00:00Z"), "regionLabel": v("Japan"), "stmtPlat": v("http://www.wikidata.org/entity/Q172742")},
+                        {"game": v("http://www.wikidata.org/entity/Q3"), "gameLabel": v("Blank Plat"), "precision": v("11"), "pubDate": v("2005-05-20T00:00:00Z"), "regionLabel": v("Japan"), "stmtPlat": v("")},
+                        {"game": v("http://www.wikidata.org/entity/Q4"), "gameLabel": v("Day Before Launch"), "precision": v("11"), "pubDate": v("2004-12-01T00:00:00Z"), "regionLabel": v("Japan"), "stmtPlat": v("http://www.wikidata.org/entity/Q170323")},
+                        {"game": v("http://www.wikidata.org/entity/Q5"), "gameLabel": v("Day Of Launch"), "precision": v("11"), "pubDate": v("2004-12-02T00:00:00Z"), "regionLabel": v("Japan"), "stmtPlat": v("http://www.wikidata.org/entity/Q170323")},
+                        {"game": v("http://www.wikidata.org/entity/Q6"), "gameLabel": v("Unknown Month Launch Year"), "precision": v("9"), "pubDate": v("2004-00-00T00:00:00Z"), "regionLabel": v("Japan"), "stmtPlat": v("http://www.wikidata.org/entity/Q170323")},
+                    ]
+                }
+            }
+        }), encoding="utf-8")
+        # D05 + D07: Manga rejected, NBC US PreferredRank -> NA TV_SERIES_PREMIERE, Spain pq:P291 -> EU REGIONAL_BROADCAST
+        (raw / "wikidata_tv_series.json").write_text(json.dumps({
+            "results": {
+                "bindings": [
+                    {"tv": v("http://www.wikidata.org/entity/Q98765"), "tvLabel": v("Fixture Manga"), "countryLabel": v("United States"), "startDate": v("1993-07-13T00:00:00Z"), "precision": v("11"), "instanceOf": v("manga"), "placeOfPublication": v("Spain")},
+                    {"tv": v("http://www.wikidata.org/entity/Q321423"), "tvLabel": v("Law & Order"), "countryLabel": v("United States"), "startDate": v("1993-07-13T00:00:00Z"), "precision": v("11"), "rank": v("http://wikiba.se/ontology#NormalRank"), "placeOfPublication": v("Spain"), "stmt": v("http://www.wikidata.org/entity/statement/Q321423-es")},
+                    {"tv": v("http://www.wikidata.org/entity/Q321423"), "tvLabel": v("Law & Order"), "countryLabel": v("United States"), "startDate": v("1990-09-13T00:00:00Z"), "precision": v("11"), "rank": v("http://wikiba.se/ontology#PreferredRank"), "stmt": v("http://www.wikidata.org/entity/statement/Q321423-us")},
+                ]
+            }
+        }), encoding="utf-8")
+        # D07: Home video disc rejected from theatrical films
+        (raw / "wikidata_films.json").write_text(json.dumps({
+            "rows": [
+                {"film": v("http://www.wikidata.org/entity/Q98764"), "filmLabel": v("Fixture Disc"), "pubDate": v("2016-05-07T00:00:00Z"), "precision": v("11"), "releaseType": v("home video")},
+            ]
+        }), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            _builder_mod.build_archive(raw, lab / "test.db", lab / "test.json", None)
+        con = sqlite3.connect(str(lab / "test.db"))
+        rows = con.execute(
+            "SELECT e.canonical_title, r.platform_id, r.region, r.year, r.month, r.day, r.release_type "
+            "FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id "
+            "ORDER BY e.canonical_title, r.region"
+        ).fetchall()
+        con.close()
+        expected = [
+            ("Day Of Launch", "nintendo-ds", "JP", 2004, 12, 2, "PLATFORM_RELEASE"),
+            ("Law & Order", None, "EU", 1993, 7, 13, "REGIONAL_BROADCAST"),
+            ("Law & Order", None, "NA", 1990, 9, 13, "TV_SERIES_PREMIERE"),
+            ("Unknown Month Launch Year", "nintendo-ds", "JP", 2004, None, None, "PLATFORM_RELEASE"),
+        ]
+        assert rows == expected, f"Synthetic importer admission mismatch:\n  actual  ={rows}\n  expected={expected}"
 
 
 def main() -> int:
@@ -208,13 +254,20 @@ def main() -> int:
         if cnt != 0:
             errors.append(f"Population invariant {name} failed: {cnt} rows")
 
-    for plat, min_year in PLATFORM_FIRST_COMMERCIAL_YEAR.items():
-        cnt = con.execute(
-            "SELECT COUNT(*) FROM historical_releases WHERE category='GAME' AND platform_id=? AND year < ?",
-            (plat, min_year),
-        ).fetchone()[0]
-        if cnt != 0:
-            errors.append(f"Pre-launch impossible rows on {plat} (< {min_year}): {cnt}")
+    # Exact (year, month, day) global + regional platform commercial launch-date floor check (D01 / CFC-001)
+    prelaunch_violations: list[tuple] = []
+    for row in con.execute(
+        "SELECT r.release_id, r.platform_id, r.region, r.year, r.month, r.day, e.canonical_title "
+        "FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id "
+        "WHERE r.category = 'GAME' AND r.platform_id IS NOT NULL"
+    ).fetchall():
+        if _builder_mod.is_before_platform_launch(row["platform_id"], row["region"], row["year"], row["month"], row["day"]):
+            prelaunch_violations.append(tuple(row))
+    if prelaunch_violations:
+        errors.append(
+            f"Pre-launch impossible rows across exact (Y,M,D) global/regional launch floors: "
+            f"{len(prelaunch_violations)} (sample: {prelaunch_violations[:3]})"
+        )
 
     # 2. Positive accuracy cases across Games, Hardware, Print, Music, Movies, and TV
     for label, cat, needle, plat, reg, rel_type, exp_y, exp_m, exp_d, exp_prec in POSITIVE_CASES:
@@ -297,13 +350,17 @@ def main() -> int:
 
     con.close()
 
-    # 7. Benchmark mutation self-test (ASTRA-FINAL-005): prove benchmark rejects dropped/corrupted days
+    # 7. Benchmark mutation self-test (ASTRA-FINAL-005 & CFC-009) + Importer admission self-test (D01/D05/D06/D07)
     try:
-        sys.path.insert(0, str(ROOT / "scripts"))
         import run_historical_benchmark as _bench_mod
         _bench_mod.run_mutation_self_test()
     except Exception as exc:
         errors.append(f"Benchmark mutation self-test failed: {exc}")
+
+    try:
+        run_synthetic_importer_admission_self_test()
+    except Exception as exc:
+        errors.append(f"Synthetic importer admission self-test failed: {exc}")
 
     if errors:
         for err in errors:

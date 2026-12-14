@@ -208,12 +208,60 @@ internal data class TemporalSession(
             TemporalPhase.AUTOMATIC_RETURN,
         )
 
-    /** Refreshes the present-day ceiling without mutating Point of Origin (guards midnight & timezone changes). */
+    /**
+     * Refreshes the present-day ceiling (guards midnight & timezone rollback, D03 / CFC-003).
+     * Never mutates a valid historical Point of Origin; clamps only if a clock/timezone rollback
+     * left [currentOrigin] ahead of [today], returning safely from impossible future results.
+     */
     fun withPresentDate(today: TemporalDate = TemporalDate.today()): TemporalSession {
         val clampedDest = if (selectedDestination > today) today else selectedDestination
+        val originPastPresent = currentOrigin > today
+        val clampedOrigin = if (originPastPresent) today else currentOrigin
+        val nextPhase = if (originPastPresent && phase == TemporalPhase.DESTINATION_RESULTS) {
+            if (poweredOn) TemporalPhase.COCKPIT_READY else TemporalPhase.STANDBY
+        } else {
+            phase
+        }
         return copy(
             presentDate = today,
+            currentOrigin = clampedOrigin,
+            originPrecision = if (originPastPresent) TemporalPrecision.DAY else originPrecision,
             selectedDestination = clampedDest,
+            phase = nextPhase,
+        )
+    }
+
+    /**
+     * Revalidates a saved Activity-recreation origin against the freshly read [today] ceiling
+     * (D03 / CFC-003). Rejects impossible future restored origins so a clock or timezone rollback
+     * can never restore or re-query future [TemporalPhase.DESTINATION_RESULTS].
+     */
+    fun restoreSavedOrigin(
+        savedOrigin: TemporalDate,
+        savedPrecision: TemporalPrecision,
+        savedInResults: Boolean,
+        today: TemporalDate = TemporalDate.today(),
+    ): TemporalSession {
+        val normalized = savedOrigin.normalized()
+        if (normalized > today) {
+            return copy(
+                presentDate = today,
+                currentOrigin = today,
+                originPrecision = TemporalPrecision.DAY,
+                selectedDestination = today,
+                destinationSelected = false,
+                precision = savedPrecision,
+                phase = if (poweredOn) TemporalPhase.COCKPIT_READY else TemporalPhase.STANDBY,
+            )
+        }
+        return copy(
+            presentDate = today,
+            currentOrigin = normalized,
+            originPrecision = savedPrecision,
+            selectedDestination = normalized,
+            precision = savedPrecision,
+            phase = if (savedInResults) TemporalPhase.DESTINATION_RESULTS else TemporalPhase.COCKPIT_READY,
+            nextJourneyId = if (savedInResults) maxOf(nextJourneyId, 2L) else nextJourneyId,
         )
     }
 
@@ -351,8 +399,11 @@ internal data class TemporalSession(
             )
         }
         if (journey.destination > today) {
+            val originPastPresent = currentOrigin > today
             return copy(
                 presentDate = today,
+                currentOrigin = if (originPastPresent) today else currentOrigin,
+                originPrecision = if (originPastPresent) TemporalPrecision.DAY else originPrecision,
                 selectedDestination = today,
                 destinationSelected = false,
                 activeJourney = null,
