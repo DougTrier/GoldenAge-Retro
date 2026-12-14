@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.catalog.timemachine
 
 import com.goldenageretro.launcher.SourceRule
+import com.goldenageretro.launcher.isCompanionDeckInteractiveReady
 import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
@@ -78,5 +79,63 @@ class HistoricalArchiveAccuracyRegressionTest {
         )
         assertFalse("Bundled archive must never admit CC-BY-SA providers", manifestText.contains("CC-BY-SA", true))
         assertFalse("Bundled archive must never admit NonCommercial providers", manifestText.contains("BY-NC", true))
+    }
+
+    @Test fun companionDeckInteractiveReadinessExhaustive64StateTruthTable_ASTRA_FINAL_004() {
+        var trueCount = 0
+        for (hasDisplay in listOf(false, true)) {
+            for (reservedForGames in listOf(false, true)) {
+                for (coverWallOn in listOf(false, true)) {
+                    for (details in listOf(0, 1)) {
+                        for (restingShown in listOf(false, true)) {
+                            for (restingRefused in listOf(false, true)) {
+                                val actual = isCompanionDeckInteractiveReady(
+                                    hasDisplay = hasDisplay,
+                                    reservedForGames = reservedForGames,
+                                    coverWallOn = coverWallOn,
+                                    detailsCount = details,
+                                    restingShown = restingShown,
+                                    restingRefused = restingRefused,
+                                )
+                                val expected = hasDisplay &&
+                                    !reservedForGames &&
+                                    !coverWallOn &&
+                                    details == 0 &&
+                                    restingShown &&
+                                    !restingRefused
+                                assertEquals(
+                                    "Truth-table mismatch for ($hasDisplay,$reservedForGames," +
+                                        "$coverWallOn,$details,$restingShown,$restingRefused)",
+                                    expected,
+                                    actual,
+                                )
+                                if (actual) trueCount++
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals("Exactly 1 of 64 states may relocate primary controls to companion deck", 1, trueCount)
+    }
+
+    @Test fun allDualScreenDeckConsumersRouteThroughSingleReadinessGate_ASTRA_FINAL_004() {
+        val consumers = listOf(
+            "src/main/java/com/goldenageretro/launcher/catalog/timemachine/TimeMachineCockpit.kt",
+            "src/main/java/com/goldenageretro/launcher/BbsEntryPoints.kt",
+            "src/main/java/com/goldenageretro/launcher/FoundationShell.kt",
+        )
+        for (path in consumers) {
+            val text = SourceRule.structural(
+                path,
+                rule = "Dual-screen deck consumer must route through isCompanionDeckInteractiveReady (ASTRA-FINAL-004)",
+            )
+            assertTrue(
+                "$path must call isCompanionDeckInteractiveReady",
+                text.contains("isCompanionDeckInteractiveReady("),
+            )
+            assertTrue("$path must pass restingShown presence", text.contains("restingShown ="))
+            assertTrue("$path must pass restingRefused guard", text.contains("restingRefused ="))
+        }
     }
 }

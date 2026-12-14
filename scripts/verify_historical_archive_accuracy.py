@@ -27,10 +27,32 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "app/src/main/assets/time-machine/historical_archive.db"
 MANIFEST_PATH = ROOT / "app/src/main/assets/time-machine/historical_archive_manifest.json"
+
+ALLOWED_ARCHIVE_HOSTS: frozenset[str] = frozenset({
+    "www.wikidata.org",
+    "gacn.jp",
+    "mediaarts-db.artmuseums.go.jp",
+    "id.ndl.go.jp",
+    "jasonsperske.github.io",
+    "musicbrainz.org",
+    "commons.wikimedia.org",
+})
+
+# Hot runtime queries that MUST use an index (zero full-table SCAN regressions allowed)
+HOT_INDEXED_QUERIES: list[tuple[str, str, tuple]] = [
+    ("dec1989_month_games", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.year=1989 AND (r.month=12 OR r.month IS NULL) LIMIT 220", ()),
+    ("year1989_games", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.year=1989 LIMIT 220", ()),
+    ("platform_nes_1989", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.year=1989 AND r.platform_id='nes' LIMIT 220", ()),
+    ("pocket_watch_lookup", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE e.category='GAME' AND e.platform_id='mega-drive' AND e.normalized_title='golden axe' LIMIT 1", ()),
+    ("newspaper_dec1989_films", "SELECT r.release_id FROM historical_releases r WHERE r.category='FILM_TV' AND r.year=1989 AND (r.month=12 OR r.month IS NULL) LIMIT 40", ()),
+    ("provenance_evidence_lookup", "SELECT evidence_id FROM historical_evidence WHERE release_id = 1", ()),
+    ("conflict_entity_lookup", "SELECT conflict_id FROM historical_conflicts WHERE entity_id = 1", ()),
+]
 
 PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
     "arcade": 1971, "apple-ii": 1977, "atari-2600": 1977, "intellivision": 1979,
@@ -237,7 +259,52 @@ def main() -> int:
         if cnt != 0:
             errors.append(f"{label}: negative control leaked {cnt} rows")
 
+    # 4. EXPLAIN QUERY PLAN zero full-table SCAN regression guard on all hot archive queries
+    for q_name, q_sql, q_params in HOT_INDEXED_QUERIES:
+        plan_lines = [str(row[3]) for row in con.execute(f"EXPLAIN QUERY PLAN {q_sql}", q_params).fetchall()]
+        if any(line.startswith("SCAN ") for line in plan_lines):
+            errors.append(f"Query plan regression ({q_name}) performs full-table SCAN: {plan_lines}")
+
+    # 5. Statistical day=1 placeholder spike detector across every (category, provider) with >= 50 EXACT_DAY rows
+    day1_rows = con.execute("""
+        SELECT category, primary_provider_id,
+               SUM(CASE WHEN day = 1 THEN 1 ELSE 0 END) AS day1_cnt,
+               COUNT(*) AS exact_day_cnt
+        FROM historical_releases
+        WHERE date_precision = 'EXACT_DAY'
+        GROUP BY category, primary_provider_id
+        HAVING COUNT(*) >= 50
+    """).fetchall()
+    for row in day1_rows:
+        ratio = row["day1_cnt"] / max(1, row["exact_day_cnt"])
+        if ratio > 0.10:
+            errors.append(
+                f"Statistical day=1 placeholder spike in ({row['category']}, {row['primary_provider_id']}): "
+                f"{row['day1_cnt']}/{row['exact_day_cnt']} ({ratio*100:.1f}% > 10%)"
+            )
+
+    # 6. 100% HTTPS & allowlisted host verification across all URL columns in releases & evidence (INV-923)
+    url_queries = [
+        ("releases.evidence_url", "SELECT DISTINCT evidence_url FROM historical_releases WHERE evidence_url IS NOT NULL"),
+        ("evidence.original_evidence_url", "SELECT DISTINCT original_evidence_url FROM historical_evidence WHERE original_evidence_url IS NOT NULL"),
+    ]
+    for col_name, sql in url_queries:
+        for (url_val,) in con.execute(sql).fetchall():
+            parsed = urlparse(url_val)
+            if parsed.scheme != "https" or (parsed.hostname or "").lower() not in ALLOWED_ARCHIVE_HOSTS:
+                errors.append(f"Disallowed URL in {col_name}: {url_val}")
+                break
+
     con.close()
+
+    # 7. Benchmark mutation self-test (ASTRA-FINAL-005): prove benchmark rejects dropped/corrupted days
+    try:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import run_historical_benchmark as _bench_mod
+        _bench_mod.run_mutation_self_test()
+    except Exception as exc:
+        errors.append(f"Benchmark mutation self-test failed: {exc}")
+
     if errors:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)
@@ -247,7 +314,8 @@ def main() -> int:
     print(
         f"PASS historical archive accuracy: {len(POSITIVE_CASES)} positive cases "
         f"(Games/Hardware/Print/Music/Movies/TV), {len(NEGATIVE_CASES)} negative controls, "
-        f"{len(pop_checks)} population invariants + {len(PLATFORM_FIRST_COMMERCIAL_YEAR)} platform launch floors"
+        f"{len(pop_checks)} population invariants, {len(PLATFORM_FIRST_COMMERCIAL_YEAR)} launch floors, "
+        f"{len(HOT_INDEXED_QUERIES)} zero-SCAN plans, day=1 spike + HTTPS URL allowlist + mutation self-test"
     )
     return 0
 

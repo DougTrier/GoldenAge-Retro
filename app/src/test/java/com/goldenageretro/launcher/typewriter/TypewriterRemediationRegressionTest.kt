@@ -48,5 +48,79 @@ class TypewriterRemediationRegressionTest {
         assertTrue(isSensitiveEditorInput(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
         assertTrue(isSensitiveEditorInput(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD))
         assertFalse(isSensitiveEditorInput(InputType.TYPE_CLASS_TEXT))
+
+        // Exhaustive flag combinations: extra flags must never mask password detection or false-trigger normal text.
+        val extraFlags = listOf(
+            0,
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE,
+            InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+        )
+        val sensitiveBases = listOf(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+        )
+        val nonSensitiveBases = listOf(
+            InputType.TYPE_CLASS_TEXT,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_CLASS_NUMBER,
+        )
+        for (flag in extraFlags) {
+            for (base in sensitiveBases) {
+                assertTrue("Sensitive base $base | $flag must bypass Typewriter", isSensitiveEditorInput(base or flag))
+            }
+            for (base in nonSensitiveBases) {
+                assertFalse(
+                    "Normal base $base | $flag must not bypass Typewriter",
+                    isSensitiveEditorInput(base or flag),
+                )
+            }
+        }
+    }
+
+    @Test fun unicodeSurrogateCjkAndZwjTruncationAndCursorSteppingNeverSplitSurrogates() {
+        val samples = listOf(
+            "Retro \uD83C\uDFAE 1989 \uD83D\uDE80",
+            "悪魔城伝説\uD83C\uDFAEゼルダ",
+            "Cafe\u0301 \uD83D\uDC69\u200D\uD83D\uDC69\u200D\uD83D\uDC67!",
+            "\uD83C\uDFAE\uD83D\uDE80\uD83C\uDFB2\uD83C\uDFC6",
+        )
+        for (sample in samples) {
+            // Every possible maxLength cut must never leave a dangling high surrogate at the tail.
+            for (maxLen in 0..sample.length + 2) {
+                val cut = TypewriterController.safeTruncateUtf16(sample, maxLen)
+                assertTrue(cut.length <= maxLen)
+                if (cut.isNotEmpty()) {
+                    assertFalse(
+                        "Cut at $maxLen left unpaired high surrogate in '$sample'",
+                        cut.last().isHighSurrogate(),
+                    )
+                }
+            }
+            // Stepping forward from 0 to end must visit only valid code-point boundaries and reverse symmetrically.
+            val visited = mutableListOf(0)
+            var pos = 0
+            while (pos < sample.length) {
+                val next = TypewriterController.stepCursorCodePoint(sample, pos, +1)
+                assertTrue("Forward step must advance ($pos -> $next)", next > pos)
+                if (next < sample.length) {
+                    assertFalse(
+                        "Cursor landed inside surrogate pair at $next in '$sample'",
+                        sample[next].isLowSurrogate(),
+                    )
+                }
+                visited.add(next)
+                pos = next
+            }
+            assertEquals(sample.length, visited.last())
+            for (i in visited.lastIndex downTo 1) {
+                val back = TypewriterController.stepCursorCodePoint(sample, visited[i], -1)
+                assertEquals("Reverse step must match forward boundary", visited[i - 1], back)
+            }
+        }
     }
 }

@@ -48,6 +48,16 @@ CANONICAL_CONTRACT_SUMMARIES: dict[str, str] = {
     ),
 }
 
+# Security & integrity contract keywords that MUST remain present in docs/INVARIANTS.md summaries
+# so future doc/comment edits can never silently dilute a security invariant (ASTRA-FINAL-008).
+REQUIRED_CONTRACT_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "INV-290": ("pin", "refuse", "forget"),
+    "INV-921": ("password", "bypass"),
+    "INV-923": ("provider", "provenance"),
+    "INV-926": ("platform", "pq:p400"),
+    "INV-938": ("sha-256", "quick_check"),
+}
+
 
 def classify_area(rel_path: str) -> str:
     if rel_path.startswith("core/security/"):
@@ -515,7 +525,20 @@ def check_freshness(root: Path) -> list[str]:
     actual = target.read_text(encoding="utf-8").replace("\r\n", "\n")
     if actual != expected:
         return ["docs/INVARIANTS.md is out of date (run scripts/generate_invariants_index.py --write)"]
-    return []
+    parsed = parse_index_table(actual)
+    contract_errors: list[str] = []
+    for inv_id, keywords in REQUIRED_CONTRACT_KEYWORDS.items():
+        entry = parsed.get(inv_id)
+        if entry is None:
+            contract_errors.append(f"{inv_id} missing from docs/INVARIANTS.md")
+            continue
+        summary_lower = entry[1].lower()
+        for kw in keywords:
+            if kw not in summary_lower:
+                contract_errors.append(
+                    f"{inv_id} summary drifted: missing required contract keyword {kw!r} in {entry[1]!r}"
+                )
+    return contract_errors
 
 
 def main(argv=None) -> int:
