@@ -5,10 +5,10 @@
   "preserved_source_byte_limits": {
     "core/sqlite/upstream/sqlite/sqlite3.c": 10485760,
     "core/persistence/src/main/assets/verified-genres-v1.tsv": 132629,
-    "app/src/main/assets/time-machine/historical_archive.db": 35651584
+    "app/src/main/assets/time-machine/historical_archive.db": 31457280
   },
   "preserved": {
-    "app/src/main/assets/time-machine/historical_archive.db": "92d824403c13e9b24e7c1c503c63e883d18ffba55784fbc7b20e5ac48359c60c",
+    "app/src/main/assets/time-machine/historical_archive.db": "05db69d78c06c327fd27df1ed14fc5f4972583c0ad5e010b45431e45a0f2b7dc",
     "core/persistence/src/main/assets/verified-genres-v1.tsv": "0ab6435650187c4456f2a392fd72783e2bcc8c5524c9b2da3ab5006d7d82e351",
     "gradlew": "a5a5c199ba02189ae8c46a334223371a20599d9c298ef65e7540ede4a3f72d59",
     "gradlew.bat": "31ec098bd961c460b62875950c3eff5c8213bcb0bbde38d769b88512877fd21f",

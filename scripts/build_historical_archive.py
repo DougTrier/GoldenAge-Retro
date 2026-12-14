@@ -414,6 +414,38 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     # Each observation carries full provenance + lineage_group so shared GPS/MADB lineage never inflates corroboration!
     observations: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
 
+    # Authoritative first commercial hardware release year per platform (ASTRA-FINAL-001).
+    # Any GAME observation dated prior to the platform's commercial release year is quarantined.
+    PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
+        "arcade": 1971, "apple-ii": 1977, "atari-2600": 1977, "intellivision": 1979,
+        "dos": 1981, "pc-6000": 1981, "pc-88": 1981,
+        "atari-5200": 1982, "c64": 1982, "colecovision": 1982, "fm-7": 1982, "pc-98": 1982,
+        "sharp-x1": 1982, "zx-spectrum": 1982,
+        "msx": 1983, "nes": 1983, "sg-1000": 1983,
+        "atari-7800": 1984,
+        "amiga": 1985, "atari-st": 1985, "master-system": 1985, "windows": 1985,
+        "famicom-disk": 1986,
+        "pc-engine": 1987, "sharp-x68000": 1987,
+        "mega-drive": 1988, "pc-engine-cd": 1988,
+        "atari-lynx": 1989, "fm-towns": 1989, "gameboy": 1989,
+        "game-gear": 1990, "neo-geo": 1990, "super-nintendo": 1990,
+        "sega-cd": 1991,
+        "3do": 1993, "atari-jaguar": 1993,
+        "neo-geo-cd": 1994, "pc-fx": 1994, "playstation": 1994, "saturn": 1994, "sega-32x": 1994,
+        "virtual-boy": 1995,
+        "nintendo-64": 1996,
+        "dreamcast": 1998, "gameboy-color": 1998, "neo-geo-pocket": 1998,
+        "wonderswan": 1999,
+        "playstation-2": 2000,
+        "gameboy-advance": 2001, "gamecube": 2001, "xbox": 2001,
+        "nintendo-ds": 2004, "psp": 2004,
+        "xbox-360": 2005,
+        "playstation-3": 2006, "wii": 2006,
+        "nintendo-3ds": 2011, "ps-vita": 2011,
+        "wii-u": 2012,
+        "switch": 2017,
+    }
+
     def add_obs(obs: dict[str, Any]) -> None:
         norm = normalize_title(obs["display_title"])
         if len(norm) < 2:
@@ -424,6 +456,14 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             stats["rejected_invalid_date"] += 1
             return
         y, mo, d, prec = vdate
+        # Commercial launch-year sanity floor across all providers (ASTRA-FINAL-001):
+        # never emit a game release dated before the platform existed commercially.
+        plat_id_check = obs.get("platform_id")
+        if obs["category"] == "GAME" and plat_id_check:
+            min_plat_year = PLATFORM_FIRST_COMMERCIAL_YEAR.get(plat_id_check)
+            if min_plat_year is not None and y < min_plat_year:
+                stats["quarantined_prelaunch_platform_year"] += 1
+                return
         obs["year"], obs["month"], obs["day"], obs["precision"] = y, mo, d, prec
         obs["normalized_title"] = norm
         # Each periodical PRINT issue (e.g. monthly magazine Technopolis/Comptiq) is its own distinct issue,
@@ -724,9 +764,15 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                     continue
                 stmt_id = row.get("stmt", {}).get("value", "").rsplit("/", 1)[-1]
                 has_stmt_plat = "stmtPlat" in row
+                # ASTRA-FINAL-001: Strictly require an explicit pq:P400 platform qualifier on Wikidata
+                # game publication statements. Never assign an unqualified general release date across
+                # unrelated ports or later digital re-releases (PS3/PSP/PS2/Wii/3DS/Switch).
+                if not has_stmt_plat:
+                    stats["quarantined_wd_unqualified_platform"] += 1
+                    continue
                 reg_label = row.get("regionLabel", {}).get("value")
                 region = normalize_region(reg_label, default="UNSPECIFIED")
-                tier = "C" if (has_stmt_plat or reg_label) else "D"
+                tier = "C"
                 add_obs({
                     "provider_id": "wikidata",
                     "provider_record_id": f"{qid}#{stmt_id}" if stmt_id else qid,
@@ -738,7 +784,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                     "platform_id": plat_id,
                     "region": region,
                     "edition": None,
-                    "release_type": "PLATFORM_RELEASE" if has_stmt_plat else "GENERAL_RELEASE",
+                    "release_type": "PLATFORM_RELEASE",
                     "event_type": "ORIGINAL_RELEASE",
                     "display_title": title[:140],
                     "original_title": title[:140],
@@ -868,8 +914,9 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 (c.get("name") or (c.get("artist") or {}).get("name") or "") + (c.get("joinphrase") or "")
                 for c in credits if isinstance(c, dict)
             ).strip()
-            is_vgm = "soundtrack" in sec_types or str(rg.get("_query_bucket", "")).startswith("vgm")
-            rel_type = "GAME_SOUNDTRACK" if is_vgm else str(rg.get("primary-type") or "ALBUM").upper()
+            # ASTRA-FINAL-007: Do not assert GAME_SOUNDTRACK without an explicit game-work relation,
+            # and do not fabricate WORLD territory when MusicBrainz release-groups carry no country scope.
+            rel_type = "SOUNDTRACK" if "soundtrack" in sec_types else str(rg.get("primary-type") or "ALBUM").upper()
             add_obs({
                 "provider_id": "musicbrainz",
                 "provider_record_id": mbid,
@@ -879,7 +926,7 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
                 "tier": "C",
                 "category": "MUSIC",
                 "platform_id": None,
-                "region": "WORLD",
+                "region": "UNSPECIFIED",
                 "edition": rel_type,
                 "release_type": rel_type,
                 "event_type": "ORIGINAL_RELEASE",

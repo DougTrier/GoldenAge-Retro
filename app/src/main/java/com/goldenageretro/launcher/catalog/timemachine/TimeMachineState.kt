@@ -321,28 +321,53 @@ internal data class TemporalSession(
     }
 
     /**
-     * Commits arrival ONLY if [journeyId] matches, the machine is actively in-flight, and the journey
-     * is NOT a pre-gaming anomaly. Idempotent on terminal phases so duplicate completion calls never
-     * double-increment [anomalyCount].
+     * Commits arrival ONLY if [journeyId] matches, the machine is actively in-flight, the journey
+     * is NOT a pre-gaming anomaly, and the destination is still not in the future relative to the
+     * freshly read local calendar [today] (ASTRA-FINAL-002 / UNI-044). If a clock or timezone rollback
+     * made the pending destination a future date, arrival is rejected while preserving [currentOrigin].
      */
-    fun completeArrival(journeyId: Long): TemporalSession {
+    fun completeArrival(journeyId: Long, today: TemporalDate = TemporalDate.today()): TemporalSession {
         if (!isInFlight) return this
         val journey = activeJourney ?: return this
         if (journey.journeyId != journeyId) return this
         if (journey.isPreGamingAnomaly) {
             return copy(
+                presentDate = today,
                 phase = TemporalPhase.TEMPORAL_ANOMALY,
                 anomalyCount = anomalyCount + 1,
             )
         }
+        if (journey.isAutomaticReturn) {
+            val committedReturn = if (journey.destination > today) today else journey.destination
+            return copy(
+                presentDate = today,
+                currentOrigin = committedReturn,
+                originPrecision = TemporalPrecision.DAY,
+                selectedDestination = committedReturn,
+                destinationSelected = false,
+                activeJourney = null,
+                lastCompletedOrigin = committedReturn,
+                phase = TemporalPhase.COCKPIT_READY,
+            )
+        }
+        if (journey.destination > today) {
+            return copy(
+                presentDate = today,
+                selectedDestination = today,
+                destinationSelected = false,
+                activeJourney = null,
+                phase = if (poweredOn) TemporalPhase.COCKPIT_READY else TemporalPhase.STANDBY,
+            )
+        }
         return copy(
+            presentDate = today,
             currentOrigin = journey.destination,
-            originPrecision = if (journey.isAutomaticReturn) TemporalPrecision.DAY else journey.precision,
+            originPrecision = journey.precision,
             selectedDestination = journey.destination,
             destinationSelected = false,
             activeJourney = null,
             lastCompletedOrigin = journey.destination,
-            phase = if (journey.isAutomaticReturn) TemporalPhase.COCKPIT_READY else TemporalPhase.DESTINATION_RESULTS,
+            phase = TemporalPhase.DESTINATION_RESULTS,
         )
     }
 

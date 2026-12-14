@@ -35,11 +35,15 @@ internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.cont
     val companion = LocalCompanionSurface.current
     val coverWallOn = CompanionWall.rememberOn()
     val hasSecondaryDeck = deckBus != null &&
-        companion?.display != null &&
-        !companion.reservedForGames &&
-        !coverWallOn &&
-        companion.occupation.details == 0 &&
-        !companion.occupation.restingRefused
+        companion != null &&
+        isCompanionDeckInteractiveReady(
+            hasDisplay = companion.display != null,
+            reservedForGames = companion.reservedForGames,
+            coverWallOn = coverWallOn,
+            detailsCount = companion.occupation.details,
+            restingShown = companion.occupation.restingShown,
+            restingRefused = companion.occupation.restingRefused,
+        )
     return remember(context, hostView, primary, folderResolver, deckBus, hasSecondaryDeck) {
         com.goldenageretro.bbs.android.ui.BbsUiHost(
             fontFamily = ::fontFamily,

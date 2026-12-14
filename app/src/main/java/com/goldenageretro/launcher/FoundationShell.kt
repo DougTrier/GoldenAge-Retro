@@ -333,12 +333,14 @@ internal fun FoundationShell(
     val reducedMotion = rememberReducedMotion(appContext)
     val typewriterConfig = rememberTypewriterConfig()
     val companionWallOn = CompanionWall.rememberOn()
-    val secondaryTypewriterUsable = companion.display != null &&
-        !companion.reservedForGames &&
-        !companionWallOn &&
-        companion.occupation.details == 0 &&
-        !companion.occupation.restingRefused &&
-        router.section != "arrange"
+    val secondaryTypewriterUsable = isCompanionDeckInteractiveReady(
+        hasDisplay = companion.display != null,
+        reservedForGames = companion.reservedForGames,
+        coverWallOn = companionWallOn,
+        detailsCount = companion.occupation.details,
+        restingShown = companion.occupation.restingShown,
+        restingRefused = companion.occupation.restingRefused,
+    ) && router.section != "arrange"
     SideEffect {
         typewriter.hostedOnSecondary = shouldUseSecondaryTypewriter(
             placement = typewriterConfig.placement,

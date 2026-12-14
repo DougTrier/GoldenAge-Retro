@@ -91,6 +91,25 @@ internal data class CompanionSurface(val display: Display?, val resolved: Boolea
     val occupation: CompanionOccupation = CompanionOccupation(), val reservedForGames: Boolean = false,
     val needsArrangement: Boolean = false)
 
+/**
+ * Positive readiness check for hosting interactive lower-deck controls on a companion display (ASTRA-FINAL-004):
+ * requires an eligible non-game-reserved display, Cover Wall off, no blocking details overlay, non-refusal, AND
+ * positive rendered presence ([restingShown]) so primary controls stay local until the companion host owns a frame.
+ */
+internal fun isCompanionDeckInteractiveReady(
+    hasDisplay: Boolean,
+    reservedForGames: Boolean,
+    coverWallOn: Boolean,
+    detailsCount: Int,
+    restingShown: Boolean,
+    restingRefused: Boolean,
+): Boolean = hasDisplay &&
+    !reservedForGames &&
+    !coverWallOn &&
+    detailsCount == 0 &&
+    restingShown &&
+    !restingRefused
+
 internal val LocalCompanionSurface = compositionLocalOf<CompanionSurface?> { null }
 
 private data class CompanionPermission(val display: Display? = null, val reservedForGames: Boolean = false,

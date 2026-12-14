@@ -39,6 +39,15 @@ NOISE_ONLY = re.compile(
     re.I,
 )
 
+# Canonical contract summaries for security/integrity invariants whose rules span multiple docblocks,
+# preventing automated ranking from drifting away from the core enforcement predicate (ASTRA-FINAL-008).
+CANONICAL_CONTRACT_SUMMARIES: dict[str, str] = {
+    "INV-290": (
+        "The BBS at [number] pins its key on the first answer and refuses any different key (never re-pinned); "
+        "only deliberate forgetting clears the pin (INV-290)."
+    ),
+}
+
 
 def classify_area(rel_path: str) -> str:
     if rel_path.startswith("core/security/"):
@@ -424,7 +433,7 @@ def render_markdown(records: dict[int, dict]) -> str:
             "| --- | --- | --- | --- |",
         ]
         for rec in items:
-            summary = rec["summary"] or "Enforced in referenced files"
+            summary = CANONICAL_CONTRACT_SUMMARIES.get(rec["id"]) or rec["summary"] or "Enforced in referenced files"
             prod_and_docs = dict(rec["prod"])
             for k, v in rec["docs"].items():
                 prod_and_docs.setdefault(k, v)

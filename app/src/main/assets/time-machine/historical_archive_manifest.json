@@ -2,11 +2,11 @@
   "schema_version": 1,
   "builder_version": "1.0.0",
   "dataset_revision": "2026-12-14-r1",
-  "built_utc": "2026-12-14T10:15:33.524735+00:00",
+  "built_utc": "2026-12-14T14:36:05.974276+00:00",
   "database_file": "historical_archive.db",
-  "database_bytes": 34078720,
-  "database_deflate_bytes": 8027144,
-  "database_sha256": "92d824403c13e9b24e7c1c503c63e883d18ffba55784fbc7b20e5ac48359c60c",
+  "database_bytes": 29478912,
+  "database_deflate_bytes": 6486642,
+  "database_sha256": "05db69d78c06c327fd27df1ed14fc5f4972583c0ad5e010b45431e45a0f2b7dc",
   "sqlite_checks": {
     "integrity_check": "ok",
     "quick_check": "ok",
@@ -27,39 +27,41 @@
     ]
   },
   "counts": {
-    "distinct_entities": 57704,
-    "distinct_releases": 62757,
-    "evidence_rows": 66831,
-    "conflicts": 43,
+    "distinct_entities": 49833,
+    "distinct_releases": 53187,
+    "evidence_rows": 56389,
+    "conflicts": 35,
     "december_1989_exact_month_or_day": {
       "FILM_TV": 3,
-      "GAME": 163,
+      "GAME": 129,
       "MUSIC": 5,
       "PRINT": 25
     }
   },
   "stats": {
     "ingested_gamedb_game": 2749,
-    "ingested_gps_game": 5740,
+    "ingested_gps_game": 5724,
     "ingested_gps_print": 3037,
     "ingested_madb_film_tv": 314,
-    "ingested_madb_game": 39773,
+    "ingested_madb_game": 39770,
     "ingested_musicbrainz_music": 754,
     "ingested_wikidata_film_tv": 1391,
-    "ingested_wikidata_game": 13686,
+    "ingested_wikidata_game": 3233,
     "ingested_wikidata_hardware": 79,
-    "prec_EXACT_DAY": 46887,
-    "prec_EXACT_MONTH": 4419,
-    "prec_YEAR_ONLY": 11451,
+    "prec_EXACT_DAY": 41500,
+    "prec_EXACT_MONTH": 3998,
+    "prec_YEAR_ONLY": 7689,
+    "quarantined_prelaunch_platform_year": 20,
+    "quarantined_wd_unqualified_platform": 10456,
     "rejected_gps_nodate": 97,
     "rejected_madb_nodate": 1049,
-    "rejected_short_title": 22,
+    "rejected_short_title": 18,
     "rejected_wd_unlabeled": 680,
     "skipped_gps_unmapped_platform": 730,
     "skipped_madb_unmapped_platform": 10996,
     "skipped_mb_non_original": 104,
-    "status_SOURCED_SECONDARY": 62472,
-    "status_VERIFIED_CORROBORATED": 285
+    "status_SOURCED_SECONDARY": 52942,
+    "status_VERIFIED_CORROBORATED": 245
   },
   "providers": [
     {
@@ -71,7 +73,7 @@
       "source_url": "https://www.wikidata.org/wiki/Wikidata:Data_access",
       "snapshot_version": "sparql-snapshot-2026-12-14",
       "source_sha256": "9fc337f7426524770b2d5be37884dfffdaad948af6d9e5ea2564873e473fe3d8",
-      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "retrieved_utc": "2026-12-14T14:36:05.974276+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -83,7 +85,7 @@
       "source_url": "https://github.com/gamepres/gacn",
       "snapshot_version": "gacn-2026-08-27",
       "source_sha256": "c54299904de58493fcf5b175da12f9aae270eeff61822412b62c7977d0940bb0",
-      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "retrieved_utc": "2026-12-14T14:36:05.974276+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -95,7 +97,7 @@
       "source_url": "https://github.com/mediaarts-db/dataset/releases/tag/1.2.22",
       "snapshot_version": "1.2.22",
       "source_sha256": "81f256511eac56e4a96906ecea975683837ae3255bf5a046e50c2e85e09ba839",
-      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "retrieved_utc": "2026-12-14T14:36:05.974276+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -107,7 +109,7 @@
       "source_url": "https://jasonsperske.github.io/game-db/data/v1/",
       "snapshot_version": "v1-2026-11-27",
       "source_sha256": "f3035c20a807668bce0d4a89dc8aa3f8c77c4c9f849ac5b6c939a08e49c6bf48",
-      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "retrieved_utc": "2026-12-14T14:36:05.974276+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     },
     {
@@ -119,7 +121,7 @@
       "source_url": "https://musicbrainz.org/doc/About/Data_License",
       "snapshot_version": "ws2-cc0-2026-12-14",
       "source_sha256": "e907bdeffc0bdc0f753ca17a3a067d70349d4d7434522616400fc04f25b0db55",
-      "retrieved_utc": "2026-12-14T10:15:33.524735+00:00",
+      "retrieved_utc": "2026-12-14T14:36:05.974276+00:00",
       "admission_status": "QUALIFIED_FOR_PRODUCTION"
     }
   ]

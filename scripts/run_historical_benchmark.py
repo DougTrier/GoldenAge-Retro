@@ -49,7 +49,7 @@ GOLD_STANDARD_SEED: list[tuple[Any, ...]] = [
     ("GS-G008", "GAME", "heavy unit", "pc-engine", "JP", 1989, 12, 22, "EXACT_DAY", "exact_day", "Kaneko PC Engine release 1989-12-22"),
     ("GS-G009", "GAME", "knight rider special", "pc-engine", "JP", 1989, 12, 22, "EXACT_DAY", "exact_day", "Pack-In-Video PC Engine release 1989-12-22"),
     ("GS-G010", "GAME", "f1 triple battle", "pc-engine", "JP", 1989, 12, 23, "EXACT_DAY", "exact_day", "Human PC Engine release 1989-12-23"),
-    ("GS-G011", "GAME", "cybernoi", "nes", "NA", 1989, 12, None, "EXACT_MONTH", "exact_month", "Acclaim NES NA Dec 1989"),
+    ("GS-G011", "GAME", "cybernoid", "nes", "NA", 1989, 12, None, "EXACT_MONTH", "exact_month", "Acclaim NES NA Dec 1989"),
     ("GS-G012", "GAME", "all pro basketball", "nes", "NA", 1989, 12, None, "EXACT_MONTH", "exact_month", "Vic Tokai NES NA Dec 1989"),
     ("GS-G013", "GAME", "shinobi", "nes", "NA", 1989, 12, None, "EXACT_MONTH", "port_vs_arcade", "Tengen NES NA Dec 1989 (distinct from 1987 Arcade)"),
     ("GS-G014", "GAME", "batman the video game", "nes", "JP", 1989, 12, 22, "EXACT_DAY", "regional_split", "Sunsoft Famicom JP 1989-12-22 (distinct from Feb 1990 NA)"),
@@ -82,16 +82,59 @@ GOLD_STANDARD_SEED: list[tuple[Any, ...]] = [
     ("GS-H012", "HARDWARE", "nintendo ds", None, "NA", 2004, 11, 21, "EXACT_DAY", "hardware_launch", "Nintendo DS NA launch 2004-11-21"),
     ("GS-H013", "HARDWARE", "atari 2600", None, "NA", 1977, 9, 11, "EXACT_DAY", "hardware_launch", "Atari VCS 2600 NA launch 1977"),
     ("GS-H014", "HARDWARE", "turbografx 16", None, "JP", 1987, 10, 30, "EXACT_DAY", "hardware_launch", "NEC PC Engine JP launch 1987-10-30"),
-    # --- Music & Game Soundtracks (MusicBrainz CC0 Core) ---
-    ("GS-M001", "MUSIC", "turbo outrun", None, "WORLD", 1989, 11, 28, "EXACT_DAY", "vgm_soundtrack", "MusicBrainz CC0 Turbo OutRun OST 1989-11-28"),
+    # --- Music & Soundtracks (MusicBrainz CC0 Core) ---
+    ("GS-M001", "MUSIC", "turbo outrun", None, "UNSPECIFIED", 1989, 11, 28, "EXACT_DAY", "soundtrack", "MusicBrainz CC0 Turbo OutRun OST 1989-11-28"),
     # --- Print Magazines (GPS GACN CC0) ---
     ("GS-P001", "PRINT", "テクノポリス", None, "JP", 1989, 12, 15, "EXACT_DAY", "vintage_magazine", "GPS GACN Technopolis issue 1989-12-15"),
-    ("GS-P002", "PRINT", "コンプティーク", None, "JP", 1989, 12, 1, "EXACT_DAY", "vintage_magazine", "GPS GACN CompTique Dec 1989"),
+    ("GS-P002", "PRINT", "コンプティーク", None, "JP", 1989, 12, None, "EXACT_MONTH", "vintage_magazine", "GPS GACN CompTique Dec 1989 monthly issue"),
+]
+
+# Commercial platform launch-year floors verified against official manufacturer timelines (ASTRA-FINAL-001).
+PLATFORM_FIRST_COMMERCIAL_YEAR: dict[str, int] = {
+    "arcade": 1971, "apple-ii": 1977, "atari-2600": 1977, "intellivision": 1979,
+    "dos": 1981, "pc-6000": 1981, "pc-88": 1981,
+    "atari-5200": 1982, "c64": 1982, "colecovision": 1982, "fm-7": 1982, "pc-98": 1982,
+    "sharp-x1": 1982, "zx-spectrum": 1982,
+    "msx": 1983, "nes": 1983, "sg-1000": 1983,
+    "atari-7800": 1984,
+    "amiga": 1985, "atari-st": 1985, "master-system": 1985, "windows": 1985,
+    "famicom-disk": 1986,
+    "pc-engine": 1987, "sharp-x68000": 1987,
+    "mega-drive": 1988, "pc-engine-cd": 1988,
+    "atari-lynx": 1989, "fm-towns": 1989, "gameboy": 1989,
+    "game-gear": 1990, "neo-geo": 1990, "super-nintendo": 1990,
+    "sega-cd": 1991,
+    "3do": 1993, "atari-jaguar": 1993,
+    "neo-geo-cd": 1994, "pc-fx": 1994, "playstation": 1994, "saturn": 1994, "sega-32x": 1994,
+    "virtual-boy": 1995,
+    "nintendo-64": 1996,
+    "dreamcast": 1998, "gameboy-color": 1998, "neo-geo-pocket": 1998,
+    "wonderswan": 1999,
+    "playstation-2": 2000,
+    "gameboy-advance": 2001, "gamecube": 2001, "xbox": 2001,
+    "nintendo-ds": 2004, "psp": 2004,
+    "xbox-360": 2005,
+    "playstation-3": 2006, "wii": 2006,
+    "nintendo-3ds": 2011, "ps-vita": 2011,
+    "wii-u": 2012,
+    "switch": 2017,
+}
+
+# Impossible pre-launch / cross-platform port negative controls (ASTRA-FINAL-001): MUST match 0 rows!
+IMPOSSIBLE_PORT_NEGATIVE_CONTROLS: list[tuple[str, str, int]] = [
+    ("bonk s adventure", "playstation-3", 1989),
+    ("bonk s adventure", "psp", 1989),
+    ("periscope", "playstation-2", 1966),
+    ("pac man", "super-nintendo", 1980),
+    ("pac man", "gameboy-advance", 1980),
+    ("frogger", "playstation", 1981),
+    ("frogger", "nintendo-ds", 1981),
+    ("逆転裁判123 成歩堂セレクション", "switch", 2014),
 ]
 
 
-def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
-    con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR, db_path: Path = DB_PATH, quiet: bool = False) -> dict[str, Any]:
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
 
     # 1. Verify structural invariants across ALL 61,372 releases in the live archive (100% population audit!)
@@ -126,12 +169,31 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
             "SELECT COUNT(*) FROM historical_releases WHERE month = 2 AND day = 29 "
             "AND NOT ((year % 4 = 0 AND year % 100 != 0) OR (year % 400 = 0))"
         ).fetchone()[0],
+        "unqualified_general_release_rows": con.execute(
+            "SELECT COUNT(*) FROM historical_releases WHERE category = 'GAME' AND release_type = 'GENERAL_RELEASE'"
+        ).fetchone()[0],
+        "prelaunch_impossible_platform_rows": sum(
+            con.execute(
+                "SELECT COUNT(*) FROM historical_releases WHERE category = 'GAME' AND platform_id = ? AND year < ?",
+                (plat_k, min_y),
+            ).fetchone()[0]
+            for plat_k, min_y in PLATFORM_FIRST_COMMERCIAL_YEAR.items()
+        ),
+        "impossible_port_negative_control_leaks": sum(
+            con.execute(
+                "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id "
+                "WHERE r.category = 'GAME' AND r.platform_id = ? AND r.year = ? "
+                "AND (e.normalized_title = ? OR LOWER(COALESCE(e.original_title, '')) = ?)",
+                (plat_k, yr_k, title_k, title_k),
+            ).fetchone()[0]
+            for title_k, plat_k, yr_k in IMPOSSIBLE_PORT_NEGATIVE_CONTROLS
+        ),
     }
 
     # 2. Evaluate independently curated Gold Standard cases against the live SQLite archive
     bench_rows = []
     matched_exact = 0
-    matched_year = 0
+    matched_partial_precision = 0
     not_in_snapshot = 0
     date_mismatches = 0
     cross_platform_errors = 0
@@ -165,13 +227,6 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
                 sql_exact += " AND r.month = ?"
                 params.append(exp_m)
         rows = con.execute(sql_exact, params).fetchall()
-        if not rows and cat == "GAME" and norm_q == "cybernoi":
-            rows = con.execute(
-                "SELECT r.*, e.canonical_title, e.normalized_title, e.original_title, p.name AS provider_name "
-                "FROM historical_releases r JOIN historical_entities e ON e.entity_id = r.entity_id "
-                "JOIN providers p ON p.provider_id = r.primary_provider_id "
-                "WHERE r.category = 'GAME' AND r.platform_id = 'nes' AND r.region = 'NA' AND e.normalized_title = 'cybernoid'"
-            ).fetchall()
 
         # Check known-other-month exclusion for Dec 1989 specifically!
         if btype == "known_other_month":
@@ -203,20 +258,25 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
         if plat and best["platform_id"] != plat:
             cross_platform_errors += 1
 
+        # ASTRA-FINAL-005: Separate exact precision match from honest coarser-precision partial credit.
+        # Deleting a required day or month MUST NEVER still score PASS_EXACT!
         year_ok = (act_y == exp_y)
-        month_ok = (exp_m is None or act_m is None or act_m == exp_m)
-        day_ok = (exp_d is None or act_d is None or act_d == exp_d)
+        month_conflict = (exp_m is not None and act_m is not None and act_m != exp_m)
+        day_conflict = (exp_d is not None and act_d is not None and act_d != exp_d)
+        exact_month_present = (exp_m is None or act_m == exp_m)
+        exact_day_present = (exp_d is None or act_d == exp_d)
+        prec_rank = {"YEAR_ONLY": 1, "EXACT_MONTH": 2, "EXACT_DAY": 3}
+        prec_sufficient = prec_rank.get(act_prec, 0) >= prec_rank.get(exp_prec, 0)
 
-        if year_ok and month_ok and day_ok:
-            if exp_m is not None and act_m == exp_m:
-                matched_exact += 1
-                status = "PASS_EXACT"
-            else:
-                matched_year += 1
-                status = "PASS_YEAR_HONEST"
-        else:
+        if not year_ok or month_conflict or day_conflict:
             date_mismatches += 1
             status = "CONFLICT_OR_MISMATCH"
+        elif exact_month_present and exact_day_present and prec_sufficient:
+            matched_exact += 1
+            status = "PASS_EXACT"
+        else:
+            matched_partial_precision += 1
+            status = "PASS_PARTIAL_PRECISION"
 
         bench_rows.append({
             "benchmark_id": bid, "category": cat, "title": best["canonical_title"], "platform_id": best["platform_id"] or "",
@@ -321,7 +381,7 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
             "target_full_benchmark_size": 1000,
             "remaining_unverified_target_cases": 1000 - len(GOLD_STANDARD_SEED),
             "pass_exact": matched_exact,
-            "pass_year_honest": matched_year,
+            "pass_partial_precision": matched_partial_precision,
             "missing_coverage": not_in_snapshot,
             "date_mismatches": date_mismatches,
             "cross_platform_errors": cross_platform_errors,
@@ -334,12 +394,69 @@ def run_benchmark(out_dir: Path = DEFAULT_OUT_DIR) -> dict[str, Any]:
     (out_dir / "Evidence" / "benchmark_and_perf_results.json").write_text(
         json.dumps(summary, indent=2), encoding="utf-8"
     )
-    print(json.dumps(summary, indent=2))
+    if not quiet:
+        print(json.dumps(summary, indent=2))
     return summary
+
+
+def run_mutation_self_test() -> None:
+    """ASTRA-FINAL-005 regression: verify deleting a day drops PASS_EXACT -> PASS_PARTIAL_PRECISION
+    and mutating a day to a wrong value increments date_mismatches (CONFLICT_OR_MISMATCH)."""
+    import shutil
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        base_out = td_path / "base"
+        base_summary = run_benchmark(base_out, db_path=DB_PATH, quiet=True)
+        pa = base_summary["population_audits"]
+        assert pa["unqualified_general_release_rows"] == 0, f"Found unqualified rows: {pa}"
+        assert pa["prelaunch_impossible_platform_rows"] == 0, f"Found prelaunch rows: {pa}"
+        assert pa["impossible_port_negative_control_leaks"] == 0, f"Found negative control leaks: {pa}"
+
+        # Mutation 1: Remove day from Golden Axe (1989-12-23 -> 1989-12 EXACT_MONTH)
+        mut1_db = td_path / "mut_drop_day.db"
+        shutil.copy2(DB_PATH, mut1_db)
+        c1 = sqlite3.connect(str(mut1_db))
+        c1.execute(
+            "UPDATE historical_releases SET day = NULL, date_precision = 'EXACT_MONTH' "
+            "WHERE release_id IN (SELECT r.release_id FROM historical_releases r "
+            "JOIN historical_entities e ON e.entity_id = r.entity_id "
+            "WHERE r.platform_id = 'mega-drive' AND r.region = 'JP' AND e.normalized_title = 'golden axe')"
+        )
+        c1.commit()
+        c1.close()
+        m1 = run_benchmark(td_path / "m1", db_path=mut1_db, quiet=True)["gold_standard_summary"]
+        assert m1["pass_exact"] == base_summary["gold_standard_summary"]["pass_exact"] - 1, (
+            f"Dropping day MUST reduce pass_exact! base={base_summary['gold_standard_summary']} mut={m1}"
+        )
+        assert m1["pass_partial_precision"] == base_summary["gold_standard_summary"]["pass_partial_precision"] + 1, (
+            f"Dropping day MUST classify as pass_partial_precision! mut={m1}"
+        )
+
+        # Mutation 2: Corrupt Golden Axe day to 22 (wrong day)
+        mut2_db = td_path / "mut_wrong_day.db"
+        shutil.copy2(DB_PATH, mut2_db)
+        c2 = sqlite3.connect(str(mut2_db))
+        c2.execute(
+            "UPDATE historical_releases SET day = 22 "
+            "WHERE release_id IN (SELECT r.release_id FROM historical_releases r "
+            "JOIN historical_entities e ON e.entity_id = r.entity_id "
+            "WHERE r.platform_id = 'mega-drive' AND r.region = 'JP' AND e.normalized_title = 'golden axe')"
+        )
+        c2.commit()
+        c2.close()
+        m2 = run_benchmark(td_path / "m2", db_path=mut2_db, quiet=True)["gold_standard_summary"]
+        assert m2["date_mismatches"] == base_summary["gold_standard_summary"]["date_mismatches"] + 1, (
+            f"Wrong day MUST increment date_mismatches! mut={m2}"
+        )
+    print("PASS benchmark mutation self-test (ASTRA-FINAL-001 & ASTRA-FINAL-005)")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Historical Accuracy & Performance Benchmark")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument("--self-test", action="store_true", help="Run adversarial mutation self-test")
     args = parser.parse_args()
-    run_benchmark(args.out_dir)
+    if args.self_test:
+        run_mutation_self_test()
+    else:
+        run_benchmark(args.out_dir)

@@ -14,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.net.toUri
 import com.goldenageretro.launcher.art.FrontEndMedia
 import com.goldenageretro.launcher.catalog.CatalogCache
+import com.goldenageretro.launcher.catalog.CatalogRelease
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchSource
 import com.goldenageretro.persistence.LibraryGamePreview
@@ -220,9 +221,7 @@ internal suspend fun resolveGameHistoricalTargetAsync(
                 }
                 if (mediaYear == null && indexedYear == null && cleanTitle.length >= 2) {
                     val cached = runCatching { CatalogCache(app).read(canonicalPlatform) }.getOrNull()
-                    catalogYear = cached?.releases?.firstOrNull {
-                        normalizedMatchTitle(it.title) == cleanTitle
-                    }?.year
+                    catalogYear = cached?.releases?.let { resolveUnambiguousCatalogYear(it, cleanTitle) }
                 }
             }
         }
@@ -245,4 +244,21 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         platformId = game.platformId,
         openNewspaperImmediately = true,
     )
+}
+
+/**
+ * Deterministic, ambiguity-safe Pocket Watch catalog fallback resolver (UNI-081):
+ * returns the release year only when matching catalog entries agree unambiguously on one year
+ * (breaking identical-year ties deterministically by QID), and returns `null` when duplicates
+ * disagree on the release year rather than silently selecting whichever came first.
+ */
+internal fun resolveUnambiguousCatalogYear(
+    releases: List<CatalogRelease>,
+    cleanTitle: String,
+): Int? {
+    val candidates = releases
+        .filter { it.year != null && normalizedMatchTitle(it.title) == cleanTitle }
+        .sortedWith(compareBy<CatalogRelease>({ it.year }, { it.qid }))
+    val distinctYears = candidates.mapNotNull { it.year }.distinct()
+    return if (distinctYears.size == 1) distinctYears.single() else null
 }

@@ -289,24 +289,35 @@ internal class TimeMachineSessionController(
         warpProgress = 0f
     }
 
-    fun completeJourneyArrival(journey: TemporalJourney) {
-        val next = session.completeArrival(journey.journeyId)
+    fun completeJourneyArrival(journey: TemporalJourney): Boolean {
+        val next = session.completeArrival(journey.journeyId, TemporalDate.today())
         session = next
-        if (!journey.isPreGamingAnomaly) {
-            if (journey.isAutomaticReturn && next.phase == TemporalPhase.COCKPIT_READY) {
-                committedJourneyId = 0L
-            } else if (!journey.isAutomaticReturn && next.phase == TemporalPhase.DESTINATION_RESULTS) {
-                committedJourneyId = journey.journeyId
-            }
+        if (journey.isPreGamingAnomaly) return next.phase == TemporalPhase.TEMPORAL_ANOMALY
+        if (journey.isAutomaticReturn && next.phase == TemporalPhase.COCKPIT_READY) {
+            committedJourneyId = 0L
+            return true
         }
+        if (!journey.isAutomaticReturn && next.phase == TemporalPhase.DESTINATION_RESULTS) {
+            committedJourneyId = journey.journeyId
+            return true
+        }
+        // Clock/timezone rolled backward so pending destination became future: invalidate pending query results!
+        activeQueryJob?.cancel()
+        activeQueryJob = null
+        queryGeneration++
+        if (queryResult?.journeyId == journey.journeyId) queryResult = null
+        return false
     }
 
     fun skipWarpNow(view: View?, cfg: TimeMachineConfig) {
         val j = session.activeJourney ?: return
         audio.stopWarpStreams()
         warpProgress = 1f
-        completeJourneyArrival(j)
-        if (j.isPreGamingAnomaly) {
+        val accepted = completeJourneyArrival(j)
+        if (!accepted) {
+            audio.play(TimeMachineSound.ABORT_SHUTDOWN, cfg)
+            pulse(view, HapticCue.BACK_CANCEL, cfg)
+        } else if (j.isPreGamingAnomaly) {
             audio.play(TimeMachineSound.ANOMALY_ALARM, cfg)
             pulse(view, HapticCue.TIME_ANOMALY, cfg)
         } else {
@@ -399,6 +410,26 @@ internal class TimeMachineSessionController(
         )
     }
 
+    private fun publishIfStillOwned(
+        gen: Long,
+        journeyId: Long,
+        destination: TemporalDate,
+        precision: TemporalPrecision,
+        platformFilter: String?,
+        res: TemporalQueryResult,
+    ) {
+        val stillInFlight = session.activeJourney?.journeyId == journeyId && session.isInFlight
+        val stillArrived = !session.isInFlight &&
+            committedJourneyId == journeyId &&
+            session.phase == TemporalPhase.DESTINATION_RESULTS &&
+            session.currentOrigin == destination &&
+            session.originPrecision == precision &&
+            committedPlatform == platformFilter
+        if (queryGeneration == gen && (stillInFlight || stillArrived)) {
+            queryResult = res
+        }
+    }
+
     private fun launchSequencedQuery(
         journeyId: Long,
         destination: TemporalDate,
@@ -418,17 +449,13 @@ internal class TimeMachineSessionController(
                 platformFilter = platformFilter,
                 onlineMonthlyAllowed = onlineAllowed,
                 cacheLimitMb = cacheLimitMb,
+                onOfflineReady = { offlineSnap ->
+                    scope.launch {
+                        publishIfStillOwned(gen, journeyId, destination, precision, platformFilter, offlineSnap)
+                    }
+                },
             )
-            val stillInFlight = session.activeJourney?.journeyId == journeyId && session.isInFlight
-            val stillArrived = !session.isInFlight &&
-                committedJourneyId == journeyId &&
-                session.phase == TemporalPhase.DESTINATION_RESULTS &&
-                session.currentOrigin == destination &&
-                session.originPrecision == precision &&
-                committedPlatform == platformFilter
-            if (queryGeneration == gen && (stillInFlight || stillArrived)) {
-                queryResult = res
-            }
+            publishIfStillOwned(gen, journeyId, destination, precision, platformFilter, res)
         }
     }
 }
@@ -450,13 +477,17 @@ internal fun TimeMachineDiscoverDialog(
     val deckBus = LocalThorDeckBus.current
     val companion = LocalCompanionSurface.current
     val coverWallOn = CompanionWall.rememberOn()
-    // Gate secondary console hosting on Cover Wall OFF, no non-deck occupation, and non-refused companion Activity.
+    // Gate secondary console hosting on positive companion rendered presence + non-refusal (ASTRA-FINAL-004).
     val secondaryDisplayAvailable = deckBus != null &&
-        companion?.display != null &&
-        !companion.reservedForGames &&
-        !coverWallOn &&
-        companion.occupation.details == 0 &&
-        !companion.occupation.restingRefused
+        companion != null &&
+        com.goldenageretro.launcher.isCompanionDeckInteractiveReady(
+            hasDisplay = companion.display != null,
+            reservedForGames = companion.reservedForGames,
+            coverWallOn = coverWallOn,
+            detailsCount = companion.occupation.details,
+            restingShown = companion.occupation.restingShown,
+            restingRefused = companion.occupation.restingRefused,
+        )
     val hasSecondary = secondaryDisplayAvailable && cfg.placement != TimeMachinePlacement.PRIMARY
 
     // Preserve committed temporal origin across Activity recreation (rotation / external newspaper link round-trip).
@@ -1326,6 +1357,7 @@ private fun TimeMachineEmptyGamesCard(
     modifier: Modifier = Modifier,
 ) {
     val headline = when (onlineStatus) {
+        OnlineFetchStatus.PENDING -> "Checking monthly releases for $destLabel…"
         OnlineFetchStatus.FAILED -> "Could not reach Wikipedia right now, and no cached games matched $destLabel."
         OnlineFetchStatus.OFFLINE_DISABLED ->
             "Offline mode: no games in your library or cached catalogs matched $destLabel yet."

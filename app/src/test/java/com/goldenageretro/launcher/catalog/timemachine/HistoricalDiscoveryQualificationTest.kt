@@ -9,10 +9,15 @@
 
 package com.goldenageretro.launcher.catalog.timemachine
 
+import com.goldenageretro.launcher.catalog.CatalogRelease
 import com.goldenageretro.launcher.catalog.MatchState
 import com.goldenageretro.launcher.catalog.WikidataCatalog
+import com.goldenageretro.launcher.isCompanionDeckInteractiveReady
+import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryTitleSource
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -314,5 +319,116 @@ class HistoricalDiscoveryQualificationTest {
         assertTrue(enriched.summary.contains("madb (1989-12-23, Tier B) vs wikidata (1989-12-22, Tier C)"))
         assertTrue(enriched.provenance.contains("Evidence records:"))
         assertTrue(enriched.provenance.contains("Wikidata (Q1049164)"))
+    }
+
+    @Test fun timezoneRollbackDuringWarpRejectsFutureCommitAndPreservesOrigin_ASTRA_FINAL_002() {
+        val easternToday = TemporalDate(2026, 12, 15)
+        val rolledBackToday = TemporalDate(2026, 12, 14)
+        val prevOrigin = TemporalDate(1989, 12, 23)
+        // Arrive in a valid historical era first, then engage warp to 2026-12-15 while in eastern timezone.
+        val s1 = TemporalSession.startFresh(1L, easternToday)
+            .selectDestination(prevOrigin, easternToday)
+            .engageWarp(easterEggsEnabled = true, today = easternToday)
+        val arrivedHist = s1.completeArrival(s1.activeJourney!!.journeyId, today = easternToday)
+        assertEquals(prevOrigin, arrivedHist.currentOrigin)
+
+        val inFlightFuture = arrivedHist.openCockpit()
+            .selectDestination(easternToday, easternToday)
+            .engageWarp(easterEggsEnabled = true, today = easternToday)
+        val jid = inFlightFuture.activeJourney!!.journeyId
+        // Clock / timezone rolls backward to 2026-12-14 before arrival commits: MUST reject future commit!
+        val rejected = inFlightFuture.completeArrival(jid, today = rolledBackToday)
+        assertEquals(TemporalPhase.COCKPIT_READY, rejected.phase)
+        assertEquals("Previous valid historical origin must be preserved", prevOrigin, rejected.currentOrigin)
+        assertEquals("Ceiling must refresh to rolled-back local calendar", rolledBackToday, rejected.presentDate)
+        assertEquals(
+            "Selected destination must clamp to rolled-back ceiling",
+            rolledBackToday,
+            rejected.selectedDestination,
+        )
+        assertNull(rejected.activeJourney)
+
+        // Automatic return pulled under 2026-12-15 must clamp to 2026-12-14 on commit!
+        val autoRet = arrivedHist.engageAutomaticReturn(now = easternToday)
+        val retCommitted = autoRet.completeArrival(autoRet.activeJourney!!.journeyId, today = rolledBackToday)
+        assertEquals(TemporalPhase.COCKPIT_READY, retCommitted.phase)
+        assertEquals(rolledBackToday, retCommitted.currentOrigin)
+    }
+
+    @Test fun ambiguousLocalOwnershipAndRegionalPermutationsAreDeterministic_ASTRA_FINAL_003() {
+        fun rom(id: String, title: String) = LibraryGamePreview(
+            gameId = UUID.fromString(id),
+            platformId = "nes",
+            title = title,
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val usRom = rom("00000000-0000-0000-0000-000000000001", "Batman (USA).nes")
+        val jpRom = rom("00000000-0000-0000-0000-000000000002", "Batman (Japan).nes")
+        val untaggedA = rom("00000000-0000-0000-0000-000000000003", "Batman.nes")
+        val untaggedB = rom("00000000-0000-0000-0000-000000000004", "Batman [Rev 1].nes")
+        val regions = setOf("JP", "NA")
+
+        // Permuting (usRom, jpRom) vs (jpRom, usRom) must produce identical explicit region bindings.
+        for (order in listOf(listOf(usRom, jpRom), listOf(jpRom, usRom))) {
+            assertEquals(usRom.gameId, LocalOwnershipMatcher.resolveUnambiguousOwner(order, "NA", regions)?.gameId)
+            assertEquals(jpRom.gameId, LocalOwnershipMatcher.resolveUnambiguousOwner(order, "JP", regions)?.gameId)
+            assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(order, "UNSPECIFIED", regions))
+        }
+        // Two untagged local ROMs sharing (platform, title) must stay non-actionable in BOTH orders.
+        for (order in listOf(listOf(untaggedA, untaggedB), listOf(untaggedB, untaggedA))) {
+            assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(order, "NA", setOf("NA")))
+            assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(order, "JP", regions))
+        }
+        // One untagged ROM against TWO regional archive rows must stay non-actionable regardless of row order.
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(untaggedA), "JP", regions))
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(untaggedA), "NA", regions))
+        // One untagged ROM against ONE single regional row binds cleanly.
+        assertEquals(
+            untaggedA.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(untaggedA), "JP", setOf("JP"))?.gameId,
+        )
+    }
+
+    @Test fun companionDeckReadinessRequiresPositiveRenderedPresence_ASTRA_FINAL_004() {
+        // Non-refused is NOT enough before companionActivity actually renders a frame!
+        assertFalse(
+            isCompanionDeckInteractiveReady(
+                hasDisplay = true, reservedForGames = false, coverWallOn = false,
+                detailsCount = 0, restingShown = false, restingRefused = false,
+            ),
+        )
+        // Ready only when rendered AND non-refused AND unobstructed.
+        assertTrue(
+            isCompanionDeckInteractiveReady(
+                hasDisplay = true, reservedForGames = false, coverWallOn = false,
+                detailsCount = 0, restingShown = true, restingRefused = false,
+            ),
+        )
+        // Any refusal, Cover Wall, details modal, game reservation, or disconnect falls back immediately.
+        assertFalse(isCompanionDeckInteractiveReady(true, false, false, 0, true, true))
+        assertFalse(isCompanionDeckInteractiveReady(true, false, true, 0, true, false))
+        assertFalse(isCompanionDeckInteractiveReady(true, false, false, 1, true, false))
+        assertFalse(isCompanionDeckInteractiveReady(true, true, false, 0, true, false))
+        assertFalse(isCompanionDeckInteractiveReady(false, false, false, 0, true, false))
+    }
+
+    @Test fun pocketWatchCatalogFallbackRejectsAmbiguousYearDuplicates_UNI081() {
+        val r1989 = CatalogRelease("Q100", "Shinobi", 1989, emptyList())
+        val r1993 = CatalogRelease("Q200", "Shinobi", 1993, emptyList())
+        val r1989Dup = CatalogRelease("Q050", "Shinobi", 1989, emptyList())
+
+        // Ambiguous differing years MUST return null in BOTH orders (never pick whichever came first).
+        assertNull(resolveUnambiguousCatalogYear(listOf(r1989, r1993), "shinobi"))
+        assertNull(resolveUnambiguousCatalogYear(listOf(r1993, r1989), "shinobi"))
+        // Agreeing duplicate entries resolve deterministically to the shared year.
+        assertEquals(1989, resolveUnambiguousCatalogYear(listOf(r1989, r1989Dup), "shinobi"))
+        assertEquals(1989, resolveUnambiguousCatalogYear(listOf(r1989Dup, r1989), "shinobi"))
     }
 }
