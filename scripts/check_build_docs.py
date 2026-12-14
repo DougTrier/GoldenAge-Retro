@@ -113,6 +113,52 @@ def check(root: Path) -> list[str]:
                     recorded.add(match[1])
             for package in sorted(set(declared) - recorded):
                 errors.append(f"emulator versions: missing versioned record for {package}")
+
+    # Deterministic doc currency & relative Markdown fragment-link gate (ASTRA-RELEASE-007 & ASTRA-RELEASE-009).
+    screens_doc = root / "docs/SCREENS.md"
+    if screens_doc.is_file():
+        screens_text = screens_doc.read_text(encoding="utf-8")
+        if f"**Applies to GoldenAge Retro {version} · build {build}.**" not in screens_text:
+            errors.append(f"docs/SCREENS.md: applicability header does not match Version {version} · build {build}")
+    docs_root = root / "docs"
+    if docs_root.is_dir():
+        anchor_cache: dict[Path, set[str]] = {}
+
+        def _doc_anchors(md_path: Path) -> set[str]:
+            if md_path not in anchor_cache:
+                anchors: set[str] = set()
+                text = md_path.read_text(encoding="utf-8")
+                counts: dict[str, int] = {}
+                for h_line in text.splitlines():
+                    hm = re.match(r"^#{1,6}\s+(.+?)\s*#*$", h_line)
+                    if hm:
+                        slug = re.sub(r"[^\w\s-]", "", hm.group(1).strip().lower()).strip()
+                        slug = re.sub(r"[\s]+", "-", slug)
+                        if slug:
+                            n = counts.get(slug, 0)
+                            anchors.add(slug if n == 0 else f"{slug}-{n}")
+                            counts[slug] = n + 1
+                for aid in re.findall(r'<a\s+id="([^"]+)"', text):
+                    anchors.add(aid.strip().lower())
+                anchor_cache[md_path] = anchors
+            return anchor_cache[md_path]
+
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#\s]+)#([^)\s]+)\)")
+        for md_file in sorted(docs_root.rglob("*.md")):
+            md_text = md_file.read_text(encoding="utf-8")
+            for rel_target, frag in link_re.findall(md_text):
+                if rel_target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if re.fullmatch(r"L\d+(?:-L\d+)?", frag):
+                    continue
+                target_path = (md_file.parent / rel_target).resolve()
+                if not target_path.is_file():
+                    errors.append(f"{md_file.relative_to(root)}: broken link target {rel_target}#{frag}")
+                elif target_path.suffix.lower() == ".md":
+                    if frag.lower() not in _doc_anchors(target_path):
+                        errors.append(
+                            f"{md_file.relative_to(root)}: broken anchor fragment #{frag} in {rel_target}"
+                        )
     return errors
 
 

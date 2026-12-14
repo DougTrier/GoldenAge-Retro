@@ -599,5 +599,96 @@ class HistoricalDiscoveryQualificationTest {
         val origOverReissue = selectBestPocketWatchRecord(listOf(jpReissue, jpOriginal), "JP")
         assertEquals(1990, origOverReissue?.year)
         assertEquals("ORIGINAL_RELEASE", origOverReissue?.eventType)
+
+        // ASTRA-RELEASE-010: Unmatched explicit NA ROM MUST NOT borrow JP's December 2005 month!
+        val mkDsJp = rec(14590L, "JP", 2005, 12, "ORIGINAL_RELEASE", HistoricalEvidenceTier.B)
+        val mkDsNaOrig = rec(14591L, "NA", 2005, 11, "ORIGINAL_RELEASE", HistoricalEvidenceTier.C)
+        val mkDsNaReissue = rec(14592L, "NA", 2015, 4, "REISSUE", HistoricalEvidenceTier.C)
+        assertNull("Unmatched US ROM must never borrow JP month", selectBestPocketWatchRecord(listOf(mkDsJp), "NA"))
+        assertNull(
+            "US reissue-only must never fall through to JP",
+            selectBestPocketWatchRecord(listOf(mkDsJp, mkDsNaReissue), "NA"),
+        )
+        val mkDsNa = selectBestPocketWatchRecord(listOf(mkDsJp, mkDsNaOrig), "NA")
+        assertEquals(2005, mkDsNa?.year)
+        assertEquals(11, mkDsNa?.month)
+        assertEquals("NA", mkDsNa?.region)
+        // Over-16 pool: explicit NA row past index 16 must still be selected when present in candidate list.
+        val over16 = (1L..20L).map { rec(it, "JP", 2005, 12) } + mkDsNaOrig
+        assertEquals(11, selectBestPocketWatchRecord(over16, "NA")?.month)
+        assertNull("Empty pool returns null", selectBestPocketWatchRecord(emptyList(), "NA"))
+    }
+
+    @Test fun combinedAndNonMainstreamTerritoryTagsNeverDecayToUntagged_ASTRA_RELEASE_001() {
+        fun rom(id: String, title: String) = LibraryGamePreview(
+            gameId = UUID.fromString(id),
+            platformId = "nintendo-ds",
+            title = title,
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val usaBrazil = rom("00000000-0000-0000-0000-000000000201", "Mario Kart DS (USA, Brazil).nds")
+        val brazilOnly = rom("00000000-0000-0000-0000-000000000202", "Mario Kart DS (Brazil).nds")
+        val chinaOnly = rom("00000000-0000-0000-0000-000000000203", "Mario Kart DS (China).nds")
+        val usaUnknown = rom("00000000-0000-0000-0000-000000000204", "Mario Kart DS (USA, MysteryLand).nds")
+        val revOnly = rom("00000000-0000-0000-0000-000000000205", "Mario Kart DS (Rev 1).nds")
+        val langOnly = rom("00000000-0000-0000-0000-000000000206", "Mario Kart DS (En,Fr,De).nds")
+        val japanRom = rom("00000000-0000-0000-0000-000000000207", "Mario Kart DS (Japan).nds")
+
+        assertEquals(setOf("NA", "BR"), LocalOwnershipMatcher.extractExplicitRegions(usaBrazil.title))
+        assertEquals(setOf("BR"), LocalOwnershipMatcher.extractExplicitRegions(brazilOnly.title))
+        assertEquals(setOf("CN"), LocalOwnershipMatcher.extractExplicitRegions(chinaOnly.title))
+        assertEquals(setOf("NA", "OTHER_GEO"), LocalOwnershipMatcher.extractExplicitRegions(usaUnknown.title))
+        assertEquals(emptySet<String>(), LocalOwnershipMatcher.extractExplicitRegions(revOnly.title))
+        assertEquals(emptySet<String>(), LocalOwnershipMatcher.extractExplicitRegions(langOnly.title))
+
+        // Sole JP archive row MUST reject USA+Brazil, Brazil, China, and USA+Unknown!
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaBrazil), "JP", setOf("JP")))
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(brazilOnly), "JP", setOf("JP")))
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(chinaOnly), "JP", setOf("JP")))
+        assertNull(LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaUnknown), "JP", setOf("JP")))
+        // USA+Brazil binds cleanly to NA, Japan binds cleanly to JP, revision-only binds to sole JP.
+        assertEquals(
+            usaBrazil.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(usaBrazil), "NA", setOf("NA"))?.gameId,
+        )
+        assertEquals(
+            japanRom.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(japanRom), "JP", setOf("JP"))?.gameId,
+        )
+        assertEquals(
+            revOnly.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(listOf(revOnly), "JP", setOf("JP"))?.gameId,
+        )
+    }
+
+    @Test fun archiveTruncationFlagTracksRawArchivePagingNotMixedCardCount_ASTRA_RELEASE_011() {
+        val d = TemporalDate(2015, 5, 28)
+        fun fakeCards(n: Int): List<TemporalGameMatch> = (1..n).map { i ->
+            TemporalGameMatch(
+                id = "c$i", title = "Title $i", platformId = "wii-u", platformName = "Wii U",
+                releaseYear = 2015, inLibrary = false, matchState = MatchState.NotInLibrary,
+                qid = null, scores = emptyList(), localGame = null, yearOnlyPrecision = false,
+            )
+        }
+        // Complete page (10 of 10 raw rows, 9 grouped cards): MUST NOT claim truncation!
+        val completeGrouped = TemporalQueryResult(
+            journeyId = 1L, destination = d, precision = TemporalPrecision.MONTH, platformFilter = "wii-u",
+            items = fakeCards(9), cachedPlatformsRead = 0, archiveReturnedCount = 10, totalArchiveMatches = 10,
+        )
+        assertFalse("10/10 raw rows grouped into 9 cards is NOT truncated", completeGrouped.archiveTruncated)
+
+        // Real cut (220 of 225 raw rows) with 6 extra local cards (226 displayed): MUST STILL report truncated!
+        val realCutWithExtras = TemporalQueryResult(
+            journeyId = 1L, destination = d, precision = TemporalPrecision.YEAR, platformFilter = null,
+            items = fakeCards(226), cachedPlatformsRead = 0, archiveReturnedCount = 220, totalArchiveMatches = 225,
+        )
+        assertTrue("220/225 raw rows must stay truncated even when items.size=226", realCutWithExtras.archiveTruncated)
     }
 }

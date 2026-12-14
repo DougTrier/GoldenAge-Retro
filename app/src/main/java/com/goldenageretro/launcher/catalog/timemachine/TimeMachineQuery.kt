@@ -78,9 +78,11 @@ internal data class TemporalQueryResult(
     val loading: Boolean = false,
     val error: String? = null,
     val onlineMonthlyStatus: OnlineFetchStatus = OnlineFetchStatus.NOT_REQUESTED,
+    val archiveReturnedCount: Int = 0,
     val totalArchiveMatches: Int = 0,
 ) {
-    val archiveTruncated: Boolean get() = totalArchiveMatches > items.size && totalArchiveMatches > 0
+    /** True strictly when raw archive paging cut off rows (ASTRA-RELEASE-011: independent of mixed/grouped cards). */
+    val archiveTruncated: Boolean get() = totalArchiveMatches > archiveReturnedCount && archiveReturnedCount > 0
 }
 
 /** Explicit status for online historical lookups so failure, offline, and true emptiness never collapse. */
@@ -107,26 +109,60 @@ internal object LocalOwnershipMatcher {
         RegexOption.IGNORE_CASE,
     )
 
+    private val NON_REGION_TAG_RE = Regex(
+        """^(?:rev\b.*|v\d+.*|beta\b.*|proto\b.*|demo\b.*|sample\b.*|alt\b.*|unl|aftermarket|homebrew|""" +
+            """pirate|hack|virtual\s+console|switch\s+online|disc\s*\d+|disk\s*\d+|side\s*[a-z\d]+|""" +
+            """en|ja|fr|de|es|it|pt|nl|sv|no|da|fi|ko|zh|ru|pl|cs|hu|el|tr|ar|he|th|vi|""" +
+            """19\d\d|20\d\d|!|b\d*|a\d*|h\d*|o\d*|f\d*|p\d*|t\d*|t[+-].*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun mapRegionToken(token: String): String? = when (token.trim().lowercase()) {
         "usa", "us", "u", "north america", "canada" -> "NA"
         "japan", "jpn", "jp", "j" -> "JP"
-        "europe", "eur", "eu", "e", "pal", "uk", "france", "germany", "spain", "italy" -> "EU"
-        "australia", "au" -> "AU"
-        "korea", "kr" -> "KR"
-        "world" -> "WORLD"
+        "europe", "eur", "eu", "e", "pal", "uk", "united kingdom", "france", "germany", "spain", "italy",
+        "netherlands", "sweden", "norway", "denmark", "finland", "poland", "portugal", "belgium",
+        "switzerland", "austria", "ireland", "greece", "scandinavia", "czech", "hungary" -> "EU"
+        "australia", "au", "new zealand" -> "AU"
+        "korea", "south korea", "kr" -> "KR"
+        "brazil", "br" -> "BR"
+        "china", "cn" -> "CN"
+        "taiwan", "tw" -> "TW"
+        "hong kong", "hk" -> "HK"
+        "asia", "as" -> "AS"
+        "mexico", "mx" -> "MX"
+        "latin america", "latam", "south america", "argentina", "chile" -> "LATAM"
+        "russia", "ru" -> "RU"
+        "israel", "il" -> "IL"
+        "india", "in" -> "IN"
+        "south africa", "za" -> "ZA"
+        "export" -> "OTHER_GEO"
+        "world", "worldwide", "global" -> "WORLD"
         else -> null
     }
 
-    /** Extracts all explicit territory tags from a ROM filename/title, including multi-region & `(World)` tags. */
+    /**
+     * Extracts all explicit territory tags from a ROM filename/title (ASTRA-RELEASE-001).
+     * Never drops recognized tokens when a combined group also contains an unrecognized region token
+     * (e.g. `(USA, Brazil)` -> `{"NA", "BR"}`, `(USA, UnknownPlace)` -> `{"NA", "OTHER_GEO"}`),
+     * while ignoring pure revision, dump-status, year, and language-only tags.
+     */
     fun extractExplicitRegions(title: String?): Set<String> {
         if (title.isNullOrBlank()) return emptySet()
         val found = LinkedHashSet<String>()
         for (match in PAREN_GROUP_RE.findAll(title)) {
-            val parts = TOKEN_SPLIT_RE.split(match.groupValues[1])
+            val parts = TOKEN_SPLIT_RE.split(match.groupValues[1]).map { it.trim() }.filter { it.isNotEmpty() }
             if (parts.isEmpty()) continue
-            val mapped = parts.mapNotNull(::mapRegionToken)
-            if (mapped.size == parts.count { it.isNotBlank() } && mapped.isNotEmpty()) {
-                found.addAll(mapped)
+            val mapped = parts.map(::mapRegionToken)
+            if (mapped.any { it != null }) {
+                for (i in parts.indices) {
+                    val code = mapped[i]
+                    if (code != null) {
+                        found.add(code)
+                    } else if (!NON_REGION_TAG_RE.matches(parts[i])) {
+                        found.add("OTHER_GEO")
+                    }
+                }
             }
         }
         return found
@@ -416,7 +452,7 @@ internal object TimeMachineCatalogQuery {
         } else null
         val archivePlatformTitles = HashSet<String>()
         val boundLocalGameIds = HashSet<java.util.UUID>()
-        val totalArchiveMatches = mergeOfflineHistoricalArchive(
+        val (archiveReturnedCount, totalArchiveMatches) = mergeOfflineHistoricalArchive(
             app = app,
             destination = destination,
             queryMonth = queryMonth,
@@ -537,6 +573,7 @@ internal object TimeMachineCatalogQuery {
                     loading = false,
                     error = readError,
                     onlineMonthlyStatus = OnlineFetchStatus.PENDING,
+                    archiveReturnedCount = archiveReturnedCount,
                     totalArchiveMatches = totalArchiveMatches,
                 ),
             )
@@ -568,6 +605,7 @@ internal object TimeMachineCatalogQuery {
             loading = false,
             error = readError,
             onlineMonthlyStatus = onlineStatus,
+            archiveReturnedCount = archiveReturnedCount,
             totalArchiveMatches = totalArchiveMatches,
         )
     }
@@ -582,7 +620,7 @@ internal object TimeMachineCatalogQuery {
         matches: MutableMap<String, TemporalGameMatch>,
         archivePlatformTitles: MutableSet<String>,
         boundLocalGameIds: MutableSet<java.util.UUID>,
-    ): Int {
+    ): Pair<Int, Int> {
         currentCoroutineContext().ensureActive()
         val store = HistoricalArchiveStore(app)
         val page = runCatching {
@@ -662,7 +700,7 @@ internal object TimeMachineCatalogQuery {
                 ),
             )
         }
-        return page.totalCount
+        return records.size to page.totalCount
     }
 
     private suspend fun mergeCachedWikidata(

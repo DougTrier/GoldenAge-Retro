@@ -54,6 +54,16 @@ run and honest limitations; maintainers provide comprehensive qualification unde
 ./gradlew connectedDebugAndroidTest   # Android tests; only on deliberately authorized test targets
 ```
 
+### Clean release build procedure and toolchain cache isolation
+
+Local development enables Gradle's local build cache in `gradle.properties` (`org.gradle.caching=true`). Official release artifacts must NOT reuse pre-existing or shared build caches: build from a clean, private checkout on a trusted workstation with Gradle caching explicitly disabled:
+
+```
+./gradlew :bbs:test :bbs:android:testDebugUnitTest :core:persistence:testDebugUnitTest :app:testDebugUnitTest :app:lintRelease :app:verifyReleaseSurface :app:assembleRelease --no-build-cache
+```
+
+Note on Kotlin `2.4.10` (`CVE-2026-53914`, fixed in Kotlin `2.4.20+`): this build-toolchain advisory affects Kotlin compiler Gradle build-cache handling on the build host (including local caches on multi-user/shared workstations; the compiled Android APK does not ship the Kotlin compiler). Running release builds on a private, clean checkout with `--no-build-cache` mitigates cached-entry reuse as an operational control; residual host-trust risk remains until Kotlin is upgraded to `2.4.20+` with full dependency-verification refresh.
+
 On Windows use `gradlew.bat`. The debug package differs from the release package; it can still replace an existing
 copy with that same debug suffix. Maintainers use admitted disposable profiles and scoped device procedures, never
 assume an attached device is authorized, and preserve existing app data and signing identity.

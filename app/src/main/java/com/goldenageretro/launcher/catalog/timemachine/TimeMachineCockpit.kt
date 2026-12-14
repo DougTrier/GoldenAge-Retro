@@ -1192,8 +1192,8 @@ private fun TimeMachineResultsView(
             ctrl.fetchProgressText?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             if (result?.archiveTruncated == true && !showingAlmanac) {
                 Copy(
-                    "Showing ${items.size} of ${result.totalArchiveMatches} archive releases — " +
-                        "filter by platform to view all.",
+                    "Showing ${result.archiveReturnedCount} of ${result.totalArchiveMatches} archive rows " +
+                        "(${items.size} distinct cards) — filter by platform to view all.",
                     theme,
                     MetricRole.CAPTION,
                     ColorRole.ACCENT,

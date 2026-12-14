@@ -304,8 +304,12 @@ WIKIDATA_PLATFORM_QIDS: dict[str, frozenset[str]] = {
     "zx-spectrum": frozenset({"Q23882"}),
 }
 
-MADB_DIGITAL_REISSUE_RE = re.compile(
-    r"(?:ダウンロード版|DL版|バーチャルコンソール|ゲームアーカイブス|PS2アーカイブス|PCエンジンアーカイブス|Virtual\s+Console)",
+MADB_ARCHIVE_REISSUE_RE = re.compile(
+    r"(?:バーチャルコンソール|ゲームアーカイブス|PS2アーカイブス|PCエンジンアーカイブス|Virtual\s+Console)",
+    re.IGNORECASE,
+)
+MADB_DIGITAL_LABEL_RE = re.compile(
+    r"(?:ダウンロード版|DL版)",
     re.IGNORECASE,
 )
 MADB_BUDGET_REISSUE_RE = re.compile(
@@ -316,6 +320,37 @@ MADB_BUDGET_REISSUE_RE = re.compile(
     r"Nintendo\s+Selects|Player'?s\s+Choice|Greatest\s+Hits|Platinum\s+Hits|EA\s+BEST\s+HITS)",
     re.IGNORECASE,
 )
+
+
+def classify_madb_distribution_and_event(
+    title: str,
+    genre_raw: str,
+    date_tuple: tuple[int, int, int],
+    earliest_physical_date: tuple[int, int, int] | None,
+) -> tuple[str, str]:
+    """Separates MADB distribution format from historical chronology (ASTRA-RELEASE-002).
+
+    Returns `(release_type, event_type)`:
+      1. Explicit budget reprint label -> `("BUDGET_REISSUE", "REISSUE")`
+      2. Explicit retrospective archive service (Virtual Console / Game Archives) -> `("DIGITAL_REISSUE", "REISSUE")`
+      3. Online / digital package:
+         - Strictly later than a verified physical package for the same `(platform, title)` -> `("DIGITAL_REISSUE", "REISSUE")`
+         - Same date as (or earlier than) the verified physical launch -> `("DIGITAL_RELEASE", "ORIGINAL_RELEASE")`
+         - No physical package on record (ambiguous digital-only vs later download) -> `("DIGITAL_RELEASE", "DIGITAL_DISTRIBUTION")`
+      4. Standard physical package -> `("PHYSICAL_PACKAGE", "ORIGINAL_RELEASE")`
+    """
+    if MADB_BUDGET_REISSUE_RE.search(title):
+        return ("BUDGET_REISSUE", "REISSUE")
+    if MADB_ARCHIVE_REISSUE_RE.search(title):
+        return ("DIGITAL_REISSUE", "REISSUE")
+    is_digital = genre_raw == "オンラインパッケージ" or bool(MADB_DIGITAL_LABEL_RE.search(title))
+    if is_digital:
+        if earliest_physical_date is not None:
+            if date_tuple > earliest_physical_date:
+                return ("DIGITAL_REISSUE", "REISSUE")
+            return ("DIGITAL_RELEASE", "ORIGINAL_RELEASE")
+        return ("DIGITAL_RELEASE", "DIGITAL_DISTRIBUTION")
+    return ("PHYSICAL_PACKAGE", "ORIGINAL_RELEASE")
 DISALLOWED_FILM_TYPE_RE = re.compile(
     r"(?:home\s*video|dvd|blu-?ray|vhs|streaming|direct-to-video|disc|video\s*game|manga|comic|television|tv\s*series)",
     re.IGNORECASE,
@@ -742,6 +777,41 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
     if madb_gm301_file.exists():
         with zipfile.ZipFile(madb_gm301_file) as zf:
             m301 = json.loads(zf.read("metadata301.json"))["@graph"]
+        # First pass: index the earliest verified physical-package date per (platform_id, normalized_title)
+        # so simultaneous day-one digital launches are never misclassified as REISSUE (ASTRA-RELEASE-002).
+        madb_earliest_physical: dict[tuple[str, str], tuple[int, int, int]] = {}
+        for node in m301:
+            plat_raw = node.get("schema:gamePlatform")
+            if isinstance(plat_raw, list):
+                plat_raw = plat_raw[0] if plat_raw else None
+            plat_id = MADB_PLATFORM_MAP.get(str(plat_raw or "").strip())
+            if not plat_id:
+                continue
+            title = str(node.get("rdfs:label") or "").strip()
+            if not title:
+                continue
+            genre_raw = str(node.get("ma:additionalGenre") or "").strip()
+            if (
+                genre_raw == "オンラインパッケージ"
+                or MADB_DIGITAL_LABEL_RE.search(title)
+                or MADB_ARCHIVE_REISSUE_RE.search(title)
+                or MADB_BUDGET_REISSUE_RE.search(title)
+            ):
+                continue
+            parsed_date = parse_iso_date_strict(node.get("schema:datePublished"))
+            if not parsed_date:
+                continue
+            py, pmo, pd, _ = parsed_date
+            if is_before_platform_launch(plat_id, "JP", py, pmo, pd):
+                continue
+            norm_t = normalize_title(title[:140])
+            if len(norm_t) < 2:
+                continue
+            dt = (py, pmo or 99, pd or 99)
+            pk = (plat_id, norm_t)
+            if pk not in madb_earliest_physical or dt < madb_earliest_physical[pk]:
+                madb_earliest_physical[pk] = dt
+
         for node in m301:
             plat_raw = node.get("schema:gamePlatform")
             if isinstance(plat_raw, list):
@@ -774,15 +844,13 @@ def build_archive(raw_dir: Path, out_db: Path, out_manifest: Path, out_report_di
             price_raw = node.get("schema:price")
             price_str = f"¥{price_raw}" if price_raw else None
             genre_raw = str(node.get("ma:additionalGenre") or "").strip()
-            if genre_raw == "オンラインパッケージ" or MADB_DIGITAL_REISSUE_RE.search(title):
-                madb_rel_type = "DIGITAL_REISSUE"
-                madb_ev_type = "REISSUE"
-            elif MADB_BUDGET_REISSUE_RE.search(title):
-                madb_rel_type = "BUDGET_REISSUE"
-                madb_ev_type = "REISSUE"
-            else:
-                madb_rel_type = "PHYSICAL_PACKAGE"
-                madb_ev_type = "ORIGINAL_RELEASE"
+            norm_t = normalize_title(title[:140])
+            madb_rel_type, madb_ev_type = classify_madb_distribution_and_event(
+                title=title,
+                genre_raw=genre_raw,
+                date_tuple=(y, mo or 99, d or 99),
+                earliest_physical_date=madb_earliest_physical.get((plat_id, norm_t)),
+            )
             add_obs({
                 "provider_id": "madb",
                 "provider_record_id": madb_id,

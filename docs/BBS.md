@@ -22,6 +22,8 @@ Received uploads go under **Uploads from friends / the area name** within the ch
 
 The host adds a file to an area using **Shared files → an area → Add files**. Approved callers choose **Files**, open the area and choose **Download** beside the file. Choose a receiving folder when prompted. **Downloaded successfully** confirms the file was verified and saved. Existing files are never overwritten.
 
+<a id="build-23-manual-clarification"></a>
+
 ## Storage and connection details
 
 The BBS folder chooser offers receiving locations that support both direct and relay files. Folders named **GoldenAge BBS files** belong to the app and are removed if it is uninstalled; shared storage folders remain. The internal BBS folder is separate from Android's Downloads folder. Choose storage before starting the BBS or call. If receiving is unavailable after changing storage, let earlier transfers finish, then restart the BBS or call. Existing Android-selected folders can still support direct transfers; select a location in the BBS chooser before the next call to enable relay receiving.

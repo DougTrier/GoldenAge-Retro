@@ -84,6 +84,7 @@ POSITIVE_CASES: list[tuple[str, str, str, str | None, str | None, str | None, in
     ("GAME-1998-ZeldaOoTJP", "GAME", "ocarina of time", "nintendo-64", "JP", None, 1998, 11, 21, "EXACT_DAY"),
     ("GAME-2005-MarioKartDSJP", "GAME", "mario kart ds", "nintendo-ds", "JP", None, 2005, 12, 8, "EXACT_DAY"),
     ("GAME-2007-SuperMarioGalaxyJP", "GAME", "super mario galaxy", "wii", "JP", None, 2007, 11, 1, "EXACT_DAY"),
+    ("GAME-2015-SplatoonJP", "GAME", "splatoon", "wii-u", "JP", None, 2015, 5, 28, "EXACT_DAY"),
     # --- HARDWARE LAUNCHES (7 verified console/handheld launches) ---
     ("HW-1983-Famicom", "HARDWARE", "nintendo entertainment system", None, "JP", "HARDWARE_LAUNCH", 1983, 7, 15, "EXACT_DAY"),
     ("HW-1987-PCEngine", "HARDWARE", "turbografx-16", None, "JP", "HARDWARE_LAUNCH", 1987, 10, 30, "EXACT_DAY"),
@@ -154,7 +155,9 @@ NEGATIVE_CASES: list[tuple[str, str, tuple]] = [
     ("NEG-Seinfeld-NotDec89", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.release_type='TV_SERIES_PREMIERE' AND r.year=1989 AND r.month=12 AND LOWER(e.canonical_title)='seinfeld'", ()),
     ("NEG-LawAndOrder-Not1993NA", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='FILM_TV' AND r.region='NA' AND r.year=1993 AND LOWER(e.canonical_title)='law & order'", ()),
     ("NEG-PSoneBooks-NotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.event_type='ORIGINAL_RELEASE' AND LOWER(e.canonical_title) LIKE '%ps one books%'", ()),
-    ("NEG-MHP2ndG-OnlineNotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='psp' AND r.event_type='ORIGINAL_RELEASE' AND r.edition='オンラインパッケージ'", ()),
+    ("NEG-MHP2ndG-OnlineNotOriginal", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='psp' AND LOWER(e.canonical_title)='モンスターハンターポータブル 2nd g' AND r.event_type='ORIGINAL_RELEASE' AND r.edition='オンラインパッケージ'", ()),
+    ("NEG-Splatoon-SameDayDigitalNotReissue", "SELECT COUNT(*) FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.platform_id='wii-u' AND LOWER(e.canonical_title)='splatoon' AND r.year=2015 AND r.month=5 AND r.day=28 AND r.event_type='REISSUE'", ()),
+    ("NEG-NoSameDayDigitalReissue", "SELECT COUNT(*) FROM historical_releases r1 JOIN historical_releases r2 ON r1.entity_id=r2.entity_id AND r1.region=r2.region AND r1.year=r2.year AND COALESCE(r1.month,-1)=COALESCE(r2.month,-1) AND COALESCE(r1.day,-1)=COALESCE(r2.day,-1) WHERE r1.event_type='ORIGINAL_RELEASE' AND r2.release_type='DIGITAL_REISSUE'", ()),
 ]
 
 
@@ -214,6 +217,13 @@ def run_synthetic_importer_admission_self_test() -> None:
             ("Unknown Month Launch Year", "nintendo-ds", "JP", 2004, None, None, "PLATFORM_RELEASE"),
         ]
         assert rows == expected, f"Synthetic importer admission mismatch:\n  actual  ={rows}\n  expected={expected}"
+
+        # ASTRA-RELEASE-002: Verify MADB format vs chronology separation across all 4 controls:
+        # simultaneous launch download, later download after physical, budget version, and ambiguous digital-only.
+        assert _builder_mod.classify_madb_distribution_and_event("Splatoon", "オンラインパッケージ", (2015, 5, 28), (2015, 5, 28)) == ("DIGITAL_RELEASE", "ORIGINAL_RELEASE")
+        assert _builder_mod.classify_madb_distribution_and_event("Later Download", "オンラインパッケージ", (2016, 1, 10), (2015, 5, 28)) == ("DIGITAL_REISSUE", "REISSUE")
+        assert _builder_mod.classify_madb_distribution_and_event("Armored Core PS one Books", "物理パッケージ", (2002, 1, 1), None) == ("BUDGET_REISSUE", "REISSUE")
+        assert _builder_mod.classify_madb_distribution_and_event("Digital Only Title", "オンラインパッケージ", (2010, 3, 18), None) == ("DIGITAL_RELEASE", "DIGITAL_DISTRIBUTION")
 
 
 def main() -> int:

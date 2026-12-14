@@ -330,15 +330,17 @@ internal class HistoricalArchiveStore internal constructor(
             }
             append(" AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') ")
             if (platformFilter != null) append(" AND r.platform_id = ? ")
+            val eventOrder =
+                "CASE r.event_type WHEN 'ORIGINAL_RELEASE' THEN 0 WHEN 'DIGITAL_DISTRIBUTION' THEN 1 ELSE 2 END, "
             if (month != null && !decadeOnly) {
                 append(" AND (r.month = ? OR r.month IS NULL) ")
-                append(" ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, ")
+                append(" ORDER BY $eventOrder")
                 append(" CASE WHEN r.month = ? THEN 0 ELSE 1 END, ")
                 append(" r.lineage_count DESC, ")
                 append(TIER_ORDER_SQL)
                 append(" r.year ASC, COALESCE(r.day, 99) ASC, LOWER(e.canonical_title) ASC LIMIT ?")
             } else {
-                append(" ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, ")
+                append(" ORDER BY $eventOrder")
                 append(" r.lineage_count DESC, ")
                 append(TIER_ORDER_SQL)
                 append(" r.year ASC, COALESCE(r.month, 99) ASC, LOWER(e.canonical_title) ASC LIMIT ?")
@@ -362,32 +364,42 @@ internal class HistoricalArchiveStore internal constructor(
     }
 
     /**
-     * Exact same-platform game lookup for Pocket Watch (`INV-926`, `INV-927`, `CFC-006`, `CFC-008`):
-     * never falls back across platforms, prefers ORIGINAL_RELEASE over budget/digital reissues,
-     * honors the ROM's explicit [preferredRegion] when present, and falls back to year-only when
-     * an untagged ROM has disagreeing regional archive dates.
+     * Exact same-platform game lookup for Pocket Watch (`INV-926`, `INV-927`, `CFC-006`, `ASTRA-RELEASE-010`):
+     * never falls back across platforms, filters explicit ROM territory BEFORE edition priority and `LIMIT`,
+     * prefers `ORIGINAL_RELEASE` over `DIGITAL_DISTRIBUTION` and `REISSUE`, and never borrows a foreign
+     * region's month when an explicitly tagged ROM has no matching original release.
      */
     fun lookupGameRelease(
         platformId: String,
         normalizedTitle: String,
         preferredRegion: String? = null,
+        preferredRegions: Set<String> = preferredRegion?.let(::setOf).orEmpty(),
     ): HistoricalArchiveRecord? {
         if (platformId.isBlank() || normalizedTitle.length < 2) return null
-        val targetRegion = preferredRegion?.takeIf { it != "UNSPECIFIED" && it != "WORLD" }
+        val explicitRegions = preferredRegions.filter { it != "UNSPECIFIED" && it != "WORLD" }.toSet()
         return withReadOnly { db ->
+            val regionFilterSql = if (explicitRegions.isNotEmpty()) {
+                val ph = explicitRegions.joinToString(",") { "?" }
+                "AND r.region IN ($ph) "
+            } else {
+                ""
+            }
             val sql = "$SELECT_RECORD_COLS " +
                 "WHERE e.category = 'GAME' AND e.platform_id = ? AND e.normalized_title = ? " +
                 "AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') " +
-                "ORDER BY CASE WHEN r.event_type = 'ORIGINAL_RELEASE' THEN 0 ELSE 1 END, " +
-                "$TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC LIMIT 16"
+                regionFilterSql +
+                "ORDER BY CASE r.event_type WHEN 'ORIGINAL_RELEASE' THEN 0 WHEN 'DIGITAL_DISTRIBUTION' THEN 1 " +
+                "ELSE 2 END, $TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC LIMIT 64"
             val candidates = db.prepare(sql).use { stmt ->
-                stmt.bindText(1, platformId)
-                stmt.bindText(2, normalizedTitle)
+                var idx = 1
+                stmt.bindText(idx++, platformId)
+                stmt.bindText(idx++, normalizedTitle)
+                for (reg in explicitRegions) stmt.bindText(idx++, reg)
                 buildList {
                     while (stmt.step()) add(readArchiveRecord(stmt))
                 }
             }
-            selectBestPocketWatchRecord(candidates, targetRegion)
+            selectBestPocketWatchRecord(candidates, explicitRegions)
         }
     }
 
@@ -594,22 +606,43 @@ private const val SELECT_RECORD_COLS =
         "JOIN providers p ON p.provider_id = r.primary_provider_id"
 
 /**
- * Pure, deterministic Pocket Watch archive record selector (CFC-006 / CFC-008):
- * - Excludes REISSUE rows whenever an ORIGINAL_RELEASE row exists.
- * - Honors explicit ROM territory ([preferredRegion]) when a matching regional release exists.
- * - Falls back to YEAR_ONLY precision when an untagged ROM matches multiple regional rows
- *   with disagreeing release months/years rather than guessing a single territory's month.
+ * Pure, deterministic Pocket Watch archive record selector (`CFC-006`, `CFC-008`, `ASTRA-RELEASE-010`):
+ * - When explicit ROM territories ([preferredRegions]) are present (excluding `WORLD`/`UNSPECIFIED`),
+ *   filters to matching territories FIRST before edition priority and NEVER adopts a foreign territory's
+ *   month or returns a `REISSUE` as an original release (returns `null` when unmatched).
+ * - When untagged (or `WORLD`), prefers `ORIGINAL_RELEASE` -> `DIGITAL_DISTRIBUTION` (never `REISSUE`
+ *   when originals exist), and falls back to `YEAR_ONLY` precision when multiple regions disagree.
  */
 internal fun selectBestPocketWatchRecord(
     candidates: List<HistoricalArchiveRecord>,
     preferredRegion: String?,
+): HistoricalArchiveRecord? = selectBestPocketWatchRecord(
+    candidates = candidates,
+    preferredRegions = preferredRegion?.let(::setOf).orEmpty(),
+)
+
+internal fun selectBestPocketWatchRecord(
+    candidates: List<HistoricalArchiveRecord>,
+    preferredRegions: Set<String>,
 ): HistoricalArchiveRecord? {
     if (candidates.isEmpty()) return null
-    val pool = candidates.filter { it.eventType == "ORIGINAL_RELEASE" }.ifEmpty { candidates }
-    val targetRegion = preferredRegion?.takeIf { it != "UNSPECIFIED" && it != "WORLD" }
-    if (targetRegion != null) {
-        pool.firstOrNull { it.region == targetRegion }?.let { return it }
+    val explicit = preferredRegions.filter { it != "UNSPECIFIED" && it != "WORLD" }.toSet()
+    if (explicit.isNotEmpty()) {
+        val regionMatches = candidates.filter { it.region in explicit }
+        val nonReissues = regionMatches.filter { it.eventType != "REISSUE" }
+        val originals = nonReissues.filter { it.eventType == "ORIGINAL_RELEASE" }
+        val pool = originals.ifEmpty { nonReissues }
+        if (pool.isEmpty()) return null
+        val distinctYearMonths = pool.map { it.year to it.month }.toSet()
+        if (pool.map { it.region }.toSet().size > 1 && distinctYearMonths.size > 1) {
+            val earliest = pool.minBy { it.year }
+            return earliest.copy(month = null, day = null, datePrecision = HistoricalDatePrecision.YEAR_ONLY)
+        }
+        return pool.first()
     }
+    val nonReissues = candidates.filter { it.eventType != "REISSUE" }
+    val pool = nonReissues.filter { it.eventType == "ORIGINAL_RELEASE" }.ifEmpty { nonReissues }
+    if (pool.isEmpty()) return null
     val best = pool.first()
     val distinctRegions = pool.mapNotNull { it.region.takeIf { r -> r != "UNSPECIFIED" } }.toSet()
     if (distinctRegions.size > 1) {
