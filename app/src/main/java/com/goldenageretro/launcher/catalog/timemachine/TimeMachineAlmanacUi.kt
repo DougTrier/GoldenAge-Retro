@@ -36,12 +36,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,35 +75,86 @@ import com.goldenageretro.launcher.HapticFeedbackEngine
 import com.goldenageretro.launcher.R
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val NEWSPAPER_SECTIONS = listOf("FRONT PAGE", "SHOPPING", "MUSIC & FILM", "GAMES")
 internal const val NEWSPAPER_GAMES_PER_PAGE = 12
-internal const val PAGE_TURN_SOUND_COOLDOWN_MS = 450L
+internal const val PAGE_TURN_SOUND_THRESHOLD = 0.50f
 
 /**
- * Fires AT MOST ONCE per completed page settle onto a different page — never while dragging back
- * and forth across the 50% threshold and never overlapping within [minCooldownMs].
+ * Single-shot per-gesture latch for the newspaper page-turn sound & haptic:
+ * - Fires right as the turning sheet reaches half the screen (`>= 0.50` pages from where the flip began),
+ *   so the paper rustle lands naturally in the middle of the visual curl.
+ * - Latches for the remainder of the gesture so rocking back and forth across the midpoint NEVER repeats.
+ * - Rearms only after the pager completely settles (`!scrollInProgress`).
  */
-internal fun shouldTriggerCompletedPageTurnCue(
-    settledPage: Int,
-    lastSettledPage: Int,
-    scrollInProgress: Boolean,
-    nowMs: Long,
-    lastCueMs: Long,
-    minCooldownMs: Long = PAGE_TURN_SOUND_COOLDOWN_MS,
-): Boolean = !scrollInProgress &&
-    settledPage != lastSettledPage &&
-    (lastCueMs == 0L || nowMs - lastCueMs >= minCooldownMs)
+internal class PageTurnSoundLatch(initialPage: Int = 0) {
+    var anchorPage: Int = initialPage
+        private set
+    var firedThisGesture: Boolean = false
+        private set
+
+    fun onPagerSample(
+        currentPage: Int,
+        currentPageOffsetFraction: Float,
+        settledPage: Int,
+        scrollInProgress: Boolean,
+    ): Boolean {
+        val continuous = currentPage + currentPageOffsetFraction
+        if (!scrollInProgress) {
+            val fireOnInstantJump = !firedThisGesture && abs(settledPage - anchorPage) >= 1
+            anchorPage = settledPage
+            firedThisGesture = false
+            return fireOnInstantJump
+        }
+        if (!firedThisGesture && abs(continuous - anchorPage) >= PAGE_TURN_SOUND_THRESHOLD) {
+            firedThisGesture = true
+            return true
+        }
+        return false
+    }
+}
 
 internal fun newspaperGamePageCount(itemCount: Int): Int =
     if (itemCount <= 0) 1 else (itemCount + NEWSPAPER_GAMES_PER_PAGE - 1) / NEWSPAPER_GAMES_PER_PAGE
 
 internal fun newspaperTotalPages(itemCount: Int): Int = 3 + newspaperGamePageCount(itemCount)
+
+@Composable
+private fun NewspaperPageTurnSoundEffect(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    cfg: TimeMachineConfig,
+    audio: TimeMachineAudio,
+    zoomState: NewspaperZoomState,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val soundLatch = remember { PageTurnSoundLatch(initialPage = 0) }
+    val latestCfg by rememberUpdatedState(cfg)
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            val offset = pagerState.currentPageOffsetFraction
+            Triple(pagerState.currentPage + offset, pagerState.settledPage, pagerState.isScrollInProgress)
+        }.distinctUntilChanged().collect { (continuous, settled, scrolling) ->
+            if (soundLatch.onPagerSample(0, continuous, settled, scrolling)) {
+                val c = latestCfg
+                if (c.newspaperPaperSounds) audio.play(TimeMachineSound.PAGE_TURN, c)
+                if (c.hapticsEnabled) {
+                    HapticFeedbackEngine.emitWithIntensity(view, context, HapticCue.TIME_DIAL_DETENT, c.hapticIntensity)
+                }
+            }
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        zoomState.reset()
+    }
+}
 
 /**
  * Interactive Multi-Page Vintage Broadsheet Newspaper ("GoldenAge Retro — Year in Review").
@@ -138,8 +189,6 @@ internal fun TimeMachineYearInReviewPanel(
     val totalPages = newspaperTotalPages(items.size)
     val pagerState = rememberPagerState(initialPage = 0) { totalPages }
     val zoomState = remember { NewspaperZoomState() }
-    var lastSettledPage by remember { mutableIntStateOf(0) }
-    var lastPageTurnCueMs by remember { mutableLongStateOf(0L) }
     var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
     var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
     var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
@@ -151,6 +200,7 @@ internal fun TimeMachineYearInReviewPanel(
     var linkNotice by remember(almanac.year, arrivedMonth) { mutableStateOf<String?>(null) }
 
     NewspaperGamepadZoomEffect(zoomState = zoomState, enabled = activeDetail == null)
+    NewspaperPageTurnSoundEffect(pagerState = pagerState, cfg = cfg, audio = audio, zoomState = zoomState)
 
     LaunchedEffect(almanac.year, arrivedMonth, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb) {
         zoomState.reset()
@@ -162,30 +212,6 @@ internal fun TimeMachineYearInReviewPanel(
         loadingMonthWire = false
         monthlyEnt = loaded.monthlyEnt
         onlineDispatch = loaded.onlineDispatch
-    }
-
-    LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
-        val settled = pagerState.settledPage
-        val nowMs = System.nanoTime() / 1_000_000L
-        if (shouldTriggerCompletedPageTurnCue(
-                settledPage = settled,
-                lastSettledPage = lastSettledPage,
-                scrollInProgress = pagerState.isScrollInProgress,
-                nowMs = nowMs,
-                lastCueMs = lastPageTurnCueMs,
-            )
-        ) {
-            lastSettledPage = settled
-            lastPageTurnCueMs = nowMs
-            zoomState.reset()
-            if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAGE_TURN, cfg)
-            if (cfg.hapticsEnabled) {
-                HapticFeedbackEngine.emitWithIntensity(view, context, HapticCue.TIME_DIAL_DETENT, cfg.hapticIntensity)
-            }
-        } else if (!pagerState.isScrollInProgress && settled != lastSettledPage) {
-            lastSettledPage = settled
-            zoomState.reset()
-        }
     }
 
     fun flipTo(page: Int) {

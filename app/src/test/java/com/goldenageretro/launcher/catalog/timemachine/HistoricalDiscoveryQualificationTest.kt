@@ -841,15 +841,22 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals(3, newspaperCardGridColumns(476f))
         assertEquals(2, newspaperCardGridColumns(360f))
         assertEquals(1, newspaperCardGridColumns(260f))
-        // Completed page-turn audio gate: never fires mid-drag, never fires on cancel, fires once on settle.
-        assertFalse(shouldTriggerCompletedPageTurnCue(1, 0, scrollInProgress = true, nowMs = 1_000L, lastCueMs = 0L))
-        assertFalse(shouldTriggerCompletedPageTurnCue(0, 0, scrollInProgress = false, nowMs = 1_500L, lastCueMs = 0L))
-        assertTrue(shouldTriggerCompletedPageTurnCue(1, 0, scrollInProgress = false, nowMs = 2_000L, lastCueMs = 0L))
-        assertFalse(
-            shouldTriggerCompletedPageTurnCue(2, 1, scrollInProgress = false, nowMs = 2_200L, lastCueMs = 2_000L),
-        )
-        assertTrue(
-            shouldTriggerCompletedPageTurnCue(2, 1, scrollInProgress = false, nowMs = 2_600L, lastCueMs = 2_000L),
-        )
+        // Half-screen page-turn sound latch: plays ONCE at 50% curl, never repeats when rocking back and forth.
+        val latch = PageTurnSoundLatch(initialPage = 0)
+        assertFalse(latch.onPagerSample(0, 0.25f, settledPage = 0, scrollInProgress = true))
+        assertFalse(latch.onPagerSample(0, 0.49f, settledPage = 0, scrollInProgress = true))
+        // Crosses half screen -> fires ONCE right in the middle of the flip!
+        assertTrue(latch.onPagerSample(1, -0.49f, settledPage = 0, scrollInProgress = true))
+        // Rocking back and forth across 50% repeatedly -> stays completely silent!
+        assertFalse(latch.onPagerSample(0, 0.48f, settledPage = 0, scrollInProgress = true))
+        assertFalse(latch.onPagerSample(1, -0.48f, settledPage = 0, scrollInProgress = true))
+        assertFalse(latch.onPagerSample(0, 0.40f, settledPage = 0, scrollInProgress = true))
+        assertFalse(latch.onPagerSample(1, -0.10f, settledPage = 0, scrollInProgress = true))
+        // Settles on page 1 -> rearms cleanly without double-playing!
+        assertFalse(latch.onPagerSample(1, 0.0f, settledPage = 1, scrollInProgress = false))
+        // Next flip to page 2 -> fires ONCE again at 50% curl!
+        assertFalse(latch.onPagerSample(1, 0.30f, settledPage = 1, scrollInProgress = true))
+        assertTrue(latch.onPagerSample(2, -0.49f, settledPage = 1, scrollInProgress = true))
+        assertFalse(latch.onPagerSample(2, 0.0f, settledPage = 2, scrollInProgress = false))
     }
 }
