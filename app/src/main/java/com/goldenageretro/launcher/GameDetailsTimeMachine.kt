@@ -179,9 +179,9 @@ internal fun GameDetailsTimeMachineBanner(
         val wide = GameDetailsTimeMachinePolicy.useWideBannerCopy(maxWidth.value, fontScale)
         val headline = stringResource(if (wide) R.string.tm_details_title_wide else R.string.tm_details_title_compact)
         val subline = when {
-            wide && releaseYear != null -> stringResource(R.string.tm_details_sub_wide_year, releaseYear)
+            wide && releaseYear != null -> stringResource(R.string.tm_details_sub_wide_year, releaseYear.toString())
             wide -> stringResource(R.string.tm_details_sub_wide)
-            releaseYear != null -> stringResource(R.string.tm_details_sub_compact_year, releaseYear)
+            releaseYear != null -> stringResource(R.string.tm_details_sub_compact_year, releaseYear.toString())
             else -> stringResource(R.string.tm_details_sub_compact)
         }
         Box(

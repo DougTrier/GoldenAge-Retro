@@ -360,8 +360,8 @@ internal fun TimeMachineYearInReviewPanel(
     onPlayLocalGame: (LibraryGamePreview) -> Unit,
     onToggleCatalogFavorite: (String) -> Unit,
     onToggleLibraryFavorite: (LibraryGamePreview) -> Unit,
-    spotlightFocus: PocketWatchGameFocus? = null,
     modifier: Modifier = Modifier,
+    spotlightFocus: PocketWatchGameFocus? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current

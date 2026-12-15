@@ -34,7 +34,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="tm_details_title_wide">Time Machine · Daily News</string>
     <string name="tm_details_title_compact">Time Machine</string>
     <string name="tm_details_sub_wide">Open this game\'s release era front page</string>
-    <string name="tm_details_sub_wide_year">Open %1$d release era front page</string>
+    <string name="tm_details_sub_wide_year">Open %1$s release era front page</string>
     <string name="tm_details_sub_compact">Explore release era</string>
-    <string name="tm_details_sub_compact_year">Explore %1$d Daily News</string>
+    <string name="tm_details_sub_compact_year">Explore %1$s Daily News</string>
 </resources>

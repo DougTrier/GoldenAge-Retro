@@ -511,9 +511,9 @@ private fun SpotlightLetterpressButton(
     label: String,
     desc: String,
     filled: Boolean,
-    highlighted: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val bg = when {
