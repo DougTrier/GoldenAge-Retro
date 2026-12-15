@@ -396,10 +396,12 @@ internal fun LibraryBrowserViewportAndModals(
             onExpandRail = { LibraryRailPrefs.setCollapsed(s.context, false) },
             nativePortsContent = {
                 when (inlineShelf.active) {
-                    LibraryInlineShelf.NATIVE_PORTS -> NativePortsInlinePane(theme, narrow, gap, ports) {
-                        inlineShelf.portsTick++
-                    }
-                    LibraryInlineShelf.PC_STEAM -> PcSteamInlinePane(theme, narrow, gap, pc) { inlineShelf.pcTick++ }
+                    LibraryInlineShelf.NATIVE_PORTS -> NativePortsInlinePane(
+                        theme, narrow, gap, ports, railCollapsed = railCollapsed,
+                    ) { inlineShelf.portsTick++ }
+                    LibraryInlineShelf.PC_STEAM -> PcSteamInlinePane(
+                        theme, narrow, gap, pc, railCollapsed = railCollapsed,
+                    ) { inlineShelf.pcTick++ }
                     null -> Unit
                 }
             },
@@ -816,6 +818,7 @@ private fun LibraryBrowserViewportBody(
                 selectedFreeArtLabel = sel.selectedFreeArtLabel, matchedCount = platformPanelData.matchedCount,
                 searching = platformPanelData.searching, shownGamesCount = platformPanelData.shownGamesCount,
                 viewTotal = platformPanelData.viewTotal, inlineShelfActive = nativePortsSelected,
+                railCollapsed = railCollapsed, collapsedRailLabel = collapsedRailLabel,
                 keyboardShown = keyboardShown, liveSelection = liveSelection,
                 canOpenFavoriteJobs = { at ->
                     at === renderedAuthority && vm.current.started && s.hostView.hasWindowFocus() &&

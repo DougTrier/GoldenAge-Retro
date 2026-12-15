@@ -225,4 +225,127 @@ class PocketWatchSpotlightTest {
         assertTrue("Expected complete sentence ending, got: $trimmed", trimmed.endsWith("."))
         assertFalse(trimmed.contains("to aid"))
     }
+
+    @Test fun spotlightFocusSerializationRoundTripsAcrossActivityRecreation() {
+        val game = LibraryGamePreview(
+            gameId = UUID.randomUUID(),
+            platformId = "snes",
+            title = "Super Mario World (USA)",
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = true,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val original = PocketWatchGameFocus(
+            game = game,
+            displayTitle = "Super Mario World",
+            platformId = "snes",
+            platformName = "Super Nintendo",
+            releaseYear = 1991,
+            releaseMonth = 8,
+            releaseDay = 23,
+            datePrecision = HistoricalDatePrecision.EXACT_DAY,
+            isEraEstimate = false,
+            releaseDateDisplay = "August 23, 1991",
+            localDescription = "Classic platformer.",
+            publisher = "Nintendo",
+            genre = "Platform",
+            coverUriString = "content://example/cover.png",
+        )
+        val restored = deserializeSpotlightFocus(serializeSpotlightFocus(original))
+        assertNotNull(restored)
+        assertEquals(original.game.gameId, restored?.game?.gameId)
+        assertEquals(original.displayTitle, restored?.displayTitle)
+        assertEquals(original.releaseYear, restored?.releaseYear)
+        assertEquals(original.releaseMonth, restored?.releaseMonth)
+        assertEquals(original.releaseDay, restored?.releaseDay)
+        assertEquals(true, restored?.hasExactDay)
+        assertEquals(true, restored?.game?.favorite)
+        assertEquals("content://example/cover.png", restored?.coverUriString)
+        assertNull(deserializeSpotlightFocus(emptyList()))
+    }
+
+    @Test fun percentDecodeAndCandidateSlugsPreventDoubleEncodingAndKeepBaseSlug() {
+        assertEquals("Pokémon_Red_and_Blue", percentDecodeUrlSegment("Pok%C3%A9mon_Red_and_Blue"))
+        assertEquals("Tony_Hawk's_Pro_Skater", percentDecodeUrlSegment("Tony_Hawk%27s_Pro_Skater"))
+        assertEquals("C++", percentDecodeUrlSegment("C++"))
+
+        val game = LibraryGamePreview(
+            gameId = UUID.randomUUID(),
+            platformId = "gb",
+            title = "Pokémon Red",
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+        val archive = HistoricalArchiveRecord(
+            releaseId = 1L, entityId = 1L, category = HistoricalCategory.GAME, title = "Pokémon Red",
+            originalTitle = null, originalLanguage = null, platformId = "gb", region = "NA",
+            edition = null, releaseType = "retail", eventType = "release", year = 1998, month = 9, day = 28,
+            datePrecision = HistoricalDatePrecision.EXACT_DAY,
+            verificationStatus = HistoricalVerificationStatus.VERIFIED_CORROBORATED,
+            evidenceTier = HistoricalEvidenceTier.B, conflictStatus = HistoricalConflictStatus.NONE,
+            primaryProviderId = "wp", primaryProviderName = "Wikipedia", primaryRecordId = "wp1",
+            primaryRecordUrl = "https://en.wikipedia.org/wiki/Pok%C3%A9mon_Red_and_Blue",
+            evidenceUrl = null, lineageCount = 1, publisher = "Nintendo", developer = "Game Freak",
+            originalPrice = null, mediaUploadDate = null, license = "CC-BY-SA", attribution = "Wikipedia",
+            contentFingerprint = "fp",
+        )
+        val focus = PocketWatchGameFocus(
+            game = game, displayTitle = "Pokémon Red", platformId = "gb", platformName = "Game Boy",
+            releaseYear = 1998, releaseMonth = 9, releaseDay = 28,
+            datePrecision = HistoricalDatePrecision.EXACT_DAY, isEraEstimate = false,
+            releaseDateDisplay = "September 28, 1998", archiveRecord = archive,
+        )
+        val slugs = PocketWatchSpotlightLoader.buildCandidateWikipediaSlugs(focus)
+        assertEquals("Pokémon_Red_and_Blue", slugs.first())
+        assertTrue("Base slug must not be evicted by archive slug", slugs.contains("Pokémon_Red"))
+    }
+
+    @Test fun parseAtomicDateRejectsAllUnverifiedJan1PlaceholdersAndClampsFutureDates() {
+        assertNull(parseAtomicHistoricalDate("1991-01-01"))
+        assertNull(parseAtomicHistoricalDate("19910101"))
+        assertNull(parseAtomicHistoricalDate("19910101T000000"))
+        assertEquals(ParsedExactDate(1995, 3, 11), parseAtomicHistoricalDate("1995-3-11"))
+
+        val today = TemporalDate(2026, 6, 15)
+        val (y, m, d) = clampDateToToday(2026, 11, 20, today = today)
+        assertEquals(2026, y)
+        assertEquals(6, m)
+        assertNull("Future day in clamped current month must not survive", d)
+        val (_, m2, d2) = clampDateToToday(2026, 11, 10, today = today)
+        assertEquals(6, m2)
+        assertNull("Day from clamped future month must never transfer to today's month", d2)
+    }
+
+    @Test fun offlineAndFailedDailyWireNeverClaimsVerifiedEmptyHistory() {
+        val offline = partitionDailyAndMonthlyNews(
+            year = 1995, month = 3, day = 11, monthName = "March",
+            onThisDayEvents = emptyList(), monthlyEvents = emptyList(),
+            dailyWireStatus = DailyWireStatus.OFFLINE,
+        )
+        assertTrue(offline.exactDayEmptyNote.orEmpty().contains("Offline mode"))
+        assertFalse(offline.exactDayEmptyNote.orEmpty().contains("shown below"))
+
+        val failed = partitionDailyAndMonthlyNews(
+            year = 1995, month = 3, day = 11, monthName = "March",
+            onThisDayEvents = emptyList(), monthlyEvents = listOf("Mar 20 — Example."),
+            dailyWireStatus = DailyWireStatus.FAILED,
+        )
+        assertTrue(failed.exactDayEmptyNote.orEmpty().contains("unavailable"))
+        assertTrue(failed.exactDayEmptyNote.orEmpty().contains("monthly roundup shown below"))
+
+        val now = 10_000_000_000L
+        assertTrue(isFreshNegativeSentinel(now - 3_600_000L, nowMs = now))
+        assertFalse(isFreshNegativeSentinel(now - SPOTLIGHT_NEGATIVE_TTL_MS - 1L, nowMs = now))
+    }
 }

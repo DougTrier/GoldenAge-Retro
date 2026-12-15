@@ -54,6 +54,69 @@ import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 
+private enum class PendingRailFocus { TO_COLLAPSED, TO_EXPANDED }
+
+private class LibraryRailFocusController(
+    val collapsedHandleFocus: FocusRequester,
+    val railExpandFocus: FocusRequester,
+    val railAwarePanelActions: LibraryPlatformPanelActions,
+    val onRailFocusChanged: (Boolean) -> Unit,
+    val onCollapsedHandleFocusChanged: (Boolean) -> Unit,
+    val onExpandWithFocusTransfer: () -> Unit,
+)
+
+@Composable
+private fun rememberLibraryRailFocusController(
+    narrow: Boolean,
+    railCollapsed: Boolean,
+    platformPanelActions: LibraryPlatformPanelActions,
+    onExpandRail: (() -> Unit)?,
+): LibraryRailFocusController {
+    val collapsedHandleFocus = remember { FocusRequester() }
+    val railExpandFocus = remember { FocusRequester() }
+    var railHadFocus by remember { mutableStateOf(false) }
+    var collapsedHandleFocused by remember { mutableStateOf(false) }
+    var pendingRailFocus by remember { mutableStateOf<PendingRailFocus?>(null) }
+    LaunchedEffect(railCollapsed, narrow, pendingRailFocus) {
+        if (narrow) {
+            pendingRailFocus = null
+            return@LaunchedEffect
+        }
+        when (pendingRailFocus) {
+            PendingRailFocus.TO_COLLAPSED -> if (railCollapsed) {
+                pendingRailFocus = null
+                runCatching { collapsedHandleFocus.requestFocus() }
+            }
+            PendingRailFocus.TO_EXPANDED -> if (!railCollapsed) {
+                pendingRailFocus = null
+                runCatching { railExpandFocus.requestFocus() }
+            }
+            null -> Unit
+        }
+    }
+    val railAwarePanelActions = remember(platformPanelActions) {
+        platformPanelActions.onCollapseRail?.let { collapse ->
+            platformPanelActions.copy(
+                onCollapseRail = {
+                    if (railHadFocus) pendingRailFocus = PendingRailFocus.TO_COLLAPSED
+                    collapse()
+                },
+            )
+        } ?: platformPanelActions
+    }
+    return LibraryRailFocusController(
+        collapsedHandleFocus = collapsedHandleFocus,
+        railExpandFocus = railExpandFocus,
+        railAwarePanelActions = railAwarePanelActions,
+        onRailFocusChanged = { railHadFocus = it },
+        onCollapsedHandleFocusChanged = { collapsedHandleFocused = it },
+        onExpandWithFocusTransfer = {
+            if (collapsedHandleFocused) pendingRailFocus = PendingRailFocus.TO_EXPANDED
+            onExpandRail?.invoke()
+        },
+    )
+}
+
 /**
  * Main responsive viewport chrome for [LibraryBrowser]: computes the page floor reserve, renders either
  * full-bleed first-run onboarding or the top/body/footer [ChromeViewports], and handles global Y/L1/R1
@@ -109,14 +172,7 @@ internal fun LibraryBrowserViewportShell(
     val reportFloor = LocalPageFloor.current
     val density = LocalDensity.current
     val enlargedLabels = usesEnlargedLabels(theme)
-    val collapsedHandleFocus = remember { FocusRequester() }
-    var railHadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(railCollapsed, narrow) {
-        if (railCollapsed && !narrow && railHadFocus) {
-            railHadFocus = false
-            runCatching { collapsedHandleFocus.requestFocus() }
-        }
-    }
+    val railFocus = rememberLibraryRailFocusController(narrow, railCollapsed, platformPanelActions, onExpandRail)
     // Leave room for the count badge without splitting "platforms" at the largest caption size.
     val sidebarWidth = if (enlargedLabels) SIDEBAR + 24.dp else SIDEBAR
     val topUnit = if (narrow) maxOf(reserve, with(density) { platformTall.toDp() }) else reserve
@@ -134,8 +190,9 @@ internal fun LibraryBrowserViewportShell(
     val bodyReserve = with(density) {
         val cardFloor = cardFooterHeights.tallest + (theme.tight() / 1.5f).roundToPx() * 3
         val sidebarRow = maxOf(reserve.roundToPx(), sidebarPinnedHeights.tallest, sidebarRowHeights.tallest)
-        val sidebarFloor = sidebarPinnedHeights.tallest + sidebarCountHeights.tallest + sidebarRow +
-            8.dp.roundToPx() * 2 + 3.dp.roundToPx() * (if (sidebarCountHeights.tallest > 0) 2 else 1)
+        val footerHeight = maxOf(sidebarCountHeights.tallest, 52.dp.roundToPx())
+        val sidebarFloor = sidebarPinnedHeights.tallest + footerHeight + sidebarRow +
+            8.dp.roundToPx() * 2 + 5.dp.roundToPx() * 2
         maxOf(reserve, cardFloor.toDp(), if (narrow || railCollapsed) 0.dp else sidebarFloor.toDp())
     }
     val floor = topUnit + bodyReserve + footerUnit + chromeGap * (if (footerNeeded) 2 else 1)
@@ -220,16 +277,18 @@ internal fun LibraryBrowserViewportShell(
                         CollapsedLibraryRailHandle(
                             theme = theme,
                             activeLabel = collapsedRailLabel,
-                            focusRequester = collapsedHandleFocus,
-                            onExpand = onExpandRail,
+                            focusRequester = railFocus.collapsedHandleFocus,
+                            onFocusStateChanged = railFocus.onCollapsedHandleFocusChanged,
+                            onExpand = railFocus.onExpandWithFocusTransfer,
                         )
                     } else {
                         LibraryPlatformPanel(
-                            theme, platformPanelData, platformPanelActions,
+                            theme, platformPanelData, railFocus.railAwarePanelActions,
                             Modifier
                                 .width(sidebarWidth)
                                 .fillMaxHeight()
-                                .onFocusChanged { railHadFocus = it.hasFocus },
+                                .onFocusChanged { railFocus.onRailFocusChanged(it.hasFocus) },
+                            expandFocusRequester = railFocus.railExpandFocus,
                         )
                     }
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {

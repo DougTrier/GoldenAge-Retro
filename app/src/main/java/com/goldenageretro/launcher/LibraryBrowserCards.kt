@@ -497,7 +497,7 @@ private fun PocketWatchCardButton(
     val focusShape = RoundedCornerShape(22.dp)
     Box(
         Modifier
-            .defaultMinSize(minWidth = if (compactFooter) 34.dp else 44.dp, minHeight = if (compactFooter) 40.dp else 48.dp)
+            .defaultMinSize(minWidth = if (compactFooter) COMPACT_POCKET_WATCH_DP.dp else 44.dp, minHeight = 48.dp)
             .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
@@ -561,7 +561,9 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
         set(ElementProperty.BORDER) -> Color(style.border ?: theme.color(ColorRole.MUTED))
         else -> theme.ink(ColorRole.MUTED).copy(alpha = 0.3f)
     }
-    val buttonWidth = style.width?.let { Modifier.width(it.dp) } ?: Modifier.widthIn(min = ACTIONS)
+    val compactFooter = LocalCompactCardFooter.current
+    val buttonWidth = style.width?.let { Modifier.width(it.dp) }
+        ?: Modifier.widthIn(min = if (compactFooter) COMPACT_CLASSIC_BTN_WIDTH_DP.dp else ACTIONS)
     val visualHeight = style.height?.dp ?: CARD_BUTTON
     val touchHeight = maxOf(48.dp, visualHeight)
     val markInk = if (style.fill != null) {
@@ -599,10 +601,9 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
         contentAlignment = Alignment.Center,
     ) {
         if (sprite != null) {
-            val compactFooter = LocalCompactCardFooter.current
             val spriteShape = RoundedCornerShape(8.dp)
             Box(
-                Modifier.width(if (compactFooter) 66.dp else 96.dp)
+                Modifier.width(if (compactFooter) COMPACT_CARD_SPRITE_WIDTH_DP.dp else 96.dp)
                     .height(if (compactFooter) 24.dp else 30.dp)
                     .then(
                         if (focused) Modifier.border(2.dp, theme.ink(ColorRole.FOCUS), spriteShape)

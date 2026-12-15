@@ -875,4 +875,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="controller_buttons_retry1203">Retry</string>
     <string name="rail_hide_desc">Hide platforms panel for wider game cards</string>
     <string name="rail_show_desc">Show platforms panel (%1$s)</string>
+    <string name="tm_a11y_spotlight_play">Play %1$s</string>
+    <string name="tm_a11y_spotlight_fav_add">Add %1$s to favorites</string>
+    <string name="tm_a11y_spotlight_fav_remove">Remove %1$s from favorites</string>
 </resources>

@@ -65,6 +65,7 @@ import com.goldenageretro.launcher.glass
 import com.goldenageretro.launcher.ink
 import com.goldenageretro.persistence.providers.MoonlightApplication
 import com.goldenageretro.persistence.providers.MoonlightGameLocator
+import com.goldenageretro.launcher.libraryListCardColumns
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -240,6 +241,7 @@ internal fun PcSteamInlinePane(
     narrow: Boolean,
     gap: Dp,
     results: InlineShelfResult<PcSteamCardItem>,
+    railCollapsed: Boolean = false,
     onReload: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -291,11 +293,7 @@ internal fun PcSteamInlinePane(
         )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val cardHeight = if (narrow) NARROW_CARD else maxHeight
-            val cols = when {
-                narrow -> 1
-                maxWidth >= 680.dp -> 3
-                else -> 2
-            }
+            val cols = libraryListCardColumns(narrow, maxWidth.value, railCollapsed)
             when {
                 results.failed -> InlineShelfError(theme, onReload)
                 filtered == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

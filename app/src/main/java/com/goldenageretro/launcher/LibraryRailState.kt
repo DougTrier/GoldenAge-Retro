@@ -13,7 +13,6 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,20 +36,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 
-internal val COLLAPSED_RAIL_WIDTH = 34.dp
+internal val COLLAPSED_RAIL_WIDTH = 38.dp
+internal const val COMPACT_POCKET_WATCH_DP = 34f
+internal const val COMPACT_CARD_GAP_DP = 4f
+internal const val COMPACT_CARD_SPRITE_WIDTH_DP = 58f
+internal const val COMPACT_CLASSIC_BTN_WIDTH_DP = 56f
 
 /**
  * Persists whether the wide-screen Library left platform rail is collapsed so the card viewport can
- * expand to 3 full cards across, extra Grid columns, and full-width Carousel browsing.
+ * expand to 3 full cards across, extra Grid columns, and full-width Carousel browsing (INV-55 durable commit).
  */
 internal object LibraryRailPrefs {
     private const val PREFS = "library-rail"
@@ -60,9 +63,10 @@ internal object LibraryRailPrefs {
 
     fun isCollapsed(context: Context): Boolean = collapsed ?: prefs(context).getBoolean(KEY_COLLAPSED, false)
 
-    fun setCollapsed(context: Context, value: Boolean) {
-        collapsed = value
-        prefs(context).edit { putBoolean(KEY_COLLAPSED, value) }
+    fun setCollapsed(context: Context, value: Boolean): Boolean {
+        val saved = prefs(context).edit().putBoolean(KEY_COLLAPSED, value).commit()
+        if (saved) collapsed = value
+        return saved
     }
 
     internal fun resetForTest() {
@@ -91,14 +95,23 @@ internal fun libraryListCardColumns(
     else -> 2
 }
 
-/** Compact focusable collapse button placed inside the expanded Library platform sidebar footer. */
+/** Minimum horizontal dp required for Pocket Watch + Favorite + Play to share one compact single row. */
+internal fun compactCardFooterRequiredWidthDp(useSprites: Boolean): Float {
+    val btnW = if (useSprites) COMPACT_CARD_SPRITE_WIDTH_DP else COMPACT_CLASSIC_BTN_WIDTH_DP
+    return COMPACT_POCKET_WATCH_DP + COMPACT_CARD_GAP_DP + btnW + COMPACT_CARD_GAP_DP + btnW
+}
+
+/**
+ * Compact focusable collapse button placed inside the expanded Library platform sidebar footer.
+ * Note: omits redundant `.focusable()` before `.clickable()` so Gamepad A / DPAD_CENTER activates cleanly (RAIL-01).
+ */
 @Composable
 internal fun LibraryRailCollapseButton(
     theme: Theme,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var focused by rememberState(false)
+    var focused by remember { mutableStateOf(false) }
     val view = LocalView.current
     val context = LocalContext.current
     val desc = stringResource(R.string.rail_hide_desc)
@@ -111,47 +124,46 @@ internal fun LibraryRailCollapseButton(
     }
     Box(
         modifier
-            .defaultMinSize(minWidth = 34.dp, minHeight = 30.dp)
+            .defaultMinSize(minWidth = 42.dp, minHeight = 40.dp)
             .clip(shape)
             .background(fill, shape)
             .border(width = if (focused) 2.dp else 1.dp, color = border, shape = shape)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .semantics {
-                role = Role.Button
-                contentDescription = desc
-            }
-            .clickable {
+            .semantics { contentDescription = desc }
+            .clickable(role = Role.Button) {
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                 onCollapse()
             }
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Copy(
-            text = "◀",
-            theme = theme,
-            size = MetricRole.CAPTION,
-            color = if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
-            weight = 700,
-            maxLines = 1,
-        )
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(
+                text = "◀",
+                theme = theme,
+                size = MetricRole.CAPTION,
+                color = if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
+                weight = 700,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 /**
  * Slim left-edge vertical expand dock shown when the wide-screen Library platform rail is collapsed.
- * Supports both touch and D-pad Left navigation without stranding focus.
+ * Supports both touch and D-pad Left + Gamepad A activation without stranding focus (RAIL-01, RAIL-02).
  */
 @Composable
 internal fun CollapsedLibraryRailHandle(
     theme: Theme,
     activeLabel: String,
     focusRequester: FocusRequester,
+    onFocusStateChanged: (Boolean) -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var focused by rememberState(false)
+    var focused by remember { mutableStateOf(false) }
     val view = LocalView.current
     val context = LocalContext.current
     val desc = stringResource(R.string.rail_show_desc, activeLabel)
@@ -172,13 +184,12 @@ internal fun CollapsedLibraryRailHandle(
             .background(fillColor, shape)
             .border(width = if (focused) 2.dp else 1.dp, color = borderColor, shape = shape)
             .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .semantics {
-                role = Role.Button
-                contentDescription = desc
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusStateChanged(it.isFocused)
             }
-            .clickable {
+            .semantics { contentDescription = desc }
+            .clickable(role = Role.Button) {
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                 onExpand()
             }
@@ -186,15 +197,18 @@ internal fun CollapsedLibraryRailHandle(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Copy(
-            text = "▸",
-            theme = theme,
-            size = MetricRole.BODY,
-            color = if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
-            weight = 700,
-            maxLines = 1,
-        )
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(
+                text = "▸",
+                theme = theme,
+                size = MetricRole.BODY,
+                color = if (focused) ColorRole.FOCUS else ColorRole.ACCENT,
+                weight = 700,
+                maxLines = 1,
+            )
+        }
         Column(
+            Modifier.clearAndSetSemantics {},
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -215,17 +229,15 @@ internal fun CollapsedLibraryRailHandle(
                 maxLines = 1,
             )
         }
-        Copy(
-            text = "▸",
-            theme = theme,
-            size = MetricRole.CAPTION,
-            color = if (focused) ColorRole.FOCUS else ColorRole.MUTED,
-            weight = 700,
-            maxLines = 1,
-        )
+        Box(Modifier.clearAndSetSemantics {}) {
+            Copy(
+                text = "▸",
+                theme = theme,
+                size = MetricRole.CAPTION,
+                color = if (focused) ColorRole.FOCUS else ColorRole.MUTED,
+                weight = 700,
+                maxLines = 1,
+            )
+        }
     }
 }
-
-@Composable
-private fun rememberState(initial: Boolean) =
-    androidx.compose.runtime.remember { mutableStateOf(initial) }

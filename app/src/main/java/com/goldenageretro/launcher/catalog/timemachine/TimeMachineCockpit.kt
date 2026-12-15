@@ -527,13 +527,14 @@ internal fun TimeMachineDiscoverDialog(
         )
     val hasSecondary = secondaryDisplayAvailable && cfg.placement != TimeMachinePlacement.PRIMARY
 
-    // Preserve committed temporal origin across Activity recreation (rotation / external newspaper link round-trip).
+    // Preserve committed temporal origin & Pocket Watch spotlight across Activity recreation (PW-01).
     var savedOriginYear by rememberSaveable { mutableIntStateOf(0) }
     var savedOriginMonth by rememberSaveable { mutableIntStateOf(0) }
     var savedOriginDay by rememberSaveable { mutableIntStateOf(0) }
     var savedOriginPrecision by rememberSaveable { mutableStateOf("") }
     var savedInResults by rememberSaveable { mutableStateOf(false) }
     var savedPlatform by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedSpotlightFields by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
 
     val sessionId = remember { SystemClock.elapsedRealtime() }
     val ctrl = remember(sessionId) {
@@ -553,6 +554,7 @@ internal fun TimeMachineDiscoverDialog(
                     today = TemporalDate.today(),
                 )
                 if (session.phase == TemporalPhase.DESTINATION_RESULTS) {
+                    activeSpotlightFocus = deserializeSpotlightFocus(savedSpotlightFields)
                     committedJourneyId = 1L
                     launchOfflineQuery(
                         TemporalJourney(
@@ -571,6 +573,7 @@ internal fun TimeMachineDiscoverDialog(
         ctrl.session.originPrecision,
         ctrl.session.phase,
         ctrl.selectedPlatform,
+        ctrl.activeSpotlightFocus,
     ) {
         savedOriginYear = ctrl.session.currentOrigin.year
         savedOriginMonth = ctrl.session.currentOrigin.month
@@ -578,6 +581,32 @@ internal fun TimeMachineDiscoverDialog(
         savedOriginPrecision = ctrl.session.originPrecision.name
         savedInResults = ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS
         savedPlatform = ctrl.selectedPlatform
+        savedSpotlightFields = serializeSpotlightFocus(ctrl.activeSpotlightFocus)
+    }
+
+    // Rehydrate archive provenance & live library record after Activity recreation (PW-01).
+    val restoredFocusId = ctrl.activeSpotlightFocus?.takeIf { it.archiveRecord == null }?.game?.gameId
+    LaunchedEffect(restoredFocusId) {
+        val current = ctrl.activeSpotlightFocus ?: return@LaunchedEffect
+        if (restoredFocusId == null || current.game.gameId != restoredFocusId) return@LaunchedEffect
+        val refreshed = withContext(Dispatchers.IO) {
+            val liveGame = runCatching {
+                LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, current.platformId)
+                    .firstOrNull { it.gameId == current.game.gameId }
+            }.getOrNull() ?: current.game
+            val canonical = current.platformId?.let(SearchLibrary::canonicalSystem)
+            val store = HistoricalArchiveStore(context)
+            val rawTitle = current.game.title?.takeIf { it.isNotBlank() } ?: current.displayTitle
+            val rec = canonical?.let { plat ->
+                runCatching { store.lookupGameRelease(plat, rawTitle) }.getOrNull()
+            }
+            val ev = rec?.releaseId?.let { id -> runCatching { store.loadEvidence(id) }.getOrDefault(emptyList()) }
+                .orEmpty()
+            current.copy(game = liveGame, archiveRecord = rec, evidenceLinks = ev)
+        }
+        if (ctrl.activeSpotlightFocus?.game?.gameId == restoredFocusId) {
+            ctrl.activeSpotlightFocus = refreshed
+        }
     }
 
     LaunchedEffect(initialLaunch?.requestId) {
@@ -1280,6 +1309,8 @@ private fun TimeMachineResultsView(
                     showingAlmanac = showingAlmanac,
                     hasSecondary = hasSecondary,
                     almanacTabDesc = almanacTabDesc,
+                    isSpotlightEdition = ctrl.activeSpotlightFocus != null,
+                    hasExactDay = ctrl.activeSpotlightFocus?.hasExactDay == true,
                     onShowGames = { ctrl.resultsShowingAlmanac = false; ctrl.resultsFullPageView = false },
                     onShowAlmanac = { ctrl.resultsShowingAlmanac = true },
                     onFullPage = { ctrl.resultsFullPageView = true },
@@ -1429,7 +1460,12 @@ private fun TimeMachineResultsContent(
         )
     } else {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            YearInReviewTeaserStrip(almanac = activeAlmanac, onOpenAlmanac = onShowAlmanac)
+            YearInReviewTeaserStrip(
+                almanac = activeAlmanac,
+                isSpotlightEdition = ctrl.activeSpotlightFocus != null,
+                hasExactDay = ctrl.activeSpotlightFocus?.hasExactDay == true,
+                onOpenAlmanac = onShowAlmanac,
+            )
             when {
                 isLoadingGames ->
                     TimeMachineLoadingGamesCard(destLabel, Modifier.weight(1f).fillMaxWidth())
@@ -1566,6 +1602,8 @@ private fun TimeMachineResultsHeader(
     showingAlmanac: Boolean,
     hasSecondary: Boolean,
     almanacTabDesc: String,
+    isSpotlightEdition: Boolean = false,
+    hasExactDay: Boolean = false,
     onShowGames: () -> Unit,
     onShowAlmanac: () -> Unit,
     onFullPage: () -> Unit,
@@ -1588,8 +1626,13 @@ private fun TimeMachineResultsHeader(
                 accent = if (!showingAlmanac) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
                 onClick = onShowGames,
             )
+            val newspaperTabLabel = when {
+                isSpotlightEdition && hasExactDay -> "DAILY NEWS"
+                isSpotlightEdition -> "GAMING GAZETTE"
+                else -> "YEAR IN REVIEW"
+            }
             CockpitActionChip(
-                label = "YEAR IN REVIEW",
+                label = newspaperTabLabel,
                 desc = almanacTabDesc,
                 accent = if (showingAlmanac) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
                 onClick = onShowAlmanac,

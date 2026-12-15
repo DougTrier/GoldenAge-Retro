@@ -168,7 +168,7 @@ internal suspend fun resolveGameHistoricalTargetAsync(
     val effectiveMediaRaw = mediaYearRaw?.takeIf { it.isNotBlank() }
     var indexedYear: Int? = null
     var indexedMonth: Int? = null
-    var resolvedDay: Int? = parseHistoricalDay(effectiveMediaRaw)
+    var atomicDaySource: ParsedExactDate? = parseAtomicHistoricalDate(effectiveMediaRaw)
     var catalogYear: Int? = null
 
     val editedMedia = runCatching { GameEdits(app).media(gameId) }.getOrNull()
@@ -189,28 +189,30 @@ internal suspend fun resolveGameHistoricalTargetAsync(
             indexedYear = sqlRow.releaseYear
             indexedMonth = sqlRow.releaseMonth
         }
+        val mediaYear = parseHistoricalYear(effectiveMediaRaw)
+        val mediaMonth = parseHistoricalMonth(effectiveMediaRaw)
         // Single-game gamelist.xml lookup when neither card metadata nor SQLite index has a month yet.
-        if (parseHistoricalMonth(effectiveMediaRaw) == null && indexedMonth == null && launchSource != null) {
+        if (mediaMonth == null && indexedMonth == null && launchSource != null) {
             val glRaw = runCatching {
                 FrontEndMedia(app.contentResolver).findYear(launchSource.treeUri.toUri(), launchSource.documentId)
             }.getOrNull()
             val glYear = parseHistoricalYear(glRaw)
             val glMonth = parseHistoricalMonth(glRaw)
-            val glDay = parseHistoricalDay(glRaw)
+            val glExact = parseAtomicHistoricalDate(glRaw)
+            val knownYear = mediaYear ?: indexedYear
             if (glYear != null) {
-                if (indexedYear == null) {
+                if (knownYear == null) {
                     indexedYear = glYear
                     indexedMonth = glMonth
-                    if (resolvedDay == null) resolvedDay = glDay
-                } else if (glYear == indexedYear && glMonth != null) {
+                    if (atomicDaySource == null) atomicDaySource = glExact
+                } else if (glYear == knownYear && glMonth != null) {
+                    if (indexedYear == null) indexedYear = knownYear
                     indexedMonth = glMonth
-                    if (resolvedDay == null) resolvedDay = glDay
+                    if (atomicDaySource == null) atomicDaySource = glExact
                 }
             }
         }
         // Offline multi-source Historical Archive & cached Wikidata lookup when undated or missing month (P2-2).
-        val mediaYear = parseHistoricalYear(effectiveMediaRaw)
-        val mediaMonth = parseHistoricalMonth(effectiveMediaRaw)
         if (mediaMonth == null && indexedMonth == null && canonicalPlatform != null) {
             val cleanTitle = normalizedMatchTitle(title)
             if (archiveHit != null) {
@@ -241,28 +243,24 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         indexedMonth = indexedMonth,
         catalogYear = catalogYear,
     )
-    val maxYear = maxOf(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, TemporalDate.today().year)
-    val targetYear = resolved.year.coerceIn(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxYear)
-    val clampedMonth = if (resolved.hasExactMonth) resolved.month?.coerceIn(1, 12) else null
-
-    // Adopt verified archive exact day only when archive year & month match our resolved target.
-    if (resolvedDay == null &&
-        clampedMonth != null &&
+    val rawMonth = if (resolved.hasExactMonth) resolved.month?.coerceIn(1, 12) else null
+    // Only retain a local exact day when its atomic (year, month) matches the resolved target (never cross-stitch).
+    var candidateDay = atomicDaySource?.takeIf { it.year == resolved.year && it.month == rawMonth }?.day
+    if (candidateDay == null &&
+        rawMonth != null &&
         archiveHit != null &&
         archiveHit.datePrecision == HistoricalDatePrecision.EXACT_DAY &&
-        archiveHit.year == targetYear &&
-        archiveHit.month == clampedMonth &&
+        archiveHit.year == resolved.year &&
+        archiveHit.month == rawMonth &&
         archiveHit.day != null
     ) {
-        resolvedDay = archiveHit.day
+        candidateDay = archiveHit.day
     }
-    val verifiedDay = if (clampedMonth != null && resolvedDay != null &&
-        isValidCalendarDay(targetYear, clampedMonth, resolvedDay)
-    ) {
-        resolvedDay
-    } else {
-        null
-    }
+    val (targetYear, clampedMonth, verifiedDay) = clampDateToToday(
+        year = resolved.year,
+        month = rawMonth,
+        day = candidateDay,
+    )
 
     val folderMedia = if ((editedMedia?.image == null && scrapedMedia?.image == null) ||
         (editedMedia?.description == null && scrapedMedia?.description == null)

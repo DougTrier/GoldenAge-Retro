@@ -265,7 +265,7 @@ internal fun NewspaperGamesAndSourcesPage(
 
             if (!isLastGamePage) {
                 InnerGamesBottomRibbon(
-                    destLabel = destLabel,
+                    destLabel = gamesPeriodLabel,
                     allOwnedOnPage = ownedOnPage == pageItems.size,
                     nextPageNum = gamePageIndex + 5,
                     onTurnNextPage = onTurnNextPage,
@@ -281,9 +281,9 @@ internal fun NewspaperGamesAndSourcesPage(
             ) {
                 BasicText(
                     text = if (isLoadingGames) {
-                        "Loading games for $destLabel…"
+                        "Loading games for $gamesPeriodLabel…"
                     } else {
-                        "No games matched $destLabel yet. Tap any active ${almanac.year} console below " +
+                        "No games matched $gamesPeriodLabel yet. Tap any active ${almanac.year} console below " +
                             "to pull verified releases offline:"
                     },
                     style = TextStyle(

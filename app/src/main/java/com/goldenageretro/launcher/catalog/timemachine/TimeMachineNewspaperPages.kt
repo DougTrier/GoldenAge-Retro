@@ -393,12 +393,11 @@ internal fun ManilaPriceCard(
                 color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleLight,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = openDesc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -741,12 +740,11 @@ internal fun InteractiveNewsRow(
             .background(if (focused) NewsprintPalette.InkWashWarm else Color.Transparent)
             .then(if (focused) Modifier.border(1.5.dp, NewsprintPalette.FocusOutline) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 5.dp),
     ) {
         Row(
@@ -794,12 +792,11 @@ internal fun InteractiveNewsChip(
                 color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark.copy(alpha = 0.65f),
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         BasicText(label, style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 12.sp), maxLines = 1)

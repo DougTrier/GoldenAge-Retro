@@ -27,6 +27,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -241,6 +243,7 @@ internal fun LibraryPlatformPanel(
     actions: LibraryPlatformPanelActions,
     modifier: Modifier,
     sheet: Boolean = false,
+    expandFocusRequester: FocusRequester? = null,
 ) {
     val epoch = data.pickerEpoch
     val panelWindow = LocalView.current
@@ -254,11 +257,13 @@ internal fun LibraryPlatformPanel(
         selected: Boolean,
         accentKey: String? = null,
         naturalHeights: HeaderUnits = data.sidebarRowHeights,
+        rowModifier: Modifier = Modifier,
         onMore: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
         PlatformRow(
             theme, name, games, selected,
+            modifier = rowModifier,
             naturalHeights = if (sheet) null else naturalHeights,
             accentKey = accentKey,
             onMore = onMore?.let { action -> { if (current()) action() } },
@@ -287,6 +292,7 @@ internal fun LibraryPlatformPanel(
             !inlineShelfActive && choiceView == favView,
             accentKey = "favorites",
             naturalHeights = data.sidebarPinnedHeights,
+            rowModifier = expandFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
             onMore = actions.onOpenFavoriteJobs,
         ) { actions.onPick(favView) }
         val platformList = rememberLazyListState()
@@ -536,21 +542,23 @@ private fun LibrarySidebarCountFooter(
     data: LibraryPlatformPanelData,
     onCollapseRail: (() -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp)
-            .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            LibraryResultCount(
-                theme, data.matchedCount, data.searching, data.shownGamesCount,
-                data.viewTotal, data.numbers, data.sidebarCountHeights,
-            )
-        }
-        if (onCollapseRail != null) {
-            LibraryRailCollapseButton(theme = theme, onCollapse = onCollapseRail)
+    LibraryNaturalHeight(data.sidebarCountHeights, "sidebar-footer") {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp)
+                .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                LibraryResultCount(
+                    theme, data.matchedCount, data.searching, data.shownGamesCount,
+                    data.viewTotal, data.numbers, null,
+                )
+            }
+            if (onCollapseRail != null) {
+                LibraryRailCollapseButton(theme = theme, onCollapse = onCollapseRail)
+            }
         }
     }
 }

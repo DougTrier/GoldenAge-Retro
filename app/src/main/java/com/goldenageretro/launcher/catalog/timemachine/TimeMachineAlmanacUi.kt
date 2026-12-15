@@ -241,8 +241,7 @@ private data class NewspaperEditionWireState(
     val spotlightCoverBmp: ImageBitmap?,
     val spotlightProfile: PocketWatchOnlineProfile?,
     val loadingSpotlightProfile: Boolean,
-    val exactDayDispatch: ExactDayNewsDispatch?,
-    val loadingDayWire: Boolean,
+    val dailyWireResult: DailyWireResult,
 )
 
 @Composable
@@ -267,7 +266,11 @@ private fun rememberNewspaperWireState(
     }
     val focusKey = spotlightFocus?.game?.gameId
     val focusCoverUri = spotlightFocus?.coverUriString
-    val focusDay = spotlightFocus?.releaseDay?.takeIf { spotlightFocus.hasExactDay }
+    val focusDay = spotlightFocus?.releaseDay?.takeIf {
+        spotlightFocus.hasExactDay &&
+            spotlightFocus.releaseYear == year &&
+            spotlightFocus.releaseMonth == arrivedMonth
+    }
     var spotlightCoverBmp by remember(focusKey, focusCoverUri) { mutableStateOf<ImageBitmap?>(null) }
     var spotlightProfile by remember(focusKey, year, online, cacheMb) {
         mutableStateOf<PocketWatchOnlineProfile?>(null)
@@ -275,11 +278,13 @@ private fun rememberNewspaperWireState(
     var loadingSpotlightProfile by remember(focusKey, year, online, cacheMb) {
         mutableStateOf(spotlightFocus != null && online)
     }
-    var exactDayDispatch by remember(year, arrivedMonth, focusDay, online, cacheMb) {
-        mutableStateOf<ExactDayNewsDispatch?>(null)
-    }
-    var loadingDayWire by remember(year, arrivedMonth, focusDay, online, cacheMb) {
-        mutableStateOf(arrivedMonth != null && focusDay != null && online)
+    var dailyWireResult by remember(year, arrivedMonth, focusDay, online, cacheMb) {
+        val initialStatus = when {
+            arrivedMonth == null || focusDay == null -> DailyWireStatus.IDLE
+            online -> DailyWireStatus.LOADING
+            else -> DailyWireStatus.OFFLINE
+        }
+        mutableStateOf(DailyWireResult(initialStatus))
     }
 
     LaunchedEffect(year, arrivedMonth) {
@@ -315,14 +320,13 @@ private fun rememberNewspaperWireState(
         loadingSpotlightProfile = false
     }
     LaunchedEffect(year, arrivedMonth, focusDay, online, cacheMb) {
-        exactDayDispatch = if (arrivedMonth != null && focusDay != null) {
+        dailyWireResult = if (arrivedMonth != null && focusDay != null) {
             newspaperSection {
                 PocketWatchSpotlightLoader.loadExactDayHistory(context, year, arrivedMonth, focusDay, online, cacheMb)
-            }
+            } ?: DailyWireResult(DailyWireStatus.FAILED)
         } else {
-            null
+            DailyWireResult(DailyWireStatus.IDLE)
         }
-        loadingDayWire = false
     }
 
     return NewspaperEditionWireState(
@@ -334,8 +338,7 @@ private fun rememberNewspaperWireState(
         spotlightCoverBmp = spotlightCoverBmp,
         spotlightProfile = spotlightProfile,
         loadingSpotlightProfile = loadingSpotlightProfile,
-        exactDayDispatch = exactDayDispatch,
-        loadingDayWire = loadingDayWire,
+        dailyWireResult = dailyWireResult,
     )
 }
 
@@ -426,6 +429,7 @@ internal fun TimeMachineYearInReviewPanel(
                     currentPage = pagerState.settledPage,
                     totalPages = totalPages,
                     editionMode = cfg.newspaperEditionMode,
+                    isSpotlightEdition = spotlightFocus != null,
                     zoomPercent = zoomState.zoomPercent,
                     isZoomed = zoomState.isZoomed,
                     onToggleZoom = { zoomState.toggleQuickZoom() },
@@ -436,6 +440,29 @@ internal fun TimeMachineYearInReviewPanel(
                         TimeMachineSettingsStore.update(context) { it.copy(newspaperEditionMode = it.newspaperEditionMode.next()) }
                     },
                 )
+            }
+            if (activeDetail == null && linkNotice != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xE8241B12), RoundedCornerShape(6.dp))
+                        .border(1.dp, TimeMachinePalette.AmberGlow, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    BasicText(
+                        text = linkNotice.orEmpty(),
+                        style = TextStyle(color = TimeMachinePalette.Parchment, fontSize = 11.sp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    CockpitActionChip(
+                        label = "OK",
+                        desc = stringResource(R.string.tm_a11y_exit),
+                        accent = TimeMachinePalette.BrassBright,
+                        onClick = { linkNotice = null },
+                    )
+                }
             }
 
             HorizontalPager(
@@ -808,12 +835,11 @@ private fun NewspaperCornerTurnChip(
             .background(if (focused) NewsprintPalette.PaperCard else NewsprintPalette.PaperBase.copy(alpha = 0.94f))
             .border(width = if (focused) 1.8.dp else 1.2.dp, color = borderColor, shape = RoundedCornerShape(4.dp))
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -852,6 +878,7 @@ private fun NewspaperSectionBar(
     currentPage: Int,
     totalPages: Int,
     editionMode: NewspaperEditionMode,
+    isSpotlightEdition: Boolean = false,
     zoomPercent: Int,
     isZoomed: Boolean,
     onToggleZoom: () -> Unit,
@@ -889,7 +916,7 @@ private fun NewspaperSectionBar(
                     accent = if (isZoomed) TimeMachinePalette.AmberGlow else TimeMachinePalette.BrassMid,
                     onClick = onToggleZoom,
                 )
-                if (badgeBmp != null) {
+                if (!isSpotlightEdition && badgeBmp != null) {
                     Image(
                         bitmap = badgeBmp,
                         contentDescription = editionDesc,
@@ -1171,7 +1198,11 @@ private fun NewspaperFrontPage(
     val openDesc = stringResource(R.string.tm_a11y_open_link)
     val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
     val periodLabel = monthName ?: "${almanac.year} Annual"
-    val highlightDay = spotlightFocus?.releaseDay?.takeIf { spotlightFocus.hasExactDay }
+    val highlightDay = spotlightFocus?.releaseDay?.takeIf {
+        spotlightFocus.hasExactDay &&
+            spotlightFocus.releaseYear == almanac.year &&
+            spotlightFocus.releaseMonth == arrivedMonth
+    }
     val editionBanner = when {
         spotlightFocus != null && highlightDay != null && monthName != null ->
             "${monthName.uppercase()} $highlightDay, ${almanac.year} DAILY EDITION · POCKET WATCH FEATURE"
@@ -1257,9 +1288,8 @@ private fun NewspaperFrontPage(
                     periodLabel = periodLabel,
                     events = allMonthEvents,
                     monthlyDispatch = wire.monthlyDispatch,
-                    exactDayDispatch = wire.exactDayDispatch,
+                    dailyWireResult = wire.dailyWireResult,
                     loadingMonthWire = wire.loadingMonthWire,
-                    loadingDayWire = wire.loadingDayWire,
                     openDesc = openDesc,
                     onSelectDetail = onSelectDetail,
                     modifier = Modifier.fillMaxWidth(),
@@ -1278,9 +1308,8 @@ private fun NewspaperFrontPage(
                         periodLabel = periodLabel,
                         events = allMonthEvents,
                         monthlyDispatch = wire.monthlyDispatch,
-                        exactDayDispatch = wire.exactDayDispatch,
+                        dailyWireResult = wire.dailyWireResult,
                         loadingMonthWire = wire.loadingMonthWire,
-                        loadingDayWire = wire.loadingDayWire,
                         openDesc = openDesc,
                         onSelectDetail = onSelectDetail,
                         modifier = Modifier
@@ -1401,15 +1430,15 @@ private fun FrontPageWorldNewsLeftRail(
     periodLabel: String,
     events: List<String>,
     monthlyDispatch: MonthlyHistoryDispatch?,
-    exactDayDispatch: ExactDayNewsDispatch?,
+    dailyWireResult: DailyWireResult,
     loadingMonthWire: Boolean,
-    loadingDayWire: Boolean,
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val exactDayDispatch = dailyWireResult.dispatch
     val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
-    val partition = remember(almanac.year, arrivedMonth, highlightDay, monthName, exactDayDispatch, events) {
+    val partition = remember(almanac.year, arrivedMonth, highlightDay, monthName, dailyWireResult, events) {
         partitionDailyAndMonthlyNews(
             year = almanac.year,
             month = arrivedMonth,
@@ -1417,6 +1446,7 @@ private fun FrontPageWorldNewsLeftRail(
             monthName = monthName,
             onThisDayEvents = exactDayDispatch?.events.orEmpty(),
             monthlyEvents = events,
+            dailyWireStatus = dailyWireResult.status,
         )
     }
 
@@ -1468,7 +1498,7 @@ private fun FrontPageWorldNewsLeftRail(
                         onSelectDetail = onSelectDetail,
                     )
                 }
-                loadingDayWire -> {
+                dailyWireResult.status == DailyWireStatus.LOADING -> {
                     BasicText(
                         text = "Checking $periodLabel $highlightDay, ${almanac.year} daily wire…",
                         style = TextStyle(
@@ -1890,10 +1920,17 @@ private fun NewspaperShoppingPage(
 @Composable
 internal fun YearInReviewTeaserStrip(
     almanac: YearInReview,
+    isSpotlightEdition: Boolean = false,
+    hasExactDay: Boolean = false,
     onOpenAlmanac: () -> Unit,
 ) {
     val tabDesc = stringResource(R.string.tm_a11y_almanac_tab)
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
+    val editionPrefix = when {
+        isSpotlightEdition && hasExactDay -> "${almanac.year} DAILY NEWS"
+        isSpotlightEdition -> "${almanac.year} GAMING GAZETTE"
+        else -> "${almanac.year} YEAR IN REVIEW GAZETTE"
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1908,10 +1945,10 @@ internal fun YearInReviewTeaserStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (sealBmp != null) Image(sealBmp, null, contentScale = ContentScale.Fit, modifier = Modifier.size(30.dp))
+        if (sealBmp != null) NewsprintInkSprite(sealBmp, Modifier.size(30.dp))
         Column(Modifier.weight(1f)) {
             BasicText(
-                text = "${almanac.year} YEAR IN REVIEW GAZETTE · ${almanac.headline}",
+                text = "$editionPrefix · ${almanac.headline}",
                 style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

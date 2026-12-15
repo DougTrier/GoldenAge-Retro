@@ -13,13 +13,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,14 +31,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -55,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.goldenageretro.launcher.R
 import com.goldenageretro.persistence.LibraryGamePreview
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -234,51 +240,50 @@ internal fun NewsprintHalftoneBoxArt(
             contentAlignment = Alignment.Center,
         ) {
             if (coverBitmap != null) {
-                Canvas(
+                Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(aspect)
-                        .clipToBounds(),
-                ) {
-                    val srcW = coverBitmap.width.coerceAtLeast(1)
-                    val srcH = coverBitmap.height.coerceAtLeast(1)
-                    val scale = min(size.width / srcW.toFloat(), size.height / srcH.toFloat())
-                    val dstW = (srcW * scale).roundToInt().coerceAtLeast(1)
-                    val dstH = (srcH * scale).roundToInt().coerceAtLeast(1)
-                    val dstX = ((size.width - dstW) * 0.5f).roundToInt()
-                    val dstY = ((size.height - dstH) * 0.5f).roundToInt()
-
-                    drawImage(
-                        image = coverBitmap,
-                        dstOffset = IntOffset(dstX, dstY),
-                        dstSize = IntSize(dstW, dstH),
-                        colorFilter = NEWSPRINT_HALFTONE_ART_FILTER,
-                        blendMode = BlendMode.Multiply,
-                    )
-                    // Subtle vintage newsprint halftone dot screen over the printed box art.
-                    clipRect(
-                        left = dstX.toFloat(),
-                        top = dstY.toFloat(),
-                        right = (dstX + dstW).toFloat(),
-                        bottom = (dstY + dstH).toFloat(),
-                    ) {
-                        val step = 5.2f.coerceAtLeast(size.minDimension / 72f)
-                        val dotRadius = step * 0.20f
-                        val dotColor = NewsprintPalette.InkBlack.copy(alpha = 0.11f)
-                        var row = 0
-                        var y = dstY.toFloat()
-                        while (y <= dstY + dstH) {
-                            val xOffset = if (row % 2 == 0) 0f else step * 0.5f
-                            var x = dstX.toFloat() + xOffset
-                            while (x <= dstX + dstW) {
-                                drawCircle(color = dotColor, radius = dotRadius, center = Offset(x, y))
-                                x += step
+                        .clipToBounds()
+                        .drawWithCache {
+                            val tilePx = 3.2.dp.toPx().roundToInt().coerceIn(4, 16)
+                            val dotRadius = (tilePx * 0.21f).coerceAtLeast(0.9f)
+                            val tileBitmap = ImageBitmap(tilePx, tilePx, ImageBitmapConfig.Argb8888)
+                            val tileCanvas = ComposeCanvas(tileBitmap)
+                            val dotPaint = Paint().apply {
+                                color = NewsprintPalette.InkBlack.copy(alpha = 0.13f)
+                                isAntiAlias = true
                             }
-                            y += step * 0.86f
-                            row++
-                        }
-                    }
-                }
+                            tileCanvas.drawCircle(Offset(tilePx * 0.25f, tilePx * 0.25f), dotRadius, dotPaint)
+                            tileCanvas.drawCircle(Offset(tilePx * 0.75f, tilePx * 0.75f), dotRadius, dotPaint)
+                            val halftoneBrush = ShaderBrush(
+                                ImageShader(tileBitmap, TileMode.Repeated, TileMode.Repeated),
+                            )
+                            onDrawBehind {
+                                if (size.width <= 1f || size.height <= 1f) return@onDrawBehind
+                                val srcW = coverBitmap.width.coerceAtLeast(1)
+                                val srcH = coverBitmap.height.coerceAtLeast(1)
+                                val scale = min(size.width / srcW.toFloat(), size.height / srcH.toFloat())
+                                val dstW = (srcW * scale).roundToInt().coerceAtLeast(1)
+                                val dstH = (srcH * scale).roundToInt().coerceAtLeast(1)
+                                val dstX = ((size.width - dstW) * 0.5f).roundToInt()
+                                val dstY = ((size.height - dstH) * 0.5f).roundToInt()
+
+                                drawImage(
+                                    image = coverBitmap,
+                                    dstOffset = IntOffset(dstX, dstY),
+                                    dstSize = IntSize(dstW, dstH),
+                                    colorFilter = NEWSPRINT_HALFTONE_ART_FILTER,
+                                    blendMode = BlendMode.Multiply,
+                                )
+                                drawRect(
+                                    brush = halftoneBrush,
+                                    topLeft = Offset(dstX.toFloat(), dstY.toFloat()),
+                                    size = Size(dstW.toFloat(), dstH.toFloat()),
+                                )
+                            }
+                        },
+                )
             } else {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 10.dp),
@@ -361,7 +366,7 @@ internal fun FrontPagePocketWatchSpotlightColumn(
                 almanac.industryOut
         }
     }
-    val storySourceNote = remember(focus, onlineProfile) {
+    val storySourceNote = remember(focus, onlineProfile, almanac.year) {
         when {
             onlineProfile != null -> if (onlineProfile.fromCache) {
                 "Archive Wire: Wikipedia (cached locally in SQLite)"
@@ -419,6 +424,11 @@ internal fun FrontPagePocketWatchSpotlightColumn(
             ),
         )
 
+        val playDesc = stringResource(R.string.tm_a11y_spotlight_play, focus.displayTitle)
+        val favDesc = stringResource(
+            if (isFavorite) R.string.tm_a11y_spotlight_fav_remove else R.string.tm_a11y_spotlight_fav_add,
+            focus.displayTitle,
+        )
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -426,14 +436,14 @@ internal fun FrontPagePocketWatchSpotlightColumn(
         ) {
             SpotlightLetterpressButton(
                 label = "▶ PLAY NOW",
-                desc = "Play ${focus.displayTitle}",
+                desc = playDesc,
                 filled = true,
                 onClick = { onPlayLocalGame(focus.game) },
                 modifier = Modifier.weight(1f),
             )
             SpotlightLetterpressButton(
                 label = if (isFavorite) "★ FAVORITED" else "☆ FAVORITE",
-                desc = if (isFavorite) "Remove ${focus.displayTitle} from favorites" else "Favorite ${focus.displayTitle}",
+                desc = favDesc,
                 filled = false,
                 highlighted = isFavorite,
                 onClick = { onToggleLibraryFavorite(focus.game) },
@@ -519,12 +529,11 @@ private fun SpotlightLetterpressButton(
             .background(bg)
             .border(width = if (focused) 2.dp else 1.2.dp, color = border)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
