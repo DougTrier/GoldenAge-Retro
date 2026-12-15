@@ -8,11 +8,11 @@ A free, controller-first Android launcher for the games and emulators you alread
 
 **Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. Engineering guarantees are cross-referenced inline and mapped in the [public invariant index](docs/INVARIANTS.md) and [design rules](docs/DESIGN-RULES.md), backed by automated CI/release gates and live testing on physical devices. Doug directs the product and release decisions.
 
-**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.9.0.md) · [Get help](SUPPORT.md)
+**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.9.2.md) · [Get help](SUPPORT.md)
 
 ## Install
 
-**Published download: Version 1.33.9.0 · build 38** · Android 11 or later (API 30+) · Signed APK, 18.2 MB
+**Published download: Version 1.33.9.2 · build 40** · Android 11 or later (API 30+) · Signed APK, 32.4 MB
 
 **Current source: Version 1.33.9.2 · build 40.** The [build notes](docs/releases/build40.md) detail the Authentic Mechanical Typewriter Keyboard, Synchronized Hayes Smartmodem BBS, Discover: The Time Machine & Interactive Year in Review Broadsheet Newspaper (with Game Card Pocket Watch era jumps and Pre-1958 Easter Egg), 25-cue UI Haptics and Arcade Rumble, Polished Neon-Gold arcade presentation, unified dual-screen Command Center decks, and consolidated three-auditor pre-release security, SQLite, and stability hardening. Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
 
@@ -28,17 +28,17 @@ You supply the games, BIOS files and emulators. To make GoldenAge Retro your han
 <details>
 <summary><strong>Verify the download or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.9.0 (build 38), the signed APK has this SHA-256.
+Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.9.2 (build 40), the signed APK has this SHA-256.
 
 ```text
-015af458ca0c86d5fde9b745338262ed158d6afdfe04a448400bb1f2d9b8c7cb
+b6a5d9d9e309a4f45d6ecaf696da5d0f4449a221ee5e04c2e77f8becb575008d
 ```
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.9.0-build38.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.33.9.0-build38.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.33.9.0-build38.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.9.2-build40.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.33.9.2-build40.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.33.9.2-build40.apk` |
 
 Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
 
@@ -72,7 +72,7 @@ The **Manual** includes offline instructions and a searchable **Help & Resources
 
 ## Devices
 
-The signed build 38 APK passed production signature, 16 KiB alignment, source provenance, manifest/package/SBOM release surface, and checksum verification. In addition to the public GitHub Actions host and Android API 34 emulator instrumentation checks, the maintainer verified **Retroid Pocket Flip 2 · Android 13** (31/31 adversarial, corruption, concurrency, security, SQLite, and BBS suites — 277/277 tests PASS, isolated `.proof`), **Retroid Pocket 5 · Android 13** (`UntrustedCallerTest` 17/17 PASS, `EmulatorFaultIsolationTest` 5/5 PASS, `EmulatorFaultRestartTest` 2/2 PASS, `DualScreenCinemaOverlayTest` 3/3 PASS, live malformed/path-traversal/SQLi intent fuzzing with 0 crashes/0 ANRs, and a 1,500-event UI Chaos Monkey + `COMPLETE` memory trim with 0 crashes/0 ANRs/0 OOMs), live 3-handheld over-the-Internet encrypted BBS chat (**AYN Thor**, **Retroid Pocket Duo**, **Retroid Pocket 5**), and live bidirectional Wi-Fi BBS file transfer with bit-for-bit SHA-256 verification (**Retroid Pocket 5** ↔ **Retroid Pocket Flip 2**). Earlier Build 37 dual-screen **AYN Thor Android 13 emulator** verification (`1920×1080` top + `1240×1080` @ `369 dpi` bottom) and Build 35's 5-device verification across **Anbernic RG556 · Android 13**, **AYN Thor · Dual-Screen Android 13**, and **Samsung Galaxy S25 · Android 16 Portrait** are retained. See the [exact qualification scope](docs/releases/build38.md#qualification). Earlier Build 34 in-place Thor/S25/RG556 checks, Build 33 dual-screen Manual checks, Build 31 emulator/concurrent-search checks, and Build 30 Project Warp Speed/Search device checks are retained; inherited editions were not all retested on this APK.
+The signed build 40 APK passed production signature (`c4905224c0b72a50115e230cec2761b593f6f0bc06c1358535fda2918d3a3570`), 16 KiB alignment, source provenance (`9e36c8fc`), manifest/package/SBOM release surface, 12/12 **GASS v1.0** deterministic gates, `4,118` automated JVM tests (`0` failures), and checksum verification. On physical hardware, the signed build 40 APK passed in-place upgrade and a **5-device adversarial torture battery** (**AYN Thor**, **Retroid Pocket Duo**, **Anbernic RG DS**, **Samsung Galaxy S25**, and **Retroid Pocket Flip 2**: **7,500 total UI Chaos Monkey events**, 50 hostile intent/URI/SQLi/unexported-service fuzz payloads, orientation thrashing, and `RUNNING_CRITICAL` + `COMPLETE` memory trims with **0 crashes, 0 ANRs, 0 OOMs, and 0 SQLite errors**). See [v1.33.9.2 release notes](docs/releases/v1.33.9.2.md#qualification) and [exact build 40 scope](docs/releases/build40.md#qualification). Earlier Build 38 persistence/corruption/attacker-probe/BBS checks, Build 37 dual-screen Thor emulator checks, and Build 35/34/33/31/30 hardware qualifications are retained.
 
 GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
 
@@ -93,13 +93,13 @@ The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cov
 
 For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING.md), then run `./gradlew assembleDebug` (in Windows PowerShell, `.\gradlew.bat assembleDebug`).
 
-- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Public invariant index](docs/INVARIANTS.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
+- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Public invariant index](docs/INVARIANTS.md) · [Audit severity standard (GASS v1.0)](docs/AUDIT-SEVERITY-STANDARD.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
 - **Get help** · [Player support and bug reports](SUPPORT.md) · [Report a security issue privately](SECURITY.md)
 
 ## License and credits
 
 Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.0%2B38/GoldenAge-Retro-1.33.9.0-build38.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.0%2B38/GoldenAge-Retro-1.33.9.0-build38.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.9.0%2B38
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.2%2B40/GoldenAge-Retro-1.33.9.2-build40.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.2%2B40/GoldenAge-Retro-1.33.9.2-build40.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.33.9.2%2B40
