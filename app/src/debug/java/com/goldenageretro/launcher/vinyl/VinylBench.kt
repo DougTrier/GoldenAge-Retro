@@ -61,6 +61,9 @@ internal class VinylBench(private val context: Context) : AutoCloseable {
     }
 
     /** A minute of generated stereo test tone, written as a real WAV file and decoded like any other. */
+    /** A file in this app's `cache/gave-music` folder, put there over adb for a listening run. */
+    fun loadCached(name: String) = load("file $name") { PcmDecoder.open(File(File(context.cacheDir, "gave-music"), name).path) }
+
     fun loadTone() {
         val file = File(context.cacheDir, "gave-test-tone.wav")
         load("generated test tone") {
