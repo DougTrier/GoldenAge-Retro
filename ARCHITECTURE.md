@@ -23,6 +23,7 @@ pinned and checksum-verified (`gradle/libs.versions.toml`, `gradle/verification-
 | `:core:theme` | The theme schema and resolver; the default look is a complete theme in that same schema |
 | `:core:peer` | The peer transport behind the BBS: Noise handshakes with Keystore identities, direct UDP, and relays |
 | `:core:sqlite` | SQLite built from pinned upstream source for Room's bundled driver (native build) |
+| `:core:vinyl` | The GoldenAge Vinyl Engine behind The Hop: platform decoding, a sliding PCM cache, and a varispeed, reversible, scratchable renderer on AAudio (first-party native build; no player screen yet) |
 | `:bbs` | The Private BBS's rules: numbering, the approval desk, chat, boards, voice mail, files (MPL-2.0) |
 | `:bbs:android` | The BBS on Android: its foreground service, storage and screens (MPL-2.0) |
 | `:tools:untrusted-probe` | A test-only app that tries to reach Goldenage's exported entry points the way a hostile app would |

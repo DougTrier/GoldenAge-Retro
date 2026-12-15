@@ -14,6 +14,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Arrays
 import kotlin.math.abs
@@ -26,6 +27,11 @@ import kotlin.math.roundToLong
  * round them to a millisecond, so the decoder remembers the exact frame every timestamp it has decoded
  * stands for: a unit decoded again after a seek lands on the same frames as the first time. A timestamp
  * never seen before (a jump ahead) is placed on the stream's block grid when its blocks are all one size.
+ *
+ * MP3 needs more. An extractor without an exact seek table estimates where a time is in a variable-bitrate
+ * file and then reports the time it was asked for, not the one it reached. So before the first seek into an
+ * MP3 its access units are read through once (not decoded) and remembered by content; after a seek the unit
+ * the extractor actually stands on is recognised, and the decoder is given that unit's true time.
  */
 internal class CodecPcmDecoder private constructor(
     private val extractor: MediaExtractor,
@@ -63,6 +69,18 @@ internal class CodecPcmDecoder private constructor(
     private var oddBlock = false
     private var fresh = true
     private var wholeMillis = true
+    // How far ahead of the counted frame a block's timestamp runs (a decoder's start-up delay), learned while counting.
+    private var stampLead = 0.0
+    // MP3 only: every access unit's true time and a hash of its bytes, in stream order.
+    private val indexed = mime == MediaFormat.MIMETYPE_AUDIO_MPEG
+    private var unitTimes: LongArray? = null
+    private var unitPrints = LongArray(0)
+    private val unitLookup = HashMap<Long, Int>()
+    private var nextUnit = -1
+    private val probe: ByteBuffer by lazy {
+        val stated = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
+        ByteBuffer.allocate(maxOf(stated, MIN_PROBE_BYTES))
+    }
 
     /**
      * Positions the decoder at a sync point at or before [frame]. An extractor without a seek table may land
@@ -70,11 +88,13 @@ internal class CodecPcmDecoder private constructor(
      */
     override fun seekTo(frame: Long) {
         val target = frame.coerceAtLeast(0) * 1_000_000L / sampleRate
+        if (indexed && target > 0 && unitTimes == null) indexUnits()
         var ask = target
         var step = BACKOFF_MICROS
         while (true) {
             extractor.seekTo(ask, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val landed = extractor.sampleTime
+            nextUnit = unitAt(ask)
+            val landed = unitTimes?.getOrNull(nextUnit) ?: extractor.sampleTime
             if (ask == 0L || landed in 0..target + LANDING_TOLERANCE_MICROS) break
             ask = (minOf(ask, target) - (if (landed < 0) 0L else landed - target) - step).coerceAtLeast(0)
             step *= 2
@@ -146,7 +166,8 @@ internal class CodecPcmDecoder private constructor(
                     codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     inputDone = true
                 } else {
-                    codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                    codec.queueInputBuffer(index, 0, size, unitTimes?.getOrNull(nextUnit) ?: extractor.sampleTime, 0)
+                    if (nextUnit >= 0) nextUnit++
                     extractor.advance()
                 }
                 progressed = true
@@ -219,7 +240,7 @@ internal class CodecPcmDecoder private constructor(
             // timestamp's rounding is another block that shares the stamp, and the count stands.
             if (!anchored || abs(starts[at] - nextFrame) <= sampleRate / 500) nextFrame = starts[at]
         } else {
-            if (!anchored) nextFrame = estimate(stamp)
+            if (!anchored) nextFrame = estimate(stamp) else if (!fresh) stampLead = stamp * sampleRate / 1e6 - nextFrame
             remember(-at - 1, stamp, nextFrame)
         }
         anchored = true
@@ -235,7 +256,7 @@ internal class CodecPcmDecoder private constructor(
      * that much doubt, which the block grid removes when the stream has one; otherwise the nearest frame.
      */
     private fun estimate(stamp: Long): Long {
-        val frame = stamp.coerceAtLeast(0) * sampleRate.toDouble() / 1e6
+        val frame = (stamp * sampleRate / 1e6 - stampLead).coerceAtLeast(0.0)
         if (wholeMillis && uniform && unit >= sampleRate / 200) {
             val slack = sampleRate / 1_000.0
             val centre = frame + slack / 2
@@ -243,6 +264,59 @@ internal class CodecPcmDecoder private constructor(
             if (abs(onGrid - centre) <= slack + 2 && onGrid >= 0) return onGrid
         }
         return frame.roundToLong()
+    }
+
+    /** Reads every access unit once, without decoding: its time while reading straight through, and its hash. */
+    private fun indexUnits() {
+        var times = LongArray(4_096)
+        var prints = LongArray(4_096)
+        var count = 0
+        extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        while (true) {
+            val print = unitPrint() ?: break
+            if (count == times.size) {
+                times = times.copyOf(count * 2)
+                prints = prints.copyOf(count * 2)
+            }
+            times[count] = extractor.sampleTime
+            prints[count] = print
+            // A hash seen twice (digital silence repeats) is marked ambiguous and settled by what follows it.
+            unitLookup[print] = if (unitLookup.containsKey(print)) AMBIGUOUS else count
+            count++
+            if (!extractor.advance()) break
+        }
+        unitTimes = times.copyOf(count)
+        unitPrints = prints.copyOf(count)
+    }
+
+    /** FNV-1a over the access unit the extractor stands on, or null at the end of the stream. */
+    private fun unitPrint(): Long? {
+        probe.clear()
+        val size = extractor.readSampleData(probe, 0)
+        if (size < 0) return null
+        var hash = -0x340d631b7bdddcdbL
+        for (i in 0 until size) hash = (hash xor (probe.get(i).toLong() and 0xFF)) * 0x100000001b3L
+        return hash xor size.toLong()
+    }
+
+    /** Which indexed unit the extractor stands on after seeking to [ask], or -1 when unknown. */
+    private fun unitAt(ask: Long): Int {
+        if (unitTimes == null) return -1
+        val first = unitPrint() ?: return -1
+        val known = unitLookup[first] ?: return -1
+        if (known != AMBIGUOUS) return known
+        var candidates = unitPrints.indices.filter { unitPrints[it] == first }
+        var ahead = 0
+        while (candidates.size > 1 && ahead < MAX_LOOKAHEAD && extractor.advance()) {
+            ahead++
+            val print = unitPrint() ?: break
+            val offset = ahead
+            candidates = candidates.filter { it + offset < unitPrints.size && unitPrints[it + offset] == print }
+        }
+        extractor.seekTo(ask, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        // Still several: a stretch of identical units, where any of them holds the same audio.
+        val claimed = extractor.sampleTime
+        return candidates.minByOrNull { abs((unitTimes?.getOrNull(it) ?: 0L) - claimed) } ?: -1
     }
 
     private fun remember(at: Int, stamp: Long, start: Long) {
@@ -269,6 +343,9 @@ internal class CodecPcmDecoder private constructor(
 
         private const val BACKOFF_MICROS = 100_000L
         private const val LANDING_TOLERANCE_MICROS = 1_000L
+        private const val MIN_PROBE_BYTES = 64 * 1024
+        private const val MAX_LOOKAHEAD = 32
+        private const val AMBIGUOUS = -1
 
         /** Opens whatever [source] points the extractor at. Throws [IOException] for an unreadable, unsupported or corrupt file. */
         fun open(source: (MediaExtractor) -> Unit): PcmDecoder {

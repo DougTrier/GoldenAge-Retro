@@ -84,7 +84,7 @@ class BuildDocsAndMetricsTest(unittest.TestCase):
         self.assertGreater(metrics["public_invariants"], 500)
         self.assertEqual(metrics["jvm_tests"] + metrics["android_tests"], metrics["public_tests"])
         self.assertGreater(metrics["total_mods"], 0)
-        self.assertEqual(metrics["android_prod_mods"], 5)
+        self.assertEqual(metrics["android_prod_mods"], 6)  # :core:vinyl is the sixth
         self.assertEqual(metrics["migrations_count"], metrics["db_version"] - 1)
         self.assertEqual(metrics["media_kinds"], 9)
         self.assertGreater(metrics["emu_qualified"], 0)

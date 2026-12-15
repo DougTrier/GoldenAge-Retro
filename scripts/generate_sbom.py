@@ -24,6 +24,8 @@ Bundled native libraries are enumerated too, which RELEASE-SECURITY.md requires 
 Gradle dependencies alone would miss. External native bytes remain bound to publisher archives;
 the one reviewed source-derived provider is bound separately to pinned public inputs, its compiler
 record and resolved local AAR. Rebuilt bytes never claim to be an upstream published binary.
+The one first-party native module (:core:vinyl) is bound the same way to this repository's own
+reviewed source files; it has no upstream and claims none.
 
 Licences come from the verified publisher POM query, including explicit parent provenance.
 Every resolved identity requires complete evidence; multiple declarations retain their literal
@@ -145,7 +147,7 @@ def read_native(root):
     for number, (module, abi, name, size, digest) in enumerate(rows, 1):
         if not SHA256.fullmatch(digest):
             return None, f"{NATIVE}:{number} carries no SHA-256"
-        if ((not valid_coordinate(module) and module != source_native.COMPONENT)
+        if ((not valid_coordinate(module) and module not in source_native.COMPONENTS)
                 or abi not in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
                 or not re.fullmatch(r"[A-Za-z0-9_.+-]+\.so", name)
                 or not size.isascii() or not size.isdecimal() or not 0 < int(size) <= 2**63 - 1
@@ -243,6 +245,31 @@ def source_native_component(row, evidence):
             "properties": [{"name": name, "value": value} for name, value in properties.items()]}
 
 
+def first_party_native_component(row, evidence):
+    """A native library compiled from this repository's own source: no upstream, bound to the reviewed files.
+
+    The source hashes stay out of the document on purpose. This is code under active development, and a
+    document that changed with every edit would be regenerated without being read. The binding is held where
+    it is checked instead: validation refuses a build report whose source hashes are not the tree's.
+    """
+    config, build = evidence["config"], evidence["report"]
+    properties = {
+        "goldenage:abi": row["abi"], "goldenage:bundled-by": row["module"],
+        "goldenage:bytes": str(row["size"]), "goldenage:artifact-role": "first-party-native",
+        "goldenage:packaged-identical-to-local-build": "true",
+        "goldenage:source": "core/vinyl/src/main/cpp in this repository, at the commit being built",
+        "goldenage:ndk-version": build["ndk"], "goldenage:compiler-sha256": build["compiler_sha256"],
+        "goldenage:build-script-sha256": build["build_script_sha256"],
+        "goldenage:resolved-source-archive-sha256": evidence["archive_sha256"],
+        "goldenage:compile-flags": " ".join(build["flags"]),
+        "goldenage:link-flags": " ".join(build["link"] + build["libraries_linked"]),
+        "goldenage:licence-evidence": "Repository LICENSE; first-party source, no third-party input",
+    }
+    return {"type": "library", "bom-ref": f"native:{row['abi']}/{row['name']}", "name": row["name"],
+            "version": "in-tree", "scope": "required",
+            "licenses": [{"license": item} for item in config["licences"]],
+            "hashes": [{"alg": "SHA-256", "content": row["digest"]}],
+            "properties": [{"name": name, "value": value} for name, value in properties.items()]}
 def component(row, entries):
     """One CycloneDX component, built only from values present in the resolved input."""
     group, name, version = row["identifier"].split(":")
@@ -268,14 +295,23 @@ def document(external, first_party, native, licences, source_evidence=None):
     if set(licences) != {row["identifier"] for row in external} or not all(licences.values()):
         raise ValueError("SBOM_INCOMPLETE_LICENCES")
     binary_ids = {row["identifier"] for row in external if row.get("kind", "external") == "external"}
+    derived = source_evidence if source_evidence and "pins" in source_evidence else None
+    own = (source_evidence or {}).get("first_party")
+    local = {source_native.COMPONENT: derived, source_native.FIRST_PARTY: own}
     if any(row["module"] not in binary_ids and not (
-            source_evidence and row["module"] == source_native.COMPONENT and row["module"] in first_party)
+            local.get(row["module"]) and row["module"] in first_party)
            for row in native):
         raise ValueError("SBOM_UNKNOWN_NATIVE_PUBLISHER")
+
+    def native_entry(row):
+        if row["module"] == source_native.COMPONENT:
+            return source_native_component(row, derived)
+        if row["module"] == source_native.FIRST_PARTY:
+            return first_party_native_component(row, own)
+        return native_component(row, licences[row["module"]])
+
     components = sorted(
-        [component(row, licences[row["identifier"]]) for row in external]
-        + [source_native_component(row, source_evidence) if row["module"] == source_native.COMPONENT
-           else native_component(row, licences[row["module"]]) for row in native],
+        [component(row, licences[row["identifier"]]) for row in external] + [native_entry(row) for row in native],
         key=lambda item: item["bom-ref"])
     spine = json.dumps(components, sort_keys=True, separators=(",", ":")).encode("utf-8")
     # A deterministic serial, derived from the content. A random UUID would make every
@@ -299,8 +335,9 @@ def document(external, first_party, native, licences, source_evidence=None):
             "tools": [{"name": GENERATOR, "vendor": "Goldenage Retro"}],
             "properties": [
                 {"name": "goldenage:first-party-modules", "value": ",".join(sorted(
-                    path for path in first_party if not (source_evidence and path == source_native.COMPONENT)))},
-                {"name": "goldenage:source-derived-modules", "value": source_native.COMPONENT if source_evidence else ""},
+                    path for path in first_party if not (derived and path == source_native.COMPONENT)))},
+                {"name": "goldenage:source-derived-modules", "value": source_native.COMPONENT if derived else ""},
+                *([{"name": "goldenage:first-party-native-modules", "value": source_native.FIRST_PARTY}] if own else []),
                 {"name": "goldenage:source", "value": INPUTS},
                 {"name": "goldenage:completeness", "value": "no-candidate-binding"},
                 {"name": "goldenage:licence-source", "value": LICENCES},

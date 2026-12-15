@@ -97,7 +97,8 @@ def findings(root, cross_host_native=False):
             f"Release package not built: {reviewed['release_apk']}. Run "
             "`gradlew :app:assembleRelease`; source says nothing about what gets packaged."]
 
-    # Actual resolved producer bytes: external publisher archives or the reviewed local source AAR.
+    # Actual resolved producer bytes: external publisher archives or a reviewed local AAR
+    # (source-derived :core:sqlite, first-party :core:vinyl).
     published, origin = {}, {}
     native = root / "app/build/sbom/release-native-libraries.tsv"
     if not native.exists():
@@ -119,7 +120,7 @@ def findings(root, cross_host_native=False):
         return "BLOCKED", ["Source-native evidence: " + detail]
     external_ids = {row["identifier"] for row in external if row["kind"] == "external"}
     for row in rows:
-        if row["module"] not in external_ids and row["module"] != generate_sbom.source_native.COMPONENT:
+        if row["module"] not in external_ids and row["module"] not in generate_sbom.source_native.COMPONENTS:
             return "BLOCKED", ["Unresolved native publisher"]
         published[(row["abi"], row["name"])] = row["digest"]
         origin[(row["abi"], row["name"])] = row["module"]
@@ -217,7 +218,7 @@ def main(argv=None):
     parser.add_argument(
         "--cross-host-native",
         action="store_true",
-        help="Allow a different OS host's NDK clang binary for :core:sqlite while strictly verifying "
+        help="Allow a different OS host's NDK clang binary for :core:sqlite and :core:vinyl while strictly verifying "
              "packaged native bytes, ELF sections, symbol tables, and source pins.",
     )
     args = parser.parse_args(argv)

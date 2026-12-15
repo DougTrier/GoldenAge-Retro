@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:af1a5d6f-797a-5663-9a57-60909096e0e7",
+  "serialNumber": "urn:uuid:7af4be7b-1e67-56b7-999a-9313cde853bf",
   "version": 1,
   "metadata": {
     "component": {
@@ -19,11 +19,15 @@
     "properties": [
       {
         "name": "goldenage:first-party-modules",
-        "value": ":app,:bbs,:bbs:android,:core:hardware,:core:peer,:core:persistence,:core:security,:core:theme"
+        "value": ":app,:bbs,:bbs:android,:core:hardware,:core:peer,:core:persistence,:core:security,:core:theme,:core:vinyl"
       },
       {
         "name": "goldenage:source-derived-modules",
         "value": ":core:sqlite"
+      },
+      {
+        "name": "goldenage:first-party-native-modules",
+        "value": ":core:vinyl"
       },
       {
         "name": "goldenage:source",
@@ -39,7 +43,7 @@
       },
       {
         "name": "goldenage:native-libraries",
-        "value": "8"
+        "value": "12"
       }
     ]
   },
@@ -186,6 +190,81 @@
     },
     {
       "type": "library",
+      "bom-ref": "native:arm64-v8a/libvinylJni.so",
+      "name": "libvinylJni.so",
+      "version": "in-tree",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c3764bd9863d3e9b6ca149d926412f23352216aec9a4812daafd53fd17de5ba6"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "arm64-v8a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:vinyl"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "22936"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "first-party-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source",
+          "value": "core/vinyl/src/main/cpp in this repository, at the commit being built"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "f505bff2d26eb6144ad30455de0226d58cd7a2af7964095da14fbacf4b056b15"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-std=c++17 -O2 -fPIC -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror"
+        },
+        {
+          "name": "goldenage:link-flags",
+          "value": "-shared -nostdlib++ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,defs -Wl,--build-id=none -Wl,-soname,libvinylJni.so -laaudio -latomic -lm -ldl"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Repository LICENSE; first-party source, no third-party input"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "native:armeabi-v7a/libandroidx.graphics.path.so",
       "name": "libandroidx.graphics.path.so",
       "version": "1.0.1",
@@ -321,6 +400,81 @@
         {
           "name": "goldenage:licence-evidence",
           "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:armeabi-v7a/libvinylJni.so",
+      "name": "libvinylJni.so",
+      "version": "in-tree",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b39a3042d9f205f040c8a26c60cb0d23372905ea76f58eb168f244753e96e419"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "armeabi-v7a"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:vinyl"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "21104"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "first-party-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source",
+          "value": "core/vinyl/src/main/cpp in this repository, at the commit being built"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "f505bff2d26eb6144ad30455de0226d58cd7a2af7964095da14fbacf4b056b15"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-std=c++17 -O2 -fPIC -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror"
+        },
+        {
+          "name": "goldenage:link-flags",
+          "value": "-shared -nostdlib++ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,defs -Wl,--build-id=none -Wl,-soname,libvinylJni.so -laaudio -latomic -lm -ldl"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Repository LICENSE; first-party source, no third-party input"
         }
       ]
     },
@@ -466,6 +620,81 @@
     },
     {
       "type": "library",
+      "bom-ref": "native:x86/libvinylJni.so",
+      "name": "libvinylJni.so",
+      "version": "in-tree",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "127b70242205721b8a2243f839a97369b422d99365b2891d4221c75c271ada43"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:vinyl"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "22168"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "first-party-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source",
+          "value": "core/vinyl/src/main/cpp in this repository, at the commit being built"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "f505bff2d26eb6144ad30455de0226d58cd7a2af7964095da14fbacf4b056b15"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-std=c++17 -O2 -fPIC -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror"
+        },
+        {
+          "name": "goldenage:link-flags",
+          "value": "-shared -nostdlib++ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,defs -Wl,--build-id=none -Wl,-soname,libvinylJni.so -laaudio -latomic -lm -ldl"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Repository LICENSE; first-party source, no third-party input"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "native:x86_64/libandroidx.graphics.path.so",
       "name": "libandroidx.graphics.path.so",
       "version": "1.0.1",
@@ -601,6 +830,81 @@
         {
           "name": "goldenage:licence-evidence",
           "value": "Pinned SQLite dedication and AndroidX repository LICENSE/published POM"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "native:x86_64/libvinylJni.so",
+      "name": "libvinylJni.so",
+      "version": "in-tree",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License, Version 2.0",
+            "url": "https://www.apache.org/licenses/LICENSE-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c343c68773e9d5ad6252bcb2d93bb46103183ae3323ba2c8046eba39dc674226"
+        }
+      ],
+      "properties": [
+        {
+          "name": "goldenage:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "goldenage:bundled-by",
+          "value": ":core:vinyl"
+        },
+        {
+          "name": "goldenage:bytes",
+          "value": "22176"
+        },
+        {
+          "name": "goldenage:artifact-role",
+          "value": "first-party-native"
+        },
+        {
+          "name": "goldenage:packaged-identical-to-local-build",
+          "value": "true"
+        },
+        {
+          "name": "goldenage:source",
+          "value": "core/vinyl/src/main/cpp in this repository, at the commit being built"
+        },
+        {
+          "name": "goldenage:ndk-version",
+          "value": "30.0.16248370"
+        },
+        {
+          "name": "goldenage:compiler-sha256",
+          "value": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc"
+        },
+        {
+          "name": "goldenage:build-script-sha256",
+          "value": "f505bff2d26eb6144ad30455de0226d58cd7a2af7964095da14fbacf4b056b15"
+        },
+        {
+          "name": "goldenage:resolved-source-archive-sha256",
+          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+        },
+        {
+          "name": "goldenage:compile-flags",
+          "value": "-std=c++17 -O2 -fPIC -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror"
+        },
+        {
+          "name": "goldenage:link-flags",
+          "value": "-shared -nostdlib++ -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,defs -Wl,--build-id=none -Wl,-soname,libvinylJni.so -laaudio -latomic -lm -ldl"
+        },
+        {
+          "name": "goldenage:licence-evidence",
+          "value": "Repository LICENSE; first-party source, no third-party input"
         }
       ]
     },

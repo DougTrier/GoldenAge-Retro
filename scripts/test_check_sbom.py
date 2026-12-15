@@ -212,5 +212,178 @@ class CheckSbomCrossHostTest(unittest.TestCase):
                 native_source_provenance.build_identity(root, test_config, pins, allow_cross_host_compiler=True)
 
 
+def _vinyl_component(abi="arm64-v8a", compiler_sha="a" * 64, archive_sha="d" * 64, library_sha="9" * 64):
+    return {
+        "type": "library",
+        "bom-ref": f"native:{abi}/libvinylJni.so",
+        "name": "libvinylJni.so",
+        "version": "in-tree",
+        "scope": "required",
+        "hashes": [{"alg": "SHA-256", "content": library_sha}],
+        "properties": [
+            {"name": "goldenage:abi", "value": abi},
+            {"name": "goldenage:bundled-by", "value": ":core:vinyl"},
+            {"name": "goldenage:bytes", "value": "22936"},
+            {"name": "goldenage:artifact-role", "value": "first-party-native"},
+            {"name": "goldenage:link-flags", "value": "-shared -laaudio"},
+            {"name": "goldenage:compiler-sha256", "value": compiler_sha},
+            {"name": "goldenage:build-script-sha256", "value": "6" * 64},
+            {"name": "goldenage:resolved-source-archive-sha256", "value": archive_sha},
+            {"name": "goldenage:compile-flags", "value": "-std=c++17 -O2"},
+        ],
+    }
+
+
+class FirstPartyNativeTest(unittest.TestCase):
+    """:core:vinyl, the second locally built native module, through the same two doors as :core:sqlite."""
+
+    def _record(self, **vinyl):
+        record = _sample_record()
+        record["components"].append(_vinyl_component(**vinyl))
+        record["serialNumber"] = check_sbom._expected_serial(record)
+        return record
+
+    def test_cross_host_normalization_covers_vinyl_outputs_and_nothing_else_of_it(self):
+        windows = check_sbom._normalize_cross_host(self._record())
+        linux = check_sbom._normalize_cross_host(
+            self._record(compiler_sha="b" * 64, archive_sha="e" * 64, library_sha="8" * 64))
+        self.assertEqual(windows, linux)
+        drifted = self._record()
+        for prop in drifted["components"][-1]["properties"]:
+            if prop["name"] in ("goldenage:link-flags", "goldenage:compile-flags"):
+                changed = copy.deepcopy(drifted)
+                next(p for p in changed["components"][-1]["properties"] if p["name"] == prop["name"])["value"] = "7" * 64
+                self.assertNotEqual(windows, check_sbom._normalize_cross_host(changed))
+
+    def test_each_local_module_is_held_to_its_own_compiler_pin(self):
+        record = self._record(compiler_sha="b" * 64)
+        check_sbom._normalize_cross_host(record, expected_compiler_sha={":core:sqlite": "a" * 64, ":core:vinyl": "b" * 64})
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(record, expected_compiler_sha={":core:sqlite": "a" * 64, ":core:vinyl": "a" * 64})
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(record, expected_compiler_sha={":core:sqlite": "b" * 64, ":core:vinyl": "b" * 64})
+
+    def test_vinyl_archive_digest_must_be_uniform_across_its_abis_but_may_differ_from_sqlite(self):
+        record = self._record()
+        record["components"].append(_vinyl_component(abi="x86_64"))
+        check_sbom._normalize_cross_host(record)
+        record["components"].append(_vinyl_component(abi="x86", archive_sha="e" * 64))
+        with self.assertRaises(ValueError):
+            check_sbom._normalize_cross_host(record)
+
+    def _tree(self, tmp):
+        """A minimal checkout holding the real reviewed sources, script, config and licence."""
+        import shutil
+        import zipfile
+        real = Path(__file__).resolve().parents[1]
+        root = Path(tmp)
+        for relative in ("config/native-first-party-components.json", "LICENSE", "scripts/vinyl_native_build.py"):
+            (root / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(real / relative, root / relative)
+        shutil.copytree(real / "core/vinyl/src/main/cpp", root / "core/vinyl/src/main/cpp")
+        vinyl = native_source_provenance.vinyl
+        config = json.loads((root / "config/native-first-party-components.json").read_text(encoding="utf-8"))
+        bodies = {abi: ("library for " + abi).encode("utf-8") * 64 for abi, _ in vinyl.TARGETS}
+        report = {
+            "schema": 1, "status": vinyl.PASS, "component": ":core:vinyl", "ndk": vinyl.NDK_VERSION,
+            "sources": vinyl.source_hashes(root / "core/vinyl"),
+            "build_script_sha256": vinyl.script_hash(root / "scripts/vinyl_native_build.py"),
+            "flags": list(vinyl.FLAGS), "link": list(vinyl.LINK), "libraries_linked": list(vinyl.LIBRARIES),
+            "commands": [{"exit": 0}], "compiler_sha256": config["compiler_sha256"],
+            "libraries": [{"abi": abi, "minimum_api": 30, "bytes": len(body),
+                           "library_sha256": native_source_provenance.hashlib.sha256(body).hexdigest(),
+                           "load_alignment": ["0x4000"]} for abi, body in bodies.items()],
+        }
+        archive = root / config["release_archive"]
+        archive.parent.mkdir(parents=True)
+        with zipfile.ZipFile(archive, "w") as out:
+            out.writestr("classes.jar", b"")
+            for abi, body in bodies.items():
+                out.writestr(f"jni/{abi}/libvinylJni.so", body)
+        rows = [{"module": ":core:vinyl", "abi": row["abi"], "name": "libvinylJni.so",
+                 "size": row["bytes"], "digest": row["library_sha256"]} for row in report["libraries"]]
+        self._write(root, config, report)
+        return root, config, report, rows
+
+    def _write(self, root, config, report):
+        archive = root / config["release_archive"]
+        (root / config["build_report"]).parent.mkdir(parents=True, exist_ok=True)
+        (root / config["build_report"]).write_text(json.dumps(report), encoding="utf-8")
+        record = root / native_source_provenance.ARTIFACTS
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("\t".join([":core:vinyl", archive.name, str(archive.stat().st_size),
+                                     native_source_provenance.sha(archive)]) + "\n", encoding="utf-8")
+
+    def test_vinyl_evidence_binds_sources_build_archive_and_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, config, report, rows = self._tree(tmp)
+            evidence = native_source_provenance.validate(root, rows, [":app", ":core:vinyl"])
+            self.assertEqual(set(evidence), {"first_party"})
+            self.assertEqual(evidence["first_party"]["report"]["sources"], report["sources"])
+            document = generate_sbom.document(
+                [{"identifier": "example:dep:1.0.0", "filename": "dep-1.0.0.jar", "size": 1, "digest": "4" * 64, "kind": "external"}],
+                [":app", ":core:vinyl"], rows, {"example:dep:1.0.0": [{"name": "MIT", "url": "", "source": "own"}]}, evidence)
+            native = [item for item in document["components"] if item["bom-ref"].startswith("native:")]
+            self.assertEqual(4, len(native))
+            self.assertTrue(all(check_sbom._is_source_derived_native(item) for item in native))
+            self.assertEqual([{"license": {"name": "Apache License, Version 2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"}}],
+                             native[0]["licenses"])
+            properties = {entry["name"]: entry["value"] for entry in document["metadata"]["properties"]}
+            self.assertEqual(":core:vinyl", properties["goldenage:first-party-native-modules"])
+            self.assertEqual(":app,:core:vinyl", properties["goldenage:first-party-modules"])
+            # An engine edit must not move the committed document; the tree binding is the validation above.
+            self.assertNotIn(report["sources"]["vinyl_engine.cpp"], json.dumps(document))
+            self.assertEqual({"in-tree"}, {item["version"] for item in native})
+
+    def test_vinyl_evidence_refuses_each_broken_link(self):
+        def expect(code, mutate, cross_host=False, first_party=(":app", ":core:vinyl")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root, config, report, rows = self._tree(tmp)
+                changed = mutate(root, config, report, rows)
+                rows = rows if changed is None else changed
+                with self.assertRaises(ValueError) as raised:
+                    native_source_provenance.validate(root, rows, list(first_party), allow_cross_host_compiler=cross_host)
+                self.assertEqual(code, str(raised.exception))
+
+        def edited_source(root, config, report, rows):
+            with (root / "core/vinyl/src/main/cpp/vinyl_engine.cpp").open("a", encoding="utf-8") as out:
+                out.write("// changed after the build\n")
+
+        def other_compiler(root, config, report, rows):
+            report["compiler_sha256"] = "f" * 64
+            self._write(root, config, report)
+
+        def other_flags(root, config, report, rows):
+            report["flags"] = report["flags"] + ["-g"]
+            self._write(root, config, report)
+
+        def other_archive(root, config, report, rows):
+            import zipfile
+            with zipfile.ZipFile(root / config["release_archive"], "a") as out:
+                out.writestr("jni/arm64-v8a/libextra.so", b"x")
+            self._write(root, config, report)
+
+        def stale_record(root, config, report, rows):
+            (root / native_source_provenance.ARTIFACTS).write_text(":core:vinyl\tvinyl-release.aar\t1\t" + "0" * 64 + "\n", encoding="utf-8")
+
+        def other_payload(root, config, report, rows):
+            return [dict(rows[0], digest="0" * 64), *rows[1:]]
+
+        expect("FIRST_PARTY_NATIVE_BUILD_BINDING", edited_source)
+        expect("FIRST_PARTY_NATIVE_BUILD_BINDING", other_compiler)
+        expect("FIRST_PARTY_NATIVE_BUILD_BINDING", other_flags, cross_host=True)
+        expect("FIRST_PARTY_NATIVE_ARCHIVE_MEMBERSHIP", other_archive)
+        expect("FIRST_PARTY_NATIVE_RESOLVED_ARCHIVE", stale_record)
+        expect("FIRST_PARTY_NATIVE_RESOLVED_PAYLOAD", other_payload)
+        expect("SOURCE_NATIVE_ROW_MEMBERSHIP", lambda root, config, report, rows: rows[:3])
+        expect("SOURCE_NATIVE_ROW_MEMBERSHIP", lambda root, config, report, rows: [])
+        expect("SOURCE_NATIVE_UNRESOLVED_PROVIDER", lambda root, config, report, rows: None, first_party=(":app",))
+        expect("SOURCE_NATIVE_UNRESOLVED_PROVIDER", lambda root, config, report, rows: [dict(rows[0], module=":core:other"), *rows[1:]])
+        with tempfile.TemporaryDirectory() as tmp:
+            root, config, report, rows = self._tree(tmp)
+            other_compiler(root, config, report, rows)
+            self.assertIn("first_party", native_source_provenance.validate(root, rows, [":core:vinyl"], allow_cross_host_compiler=True))
+
+
 if __name__ == "__main__":
     unittest.main()

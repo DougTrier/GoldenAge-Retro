@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 
 /**
  * The engine's place among the device's other sounds: audio focus, headphones pulled out, and an output
@@ -58,7 +59,13 @@ class VinylAudioSession(context: Context, private val engine: VinylEngine, priva
             request = made
         }
         if (!listening) {
-            app.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), Context.RECEIVER_NOT_EXPORTED)
+            // A protected system broadcast; from Android 13 the receiver is also marked not exported.
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                app.registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                app.registerReceiver(noisy, filter)
+            }
             listening = true
         }
         return engine.startStream()

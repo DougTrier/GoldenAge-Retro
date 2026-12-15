@@ -76,7 +76,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             test :app:pomXmlSelfTest lintDebug lintVitalRelease assembleDebug assembleRelease \
             :app:sbomInputs :app:sbomNativeLibraries :app:sbomLicences
-          # Ubuntu CI compiles :core:sqlite with the Linux NDK 30.0.16248370 clang binary rather than
+          # Ubuntu CI compiles :core:sqlite and :core:vinyl with the Linux NDK 30.0.16248370 clang binary rather than
           # the pinned Windows release-host clang.exe; --cross-host-native still strictly verifies all
           # 99 external dependencies, verification-metadata.xml, licences, upstream native libs,
           # :core:sqlite source pins, compile flags, canonical JSON, committed compiler pin, and
@@ -253,6 +253,11 @@ jobs:
           ./gradlew --stacktrace \
             :core:sqlite:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.sqlite.NativeOpenAllocationTest
+          rc=$((rc | $?))
+          # The vinyl engine's offline render tests: native code only, no codec and no audio device.
+          ./gradlew --stacktrace \
+            :core:vinyl:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.goldenageretro.vinyl.EngineRenderTest
           rc=$((rc | $?))
           ./gradlew --stacktrace \
             :bbs:android:connectedDebugAndroidTest \

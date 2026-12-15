@@ -110,8 +110,10 @@ A reproducible-build comparison must bind the actual inputs, variant and tools. 
 commit scope. Matching the listed conditions is not itself proof that every APK entry is identical. Release
 qualification still requires a measured comparison of the frozen candidate and explicit disposition of every
 difference. Native provenance uses the tracked `core/sqlite/source-pins.json`,
-`config/native-source-components.json` and generated SBOM inputs. A successful offline source build is not a
-blanket binary-reproducibility certificate.
+`config/native-source-components.json` and generated SBOM inputs. The first-party `:core:vinyl` library has no
+upstream: `config/native-first-party-components.json` binds it to its own source files under
+`core/vinyl/src/main/cpp`, `scripts/vinyl_native_build.py`, the pinned compiler and its release AAR. A successful
+offline source build is not a blanket binary-reproducibility certificate.
 
 The native module uses the [SQLite 3.55.0 amalgamation](https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip)
 released on December 7, 2026. The [publisher's download page](https://www.sqlite.org/download.html) listed the

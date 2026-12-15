@@ -67,7 +67,7 @@ import kotlin.math.log10
  *
  * It exists to qualify the engine on real hardware before any turntable artwork is built: live forward and
  * continuous reverse play, a smooth pass through zero speed, and scratching the actual decoded audio with a finger.
- * Extras for a scripted run: `source` = `tone` or `asset:<path>`, and `script` = `qualify`.
+ * Extras for a scripted run: `source` = `tone` or `asset:<path>`, and `script` = `qualify` or `survey` (every file in `cache/gave-music`).
  */
 class VinylHarnessActivity : ComponentActivity() {
     private var bench: VinylBench? = null
@@ -79,6 +79,7 @@ class VinylHarnessActivity : ComponentActivity() {
         val source = intent.getStringExtra("source").orEmpty()
         if (source == "tone") made.loadTone() else if (source.startsWith("asset:")) made.loadAsset(source.removePrefix("asset:"))
         if (intent.getStringExtra("script") == "qualify") made.qualify()
+        if (intent.getStringExtra("script") == "survey") made.survey()
         setContent { HarnessScreen(made) }
     }
 

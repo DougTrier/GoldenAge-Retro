@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "component": ":core:vinyl",
+  "library": "libvinylJni.so",
+  "build_script": "scripts/vinyl_native_build.py",
+  "build_report": "core/vinyl/build/generated/vinyl-jni/native-build.json",
+  "release_archive": "core/vinyl/build/outputs/aar/vinyl-release.aar",
+  "compiler_sha256": "6b7a698ccd1d5ef7375b7733f0675a166c560112961d3e5df0f275565a9201bc",
+  "licences": [
+    {
+      "name": "Apache License, Version 2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    }
+  ],
+  "ownership": "First-party GoldenAge Vinyl Engine. Written in this repository (core/vinyl/src/main/cpp), built locally by scripts/vinyl_native_build.py with the pinned NDK; links only the platform's libaaudio, libm, libdl and libc. No third-party source."
+}

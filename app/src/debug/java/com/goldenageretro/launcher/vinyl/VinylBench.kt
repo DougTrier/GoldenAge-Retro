@@ -171,6 +171,98 @@ internal class VinylBench(private val context: Context) : AutoCloseable {
         }
     }, "gave-qualify").start()
 
+    /**
+     * Every audio file in this app's `cache/gave-music` folder, one after another: decoded whole, three
+     * regions decoded a second time after a seek and compared with the first pass, then played forward and
+     * backward on the device's output. The folder is filled by hand for a test run; nothing ships in it.
+     */
+    fun survey() = Thread({
+        val files = File(context.cacheDir, "gave-music").listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+        Log.i(TAG, "survey: ${files.size} files")
+        var passed = 0
+        for ((index, file) in files.withIndex()) {
+            try {
+                val decode = surveyDecode(file)
+                deck.load { PcmDecoder.open(file.path) }
+                val deadline = System.nanoTime() + 10_000_000_000L
+                while (deck.track == null && System.nanoTime() < deadline) Thread.sleep(20)
+                val track = deck.track ?: throw IOException("The deck did not open it: $message")
+                if (!start()) throw IOException(message)
+                engine.setInertia(0.0, 0.0)
+                engine.setRate(1.0)
+                engine.seekTo(track.totalFrames * 0.3)
+                setMotor(true)
+                Thread.sleep(2_000)
+                val forward = engine.state()
+                engine.setRate(-1.0)
+                Thread.sleep(2_000)
+                val back = engine.state()
+                setMotor(false)
+                val moved = (forward.position - track.totalFrames * 0.3) / track.sampleRate
+                val returned = (forward.position - back.position) / track.sampleRate
+                Log.i(TAG, "survey ${index + 1}/${files.size} ${file.name}: $decode | played +${"%.2f".format(moved)}s " +
+                    "-${"%.2f".format(returned)}s miss=${back.missFrames} underruns=${engine.streamInfo().underruns} " +
+                    "vu=${"%.3f".format(forward.vuLeft)}/${"%.3f".format(forward.vuRight)} " + deck.cacheStats()?.let {
+                        "seeks=${it.decoderSeeks} joined=${it.joinedRuns} slid=${it.slidRuns} unjoined=${it.unjoinedRuns} seams=${it.seamsDropped}"
+                    })
+                passed++
+            } catch (error: IOException) {
+                Log.e(TAG, "survey ${index + 1}/${files.size} ${file.name}: FAILED ${error.message}")
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+        }
+        deck.unload()
+        Log.i(TAG, "survey: COMPLETE $passed/${files.size}")
+    }, "gave-survey").start()
+
+    /**
+     * Decodes [file] whole, then again at 10%, 50% and 90% after a seek. Per region: how many frames the second
+     * decode sits away from the first (0 is sample-aligned), and the worst sample difference once aligned.
+     */
+    private fun surveyDecode(file: File): String = PcmDecoder.open(file.path).use { decoder ->
+        val window = 4_096
+        val margin = 2_400
+        val span = window + 2 * margin
+        val stated = decoder.durationFrames
+        val starts = listOf(0.1, 0.5, 0.9).map { (stated * it).toLong() - margin }
+        val first = starts.map { ShortArray(span * 2) }
+        val scratch = ShortArray(span * 2)
+        val began = System.nanoTime()
+        var frames = 0L
+        while (true) {
+            val region = starts.indexOfFirst { frames >= it && frames < it + span }
+            val count = if (region >= 0) decoder.read(first[region], (frames - starts[region]).toInt(), (starts[region] + span - frames).toInt())
+            else decoder.read(scratch, 0, starts.filter { it > frames }.minOfOrNull { it - frames }?.coerceAtMost(span.toLong())?.toInt() ?: span)
+            if (count < 0) break
+            frames += count
+        }
+        val millis = (System.nanoTime() - began) / 1_000_000
+        val again = starts.mapIndexed { region, start -> surveyRegion(decoder, start + margin, first[region], window, margin) }
+        "${decoder.mime} ${decoder.sampleRate} Hz ${decoder.sourceChannels} ch stated=$stated decoded=$frames in ${millis}ms redecode shift:diff=${again.joinToString(" ")}"
+    }
+
+    private fun surveyRegion(decoder: PcmDecoder, start: Long, first: ShortArray, window: Int, margin: Int): String {
+        val second = ShortArray(window * 2)
+        decoder.seekTo(start - decoder.sampleRate / 5)
+        if (!decoder.skipTo(start)) return "end"
+        var filled = 0
+        while (filled < window) {
+            val count = decoder.read(second, filled, window - filled)
+            if (count < 0) break
+            filled += count
+        }
+        var bestShift = 0
+        var bestSum = Long.MAX_VALUE
+        for (shift in -margin..margin) {
+            var sum = 0L
+            for (frame in 0 until filled step 8) sum += kotlin.math.abs(second[frame * 2] - first[(frame + margin + shift) * 2])
+            if (sum < bestSum) { bestSum = sum; bestShift = shift }
+        }
+        val worst = (0 until filled * 2).maxOfOrNull { kotlin.math.abs(second[it] - first[it + (margin + bestShift) * 2]) } ?: -1
+        return "$bestShift:$worst"
+    }
+
     private fun phase(name: String, seconds: Double, steps: Int = 1, action: (Int) -> Unit) {
         val before = engine.state()
         val started = System.nanoTime()

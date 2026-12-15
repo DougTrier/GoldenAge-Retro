@@ -131,6 +131,10 @@ HOST_NATIVE_PROPERTIES = frozenset({
 })
 
 
+LOCAL_NATIVE_ROLES = frozenset({
+    ("source-derived-native", generate_sbom.source_native.COMPONENT),
+    ("first-party-native", generate_sbom.source_native.FIRST_PARTY),
+})
 def _expected_serial(record):
     spine = json.dumps(record.get("components", []), sort_keys=True, separators=(",", ":")).encode("utf-8")
     return uuid.uuid5(uuid.NAMESPACE_URL, spine.decode("utf-8")).urn
@@ -139,8 +143,7 @@ def _expected_serial(record):
 def _is_source_derived_native(item):
     props = {entry.get("name"): entry.get("value") for entry in item.get("properties", [])}
     return (item.get("bom-ref", "").startswith("native:")
-            and props.get("goldenage:artifact-role") == "source-derived-native"
-            and props.get("goldenage:bundled-by") == generate_sbom.source_native.COMPONENT)
+            and (props.get("goldenage:artifact-role"), props.get("goldenage:bundled-by")) in LOCAL_NATIVE_ROLES)
 
 
 def _strict_object_pairs(pairs):
@@ -153,13 +156,19 @@ def _strict_object_pairs(pairs):
 
 
 def _normalize_cross_host(record, expected_compiler_sha=None):
-    """Strip only host-compiled binary outputs of :core:sqlite while keeping every other claim exact."""
+    """Strip only host-compiled binary outputs of the locally built modules while keeping every other claim exact.
+
+    [expected_compiler_sha] is one pin for every local module, or a mapping from module to its pin.
+    """
     normalized = copy.deepcopy(record)
     normalized.pop("serialNumber", None)
-    archive_hashes = set()
+    archives = {}
     for item in normalized.get("components", []):
         if not _is_source_derived_native(item):
             continue
+        module = next(entry.get("value") for entry in item["properties"] if entry.get("name") == "goldenage:bundled-by")
+        archive_hashes = archives.setdefault(module, set())
+        pin = expected_compiler_sha.get(module) if isinstance(expected_compiler_sha, dict) else expected_compiler_sha
         hashes = item.get("hashes", [])
         if (len(hashes) != 1 or hashes[0].get("alg") != "SHA-256"
                 or not generate_sbom.SHA256.fullmatch(hashes[0].get("content", ""))):
@@ -176,13 +185,13 @@ def _normalize_cross_host(record, expected_compiler_sha=None):
             elif name in HOST_NATIVE_PROPERTIES:
                 if not generate_sbom.SHA256.fullmatch(value):
                     raise ValueError("MALFORMED_SOURCE_NATIVE_PROPERTY")
-                if name == "goldenage:compiler-sha256" and expected_compiler_sha is not None:
-                    if value != expected_compiler_sha:
+                if name == "goldenage:compiler-sha256" and pin is not None:
+                    if value != pin:
                         raise ValueError("COMMITTED_COMPILER_PIN_MISMATCH")
                 if name == "goldenage:resolved-source-archive-sha256":
                     archive_hashes.add(value)
                 entry["value"] = "<host-native-sha256>"
-    if archive_hashes and len(archive_hashes) != 1:
+    if any(len(hashes) > 1 for hashes in archives.values()):
         raise ValueError("NON_UNIFORM_SOURCE_ARCHIVE_SHA256")
     return normalized
 
@@ -219,7 +228,11 @@ def findings(root, cross_host_native=False):
         return "BLOCKED", [f"Malformed SBOM: {error}"]
 
     if cross_host_native:
-        expected_compiler = evidence["config"]["compiler_sha256"] if evidence else None
+        expected_compiler = {}
+        if evidence and "pins" in evidence:
+            expected_compiler[generate_sbom.source_native.COMPONENT] = evidence["config"]["compiler_sha256"]
+        if evidence and "first_party" in evidence:
+            expected_compiler[generate_sbom.source_native.FIRST_PARTY] = evidence["first_party"]["config"]["compiler_sha256"]
         try:
             committed_norm = _normalize_cross_host(record, expected_compiler_sha=expected_compiler)
             current_norm = _normalize_cross_host(current_doc)
@@ -231,7 +244,7 @@ def findings(root, cross_host_native=False):
                 or committed_norm != current_norm):
             found.append(
                 "The committed SBOM does not match what the build resolves (excluding host-compiled "
-                ":core:sqlite binary outputs). Regenerate it on the release host with "
+                ":core:sqlite and :core:vinyl binary outputs). Regenerate it on the release host with "
                 "`gradlew :app:sbomInputs` then `python scripts/generate_sbom.py --write`, and read "
                 "the diff.")
     elif committed != current:
@@ -285,8 +298,8 @@ def main(argv=None):
     parser.add_argument(
         "--cross-host-native",
         action="store_true",
-        help="Allow non-release host NDK compiler/AAR digests for :core:sqlite while strictly verifying "
-             "all source pins, compile flags, external dependencies, licences, and trust-list hashes",
+        help="Allow non-release host NDK compiler/AAR digests for :core:sqlite and :core:vinyl while strictly "
+             "verifying all source pins, compile flags, external dependencies, licences, and trust-list hashes",
     )
     args = parser.parse_args(argv)
     status, found = findings(ROOT, cross_host_native=args.cross_host_native)

@@ -17,6 +17,11 @@
       "name": "libsqliteJni.so",
       "symtab": false,
       "reason": "Source-derived :core:sqlite, pinned SQLite3.55.0/AndroidX2.7.1. All four compiled distributable copies are deliberately stripped; full symbol files remain outside packaging. Source/build/resolved-AAR/native hashes are verified separately. This143 reviewed packaging choice requires qualification on the resulting release candidate; historical stock2.7.1 payloads retained .symtab and do not qualify the replacement."
+    },
+    {
+      "name": "libvinylJni.so",
+      "symtab": false,
+      "reason": "First-party :core:vinyl GoldenAge Vinyl Engine (The Hop), compiled from core/vinyl/src/main/cpp by scripts/vinyl_native_build.py with the pinned NDK. All four copies are stripped and 16 KiB page aligned, and link only the platform's libaaudio, libm, libdl and libc. Source/build/resolved-AAR/native hashes are verified separately through config/native-first-party-components.json. Added on feat/the-hop-vinyl-engine at Doug's instruction; nothing in a release loads it until The Hop's player ships."
     }
   ],
   "expected_abis": [

@@ -30,7 +30,7 @@ SPDX-License-Identifier: Apache-2.0
         <!-- GoldenAge Vinyl Engine bench (The Hop, Phase 1): its own debug launcher entry; never present in release. -->
         <activity android:name="com.goldenageretro.launcher.vinyl.VinylHarnessActivity"
             android:exported="true" android:label="GAVE Vinyl Harness"
-            android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:taskAffinity="${applicationId}.vinylharness"
             android:theme="@android:style/Theme.Material.NoActionBar">
             <intent-filter>

@@ -377,28 +377,35 @@ val sbomNativeLibraries = tasks.register("sbomNativeLibraries") {
     val output = layout.buildDirectory.file("sbom/release-native-libraries.tsv")
     outputs.file(output)
     outputs.upToDateWhen { false }
-    dependsOn(":core:sqlite:assembleRelease")
+    dependsOn(":core:sqlite:assembleRelease", ":core:vinyl:assembleRelease")
     val resolved = configurations.named("releaseRuntimeClasspath")
-    val sourceArchive = configurations.detachedConfiguration(dependencies.project(
-        mapOf("path" to ":core:sqlite", "configuration" to "sqliteSourceArchive")))
+    // The two locally built native modules, each through the one configuration that publishes its release AAR.
+    val sourceArchives = listOf(":core:sqlite" to "sqliteSourceArchive", ":core:vinyl" to "vinylSourceArchive")
+        .map { (path, configuration) ->
+            path to configurations.detachedConfiguration(dependencies.project(
+                mapOf("path" to path, "configuration" to configuration)))
+        }
     doLast {
         val external = resolved.get().incoming.artifactView {
             componentFilter { component -> component is ModuleComponentIdentifier }
         }
-        val runtimeHasSqlite = resolved.get().incoming.resolutionResult.allComponents.any {
-            (it.id as? ProjectComponentIdentifier)?.projectPath == ":core:sqlite"
+        val runtimeProjects = resolved.get().incoming.resolutionResult.allComponents
+            .mapNotNull { (it.id as? ProjectComponentIdentifier)?.projectPath }.toSet()
+        val records = mutableListOf<String>()
+        val localArtifacts = sourceArchives.flatMap { (path, archive) ->
+            val artifacts = archive.incoming.artifacts.artifacts
+            if (path !in runtimeProjects || artifacts.size != 1 || !artifacts.single().file.name.endsWith(".aar")) {
+                throw GradleException("SBOM_MISSING_LOCAL_NATIVE_AAR " + path)
+            }
+            val localFile = artifacts.single().file
+            val localDigest = MessageDigest.getInstance("SHA-256").digest(localFile.readBytes())
+                .joinToString("") { part: Byte -> "%02x".format(part) }
+            records += listOf(path, localFile.name, localFile.length().toString(), localDigest).joinToString("\t")
+            artifacts
         }
-        val localArtifacts = sourceArchive.incoming.artifacts.artifacts
-        if (!runtimeHasSqlite || localArtifacts.size != 1 || !localArtifacts.single().file.name.endsWith(".aar")) {
-            throw GradleException("SBOM_MISSING_LOCAL_SQLITE_AAR")
-        }
-        val localFile = localArtifacts.single().file
-        val localDigest = MessageDigest.getInstance("SHA-256").digest(localFile.readBytes())
-            .joinToString("") { part: Byte -> "%02x".format(part) }
         val provenance = layout.buildDirectory.file("sbom/source-native-artifacts.tsv").get().asFile
         provenance.parentFile.mkdirs()
-        provenance.writeText(listOf(":core:sqlite", localFile.name,
-            localFile.length().toString(), localDigest).joinToString("\t", postfix = "\n"))
+        provenance.writeText(records.joinToString("\n", postfix = "\n"))
         val rows = mutableListOf<String>()
         for (artifact in external.artifacts.artifacts + localArtifacts) {
             val file = artifact.file
