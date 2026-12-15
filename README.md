@@ -82,6 +82,14 @@ Compare the signed APK against the published [SHA-256 checksum][checksum] for **
 
 ### Retro Time Machine Newspaper
 
+<p align="center">
+  <a href="https://dougtrier.github.io/GoldenAge-Retro-Website/videos/discover-newspaper-flip.mp4">
+    <img src="docs/images/timemachine-pageflip.webp" alt="Animated preview of flipping through the GoldenAge Retro Time Machine vintage newspaper broadsheet" width="640">
+  </a>
+  <br>
+  <em>Flip through vintage parchment pages and launch games right off the paper — <a href="https://dougtrier.github.io/GoldenAge-Retro-Website/videos/discover-newspaper-flip.mp4"><strong>▶ Watch full 1080p video with sound</strong></a></em>
+</p>
+
 | Pocket Watch Front-Page Spotlight | Period Retail Circular & Engraved Consoles |
 | :---: | :---: |
 | [![Retro Time Machine Gaming Gazette front page with Pocket Watch spotlight and engraved console art](docs/images/timemachine-frontpage.webp)](docs/images/timemachine-frontpage.webp) | [![Retro Time Machine period shopping circular with console MSRP and everyday prices](docs/images/timemachine-circular.webp)](docs/images/timemachine-circular.webp) |
