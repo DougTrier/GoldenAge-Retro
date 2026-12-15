@@ -18,6 +18,8 @@ rootProject.name = "GoldenageRetro"
 include(":app", ":core:theme", ":core:hardware", ":core:persistence", ":core:security", ":core:peer", ":bbs")
 // One source-derived pinned SQLite provider, qualified separately on the resulting app artifacts.
 include(":core:sqlite")
+// GoldenAge Vinyl Engine (The Hop): first-party native audio on the platform's AAudio, built like :core:sqlite.
+include(":core:vinyl")
 // The Private BBS on Android: its foreground service and storage (MPL-2.0, like :bbs; BBS-SERVICE.md).
 include(":bbs:android")
 
