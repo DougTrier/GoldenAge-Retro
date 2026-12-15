@@ -15,7 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1192,8 +1191,9 @@ private fun NewspaperFrontPage(
     onOpenLink: (AlmanacLink) -> Unit,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
-    val arcadeBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_ARCADE)
-    val consoleBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_CONSOLE)
+    val eraShowcase = remember(almanac.year) { NewspaperConsoleArt.eraShowcaseForYear(almanac.year) }
+    val leftHardwareBmp = rememberTimeMachineSprite(eraShowcase.leftAsset)
+    val rightHardwareBmp = rememberTimeMachineSprite(eraShowcase.rightAsset)
     val sealBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_SEAL_ARCHIVE)
     val openDesc = stringResource(R.string.tm_a11y_open_link)
     val monthName = arrivedMonth?.let { TimeMachineAlmanac.FULL_MONTH_NAMES[it.coerceIn(1, 12) - 1] }
@@ -1234,8 +1234,9 @@ private fun NewspaperFrontPage(
                         almanac = almanac,
                         editionBanner = editionBanner,
                         compact = compact,
-                        arcadeBmp = arcadeBmp,
-                        consoleBmp = consoleBmp,
+                        leftHardwareBmp = leftHardwareBmp,
+                        rightHardwareBmp = rightHardwareBmp,
+                        hardwareCaption = eraShowcase.caption,
                         sealBmp = sealBmp,
                     )
                     Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
@@ -1330,8 +1331,9 @@ private fun FrontPageLeadHeadlineBlock(
     almanac: YearInReview,
     editionBanner: String,
     compact: Boolean,
-    arcadeBmp: androidx.compose.ui.graphics.ImageBitmap?,
-    consoleBmp: androidx.compose.ui.graphics.ImageBitmap?,
+    leftHardwareBmp: androidx.compose.ui.graphics.ImageBitmap?,
+    rightHardwareBmp: androidx.compose.ui.graphics.ImageBitmap?,
+    hardwareCaption: String,
     sealBmp: androidx.compose.ui.graphics.ImageBitmap?,
 ) {
     val artBox: @Composable () -> Unit = {
@@ -1346,16 +1348,16 @@ private fun FrontPageLeadHeadlineBlock(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val imgSz = if (compact) 44.dp else 54.dp
-                if (arcadeBmp != null) {
-                    NewsprintInkSprite(arcadeBmp, Modifier.size(imgSz))
+                val imgSz = if (compact) 46.dp else 56.dp
+                if (leftHardwareBmp != null) {
+                    NewsprintInkSprite(leftHardwareBmp, Modifier.size(imgSz))
                 }
-                if (consoleBmp != null) {
-                    NewsprintInkSprite(consoleBmp, Modifier.size(imgSz))
+                if (rightHardwareBmp != null) {
+                    NewsprintInkSprite(rightHardwareBmp, Modifier.size(imgSz))
                 }
             }
             BasicText(
-                text = "Arcade & Home Hardware (${almanac.year})",
+                text = hardwareCaption,
                 style = TextStyle(
                     color = NewsprintPalette.InkMuted,
                     fontFamily = FontFamily.Serif,
@@ -1971,6 +1973,8 @@ private fun NewspaperShoppingPage(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 almanac.popularSystems.forEach { sys ->
                     var focused by remember { mutableStateOf(false) }
+                    val sysAsset = remember(sys.name) { NewspaperConsoleArt.assetPathForSystemName(sys.name) }
+                    val sysBmp = rememberTimeMachineSprite(sysAsset)
                     Row(
                         Modifier
                             .background(if (focused) NewsprintPalette.InkWashWarm else NewsprintPalette.InkWash)
@@ -1979,16 +1983,39 @@ private fun NewspaperShoppingPage(
                                 color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark,
                             )
                             .onFocusChanged { focused = it.isFocused }
-                            .focusable()
-                            .semantics { role = Role.Button; contentDescription = openDesc }
-                            .clickable { onSelectDetail(TimeMachineAlmanac.detailForSystem(sys, almanac.year)) }
+                            .clickable(role = Role.Button) {
+                                onSelectDetail(TimeMachineAlmanac.detailForSystem(sys, almanac.year))
+                            }
+                            .semantics { contentDescription = openDesc }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column {
-                            BasicText(sys.name, style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 13.sp))
-                            BasicText("Specs · Ads · Games ▸", style = TextStyle(color = NewsprintPalette.InkMuted, fontSize = 9.sp, fontStyle = FontStyle.Italic))
+                        if (sysBmp != null) {
+                            NewsprintInkSprite(sysBmp, Modifier.size(44.dp))
+                        }
+                        Column(Modifier.weight(1f, fill = false)) {
+                            BasicText(
+                                text = sys.name,
+                                style = TextStyle(
+                                    color = NewsprintPalette.InkBlack,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            BasicText(
+                                text = "Specs · Ads · Games ▸",
+                                style = TextStyle(
+                                    color = NewsprintPalette.InkMuted,
+                                    fontSize = 9.sp,
+                                    fontStyle = FontStyle.Italic,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Box(Modifier.size(width = 76.dp, height = 42.dp), contentAlignment = Alignment.Center) {
                             if (starburstBmp != null) {

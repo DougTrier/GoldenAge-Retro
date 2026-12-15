@@ -214,8 +214,12 @@ internal fun NewsprintHalftoneBoxArt(
     platformName: String,
     releaseDateDisplay: String,
     modifier: Modifier = Modifier,
+    platformId: String? = null,
 ) {
-    val fallbackConsole = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_ILLUS_CONSOLE)
+    val consoleAsset = remember(platformId, platformName) {
+        NewspaperConsoleArt.assetPathForPlatform(platformId = platformId, platformName = platformName)
+    }
+    val fallbackConsole = rememberTimeMachineSprite(consoleAsset)
     val aspect = remember(coverBitmap) {
         if (coverBitmap != null && coverBitmap.height > 0) {
             (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.68f, 1.45f)
@@ -411,6 +415,7 @@ internal fun FrontPagePocketWatchSpotlightColumn(
             title = focus.displayTitle,
             platformName = focus.platformName,
             releaseDateDisplay = focus.releaseDateDisplay,
+            platformId = focus.platformId,
         )
 
         BasicText(
