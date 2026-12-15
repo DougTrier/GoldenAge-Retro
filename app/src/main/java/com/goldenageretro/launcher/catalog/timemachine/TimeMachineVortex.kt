@@ -22,12 +22,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,12 +124,16 @@ internal fun TimeMachineWindshield(
         else -> 0f
     }
 
-    Box(
+    BoxWithConstraints(
         modifier
             .fillMaxSize()
             .background(Color(0xFF0A0D16))
             .semantics { contentDescription = canopyDesc },
     ) {
+        // canopy.webp native aspect ratio is 695x347 (~2:1). Never stretch it vertically on tall portrait screens!
+        val canopyAspect = 695f / 347f
+        val tallPortraitViewport = maxHeight > maxWidth * 0.70f
+
         // 1. Live Temporal Skybox & Swirling 3D Vortex (rendered directly behind transparent dome glass)
         Canvas(Modifier.fillMaxSize()) {
             drawTemporalAtmosphere(
@@ -139,13 +146,20 @@ internal fun TimeMachineWindshield(
             )
         }
 
-        // 2. Curved Brass & Mahogany Observation Canopy Overlay (preserve wide arch proportions on portrait!)
+        // 2. Curved Brass & Mahogany Observation Canopy Overlay (exact 2:1 proportion on portrait!)
         if (canopyBmp != null) {
             Image(
                 bitmap = canopyBmp,
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (tallPortraitViewport) {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .aspectRatio(canopyAspect)
+                } else {
+                    Modifier.fillMaxSize()
+                },
             )
         }
 
@@ -217,7 +231,8 @@ internal fun TimeMachineWindshield(
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp),
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (onSkip != null) {

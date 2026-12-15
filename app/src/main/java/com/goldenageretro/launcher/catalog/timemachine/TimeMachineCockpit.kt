@@ -794,12 +794,43 @@ private fun TimeMachineDialogBody(
                 soundVolume = cfg.soundVolume,
                 onReturnNow = { ctrl.recoverAnomalyToPresent(view, cfg) },
             )
-            ctrl.session.isInFlight -> TimeMachineWindshield(
-                session = ctrl.session, warpProgress = ctrl.warpProgress, clockSec = ctrl.clockSec,
-                reducedMotion = reducedMotion, reducedFlashing = cfg.reducedFlashing,
-                onSkip = { ctrl.skipWarpNow(view, cfg) },
-                onAbort = { ctrl.abortWarp(view, cfg) },
-            )
+            ctrl.session.isInFlight -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                val portraitSingle = !hasSecondary && maxHeight > maxWidth
+                if (portraitSingle) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().weight(0.39f)) {
+                            TimeMachineWindshield(
+                                session = ctrl.session,
+                                warpProgress = ctrl.warpProgress,
+                                clockSec = ctrl.clockSec,
+                                reducedMotion = reducedMotion,
+                                reducedFlashing = cfg.reducedFlashing,
+                                onSkip = { ctrl.skipWarpNow(view, cfg) },
+                                onAbort = { ctrl.abortWarp(view, cfg) },
+                            )
+                        }
+                        TimeMachineConsoleBound(
+                            ctrl,
+                            view,
+                            cfg,
+                            reducedMotion,
+                            compact = false,
+                            onClose = onClose,
+                            modifier = Modifier.fillMaxWidth().weight(0.61f),
+                        )
+                    }
+                } else {
+                    TimeMachineWindshield(
+                        session = ctrl.session,
+                        warpProgress = ctrl.warpProgress,
+                        clockSec = ctrl.clockSec,
+                        reducedMotion = reducedMotion,
+                        reducedFlashing = cfg.reducedFlashing,
+                        onSkip = { ctrl.skipWarpNow(view, cfg) },
+                        onAbort = { ctrl.abortWarp(view, cfg) },
+                    )
+                }
+            }
             ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS -> TimeMachineResultsView(
                 theme = theme, ctrl = ctrl, cfg = cfg, hasSecondary = hasSecondary,
                 onPullReturn = { ctrl.pullReturnLever(view, cfg) }, onClose = onClose,
@@ -815,7 +846,8 @@ private fun TimeMachineDialogBody(
             }
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 val isPortrait = maxHeight > maxWidth
-                val portraitCanopyH = (maxWidth * 0.60f).coerceIn(190.dp, 250.dp)
+                // Preserve canopy.webp's native 695:347 (~2:1) aspect ratio + room for status bar banner
+                val portraitCanopyH = (maxWidth * (347f / 695f) + 46.dp).coerceIn(210.dp, 270.dp)
                 Column(Modifier.fillMaxSize()) {
                     Box(
                         if (isPortrait) Modifier.fillMaxWidth().height(portraitCanopyH)
@@ -928,14 +960,17 @@ internal fun TimeMachineInstrumentConsole(
     ) {
         val tight = maxWidth < 520.dp
         val portraitRoomy = tight && maxHeight >= 360.dp
+        val portraitSpacious = tight && maxHeight >= 520.dp
         val baseOriginH = when {
-            portraitRoomy -> 48.dp
+            portraitSpacious -> 48.dp
+            portraitRoomy -> 42.dp
             compact || maxHeight < 300.dp -> 38.dp
             maxHeight >= 330.dp -> 48.dp
             else -> 44.dp
         }
         val baseDestH = when {
-            portraitRoomy -> 56.dp
+            portraitSpacious -> 56.dp
+            portraitRoomy -> 46.dp
             compact || maxHeight < 300.dp -> 42.dp
             maxHeight >= 330.dp -> 58.dp
             else -> 50.dp
@@ -950,14 +985,14 @@ internal fun TimeMachineInstrumentConsole(
         } else {
             baseDestH
         }
-        val needScroll = compact || maxHeight < 310.dp
+        val needScroll = compact || maxHeight < 460.dp
 
         Column(
             Modifier
                 .fillMaxSize()
                 .then(if (needScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(vertical = if (portraitRoomy) 6.dp else 0.dp),
-            verticalArrangement = Arrangement.spacedBy(if (portraitRoomy) 10.dp else if (needScroll) 5.dp else 4.dp),
+                .padding(vertical = if (portraitSpacious) 6.dp else 2.dp),
+            verticalArrangement = Arrangement.spacedBy(if (portraitSpacious) 10.dp else 5.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!tight) {
