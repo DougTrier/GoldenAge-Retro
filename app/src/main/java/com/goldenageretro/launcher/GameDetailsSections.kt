@@ -573,6 +573,8 @@ internal fun GameDetailsControlsPane(
     onSetReportOpen: (Boolean) -> Unit,
     onPictureChanged: () -> Unit,
     onWebsiteRefused: (Boolean) -> Unit,
+    mediaYearRaw: String? = null,
+    onOpenTimeMachine: (() -> Unit)? = null,
     scrollable: Boolean = true,
 ) {
     val controlsScroll = rememberScrollState()
@@ -601,11 +603,13 @@ internal fun GameDetailsControlsPane(
                 )
             }
             val tabLabels = tabs.map { tabLabel(it, game.title ?: "") }
-            Column(Modifier.fillMaxWidth().testTag(GAME_DROPDOWNS)) {
-                OwnedAction(
-                    stringResource(R.string.view1133_more), theme, viewOccurrence, Modifier.fillMaxWidth(),
-                    compact = true, fill = true,
-                ) { if (admitted(it)) onOpenSettings() }
+            Column(Modifier.fillMaxWidth().testTag(GAME_DROPDOWNS), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GameDetailsPrimaryControlsRow(
+                    theme = theme, title = title, viewOccurrence = viewOccurrence,
+                    playWithFocus = playWithFocus, hasPlayWith = hasPlayWith, admitted = admitted,
+                    onOpenSettings = onOpenSettings, onPlayWithPositioned = onPlayWithPositioned,
+                    onInvokePlayWith = onInvokePlayWith,
+                )
                 if (tabs.size > 1) {
                     PicturesDropdown(
                         theme, tabLabels, tab.coerceIn(0, tabs.size - 1), viewOccurrence,
@@ -621,14 +625,15 @@ internal fun GameDetailsControlsPane(
                 admitted = admitted,
                 onRemoved = onClose,
             )
-            if (hasPlayWith) {
-                OwnedAction(
-                    stringResource(R.string.card_play_with), theme, viewOccurrence,
-                    Modifier.fillMaxWidth().focusRequester(playWithFocus).onGloballyPositioned(onPlayWithPositioned),
-                    compact = true,
-                    description = stringResource(R.string.library260_play_with_name, title),
-                    fill = true,
-                ) { if (admitted(it)) onInvokePlayWith() }
+            if (!preview && onOpenTimeMachine != null) {
+                GameDetailsTimeMachineBanner(
+                    theme = theme,
+                    gameTitle = title,
+                    mediaYearRaw = mediaYearRaw,
+                    viewOccurrence = viewOccurrence,
+                    admitted = admitted,
+                    onOpenTimeMachine = onOpenTimeMachine,
+                )
             }
             game.platformId?.let { platform ->
                 if (held.controls.value) ControlsForGameDialog(theme, gameId, platform) { held.controls.value = false }

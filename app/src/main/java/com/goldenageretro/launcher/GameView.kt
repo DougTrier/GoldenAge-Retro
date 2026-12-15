@@ -99,6 +99,7 @@ internal fun GameView(
     val held = remember(game.gameId) { GameViewHeld.of(game.gameId.toString()) }
     val mediaState = remember(game.gameId) { GameMediaState(held.tab, held.reading, held.expanded) }
     val isRebuilding = rebuilding()
+    val openTimeMachine = com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame.current
     DisposableEffect(game.gameId) {
         onDispose { if (!isRebuilding()) GameViewHeld.drop(game.gameId.toString()) }
     }
@@ -106,6 +107,7 @@ internal fun GameView(
         GameDetailsContent(
             theme, game, art, onPlay, onFavorite, onClose, onPlayWith, inputBlocked, playWithOwner,
             playWithReturn, onLaunch, launchStatus, installHelp, mediaState, copyAndPlay,
+            onOpenTimeMachine = openTimeMachine,
         )
     }
 }
@@ -191,6 +193,8 @@ internal fun GameDetailsContent(
     mediaState: GameMediaState,
     copyAndPlay: Boolean = false,
     showPreviewControls: Boolean = true,
+    onOpenTimeMachine: ((LibraryGamePreview, String?) -> Unit)? =
+        com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame.current,
 ) {
     val preview = LocalGameDetailsReadOnly.current
     val controlsVisible = !preview || showPreviewControls
@@ -292,6 +296,7 @@ internal fun GameDetailsContent(
             liveEntry = { liveEntry }, liveReturn = { liveReturn }, modalFree = ::modalFree,
             inputFree = ::inputFree, admitted = ::admitted, onPlay = onPlay, onFavorite = onFavorite,
             onClose = onClose, onPlayWith = onPlayWith, onLaunch = onLaunch,
+            onOpenTimeMachine = onOpenTimeMachine,
         )
     }
 }
@@ -414,6 +419,7 @@ private fun GameDetailsBody(
     onClose: () -> Unit,
     onPlayWith: (() -> Unit)?,
     onLaunch: ((View) -> Unit)?,
+    onOpenTimeMachine: ((LibraryGamePreview, String?) -> Unit)?,
 ) {
     val host = LocalView.current
     val window = LocalWindowInfo.current
@@ -519,6 +525,13 @@ private fun GameDetailsBody(
                 },
                 onFavorite = onFavorite, onClose = onClose, onSetReportOpen = vm::setReportOpen,
                 onPictureChanged = vm::bumpPictureRevision, onWebsiteRefused = vm::setWebsiteRefused,
+                mediaYearRaw = media?.year,
+                onOpenTimeMachine = onOpenTimeMachine?.let { open ->
+                    {
+                        onClose()
+                        open(game, media?.year)
+                    }
+                },
                 scrollable = scrollable,
             )
         },

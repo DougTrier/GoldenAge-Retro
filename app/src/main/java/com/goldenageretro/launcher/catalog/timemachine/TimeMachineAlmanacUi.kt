@@ -1290,6 +1290,7 @@ private fun NewspaperFrontPage(
                     monthlyDispatch = wire.monthlyDispatch,
                     dailyWireResult = wire.dailyWireResult,
                     loadingMonthWire = wire.loadingMonthWire,
+                    hasSpotlight = spotlightFocus != null,
                     openDesc = openDesc,
                     onSelectDetail = onSelectDetail,
                     modifier = Modifier.fillMaxWidth(),
@@ -1310,6 +1311,7 @@ private fun NewspaperFrontPage(
                         monthlyDispatch = wire.monthlyDispatch,
                         dailyWireResult = wire.dailyWireResult,
                         loadingMonthWire = wire.loadingMonthWire,
+                        hasSpotlight = spotlightFocus != null,
                         openDesc = openDesc,
                         onSelectDetail = onSelectDetail,
                         modifier = Modifier
@@ -1432,6 +1434,7 @@ private fun FrontPageWorldNewsLeftRail(
     monthlyDispatch: MonthlyHistoryDispatch?,
     dailyWireResult: DailyWireResult,
     loadingMonthWire: Boolean,
+    hasSpotlight: Boolean,
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
     modifier: Modifier = Modifier,
@@ -1579,15 +1582,7 @@ private fun FrontPageWorldNewsLeftRail(
                 )
             }
             else -> {
-                BasicText(
-                    text = "    ${almanac.musicVibe}",
-                    style = TextStyle(
-                        color = NewsprintPalette.InkBody,
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 11.2.sp,
-                        lineHeight = 15.8.sp,
-                    ),
-                )
+                FrontPageYearAlmanacLeftColumn(almanac = almanac, hasSpotlight = hasSpotlight)
             }
         }
         Box(Modifier.fillMaxWidth().height(0.6.dp).background(NewsprintPalette.RuleLight))
@@ -1602,6 +1597,127 @@ private fun FrontPageWorldNewsLeftRail(
                 lineHeight = 14.5.sp,
             ),
         )
+    }
+}
+
+@Composable
+private fun FrontPageYearAlmanacLeftColumn(
+    almanac: YearInReview,
+    hasSpotlight: Boolean,
+) {
+    val priceRows = remember(almanac.prices) {
+        listOf(
+            "Gas (Gal)" to almanac.prices.gasGallon,
+            "Movie Ticket" to almanac.prices.movieTicket,
+            "New Game" to almanac.prices.newGame,
+            "Pizza" to almanac.prices.pizza,
+            "Comic Book" to almanac.prices.comic,
+            "Album / LP" to almanac.prices.album,
+            "Arcade Play" to almanac.prices.arcadePlay,
+        ).filter { it.second.isNotBlank() && it.second != "—" }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (hasSpotlight) {
+            if (almanac.industryOut.isNotBlank()) {
+                BasicText(
+                    text = "    ${almanac.industryOut}",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 11.sp,
+                        lineHeight = 15.5.sp,
+                    ),
+                )
+            }
+            if (almanac.industryUpcoming.isNotBlank()) {
+                BasicText(
+                    text = "ON THE HORIZON",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 0.7.sp,
+                    ),
+                )
+                BasicText(
+                    text = "    ${almanac.industryUpcoming}",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 10.8.sp,
+                        lineHeight = 15.sp,
+                    ),
+                )
+            }
+        } else if (almanac.eraTag.isNotBlank()) {
+            BasicText(
+                text = almanac.eraTag.uppercase(),
+                style = TextStyle(
+                    color = NewsprintPalette.StampCrimson,
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.7.sp,
+                ),
+            )
+            if (almanac.musicVibe.isNotBlank()) {
+                BasicText(
+                    text = "    ${almanac.musicVibe}",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBody,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 10.8.sp,
+                        lineHeight = 15.2.sp,
+                    ),
+                )
+            }
+        }
+        if (priceRows.isNotEmpty()) {
+            if (hasSpotlight || almanac.eraTag.isNotBlank()) {
+                Box(Modifier.fillMaxWidth().height(0.6.dp).background(NewsprintPalette.RuleLight))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .border(0.8.dp, NewsprintPalette.RuleDark)
+                    .background(NewsprintPalette.InkWash)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                BasicText(
+                    text = "${almanac.year} PRICES AT A GLANCE",
+                    style = TextStyle(
+                        color = NewsprintPalette.InkBlack,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.2.sp,
+                        letterSpacing = 0.6.sp,
+                    ),
+                )
+                priceRows.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        BasicText(
+                            text = label,
+                            style = TextStyle(
+                                color = NewsprintPalette.InkMuted,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                        BasicText(
+                            text = value,
+                            style = TextStyle(
+                                color = NewsprintPalette.InkBlack,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

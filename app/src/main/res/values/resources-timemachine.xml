@@ -30,4 +30,11 @@ SPDX-License-Identifier: Apache-2.0
     <string name="tm_a11y_np_edition">Switch between Year in Review and Point in Time edition</string>
     <string name="tm_a11y_np_prev">Turn to previous newspaper page</string>
     <string name="tm_a11y_np_next">Turn to next newspaper page</string>
+    <string name="tm_a11y_details_time_machine">Open Time Machine Daily News for %1$s</string>
+    <string name="tm_details_title_wide">Time Machine · Daily News</string>
+    <string name="tm_details_title_compact">Time Machine</string>
+    <string name="tm_details_sub_wide">Open this game\'s release era front page</string>
+    <string name="tm_details_sub_wide_year">Open %1$d release era front page</string>
+    <string name="tm_details_sub_compact">Explore release era</string>
+    <string name="tm_details_sub_compact_year">Explore %1$d Daily News</string>
 </resources>
