@@ -841,5 +841,15 @@ class HistoricalDiscoveryQualificationTest {
         assertEquals(3, newspaperCardGridColumns(476f))
         assertEquals(2, newspaperCardGridColumns(360f))
         assertEquals(1, newspaperCardGridColumns(260f))
+        // Completed page-turn audio gate: never fires mid-drag, never fires on cancel, fires once on settle.
+        assertFalse(shouldTriggerCompletedPageTurnCue(1, 0, scrollInProgress = true, nowMs = 1_000L, lastCueMs = 0L))
+        assertFalse(shouldTriggerCompletedPageTurnCue(0, 0, scrollInProgress = false, nowMs = 1_500L, lastCueMs = 0L))
+        assertTrue(shouldTriggerCompletedPageTurnCue(1, 0, scrollInProgress = false, nowMs = 2_000L, lastCueMs = 0L))
+        assertFalse(
+            shouldTriggerCompletedPageTurnCue(2, 1, scrollInProgress = false, nowMs = 2_200L, lastCueMs = 2_000L),
+        )
+        assertTrue(
+            shouldTriggerCompletedPageTurnCue(2, 1, scrollInProgress = false, nowMs = 2_600L, lastCueMs = 2_000L),
+        )
     }
 }

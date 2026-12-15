@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +83,22 @@ import kotlinx.coroutines.launch
 
 private val NEWSPAPER_SECTIONS = listOf("FRONT PAGE", "SHOPPING", "MUSIC & FILM", "GAMES")
 internal const val NEWSPAPER_GAMES_PER_PAGE = 12
+internal const val PAGE_TURN_SOUND_COOLDOWN_MS = 450L
+
+/**
+ * Fires AT MOST ONCE per completed page settle onto a different page — never while dragging back
+ * and forth across the 50% threshold and never overlapping within [minCooldownMs].
+ */
+internal fun shouldTriggerCompletedPageTurnCue(
+    settledPage: Int,
+    lastSettledPage: Int,
+    scrollInProgress: Boolean,
+    nowMs: Long,
+    lastCueMs: Long,
+    minCooldownMs: Long = PAGE_TURN_SOUND_COOLDOWN_MS,
+): Boolean = !scrollInProgress &&
+    settledPage != lastSettledPage &&
+    (lastCueMs == 0L || nowMs - lastCueMs >= minCooldownMs)
 
 internal fun newspaperGamePageCount(itemCount: Int): Int =
     if (itemCount <= 0) 1 else (itemCount + NEWSPAPER_GAMES_PER_PAGE - 1) / NEWSPAPER_GAMES_PER_PAGE
@@ -121,7 +138,8 @@ internal fun TimeMachineYearInReviewPanel(
     val totalPages = newspaperTotalPages(items.size)
     val pagerState = rememberPagerState(initialPage = 0) { totalPages }
     val zoomState = remember { NewspaperZoomState() }
-    var lastNotifiedPage by remember { mutableIntStateOf(0) }
+    var lastSettledPage by remember { mutableIntStateOf(0) }
+    var lastPageTurnCueMs by remember { mutableLongStateOf(0L) }
     var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
     var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
     var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
@@ -146,15 +164,27 @@ internal fun TimeMachineYearInReviewPanel(
         onlineDispatch = loaded.onlineDispatch
     }
 
-    LaunchedEffect(pagerState.currentPage) {
-        val nowPage = pagerState.currentPage
-        if (nowPage != lastNotifiedPage) {
-            lastNotifiedPage = nowPage
+    LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
+        val settled = pagerState.settledPage
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (shouldTriggerCompletedPageTurnCue(
+                settledPage = settled,
+                lastSettledPage = lastSettledPage,
+                scrollInProgress = pagerState.isScrollInProgress,
+                nowMs = nowMs,
+                lastCueMs = lastPageTurnCueMs,
+            )
+        ) {
+            lastSettledPage = settled
+            lastPageTurnCueMs = nowMs
             zoomState.reset()
             if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAGE_TURN, cfg)
             if (cfg.hapticsEnabled) {
                 HapticFeedbackEngine.emitWithIntensity(view, context, HapticCue.TIME_DIAL_DETENT, cfg.hapticIntensity)
             }
+        } else if (!pagerState.isScrollInProgress && settled != lastSettledPage) {
+            lastSettledPage = settled
+            zoomState.reset()
         }
     }
 
@@ -190,7 +220,7 @@ internal fun TimeMachineYearInReviewPanel(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (chromeCollapsed) 0.dp else 6.dp)) {
             if (!chromeCollapsed) {
                 NewspaperSectionBar(
-                    currentPage = pagerState.currentPage,
+                    currentPage = pagerState.settledPage,
                     totalPages = totalPages,
                     editionMode = cfg.newspaperEditionMode,
                     zoomPercent = zoomState.zoomPercent,
@@ -254,7 +284,7 @@ internal fun TimeMachineYearInReviewPanel(
 
         if (chromeCollapsed && activeDetail == null) {
             NewspaperCollapsedOverlays(
-                currentPage = pagerState.currentPage,
+                currentPage = pagerState.settledPage,
                 pageCount = totalPages,
                 zoomPercent = zoomState.zoomPercent,
                 isZoomed = zoomState.isZoomed,
