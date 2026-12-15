@@ -317,6 +317,8 @@ internal fun LibraryBrowserViewportAndModals(
     }
     val activeInlineCount = activeResults?.shown?.toLong()
     LibraryWidthClass { narrow ->
+        val railCollapsed = !narrow && LibraryRailPrefs.isCollapsed(s.context)
+        val collapsedRailLabel = activeInlineLabel ?: platformViewName(s.view)
         val cardFooterHeights = remember { HeaderUnits() }
         val sidebarPinnedHeights = remember { HeaderUnits() }
         val sidebarRowHeights = remember { HeaderUnits() }
@@ -337,34 +339,12 @@ internal fun LibraryBrowserViewportAndModals(
             pcSteamSelected = inlineShelf.active == LibraryInlineShelf.PC_STEAM,
             pcSteamCount = pc.total?.toLong(),
         )
-        val platformPanelActions = LibraryPlatformPanelActions(
-            onPick = onPickAndLeaveInline,
-            canPickLocalPlatform = {
-                ordinary || meta.selectedPlatformsRead.readyFor(vm.current.reload)?.let {
-                    collectionFence?.admits(it.collection) == true
-                } == true
-            },
-            onOpenFavoriteJobs = {
-                if (vm.current.started && liveStarted(s.lifecycle) && s.hostView.hasWindowFocus() &&
-                    renderedAuthority.matches(liveAuthority()) && vm.current.favoriteOpening == null &&
-                    vm.current.captureOpening == null && s.playWithSlot.sheet == null && vm.current.options == null &&
-                    s.viewing == null && sel.batch.captured == null
-                ) vm.setFavoriteOpening(FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId))
-            },
-            onOpenAllMenu = {
-                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-                s.platformMenu = ALL_MENU; vm.setPicking(false)
-            },
-            onOpenPlatformMenu = { pid ->
-                s.platformOwner.abandonOpening(); s.jumpOwner.pause()
-                s.platformMenu = pid; vm.setPicking(false)
-            },
-            onToggleHiddenPlatforms = { s.hiddenPlatformsOpen = !s.hiddenPlatformsOpen },
-            onRandomGame = onRandomGame, onAndroidGames = onAndroidGames, onCollections = onCollections,
-            onDiscover = onDiscover, onShortcuts = onShortcuts,
-            onOpenNativePorts = { openInlineShelf(LibraryInlineShelf.NATIVE_PORTS) },
-            onOpenPcSteam = { openInlineShelf(LibraryInlineShelf.PC_STEAM) },
-            onDeviceSetup = androidSetupLink(s, vm, ui, meta, changes, ordinary),
+        val platformPanelActions = buildLibraryPlatformPanelActions(
+            s = s, vm = vm, ui = ui, meta = meta, sel = sel, changes = changes, ordinary = ordinary,
+            narrow = narrow, collectionFence = collectionFence, renderedAuthority = renderedAuthority,
+            liveAuthority = liveAuthority, onPickAndLeaveInline = onPickAndLeaveInline,
+            openInlineShelf = openInlineShelf, onRandomGame = onRandomGame, onAndroidGames = onAndroidGames,
+            onCollections = onCollections, onDiscover = onDiscover, onShortcuts = onShortcuts,
         )
         val cardsData = LibraryCardsData(
             s.art, s.coverStyle, talk, voice, ui.message, status.partlyFailed, status.gridFailed, status.gridLoading,
@@ -375,6 +355,7 @@ internal fun LibraryBrowserViewportAndModals(
             narrow, gap, s.grid, s.numbers, previewPicture, s.proofCardRenders, ui.cardReturn?.gameKey, s.cardFocus,
             s.anchor, ui.anchorFocusKey, s.anchorCardFocus, ui.anchorSettled, s.searchFirst, ui.focusRestored,
             ui.proofSearchFocus?.gameKey, renderedAuthority, s.viewing, cardFooterHeights, s.hostView,
+            railCollapsed = railCollapsed,
         )
         val cardsActions = rememberLibraryCardsActions(
             s, vm, sel, playWithController, shelfActions, renderedAuthority, liveAuthority, liveSelection, inlineShelf,
@@ -410,12 +391,17 @@ internal fun LibraryBrowserViewportAndModals(
             nativePortsSelected = inlineShelf.active != null,
             inlineShelfLabel = activeInlineLabel,
             inlineShelfCount = activeInlineCount,
+            railCollapsed = railCollapsed,
+            collapsedRailLabel = collapsedRailLabel,
+            onExpandRail = { LibraryRailPrefs.setCollapsed(s.context, false) },
             nativePortsContent = {
                 when (inlineShelf.active) {
-                    LibraryInlineShelf.NATIVE_PORTS -> NativePortsInlinePane(theme, narrow, gap, ports) {
-                        inlineShelf.portsTick++
-                    }
-                    LibraryInlineShelf.PC_STEAM -> PcSteamInlinePane(theme, narrow, gap, pc) { inlineShelf.pcTick++ }
+                    LibraryInlineShelf.NATIVE_PORTS -> NativePortsInlinePane(
+                        theme, narrow, gap, ports, railCollapsed = railCollapsed,
+                    ) { inlineShelf.portsTick++ }
+                    LibraryInlineShelf.PC_STEAM -> PcSteamInlinePane(
+                        theme, narrow, gap, pc, railCollapsed = railCollapsed,
+                    ) { inlineShelf.pcTick++ }
                     null -> Unit
                 }
             },
@@ -432,6 +418,59 @@ internal fun LibraryBrowserViewportAndModals(
 }
 
 private enum class LibraryInlineShelf { NATIVE_PORTS, PC_STEAM }
+
+@Composable
+private fun buildLibraryPlatformPanelActions(
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    ui: LibraryBrowserUiState,
+    meta: LibraryMetadataSnapshot,
+    sel: LibrarySelectionSession,
+    changes: LibraryChangeWatch,
+    ordinary: Boolean,
+    narrow: Boolean,
+    collectionFence: LibraryCollectionInputFence?,
+    renderedAuthority: PlayWithAuthority,
+    liveAuthority: () -> PlayWithAuthority,
+    onPickAndLeaveInline: (PlatformLibraryView?) -> Unit,
+    openInlineShelf: (LibraryInlineShelf) -> Unit,
+    onRandomGame: (() -> Unit)?,
+    onAndroidGames: (() -> Unit)?,
+    onCollections: (() -> Unit)?,
+    onDiscover: (() -> Unit)?,
+    onShortcuts: (() -> Unit)?,
+): LibraryPlatformPanelActions = LibraryPlatformPanelActions(
+    onPick = onPickAndLeaveInline,
+    canPickLocalPlatform = {
+        ordinary || meta.selectedPlatformsRead.readyFor(vm.current.reload)?.let {
+            collectionFence?.admits(it.collection) == true
+        } == true
+    },
+    onOpenFavoriteJobs = {
+        if (vm.current.started && liveStarted(s.lifecycle) && s.hostView.hasWindowFocus() &&
+            renderedAuthority.matches(liveAuthority()) && vm.current.favoriteOpening == null &&
+            vm.current.captureOpening == null && s.playWithSlot.sheet == null && vm.current.options == null &&
+            s.viewing == null && sel.batch.captured == null
+        ) vm.setFavoriteOpening(FavoriteJobsOpening(Any(), LibraryFavoriteWork.active?.jobId))
+    },
+    onOpenAllMenu = {
+        s.platformOwner.abandonOpening(); s.jumpOwner.pause()
+        s.platformMenu = ALL_MENU; vm.setPicking(false)
+    },
+    onOpenPlatformMenu = { pid ->
+        s.platformOwner.abandonOpening(); s.jumpOwner.pause()
+        s.platformMenu = pid; vm.setPicking(false)
+    },
+    onToggleHiddenPlatforms = { s.hiddenPlatformsOpen = !s.hiddenPlatformsOpen },
+    onRandomGame = onRandomGame, onAndroidGames = onAndroidGames, onCollections = onCollections,
+    onDiscover = onDiscover, onShortcuts = onShortcuts,
+    onOpenNativePorts = { openInlineShelf(LibraryInlineShelf.NATIVE_PORTS) },
+    onOpenPcSteam = { openInlineShelf(LibraryInlineShelf.PC_STEAM) },
+    onDeviceSetup = androidSetupLink(s, vm, ui, meta, changes, ordinary),
+    onCollapseRail = if (!narrow) {
+        { LibraryRailPrefs.setCollapsed(s.context, true) }
+    } else null,
+)
 
 private fun LibraryBrowserUiState.blocksLibraryDeck(narrow: Boolean) =
     !started || (narrow && picking) || options != null || intro != null ||
@@ -703,6 +742,9 @@ private fun LibraryBrowserViewportBody(
     nativePortsSelected: Boolean = false,
     inlineShelfLabel: String? = null,
     inlineShelfCount: Long? = null,
+    railCollapsed: Boolean = false,
+    collapsedRailLabel: String = "",
+    onExpandRail: (() -> Unit)? = null,
     nativePortsContent: (@Composable () -> Unit)? = null,
 ) {
     LibraryBrowserViewportShell(
@@ -724,6 +766,9 @@ private fun LibraryBrowserViewportBody(
         cardsData = cardsData, cardsActions = cardsActions,
         nativePortsSelected = nativePortsSelected,
         nativePortsContent = nativePortsContent,
+        railCollapsed = railCollapsed,
+        collapsedRailLabel = collapsedRailLabel,
+        onExpandRail = onExpandRail,
         topChrome = {
             LibraryTopChrome(
                 theme = theme, chromeGap = chromeGap, lettersMode = s.matchSort.lettersShown && !nativePortsSelected,
@@ -773,6 +818,7 @@ private fun LibraryBrowserViewportBody(
                 selectedFreeArtLabel = sel.selectedFreeArtLabel, matchedCount = platformPanelData.matchedCount,
                 searching = platformPanelData.searching, shownGamesCount = platformPanelData.shownGamesCount,
                 viewTotal = platformPanelData.viewTotal, inlineShelfActive = nativePortsSelected,
+                railCollapsed = railCollapsed, collapsedRailLabel = collapsedRailLabel,
                 keyboardShown = keyboardShown, liveSelection = liveSelection,
                 canOpenFavoriteJobs = { at ->
                     at === renderedAuthority && vm.current.started && s.hostView.hasWindowFocus() &&

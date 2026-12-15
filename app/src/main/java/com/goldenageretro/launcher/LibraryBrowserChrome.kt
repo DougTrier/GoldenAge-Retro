@@ -13,16 +13,20 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.goldenageretro.hardware.TalkState
 import com.goldenageretro.launcher.art.FreeArtBatch
 import com.goldenageretro.launcher.scrape.BatchProgress
@@ -33,6 +37,7 @@ import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryCaptureMode
 import com.goldenageretro.persistence.LibraryFolderReadiness
 import com.goldenageretro.persistence.LibraryFolderSelection
+import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import java.text.NumberFormat
@@ -266,6 +271,8 @@ internal fun LibraryFooterChrome(
     shownGamesCount: Int,
     viewTotal: Long?,
     inlineShelfActive: Boolean = false,
+    railCollapsed: Boolean = false,
+    collapsedRailLabel: String = "",
     keyboardShown: Boolean,
     liveSelection: (LibrarySelectionOwner, PlayWithAuthority) -> Boolean,
     canOpenFavoriteJobs: (Any) -> Boolean,
@@ -332,7 +339,32 @@ internal fun LibraryFooterChrome(
         }
         if (!narrow && offer == null && !selecting && !keyboardShown) {
             val hint = libraryControllerHint(inlineShelfActive, searching, matchedCount, shownGamesCount)
-            if (hint != null) GamepadHintBar(theme, stringResource(hint))
+            if (railCollapsed) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (collapsedRailLabel.isNotBlank()) {
+                        Copy(
+                            text = collapsedRailLabel,
+                            theme = theme,
+                            size = MetricRole.CAPTION,
+                            color = ColorRole.ACCENT,
+                            weight = 700,
+                            maxLines = 1,
+                        )
+                    }
+                    LibraryResultCount(theme, matchedCount, searching, shownGamesCount, viewTotal, numbers)
+                    if (hint != null) {
+                        Box(Modifier.weight(1f)) {
+                            GamepadHintBar(theme, stringResource(hint))
+                        }
+                    }
+                }
+            } else if (hint != null) {
+                GamepadHintBar(theme, stringResource(hint))
+            }
         }
     }
 }

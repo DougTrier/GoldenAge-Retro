@@ -491,7 +491,9 @@ private val FOUR_DIGIT_YEAR = Regex("""\b(19[5-9]\d|20\d\d|21\d\d)\b""")
 private val PAREN_YEAR = Regex("""[({\[]\s*(19[5-9]\d|20\d\d|21\d\d)\s*[)}\]]""")
 private val ISO_YEAR_MONTH = Regex("""^(19[5-9]\d|20\d\d|21\d\d)[-/]?([01]\d)""")
 private val ROM_EXTENSION_RE = Regex(
-    """\.(?:nes|fds|sfc|smc|n64|z64|v64|gb|gbc|gba|nds|3ds|cia|nsp|xci|rvz|gcm|iso|wbfs|chd|cso|pbp|bin|cue|img|mdf|md|gen|smd|sms|gg|sg|pce|col|a26|a52|a78|lnx|j64|z80|tap|tzx|dsk|adf|zip|7z|rar|ps3folder)$""",
+    """\.(?:nes|fds|sfc|smc|n64|z64|v64|gb|gbc|gba|nds|3ds|cia|cci|nsp|xci|rvz|gcm|iso|xiso|wbfs|wua|wud|wux|""" +
+        """chd|cso|pbp|bin|cue|img|mdf|gdi|cdi|nrg|m3u|md|gen|smd|sms|gg|sg|pce|col|a26|a52|a78|lnx|j64|z80|""" +
+        """tap|tzx|dsk|adf|ps3folder|vpk|pkg|swf|dosz|scummvm|p8|tic|zip|7z|rar)$""",
     RegexOption.IGNORE_CASE,
 )
 private val DIACRITICS_RE = Regex("""\p{InCombiningDiacriticalMarks}+""")

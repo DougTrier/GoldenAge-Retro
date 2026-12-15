@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -84,20 +85,19 @@ internal object NewsprintPalette {
     val FocusOutline = Color(0xFFC88614)
 }
 
-/** Composes ANY 4-digit historical or future year using the real engraved newspaper digit sprites (`0`..`9`). */
+/** Composes ANY 4-digit historical or future year using real engraved newspaper digit sprites blended into paper. */
 @Composable
 internal fun EngravedYearNumerals(year: Int, modifier: Modifier = Modifier, digitHeight: Dp = 32.dp) {
     val digits = year.coerceIn(1958, 9999).toString().padStart(4, '0')
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
         for (ch in digits) {
             val d = (ch - '0').coerceIn(0, 9)
             val bmp = rememberTimeMachineSprite(TimeMachineAssetKeys.npDigit(d))
             if (bmp != null) {
-                Image(
+                val aspect = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.45f, 0.95f)
+                NewsprintInkSprite(
                     bitmap = bmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.FillHeight,
-                    modifier = Modifier.height(digitHeight),
+                    modifier = Modifier.size(width = digitHeight * aspect, height = digitHeight),
                 )
             } else {
                 BasicText(
@@ -114,12 +114,16 @@ internal fun EngravedYearNumerals(year: Int, modifier: Modifier = Modifier, digi
     }
 }
 
-/** Vintage printed monthly calendar for the exact historical [year] & [month] printed directly into the paper. */
+/**
+ * Vintage printed monthly calendar for the exact historical [year] & [month] printed directly into the paper.
+ * When [highlightDay] is a verified exact release day, stamps that date with a vintage crimson ink circle.
+ */
 @Composable
 internal fun VintageMonthlyCalendarCard(
     year: Int,
     month: Int,
     modifier: Modifier = Modifier,
+    highlightDay: Int? = null,
 ) {
     val safeMonth = month.coerceIn(1, 12)
     val monthNames = remember {
@@ -178,19 +182,40 @@ internal fun VintageMonthlyCalendarCard(
             }
         }
         cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 week.forEachIndexed { idx, day ->
-                    BasicText(
-                        text = day?.toString().orEmpty(),
-                        style = TextStyle(
-                            color = if (idx == 0 || idx == 6) NewsprintPalette.StampCrimson.copy(alpha = 0.85f) else NewsprintPalette.InkBody,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 9.5.sp,
-                            textAlign = TextAlign.Center,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
+                    val isStamped = day != null && highlightDay != null && day == highlightDay
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .then(
+                                if (isStamped) {
+                                    Modifier
+                                        .padding(horizontal = 1.dp)
+                                        .background(NewsprintPalette.StampCrimson.copy(alpha = 0.14f), CircleShape)
+                                        .border(1.3.dp, NewsprintPalette.StampCrimson, CircleShape)
+                                        .padding(vertical = 1.dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            text = day?.toString().orEmpty(),
+                            style = TextStyle(
+                                color = when {
+                                    isStamped -> NewsprintPalette.StampCrimson
+                                    idx == 0 || idx == 6 -> NewsprintPalette.StampCrimson.copy(alpha = 0.85f)
+                                    else -> NewsprintPalette.InkBody
+                                },
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = if (isStamped) FontWeight.Black else FontWeight.SemiBold,
+                                fontSize = if (isStamped) 10.sp else 9.5.sp,
+                                textAlign = TextAlign.Center,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -368,12 +393,11 @@ internal fun ManilaPriceCard(
                 color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleLight,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = openDesc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -716,12 +740,11 @@ internal fun InteractiveNewsRow(
             .background(if (focused) NewsprintPalette.InkWashWarm else Color.Transparent)
             .then(if (focused) Modifier.border(1.5.dp, NewsprintPalette.FocusOutline) else Modifier)
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 5.dp),
     ) {
         Row(
@@ -769,12 +792,11 @@ internal fun InteractiveNewsChip(
                 color = if (focused) NewsprintPalette.FocusOutline else NewsprintPalette.RuleDark.copy(alpha = 0.65f),
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .semantics {
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         BasicText(label, style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 12.sp), maxLines = 1)

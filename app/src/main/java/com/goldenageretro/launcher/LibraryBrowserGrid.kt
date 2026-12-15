@@ -115,6 +115,7 @@ internal data class LibraryCardsData(
     val viewing: String?,
     val cardFooterHeights: HeaderUnits,
     val hostView: View,
+    val railCollapsed: Boolean = false,
 )
 
 /** Both displays must index the same order, including the A–Z view of a ranked search. */
@@ -185,27 +186,30 @@ internal fun ColumnScope.LibraryCardsArea(
             data.localOnly ->
                 LibraryPlaceholder(theme, stringResource(R.string.browser_no_matches, data.words.trim()))
             data.previewPicture != null -> ProofRefreshPicture(theme, data.previewPicture)
-            data.query != null && data.localShown -> LazyVerticalGrid(
-                GridCells.Fixed(if (data.narrow) 1 else 2), Modifier.testTag(BROWSER_GRID), state = data.grid,
-                horizontalArrangement = Arrangement.spacedBy(data.gap),
-                verticalArrangement = Arrangement.spacedBy(data.gap),
-            ) {
-                localItems(theme, data.section)
-                item(key = LibraryGridAnchor.HEADER, span = { GridItemSpan(maxLineSpan) }) {
-                    Copy(
-                        stringResource(
-                            R.string.search_group_games,
-                            data.matched?.size?.let(data.numbers::format) ?: "—",
-                        ),
-                        theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600,
-                    )
+            data.query != null && data.localShown -> {
+                val searchCols = libraryListCardColumns(data.narrow, maxWidth.value, data.railCollapsed)
+                LazyVerticalGrid(
+                    GridCells.Fixed(searchCols), Modifier.testTag(BROWSER_GRID), state = data.grid,
+                    horizontalArrangement = Arrangement.spacedBy(data.gap),
+                    verticalArrangement = Arrangement.spacedBy(data.gap),
+                ) {
+                    localItems(theme, data.section)
+                    item(key = LibraryGridAnchor.HEADER, span = { GridItemSpan(maxLineSpan) }) {
+                        Copy(
+                            stringResource(
+                                R.string.search_group_games,
+                                data.matched?.size?.let(data.numbers::format) ?: "—",
+                            ),
+                            theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600,
+                        )
+                    }
+                    if (gameStatus != null) item(key = GAMES_STATUS, span = { GridItemSpan(maxLineSpan) }) {
+                        Copy(
+                            gameStatus, theme, MetricRole.CAPTION,
+                            if (data.query is LibraryQuery.Unavailable) ColorRole.ACCENT else ColorRole.MUTED,
+                        )
+                    } else libraryGameCards(theme, data, actions, layout, cardHeight, cards)
                 }
-                if (gameStatus != null) item(key = GAMES_STATUS, span = { GridItemSpan(maxLineSpan) }) {
-                    Copy(
-                        gameStatus, theme, MetricRole.CAPTION,
-                        if (data.query is LibraryQuery.Unavailable) ColorRole.ACCENT else ColorRole.MUTED,
-                    )
-                } else libraryGameCards(theme, data, actions, layout, cardHeight, cards)
             }
             data.query is LibraryQuery.Loading -> LibraryPlaceholder(theme, stringResource(R.string.browser_searching))
             data.query is LibraryQuery.Unavailable ->
@@ -248,11 +252,7 @@ internal fun ColumnScope.LibraryCardsArea(
                 verticalArrangement = Arrangement.spacedBy(data.gap),
             ) { libraryGameCards(theme, data, actions, layout, cardHeight, cards) }
             else -> {
-                val listCols = when {
-                    data.narrow -> 1
-                    maxWidth >= 680.dp -> 3
-                    else -> 2
-                }
+                val listCols = libraryListCardColumns(data.narrow, maxWidth.value, data.railCollapsed)
                 LazyVerticalGrid(
                     GridCells.Fixed(listCols), Modifier.testTag(BROWSER_GRID), state = data.grid,
                     horizontalArrangement = Arrangement.spacedBy(data.gap),
