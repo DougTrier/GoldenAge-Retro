@@ -12,6 +12,7 @@ package com.goldenageretro.launcher
 import com.goldenageretro.bbs.android.AndroidBbs
 import com.goldenageretro.hardware.Arrangement
 import com.goldenageretro.launcher.controls.AndroidControllerProbe
+import com.goldenageretro.launcher.hop.HopSprites
 
 
 import kotlinx.coroutines.withContext
@@ -570,6 +571,7 @@ class MainActivity : ComponentActivity() {
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             com.goldenageretro.launcher.typewriter.TypewriterSprites.evictAll()
             com.goldenageretro.launcher.catalog.timemachine.TimeMachineSprites.evictAll()
+            HopSprites.evictAll()
         }
         super.onTrimMemory(level)
     }

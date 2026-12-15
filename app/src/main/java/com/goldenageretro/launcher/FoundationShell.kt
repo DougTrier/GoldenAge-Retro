@@ -91,6 +91,7 @@ import com.goldenageretro.launcher.apps.NativePortsPanel
 import com.goldenageretro.launcher.capture.Capture
 import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
+import com.goldenageretro.launcher.hop.HopPanel
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
 import com.goldenageretro.launcher.typewriter.PrimaryTypewriterOverlay
@@ -633,6 +634,7 @@ private fun ShellModalsHost(
         router.quickOpen = false
         when (action) {
             QuickAction.RandomGame -> router.randomOpen = true
+            QuickAction.TheHop -> router.hopOpen = true
             QuickAction.Library -> router.openLibraryRoot()
             QuickAction.VoiceSearch -> router.openSettingsSection("voice")
             QuickAction.Apps -> router.selectTab(Page.APPS)
@@ -658,6 +660,7 @@ private fun ShellModalsHost(
         router.discoverLaunch = null
     }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
+    if (router.hopOpen) HopPanel { router.hopOpen = false }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

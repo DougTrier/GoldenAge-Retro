@@ -36,7 +36,7 @@ import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 
 /** Where a quick action goes; the shell carries it out. */
-internal enum class QuickAction { RandomGame, Library, VoiceSearch, Apps, Manual, Settings, Recording }
+internal enum class QuickAction { RandomGame, TheHop, Library, VoiceSearch, Apps, Manual, Settings, Recording }
 
 /**
  * Controller quick actions (WF-10, approved C50-R016): the mapped Menu/Start control opens this short list from any page,
@@ -71,6 +71,7 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
             Action(stringResource(R.string.reel_title), theme, Modifier.fillMaxWidth().focusRequester(first), primary = true) {
                 onAction(QuickAction.RandomGame)
             }
+            Action(stringResource(R.string.hop_title), theme, Modifier.fillMaxWidth()) { onAction(QuickAction.TheHop) }
             Action(stringResource(R.string.quick_voice), theme, Modifier.fillMaxWidth()) { onAction(QuickAction.VoiceSearch) }
             Action(stringResource(R.string.library), theme, Modifier.fillMaxWidth()) { onAction(QuickAction.Library) }
             Action(stringResource(R.string.apps), theme, Modifier.fillMaxWidth()) { onAction(QuickAction.Apps) }

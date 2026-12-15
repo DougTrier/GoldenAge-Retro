@@ -1,11 +1,12 @@
-# The Hop — Phase 1 status
+# The Hop — status
 
 **Checkpoint of December 15, 2026, on branch `feat/the-hop-vinyl-engine`, cut from `main` at `d3b1418b`.**
 
-The Hop is the vinyl record player. Phase 1 is its audio engine only: the `:core:vinyl` module (the GoldenAge Vinyl
-Engine, "GAVE") and a debug-only test harness. There is no turntable screen yet, nothing in a release build loads
-the engine, and no sprite art has been imported. This page says what exists, what was measured, what is still open,
-and what Phase 2 starts with.
+The Hop is the vinyl record player. Phase 1 built its audio engine: the `:core:vinyl` module (the GoldenAge Vinyl
+Engine, "GAVE") and a debug-only test harness. Phase 2 added the sprite pack and the GoldenAge Records turntable
+screen, opened from Quick actions. Most of this page is the Phase 1 record of the engine; the section
+[Phase 2: the turntable](#phase-2-the-turntable) at the end says what the screen does, what was checked, and what
+is still open.
 
 
 > **Where this lives**: the first two commits of `feat/the-hop-vinyl-engine` are on `origin`. Everything after
@@ -164,20 +165,76 @@ Linux CI runs the same checks with `--cross-host-native`, which ignores only tho
 edit does not fail CI by itself. The source files are still bound: the check refuses a build whose recorded source
 hashes are not the tree's.
 
-## Phase 2 starts here
+## Phase 2: the turntable
 
-1. **Gate 1 leftovers**: play a real Ogg Vorbis music file through the survey, and decide whether a small MP3
-   and Vorbis file with a licence that allows committing them should back an automated test.
-2. **Listen.** Unmute and judge forward, reverse, through-zero and finger scratching by ear on the Thor and the
-   Flip 2. Decide whether about 100 ms on the Thor is acceptable for scratching or whether the Thor gets a
-   reduced "nudge only" interaction.
-3. **Qualify the Anbernic RG DS** with the same test and scripted runs.
-4. **Sprites**: cut the turntable sheet into transparent WebP with a deterministic pivot manifest; separate the
-   baked tonearm; fix the Anti-Skate `0 1 ? 2 3` label; clean the VU dB labels. The six commercial album covers in
-   the sheet's bottom row must never enter the repository.
-5. **Turntable screen**: platter and tonearm driven from `VinylEngine.state()`, tonearm position mapped to track
-   position, needle drop and lift through the sample mixer, haptics through `HapticFeedbackEngine`.
-6. **Playback service**: `MediaSession`, notification and lifecycle around `VinylDeck` + `VinylAudioSession`, so
-   audio survives leaving the screen.
-7. **Navigation and two screens**: a page in `FoundationShell`, a Command Center deck, settings keys.
-8. **Gate 4** tuning by ear: inertia times, crackle level, pitch-preserving mode quality.
+### The asset pack
+
+`scripts/build_hop_assets.py` cuts the project's turntable sprite sheet into `app/src/main/assets/the-hop/`:
+21 transparent WebP sprites (about 0.8 MB) and `manifest.json`. It is run by hand (it needs Pillow, NumPy and
+OpenCV) and its output is committed; the sheet itself is not in the repository. Everything is at two pixels per
+"deck unit", and every measurement the screen uses is in the manifest: spindle centre, platter radius, tonearm
+bearing, the arm sprite's pivot and stylus tip, rest radius, record radii and lead-in and run-out radii, VU face
+windows and needle pivots, speed-knob centre and marks, lift-lever slot, and the five deck buttons.
+
+- **No album covers.** The script reads three rectangles of the sheet's bottom row: the blank kraft sleeve, the
+  blank black sleeve, and the crate. The sample album covers are never read. The three fallback sleeves and both
+  record surfaces are drawn by the script from arithmetic. `assets/the-hop/licenses.md` records this and is checked
+  by `check_package_surface.py`.
+- **The baked tonearm is gone from the deck.** The arm's footprint is rebuilt from what was under it: the platter
+  from its mirror image, the arm base from its own ring profile, the control plate from its own metal, and the wood
+  from drawn grain over the surrounding shading. Close up, the wood where the arm lay is smoother than the rest and
+  the plate's diagonal edge has a small notch.
+- **Anti-Skate reads `0 1 2 3`**, and the VU faces are blank: the scale, the red zone and the needles are drawn at
+  run time, so they stay sharp at any size.
+
+### The screen
+
+`com.goldenageretro.launcher.hop`: `HopTurntable` (the deck's state machine over `VinylDeck`), `HopStage` (one
+canvas that draws everything and maps touches and focus), `HopScreen` (the full-screen dialog, input and
+lifecycle), `HopAssets`, `HopCrate`, `HopSounds`, `HopGeometry`. It opens from **Quick actions → The Hop**.
+
+- **One source of truth.** Each frame reads `VinylEngine.state()` once. The platter angle is `turns`, carried
+  forward by `rate` from the state's own timestamp; the tonearm's radius is the playing position mapped between
+  the lead-in and run-out radii; the needles are `vuLeft` and `vuRight` through a printed-scale law. Nothing on
+  screen keeps a clock of its own.
+- **Tonearm.** CUE (or X, or the lift lever) raises and lowers the stylus; raised, the record turns on in
+  silence and lowering resumes where it lifted. Dragging the arm lifts it, shows the time under the stylus as it
+  crosses the grooves, and drops there on release. Past the last groove it circles the run-out with a tick each
+  turn, then returns to its rest, stops the motor and puts on the next record of the crate. Released off the
+  record it goes home.
+- **Vinyl.** A finger on the record drives the engine through `ScratchTracker`, using every touch sample. START,
+  STOP, 33⅓ and 45 are lit buttons; the speed knob toggles; VINYL switches between authentic speed-and-pitch and
+  keep-pitch; REVERSE runs the platter backward; 7-INCH swaps to the small record with the yellow adapter at 45.
+- **Loading.** A record slides out of its sleeve onto the spindle. The sleeve shows the file's own embedded
+  picture when it has one, otherwise a generated GoldenAge Records sleeve. With reduced motion on, the slide, the
+  arm's travel and the lift are near instant.
+- **Sound and feel.** Seven mechanical sounds (needle drop and lift, cue lever, switch, motor start, run-out
+  tick, arm rest) are synthesised at start-up and played through the engine's effects mixer; no audio file is
+  bundled. Five haptic cues go through `HapticFeedbackEngine`.
+- **Controller.** D-pad moves a focus ring over eleven controls, by geometry, wrapping at the edges; a unit test
+  proves every direction from every control goes somewhere and every control is reachable. A presses the focused
+  control (START first), X cues, L1 and R1 change record, B closes. The left stick turns the record under the
+  stylus, or carries a lifted arm.
+- **The crate** is one folder chosen with the system folder picker (it opens in Music the first time) and
+  remembered; each audio file in it is a record.
+
+### Checked
+
+- Unit tests: `HopTest` (tonearm geometry and its inverse, record progress, meter law, deterministic bounded
+  sounds, crate filter, D-pad map, touch map), plus the router and haptics tests.
+- On the AYN Thor and the Retroid Pocket Flip 2, muted, with real MP3s: open from Quick actions, pick the folder,
+  record arrival, play, cue, drag-to-seek, finger scratch, stop and arm return, D-pad focus, A, X, R1, 7-inch
+  mode, run-out into auto-advance, B to close. No crashes.
+
+### Not checked, and known limits
+
+- **Nobody has listened yet.** Every device run of the screen was muted. The mechanical sounds, the needle-drop
+  timing against the picture, and scratching by hand need ears and fingers; `adb` swipes are not a hand.
+- **Not exercised on a device:** the thumbstick (jog and arm), REVERSE to the front of a record, haptics, reduced
+  motion, a folder with no audio, a file that fails to decode, and the Thor's lower screen.
+- **Playback stops when the screen closes** or the app leaves the foreground. There is no playback service,
+  `MediaSession` or notification yet.
+- **Quick actions is the only way in.** No sidebar button, no settings section, no dual-screen lower deck.
+- **A record is one file.** There are no albums or sides, so L1 and R1 step through files of the one folder, in
+  name order. The Anti-Skate panel is decoration.
+- The Anbernic RG DS is still unqualified, and the Phase 1 open items (Ogg Vorbis, latency on the Thor) stand.

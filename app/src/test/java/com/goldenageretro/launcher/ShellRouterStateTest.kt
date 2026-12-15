@@ -123,6 +123,7 @@ class ShellRouterStateTest {
         router.collectionsOpen = true
         router.discoverOpen = true
         router.shortcutsOpen = true
+        router.hopOpen = true
         assertTrue(router.overlayFlags().all { it })
 
         router.dismissOverlays()

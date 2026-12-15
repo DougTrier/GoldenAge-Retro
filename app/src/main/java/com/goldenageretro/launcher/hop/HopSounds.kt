@@ -1,0 +1,126 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import com.goldenageretro.vinyl.VinylEngine
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+/** The deck's mechanical sounds. Each one is a slot in the engine's effects mixer. */
+internal enum class HopSound(val gain: Double) {
+    NEEDLE_DROP(0.9),
+    NEEDLE_LIFT(0.6),
+    CUE_LEVER(0.7),
+    SWITCH(0.6),
+    MOTOR_START(0.55),
+    RUNOUT(0.5),
+    ARM_REST(0.7),
+}
+
+/**
+ * The mechanical sounds, made from arithmetic: thumps are decaying sines, clicks are short filtered noise.
+ *
+ * They are original to this app and nothing is recorded or bundled. They play through the vinyl engine's own
+ * effects mixer, after the record, so a needle drop is never pitched by the platter and never ducks the music.
+ */
+internal object HopSounds {
+    const val SAMPLE_RATE = 48_000
+
+    /** Loads every sound into [engine]. A slot loads once for an engine's lifetime. */
+    fun load(engine: VinylEngine) {
+        for (sound in HopSound.entries) engine.loadSfx(sound.ordinal, render(sound), 1, SAMPLE_RATE)
+    }
+
+    fun play(engine: VinylEngine, sound: HopSound) {
+        engine.triggerSfx(sound.ordinal, sound.gain)
+    }
+
+    /** One sound as mono 16-bit PCM. The same input always gives the same samples. */
+    fun render(sound: HopSound): ShortArray = when (sound) {
+        HopSound.NEEDLE_DROP -> mix(0.42, thump(0.0, 82.0, 0.07, 0.9), click(0.004, 0.012, 3_200.0, 0.55, seed = 11),
+            crackle(0.03, 0.36, 0.22, seed = 12))
+        HopSound.NEEDLE_LIFT -> mix(0.16, click(0.0, 0.01, 2_400.0, 0.5, seed = 21), thump(0.006, 140.0, 0.03, 0.35))
+        HopSound.CUE_LEVER -> mix(0.2, click(0.0, 0.006, 4_200.0, 0.8, seed = 31), thump(0.002, 210.0, 0.02, 0.5),
+            click(0.075, 0.008, 2_600.0, 0.45, seed = 32))
+        HopSound.SWITCH -> mix(0.09, click(0.0, 0.004, 5_200.0, 0.9, seed = 41), thump(0.001, 320.0, 0.012, 0.45))
+        HopSound.MOTOR_START -> mix(0.5, thump(0.0, 58.0, 0.11, 0.7), hum(0.02, 0.46, 100.0, 0.16),
+            click(0.0, 0.006, 1_800.0, 0.4, seed = 51))
+        HopSound.RUNOUT -> mix(0.2, thump(0.0, 96.0, 0.035, 0.55), click(0.001, 0.008, 2_900.0, 0.5, seed = 61),
+            crackle(0.02, 0.16, 0.12, seed = 62))
+        HopSound.ARM_REST -> mix(0.24, thump(0.0, 120.0, 0.04, 0.7), click(0.0, 0.007, 3_400.0, 0.6, seed = 71),
+            click(0.11, 0.006, 3_000.0, 0.3, seed = 72))
+    }
+
+    private class Layer(val start: Double, val length: Double, val sample: (Double) -> Double)
+
+    /** A struck body: a sine that dies away. */
+    private fun thump(start: Double, hertz: Double, decay: Double, level: Double) = Layer(start, decay * 6) { t ->
+        level * sin(2 * PI * hertz * t) * exp(-t / decay)
+    }
+
+    /** Parts touching: noise through a one-pole low-pass, gone in a few milliseconds. */
+    private fun click(start: Double, decay: Double, cutoff: Double, level: Double, seed: Int): Layer {
+        val noise = Noise(seed)
+        val blend = 1 - exp(-2 * PI * cutoff / SAMPLE_RATE)
+        var held = 0.0
+        return Layer(start, decay * 7) { t ->
+            held += (noise.next() - held) * blend
+            level * held * exp(-t / decay) * 2.2
+        }
+    }
+
+    /** Dust in the groove: sparse sharp ticks over a quiet hiss. */
+    private fun crackle(start: Double, length: Double, level: Double, seed: Int): Layer {
+        val noise = Noise(seed)
+        var tick = 0.0
+        return Layer(start, length) { t ->
+            val white = noise.next()
+            if (noise.next() > 0.9965) tick = white
+            tick *= 0.72
+            val fade = if (t < 0.01) t / 0.01 else exp(-(t - 0.01) / (length / 3))
+            level * (tick * 2.4 + white * 0.12) * fade
+        }
+    }
+
+    /** The motor taking up the belt: mains hum that swells and settles. */
+    private fun hum(start: Double, length: Double, hertz: Double, level: Double) = Layer(start, length) { t ->
+        val swell = sin(PI * (t / length).coerceIn(0.0, 1.0))
+        level * swell * (sin(2 * PI * hertz * t) + 0.4 * sin(2 * PI * hertz * 2 * t))
+    }
+
+    private fun mix(seconds: Double, vararg layers: Layer): ShortArray {
+        val out = DoubleArray((seconds * SAMPLE_RATE).toInt())
+        for (layer in layers) {
+            val first = (layer.start * SAMPLE_RATE).toInt()
+            val count = (layer.length * SAMPLE_RATE).toInt()
+            for (i in 0 until count) {
+                val at = first + i
+                if (at >= out.size) break
+                out[at] += layer.sample(i.toDouble() / SAMPLE_RATE)
+            }
+        }
+        // The last five milliseconds always fade, so no sound can end on a step.
+        val tail = SAMPLE_RATE / 200
+        for (i in 0 until minOf(tail, out.size)) out[out.size - 1 - i] *= i.toDouble() / tail
+        return ShortArray(out.size) { (out[it].coerceIn(-1.0, 1.0) * PEAK).toInt().toShort() }
+    }
+
+    /** A small fixed generator, so every build renders the same samples. Values are -1..1. */
+    private class Noise(seed: Int) {
+        private var state = seed * 2_654_435_761L + 1
+        fun next(): Double {
+            state = state * 6_364_136_223_846_793_005L + 1_442_695_040_888_963_407L
+            return ((state ushr 33).toInt() / 1_073_741_824.0) - 1.0
+        }
+    }
+
+    private const val PEAK = 30_000.0
+}

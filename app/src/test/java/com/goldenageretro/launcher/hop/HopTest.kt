@@ -1,0 +1,159 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import androidx.compose.ui.geometry.Size
+import kotlin.math.abs
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Pure JVM tests for The Hop's geometry, meter law, synthesised sounds, crate filter and D-pad map. */
+class HopTest {
+    private val lp = RecordShape("record-lp.webp", 158f, 53f, 152f, 62f, 3.2f)
+    private val arm = TonearmGeometry(
+        pivot = DeckPoint(471f, 134f),
+        spindle = DeckPoint(218.8f, 242f),
+        spritePivot = DeckPoint(83.2f, 85.8f),
+        spriteStylus = DeckPoint(23.4f, 364f),
+        restRadius = 199f,
+    )
+    private val manifest = HopManifest(
+        pixelsPerUnit = 2f,
+        deckWidth = 586f,
+        deckHeight = 506f,
+        spindle = arm.spindle,
+        platterRadius = 185f,
+        powerLamp = DeckRect(328f, 443.5f, 398f, 469.5f),
+        buttons = mapOf(
+            "speed33" to DeckDisc(DeckPoint(474f, 334f), 17f),
+            "speed45" to DeckDisc(DeckPoint(520.5f, 334f), 17f),
+            "cue" to DeckDisc(DeckPoint(436f, 422.5f), 17f),
+            "start" to DeckDisc(DeckPoint(479.5f, 422.5f), 17f),
+            "stop" to DeckDisc(DeckPoint(523.5f, 422.5f), 17f),
+        ),
+        arm = arm,
+        armSpritePivot = DeckPoint(83.2f, 85.8f),
+        lp = lp,
+        single = RecordShape("record-single.webp", 92f, 46.5f, 88f, 54f, 20f),
+        labelColours = listOf(0x2F6DB5L),
+        vuFaces = listOf(DeckRect(21f, 21f, 163f, 90f), DeckRect(190f, 21f, 331f, 90f)),
+        vuPivots = listOf(DeckPoint(92f, 99f), DeckPoint(260.5f, 99f)),
+        vuNeedleLength = 66f,
+        vuSweepDegrees = 46f,
+        speedKnob = DeckDisc(DeckPoint(64.3f, 65.3f), 19f),
+        speedMarks = listOf(DeckPoint(42f, 22f), DeckPoint(88f, 22f)),
+        liftSlot = DeckRect(47.5f, 46f, 55.5f, 130f),
+    )
+
+    @Test fun tonearmBearingAndRadiusAreInverses() {
+        var radius = arm.innerLimit + 1f
+        while (radius <= arm.outerLimit) {
+            assertEquals(radius, arm.radiusAt(arm.bearingAt(radius)), 0.01f)
+            assertEquals(radius, arm.stylusAt(radius).distanceTo(arm.spindle), 0.01f)
+            assertEquals(arm.length, arm.stylusAt(radius).distanceTo(arm.pivot), 0.01f)
+            radius += 3.5f
+        }
+    }
+
+    @Test fun tonearmSwingsOneWayAcrossTheRecord() {
+        // Coming in from the rest toward the label, the arm only ever turns one way.
+        var last = arm.bearingAt(arm.restRadius)
+        var radius = arm.restRadius - 2f
+        while (radius >= lp.leadOut) {
+            val bearing = arm.bearingAt(radius)
+            assertTrue(bearing > last)
+            last = bearing
+            radius -= 2f
+        }
+        assertTrue(arm.restRadius > lp.radius)
+        assertTrue(arm.innerLimit < lp.leadOut)
+    }
+
+    @Test fun recordProgressRunsFromRimToLabel() {
+        assertEquals(lp.leadIn, lp.radiusAt(0.0), 0f)
+        assertEquals(lp.leadOut, lp.radiusAt(1.0), 0f)
+        assertEquals(lp.leadOut, lp.radiusAt(7.0), 0f)
+        for (step in 0..20) {
+            val progress = step / 20.0
+            assertEquals(progress, lp.progressAt(lp.radiusAt(progress)), 1e-5)
+        }
+        assertEquals(0.0, lp.progressAt(lp.radius + 30f), 0.0)
+        assertTrue(lp.covers(lp.radius))
+        assertFalse(lp.covers(lp.radius + 0.5f))
+    }
+
+    @Test fun meterIsStillInSilenceAndRisesWithLevel() {
+        assertEquals(0f, VuScale.deflection(0.0), 0f)
+        assertEquals(0f, VuScale.deflection(-1.0), 0f)
+        assertEquals(0.8f, VuScale.deflection(VuScale.REFERENCE), 1e-4f)
+        assertEquals(1f, VuScale.deflection(4.0), 0f)
+        var last = 0f
+        var level = 0.001
+        while (level < 1.0) {
+            val now = VuScale.deflection(level)
+            assertTrue(now >= last)
+            last = now
+            level *= 1.2
+        }
+        assertEquals(VuScale.MARKS.map { it.second }.sorted(), VuScale.MARKS.map { it.second })
+    }
+
+    @Test fun soundsAreAudibleBoundedAndTheSameEveryTime() {
+        for (sound in HopSound.entries) {
+            val first = HopSounds.render(sound)
+            assertArrayEquals(sound.name, first, HopSounds.render(sound))
+            assertTrue(sound.name, first.size in 1..HopSounds.SAMPLE_RATE * 2)
+            val peak = first.maxOf { abs(it.toInt()) }
+            assertTrue("${sound.name} peak $peak", peak in 2_000..32_767)
+            // Each one ends in silence, so a voice never stops with a click of its own.
+            assertTrue(sound.name, abs(first.last().toInt()) < 400)
+        }
+        assertNotEquals(HopSounds.render(HopSound.NEEDLE_DROP).toList(), HopSounds.render(HopSound.NEEDLE_LIFT).toList())
+        assertTrue(HopSound.entries.size <= 16)
+    }
+
+    @Test fun crateTakesAudioByTypeOrByName() {
+        assertTrue(HopCrate.isAudio("side one.MP3", null))
+        assertTrue(HopCrate.isAudio("track.flac", "application/octet-stream"))
+        assertTrue(HopCrate.isAudio("untitled", "audio/ogg"))
+        assertFalse(HopCrate.isAudio("cover.jpg", "image/jpeg"))
+        assertFalse(HopCrate.isAudio("notes", null))
+    }
+
+    @Test fun everyControlIsReachableAndNoDirectionIsADeadEnd() {
+        for (canvas in listOf(Size(1920f, 1080f), Size(1240f, 1080f), Size(640f, 480f))) {
+            val layout = HopLayout(manifest, canvas)
+            val steps = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+            for (control in HopControl.entries) {
+                for ((dx, dy) in steps) assertNotEquals("$control $dx,$dy", control, layout.neighbour(control, dx, dy))
+            }
+            val reached = mutableSetOf(HopControl.START)
+            val queue = ArrayDeque(listOf(HopControl.START))
+            while (queue.isNotEmpty()) {
+                val from = queue.removeFirst()
+                for ((dx, dy) in steps) if (reached.add(layout.neighbour(from, dx, dy))) queue.add(layout.neighbour(from, dx, dy))
+            }
+            assertEquals(HopControl.entries.toSet(), reached)
+        }
+    }
+
+    @Test fun aTouchFindsTheControlDrawnThere() {
+        val layout = HopLayout(manifest, Size(1920f, 1080f))
+        for (control in HopControl.entries) {
+            val centre = layout.bounds(control).centre
+            assertEquals(control, layout.controlAt(layout.deck(layout.px(centre))))
+        }
+        assertEquals(null, layout.controlAt(manifest.spindle))
+    }
+}

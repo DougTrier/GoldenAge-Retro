@@ -1,0 +1,126 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.log10
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** A point on the deck, in deck units (one unit is one pixel of the source artwork's turntable). */
+internal class DeckPoint(val x: Float, val y: Float) {
+    fun distanceTo(other: DeckPoint): Float = hypot(x - other.x, y - other.y)
+}
+
+/** A record's playing surface: where the stylus may sit, from the lead-in at the rim to the run-out by the label. */
+internal class RecordShape(
+    val sprite: String,
+    val radius: Float,
+    val labelRadius: Float,
+    val leadIn: Float,
+    val leadOut: Float,
+    val holeRadius: Float,
+) {
+    /** The stylus radius at [progress] through the side, 0 at the first groove and 1 at the last. */
+    fun radiusAt(progress: Double): Float = (leadIn - (leadIn - leadOut) * progress.coerceIn(0.0, 1.0)).toFloat()
+
+    /** How far through the side a stylus at [radius] is. The inverse of [radiusAt], clamped to the record. */
+    fun progressAt(radius: Float): Double = ((leadIn - radius) / (leadIn - leadOut)).toDouble().coerceIn(0.0, 1.0)
+
+    /** True where lowering the stylus would put it on this record at all, rather than on the mat beside it. */
+    fun covers(stylusRadius: Float): Boolean = stylusRadius <= radius
+}
+
+/**
+ * The tonearm as a rigid bar swinging about its bearing.
+ *
+ * Everything the screen needs comes from one triangle: bearing, spindle, stylus. A stylus radius fixes the arm's
+ * angle and an angle fixes the radius, so the arm's picture and the playing position can never disagree.
+ * Angles are screen bearings in degrees, clockwise from the +x axis (y grows downward).
+ */
+internal class TonearmGeometry(
+    val pivot: DeckPoint,
+    val spindle: DeckPoint,
+    spritePivot: DeckPoint,
+    spriteStylus: DeckPoint,
+    val restRadius: Float,
+) {
+    /** Bearing to stylus, in deck units. */
+    val length: Float = spritePivot.distanceTo(spriteStylus)
+    private val distance: Float = pivot.distanceTo(spindle)
+    private val spindleBearing: Double = degrees(atan2((spindle.y - pivot.y).toDouble(), (spindle.x - pivot.x).toDouble()))
+    private val spriteBearing: Double =
+        degrees(atan2((spriteStylus.y - spritePivot.y).toDouble(), (spriteStylus.x - spritePivot.x).toDouble()))
+
+    /** The nearest the stylus can come to the spindle, and the farthest it can swing away. */
+    val innerLimit: Float = abs(length - distance) + 1f
+    val outerLimit: Float = restRadius + REST_OVERSWING
+
+    /** The bearing from the arm's pivot to its stylus when the stylus is [radius] from the spindle. */
+    fun bearingAt(radius: Float): Double {
+        val r = radius.coerceIn(innerLimit, length + distance - 1f).toDouble()
+        val cosine = (length * length + distance * distance - r * r) / (2.0 * length * distance)
+        // The arm sits on the near side of the line to the spindle: it swings in from the right toward the platter.
+        return spindleBearing - degrees(acos(cosine.coerceIn(-1.0, 1.0)))
+    }
+
+    /** How far to turn the arm's sprite, about its pivot, to put the stylus at [radius]. */
+    fun rotationAt(radius: Float): Float = (bearingAt(radius) - spriteBearing).toFloat()
+
+    /** The stylus radius when the arm points along [bearing]. The inverse of [bearingAt]. */
+    fun radiusAt(bearing: Double): Float {
+        val between = radians((spindleBearing - bearing).coerceIn(0.0, 180.0))
+        val squared = length * length + distance * distance - 2.0 * length * distance * cos(between)
+        return sqrt(squared.coerceAtLeast(0.0)).toFloat()
+    }
+
+    /** Where the stylus is on the deck at [radius]. */
+    fun stylusAt(radius: Float): DeckPoint {
+        val bearing = radians(bearingAt(radius))
+        return DeckPoint(pivot.x + length * cos(bearing).toFloat(), pivot.y + length * sin(bearing).toFloat())
+    }
+
+    /** The bearing from the pivot to an arbitrary deck point, for following a finger. */
+    fun bearingTo(point: DeckPoint): Double =
+        degrees(atan2((point.y - pivot.y).toDouble(), (point.x - pivot.x).toDouble()))
+
+    private companion object {
+        const val REST_OVERSWING = 6f
+        fun degrees(radians: Double): Double = radians * 180.0 / Math.PI
+        fun radians(degrees: Double): Double = degrees * Math.PI / 180.0
+    }
+}
+
+/** How an analogue VU needle answers a level. */
+internal object VuScale {
+    /** Linear RMS that reads 0 VU: 12 dB below full scale, so ordinary music sits around the top of the black. */
+    const val REFERENCE = 0.25
+
+    /** The printed scale: decibels against where along the arc they sit, 0 at the left stop and 1 at the right. */
+    val MARKS: List<Pair<Int, Float>> = listOf(
+        -20 to 0.0f, -10 to 0.24f, -7 to 0.38f, -5 to 0.5f, -3 to 0.62f, 0 to 0.8f, 3 to 1.0f,
+    )
+
+    /** Needle travel for a linear level: 0 at rest on the left stop, 1 hard against the right. Silence is exactly 0. */
+    fun deflection(level: Double): Float {
+        if (level <= 0.0) return 0f
+        val decibels = 20.0 * log10(level / REFERENCE)
+        if (decibels <= MARKS.first().first) return 0f
+        if (decibels >= MARKS.last().first) return 1f
+        val upper = MARKS.indexOfFirst { it.first >= decibels }
+        val (lowDb, lowAt) = MARKS[upper - 1]
+        val (highDb, highAt) = MARKS[upper]
+        return lowAt + (highAt - lowAt) * ((decibels - lowDb) / (highDb - lowDb)).toFloat()
+    }
+}

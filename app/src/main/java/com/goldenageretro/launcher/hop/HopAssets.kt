@@ -1,0 +1,145 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A rectangle on the deck or on a sprite, in deck units. */
+internal class DeckRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width: Float get() = right - left
+    val height: Float get() = bottom - top
+    val centre: DeckPoint get() = DeckPoint((left + right) / 2, (top + bottom) / 2)
+    fun contains(point: DeckPoint): Boolean = point.x in left..right && point.y in top..bottom
+}
+
+/** A round control: where it is and how big. */
+internal class DeckDisc(val centre: DeckPoint, val radius: Float)
+
+/** The asset pack's measurements, read from `the-hop/manifest.json`: where everything on the artwork is. */
+internal class HopManifest(
+    val pixelsPerUnit: Float,
+    val deckWidth: Float,
+    val deckHeight: Float,
+    val spindle: DeckPoint,
+    val platterRadius: Float,
+    val powerLamp: DeckRect,
+    val buttons: Map<String, DeckDisc>,
+    val arm: TonearmGeometry,
+    val armSpritePivot: DeckPoint,
+    val lp: RecordShape,
+    val single: RecordShape,
+    val labelColours: List<Long>,
+    val vuFaces: List<DeckRect>,
+    val vuPivots: List<DeckPoint>,
+    val vuNeedleLength: Float,
+    val vuSweepDegrees: Float,
+    val speedKnob: DeckDisc,
+    val speedMarks: List<DeckPoint>,
+    val liftSlot: DeckRect,
+) {
+    companion object {
+        fun parse(text: String): HopManifest {
+            val root = JSONObject(text)
+            val deck = root.getJSONObject("deck")
+            val arm = root.getJSONObject("tonearm")
+            val records = root.getJSONObject("records")
+            val vu = root.getJSONObject("vu")
+            val panels = root.getJSONObject("panels")
+            val spindle = point(deck.getJSONArray("spindle"))
+            val controls = deck.getJSONObject("controls")
+            val armPivot = point(arm.getJSONArray("pivot"))
+            val colours = records.getJSONArray("labelColours")
+            return HopManifest(
+                pixelsPerUnit = root.getDouble("pixelsPerUnit").toFloat(),
+                deckWidth = deck.getDouble("width").toFloat(),
+                deckHeight = deck.getDouble("height").toFloat(),
+                spindle = spindle,
+                platterRadius = deck.getDouble("platterRadius").toFloat(),
+                powerLamp = rect(deck.getJSONArray("powerLamp")),
+                buttons = controls.keys().asSequence().associateWith { disc(controls.getJSONArray(it)) },
+                arm = TonearmGeometry(point(deck.getJSONArray("tonearmPivot")), spindle, armPivot,
+                    point(arm.getJSONArray("stylus")), arm.getDouble("restRadius").toFloat()),
+                armSpritePivot = armPivot,
+                lp = shape(records.getJSONObject("lp")),
+                single = shape(records.getJSONObject("single")),
+                labelColours = (0 until colours.length()).map { colours.getString(it).removePrefix("#").toLong(16) },
+                vuFaces = listOf("left", "right").map { rect(vu.getJSONObject("faces").getJSONArray(it)) },
+                vuPivots = listOf("left", "right").map { point(vu.getJSONObject("needlePivots").getJSONArray(it)) },
+                vuNeedleLength = vu.getDouble("needleLength").toFloat(),
+                vuSweepDegrees = vu.getDouble("sweepDegrees").toFloat(),
+                speedKnob = disc(panels.getJSONObject("speed").getJSONArray("knob")),
+                speedMarks = listOf("mark33", "mark45").map { point(panels.getJSONObject("speed").getJSONArray(it)) },
+                liftSlot = rect(panels.getJSONObject("lift").getJSONArray("slot")),
+            )
+        }
+
+        private fun number(array: JSONArray, index: Int): Float = array.getDouble(index).toFloat()
+        private fun point(array: JSONArray) = DeckPoint(number(array, 0), number(array, 1))
+        private fun disc(array: JSONArray) = DeckDisc(point(array), number(array, 2))
+        private fun rect(array: JSONArray) = DeckRect(number(array, 0), number(array, 1), number(array, 2), number(array, 3))
+        private fun shape(json: JSONObject) = RecordShape(
+            sprite = json.getString("sprite"),
+            radius = json.getDouble("radius").toFloat(),
+            labelRadius = json.getDouble("labelRadius").toFloat(),
+            leadIn = json.getDouble("leadIn").toFloat(),
+            leadOut = json.getDouble("leadOut").toFloat(),
+            holeRadius = json.getDouble("holeRadius").toFloat(),
+        )
+    }
+}
+
+/** Every picture the turntable draws, decoded once. */
+internal class HopArt(val manifest: HopManifest, private val sprites: Map<String, ImageBitmap>) {
+    fun sprite(name: String): ImageBitmap? = sprites[name]
+}
+
+/** Loads and keeps the asset pack. The cache is dropped when the app is hidden and memory is wanted. */
+internal object HopSprites {
+    private const val FOLDER = "the-hop"
+    private const val MAX_BYTES = 24 * 1024 * 1024
+    val NAMES: List<String> = listOf(
+        "deck.webp", "tonearm.webp", "record-lp.webp", "record-single.webp", "adapter-45.webp", "vu-housing.webp",
+        "panel-speed.webp", "panel-lift.webp", "panel-anti-skate.webp", "lens-start.webp", "lens-stop.webp",
+        "lens-cue.webp", "lamp-amber.webp", "lamp-off.webp", "lamp-red.webp", "sleeve-kraft.webp", "sleeve-black.webp",
+        "crate.webp", "sleeve-goldenage-1.webp", "sleeve-goldenage-2.webp", "sleeve-goldenage-3.webp",
+    )
+
+    private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = (value.width * value.height * 4).coerceAtLeast(1)
+    }
+
+    /** The whole pack, or null when the manifest or the deck itself cannot be read: the screen then says so. */
+    suspend fun load(context: Context): HopArt? = withContext(Dispatchers.IO) {
+        val manifest = runCatching {
+            context.assets.open("$FOLDER/manifest.json").bufferedReader().use { HopManifest.parse(it.readText()) }
+        }.getOrNull() ?: return@withContext null
+        val sprites = NAMES.mapNotNull { name -> sprite(context, name)?.let { name to it } }.toMap()
+        if ("deck.webp" !in sprites || "tonearm.webp" !in sprites) null else HopArt(manifest, sprites)
+    }
+
+    private fun sprite(context: Context, name: String): ImageBitmap? {
+        cache.get(name)?.let { return it }
+        return runCatching {
+            context.assets.open("$FOLDER/$name").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        }.getOrNull()?.also { cache.put(name, it) }
+    }
+
+    fun evictAll() {
+        cache.evictAll()
+    }
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Goldenage Retro
+Copyright © 2026 Doug Trier
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root for license information.
+SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- The Hop: the GoldenAge Records turntable. -->
+    <string name="hop_title">The Hop</string>
+    <string name="hop_brand">GoldenAge Records</string>
+    <string name="hop_crate">CRATE</string>
+    <string name="hop_vinyl">VINYL</string>
+    <string name="hop_reverse">REVERSE</string>
+    <string name="hop_single">7-INCH</string>
+    <string name="hop_speed_33">33⅓</string>
+    <string name="hop_speed_45">45</string>
+    <string name="hop_no_record">Open the crate to choose a folder of music</string>
+    <string name="hop_failed">This record can’t be played</string>
+    <string name="hop_output_refused">Another app is holding the sound</string>
+    <string name="hop_art_missing">The turntable’s artwork can’t be read.</string>
+    <string name="hop_hint_select">A  Press the lit control</string>
+    <string name="hop_hint_cue">X  Lift or lower the stylus</string>
+    <string name="hop_hint_records">L1 · R1  Previous or next record</string>
+    <string name="hop_hint_stick">Stick  Turn the record, or move a lifted arm</string>
+    <string name="hop_hint_touch">Touch  Drag the tonearm or the vinyl</string>
+    <string name="hop_hint_close">B  Close</string>
+</resources>

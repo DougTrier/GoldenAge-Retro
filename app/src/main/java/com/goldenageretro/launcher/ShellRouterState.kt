@@ -90,6 +90,7 @@ internal class ShellRouterState(
     var discoverOpen by mutableStateOf(false)
     var discoverLaunch by mutableStateOf<com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest?>(null)
     var shortcutsOpen by mutableStateOf(false)
+    var hopOpen by mutableStateOf(false)
 
     // In-memory local-navigation return, tile highlight, Manual topic, and Library handback/platform landing.
     var returnTo by mutableStateOf<LocalLandingReturn?>(null)
@@ -135,7 +136,7 @@ internal class ShellRouterState(
     }
 
     fun overlayFlags(): List<Boolean> = listOf(
-        quickOpen, randomOpen, androidOpen, nativePortsOpen, collectionsOpen, discoverOpen, shortcutsOpen,
+        quickOpen, randomOpen, androidOpen, nativePortsOpen, collectionsOpen, discoverOpen, shortcutsOpen, hopOpen,
     )
 
     fun dismissOverlays() {
@@ -147,6 +148,7 @@ internal class ShellRouterState(
         discoverOpen = false
         discoverLaunch = null
         shortcutsOpen = false
+        hopOpen = false
     }
 
     fun selectTab(target: Page, targetSection: String = "") {

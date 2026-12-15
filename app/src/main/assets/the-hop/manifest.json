@@ -1,0 +1,271 @@
+{
+ "version": 1,
+ "pixelsPerUnit": 2,
+ "deck": {
+  "width": 586,
+  "height": 506,
+  "spindle": [
+   218.8,
+   242.0
+  ],
+  "platterRadius": 185.0,
+  "tonearmPivot": [
+   471.0,
+   134.0
+  ],
+  "powerLamp": [
+   328,
+   443.5,
+   398,
+   469.5
+  ],
+  "controls": {
+   "speed33": [
+    474.0,
+    334.0,
+    17.0
+   ],
+   "speed45": [
+    520.5,
+    334.0,
+    17.0
+   ],
+   "cue": [
+    436.0,
+    422.5,
+    17.0
+   ],
+   "start": [
+    479.5,
+    422.5,
+    17.0
+   ],
+   "stop": [
+    523.5,
+    422.5,
+    17.0
+   ]
+  }
+ },
+ "tonearm": {
+  "pivot": [
+   83.2,
+   85.8
+  ],
+  "stylus": [
+   23.4,
+   364.0
+  ],
+  "restRadius": 199.0
+ },
+ "records": {
+  "lp": {
+   "sprite": "record-lp.webp",
+   "radius": 158.0,
+   "labelRadius": 53.0,
+   "leadIn": 152.0,
+   "leadOut": 63.0,
+   "holeRadius": 2.6
+  },
+  "single": {
+   "sprite": "record-single.webp",
+   "radius": 92.0,
+   "labelRadius": 46.5,
+   "leadIn": 87.0,
+   "leadOut": 54.5,
+   "holeRadius": 20.0
+  },
+  "labelColours": [
+   "#E9DFC3",
+   "#D8402F",
+   "#E89A1C",
+   "#6CB4D8",
+   "#9A5FB0",
+   "#6FA83A",
+   "#E8C21C",
+   "#2F7FC2"
+  ]
+ },
+ "vu": {
+  "sprite": "vu-housing.webp",
+  "faces": {
+   "left": [
+    21,
+    21,
+    163,
+    90
+   ],
+   "right": [
+    190,
+    21,
+    331,
+    90
+   ]
+  },
+  "needlePivots": {
+   "left": [
+    92.0,
+    99.0
+   ],
+   "right": [
+    260.5,
+    99.0
+   ]
+  },
+  "needleLength": 66.0,
+  "sweepDegrees": 46.0
+ },
+ "panels": {
+  "speed": {
+   "sprite": "panel-speed.webp",
+   "knob": [
+    64.3,
+    65.3,
+    19.0
+   ],
+   "mark33": [
+    42,
+    22
+   ],
+   "mark45": [
+    88,
+    22
+   ]
+  },
+  "lift": {
+   "sprite": "panel-lift.webp",
+   "slot": [
+    47.5,
+    46,
+    55.5,
+    130
+   ],
+   "up": [
+    25,
+    65,
+    14
+   ],
+   "down": [
+    25,
+    111,
+    14
+   ]
+  },
+  "antiSkate": {
+   "sprite": "panel-anti-skate.webp",
+   "scale": [
+    "0",
+    "1",
+    "2",
+    "3"
+   ]
+  }
+ },
+ "sprites": {
+  "deck.webp": {
+   "w": 1172,
+   "h": 1012,
+   "bytes": 314114
+  },
+  "tonearm.webp": {
+   "w": 296,
+   "h": 757,
+   "bytes": 55922
+  },
+  "record-lp.webp": {
+   "w": 632,
+   "h": 632,
+   "bytes": 61542
+  },
+  "record-single.webp": {
+   "w": 368,
+   "h": 368,
+   "bytes": 18824
+  },
+  "adapter-45.webp": {
+   "w": 89,
+   "h": 89,
+   "bytes": 8132
+  },
+  "vu-housing.webp": {
+   "w": 702,
+   "h": 250,
+   "bytes": 29640
+  },
+  "panel-speed.webp": {
+   "w": 248,
+   "h": 240,
+   "bytes": 15472
+  },
+  "panel-lift.webp": {
+   "w": 190,
+   "h": 294,
+   "bytes": 14212
+  },
+  "panel-anti-skate.webp": {
+   "w": 220,
+   "h": 288,
+   "bytes": 16174
+  },
+  "lens-start.webp": {
+   "w": 92,
+   "h": 92,
+   "bytes": 5364
+  },
+  "lens-stop.webp": {
+   "w": 92,
+   "h": 92,
+   "bytes": 5710
+  },
+  "lens-cue.webp": {
+   "w": 92,
+   "h": 92,
+   "bytes": 5386
+  },
+  "lamp-amber.webp": {
+   "w": 222,
+   "h": 80,
+   "bytes": 7690
+  },
+  "lamp-off.webp": {
+   "w": 210,
+   "h": 78,
+   "bytes": 6850
+  },
+  "lamp-red.webp": {
+   "w": 196,
+   "h": 80,
+   "bytes": 6636
+  },
+  "sleeve-kraft.webp": {
+   "w": 376,
+   "h": 338,
+   "bytes": 37356
+  },
+  "sleeve-black.webp": {
+   "w": 410,
+   "h": 312,
+   "bytes": 31868
+  },
+  "crate.webp": {
+   "w": 422,
+   "h": 348,
+   "bytes": 54070
+  },
+  "sleeve-goldenage-1.webp": {
+   "w": 512,
+   "h": 512,
+   "bytes": 55702
+  },
+  "sleeve-goldenage-2.webp": {
+   "w": 512,
+   "h": 512,
+   "bytes": 41410
+  },
+  "sleeve-goldenage-3.webp": {
+   "w": 512,
+   "h": 512,
+   "bytes": 32354
+  }
+ }
+}

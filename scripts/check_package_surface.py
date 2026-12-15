@@ -203,6 +203,7 @@ def findings(root, cross_host_native=False):
                     found.append(f"Required license notice is missing from the release package: {expected_asset}")
         for extra_notice in (
             "assets/time-machine/licenses.md",
+            "assets/the-hop/licenses.md",
             "assets/typewriter/audio/LICENSING.md",
             "assets/platform-buttons/LICENSING.md",
         ):

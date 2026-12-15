@@ -87,6 +87,11 @@ internal enum class HapticCue(val isArcadeRumble: Boolean = false) {
     TIME_WARP_ENGAGE,
     TIME_ARRIVAL,
     TIME_ANOMALY,
+    HOP_SWITCH,
+    HOP_NEEDLE_DROP,
+    HOP_ARM_LIFT,
+    HOP_GROOVE,
+    HOP_ARM_REST,
 }
 
 /** Detected vibration & controller rumble capability snapshot for graceful handheld/TV behavior. */
@@ -244,7 +249,8 @@ internal object HapticFeedbackEngine {
                 HapticCue.TYPEWRITER_KEY,
                 HapticCue.TYPEWRITER_SPACE,
                 HapticCue.TYPEWRITER_BACKSPACE,
-                HapticCue.TIME_DIAL_DETENT -> {
+                HapticCue.TIME_DIAL_DETENT,
+                HapticCue.HOP_GROOVE -> {
                     if (nowMs - lastTypewriterKeyAtMs < TYPEWRITER_KEY_MIN_INTERVAL_MS) false
                     else {
                         lastTypewriterKeyAtMs = nowMs
@@ -361,6 +367,11 @@ internal object HapticFeedbackEngine {
             HapticCue.TIME_WARP_ENGAGE -> listOf(0L to firm, 85L to scaledStrong)
             HapticCue.TIME_ARRIVAL -> listOf(0L to scaledStrong, 90L to light)
             HapticCue.TIME_ANOMALY -> listOf(0L to reject, 75L to firm, 155L to reject)
+            HapticCue.HOP_SWITCH -> listOf(0L to scaledPrimary)
+            HapticCue.HOP_NEEDLE_DROP -> listOf(0L to scaledStrong, 60L to light)
+            HapticCue.HOP_ARM_LIFT -> listOf(0L to if (intensity == HapticIntensity.STRONG) click else light)
+            HapticCue.HOP_GROOVE -> listOf(0L to light)
+            HapticCue.HOP_ARM_REST -> listOf(0L to scaledPrimary)
         }
     }
 
