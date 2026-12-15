@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.33.9.2 · build 40**. The [release notes](docs/releases/v1.33.9.2.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.33.9.3 · build 41**. The [release notes](docs/releases/v1.33.9.3.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.33.9.3 · build 41.** See the [build notes](docs/releases/build41.md) for the Pocket Watch Front-Page Game Spotlight (GPU halftone newsprint box art, blended Daily News / Gaming Gazette mastheads, honest exact-day vs. monthly roundup sourcing, 70 engraved newspaper console sprites), Game Details Option A Time Machine banner across single-screen and dual-screen companion displays, and the Collapsible Library Side Panel (3 full cards across plus wider Grid and Carousel views). The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
