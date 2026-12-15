@@ -873,4 +873,6 @@ SPDX-License-Identifier: Apache-2.0
     <string name="controller_buttons_unknown1203">Controller button saving is unconfirmed. Retry to keep this choice.</string>
     <string name="controller_buttons_retention_failed1203">Some controller choices could not be kept for restart. Learn the buttons again in Settings.</string>
     <string name="controller_buttons_retry1203">Retry</string>
+    <string name="rail_hide_desc">Hide platforms panel for wider game cards</string>
+    <string name="rail_show_desc">Show platforms panel (%1$s)</string>
 </resources>

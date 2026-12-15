@@ -35,11 +35,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -395,6 +397,8 @@ private fun ShelfCardFooter(
     )
 }
 
+private val LocalCompactCardFooter = compositionLocalOf { false }
+
 /** Keep the full source or title above the actions when the measured text and buttons cannot share a row. */
 @Composable
 internal fun LibraryCardFooter(
@@ -408,6 +412,7 @@ internal fun LibraryCardFooter(
 ) {
     val gap = theme.tight() / 1.5f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactRow = maxWidth < 255.dp
         if (maxWidth < 230.dp) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(STACK_GAP)) {
                 Column(Modifier.fillMaxWidth()) {
@@ -419,7 +424,9 @@ internal fun LibraryCardFooter(
                         Copy(details, theme, MetricRole.CAPTION, ColorRole.ACCENT, maxLines = 1, scale = CARD_LINE)
                     }
                 }
-                CardFooterActionRow(gap, leadingAction, actions)
+                CompositionLocalProvider(LocalCompactCardFooter provides compactRow) {
+                    CardFooterActionRow(if (compactRow) 4.dp else gap, leadingAction, actions)
+                }
             }
         } else {
             FitOrStack(
@@ -435,7 +442,11 @@ internal fun LibraryCardFooter(
                         }
                     }
                 },
-                second = { CardFooterActionRow(gap, leadingAction, actions) },
+                second = {
+                    CompositionLocalProvider(LocalCompactCardFooter provides compactRow) {
+                        CardFooterActionRow(if (compactRow) 4.dp else gap, leadingAction, actions)
+                    }
+                },
             )
         }
     }
@@ -481,10 +492,12 @@ private fun PocketWatchCardButton(
         com.goldenageretro.launcher.catalog.timemachine.TimeMachineAssetKeys.POCKET_WATCH,
     )
     val desc = stringResource(R.string.tm_a11y_pocket_watch, gameTitle)
+    val compactFooter = LocalCompactCardFooter.current
+    val watchSize = if (compactFooter) 32.dp else 40.dp
     val focusShape = RoundedCornerShape(22.dp)
     Box(
         Modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = if (compactFooter) 34.dp else 44.dp, minHeight = if (compactFooter) 40.dp else 48.dp)
             .tactileButtonMotion(pressed = pressed, focused = focused, polished = polished)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
@@ -496,7 +509,7 @@ private fun PocketWatchCardButton(
     ) {
         Box(
             Modifier
-                .size(40.dp)
+                .size(watchSize)
                 .then(
                     if (focused) {
                         Modifier
@@ -586,10 +599,11 @@ internal fun CardButton(theme: Theme, mark: String, element: ThemeElement, label
         contentAlignment = Alignment.Center,
     ) {
         if (sprite != null) {
+            val compactFooter = LocalCompactCardFooter.current
             val spriteShape = RoundedCornerShape(8.dp)
             Box(
-                Modifier.width(96.dp)
-                    .height(30.dp)
+                Modifier.width(if (compactFooter) 66.dp else 96.dp)
+                    .height(if (compactFooter) 24.dp else 30.dp)
                     .then(
                         if (focused) Modifier.border(2.dp, theme.ink(ColorRole.FOCUS), spriteShape)
                         else Modifier,

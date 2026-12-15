@@ -162,6 +162,9 @@ internal fun NewspaperGamesAndSourcesPage(
     onTurnNextPage: () -> Unit,
     onOpenLink: (AlmanacLink) -> Unit,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
+    isSpotlightEdition: Boolean = false,
+    hasExactDay: Boolean = false,
+    arrivedMonth: Int? = null,
 ) {
     val context = LocalContext.current
     val openDesc = stringResource(R.string.tm_a11y_open_link)
@@ -171,6 +174,13 @@ internal fun NewspaperGamesAndSourcesPage(
     }
     val ownedOnPage = remember(pageItems) { pageItems.count { it.inLibrary } }
     val isLastGamePage = gamePageIndex >= (gamePageCount - 1).coerceAtLeast(0)
+    // Games pages list monthly/annual releases; never claim every title released on a single spotlight day.
+    val gamesPeriodLabel = if (hasExactDay && arrivedMonth != null) {
+        val mName = TimeMachineAlmanac.FULL_MONTH_NAMES[arrivedMonth.coerceIn(1, 12) - 1]
+        "$mName ${almanac.year}"
+    } else {
+        destLabel
+    }
     val localMetaKeys = remember(pageItems) { localCardMetaKeys(pageItems) }
     var localMeta by remember(localMetaKeys) { mutableStateOf<Map<UUID, LocalCardMeta>>(emptyMap()) }
     LaunchedEffect(localMetaKeys) {
@@ -185,7 +195,7 @@ internal fun NewspaperGamesAndSourcesPage(
     ) {
         InnerGamesBroadsheetHeader(
             almanac = almanac,
-            destLabel = destLabel,
+            destLabel = gamesPeriodLabel,
             ownedCount = ownedCount,
             ownedOnPage = ownedOnPage,
             totalItems = items.size,
@@ -193,6 +203,8 @@ internal fun NewspaperGamesAndSourcesPage(
             gamePageIndex = gamePageIndex,
             gamePageCount = gamePageCount,
             chromeCollapsed = chromeCollapsed,
+            isSpotlightEdition = isSpotlightEdition,
+            hasExactDay = hasExactDay,
         )
 
         if (pageItems.isNotEmpty()) {
@@ -217,7 +229,7 @@ internal fun NewspaperGamesAndSourcesPage(
                     ) {
                         InnerGamesEditorialLeftRail(
                             almanac = almanac,
-                            destLabel = destLabel,
+                            destLabel = gamesPeriodLabel,
                             pageItemsCount = pageItems.size,
                             ownedOnPage = ownedOnPage,
                             modifier = Modifier.width(148.dp),
@@ -311,9 +323,13 @@ private fun InnerGamesBroadsheetHeader(
     gamePageIndex: Int,
     gamePageCount: Int,
     chromeCollapsed: Boolean,
+    isSpotlightEdition: Boolean = false,
+    hasExactDay: Boolean = false,
 ) {
     val badgeBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_CARD_BADGE_ARCHIVE)
-    val mastheadBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_MASTHEAD_COMPACT)
+    val mastheadBmp = rememberTimeMachineSprite(
+        if (isSpotlightEdition) TimeMachineAssetKeys.NP_MASTHEAD_LARGE else TimeMachineAssetKeys.NP_MASTHEAD_COMPACT,
+    )
     val ribbonBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_CARD_RIBBON_CURVED)
     val laurelL = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_CARD_LAUREL_LEFT)
     val laurelR = rememberTimeMachineSprite(TimeMachineAssetKeys.NP_CARD_LAUREL_RIGHT)
@@ -342,6 +358,8 @@ private fun InnerGamesBroadsheetHeader(
                 gamePageCount = gamePageCount,
                 compact = compact,
                 chromeCollapsed = chromeCollapsed,
+                isSpotlightEdition = isSpotlightEdition,
+                hasExactDay = hasExactDay,
             )
 
             Box(Modifier.fillMaxWidth().height(1.2.dp).background(NewsprintPalette.InkBlack))
@@ -440,6 +458,8 @@ private fun InnerGamesMastheadBanner(
     gamePageCount: Int,
     compact: Boolean,
     chromeCollapsed: Boolean,
+    isSpotlightEdition: Boolean = false,
+    hasExactDay: Boolean = false,
 ) {
     val archiveBadge: @Composable () -> Unit = {
         val sz = if (compact) {
@@ -494,11 +514,16 @@ private fun InnerGamesMastheadBanner(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (mastheadBmp != null) {
-                Image(
+            if (isSpotlightEdition) {
+                PocketWatchDailyMastheadFlag(
+                    mastheadBmp = mastheadBmp,
+                    hasExactDay = hasExactDay,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (mastheadBmp != null) {
+                NewsprintInkSprite(
                     bitmap = mastheadBmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().height(38.dp),
                 )
             } else {
@@ -529,11 +554,16 @@ private fun InnerGamesMastheadBanner(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             archiveBadge()
-            if (mastheadBmp != null) {
-                Image(
+            if (isSpotlightEdition) {
+                PocketWatchDailyMastheadFlag(
+                    mastheadBmp = mastheadBmp,
+                    hasExactDay = hasExactDay,
+                    compact = true,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                )
+            } else if (mastheadBmp != null) {
+                NewsprintInkSprite(
                     bitmap = mastheadBmp,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier.weight(1f).height(44.dp).padding(horizontal = 8.dp),
                 )
             } else {

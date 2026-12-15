@@ -1,13 +1,13 @@
 # Code Metrics
 
-Updated: 2026-12-14 (Version 1.33.9.2 · build 40; generated via `scripts/generate_code_metrics.py`)
+Updated: 2026-12-15 (Version 1.33.9.2 · build 40; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 274,950 lines.**
+**Application source: 275,455 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 265,696 | 96.63% |
-| XML | 7,050 | 2.56% |
+| Kotlin | 266,199 | 96.64% |
+| XML | 7,052 | 2.56% |
 | JavaScript | 1,586 | 0.58% |
 | CSS | 533 | 0.19% |
 | HTML | 85 | 0.03% |
@@ -20,12 +20,12 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,615 files, 274,950 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Production source | 1,615 files, 275,455 lines | Tracked first-party `main`/`debug`/`release` |
 | Source | Public test source | 1,814 files, 351,548 lines | JVM 537, Android 1,277 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.28x | Public test lines / first-party production lines |
-| Kotlin | Named declarations | 3,923 classes, 1,707 objects, 502 interfaces | Anonymous objects excluded |
-| Kotlin | Composable functions | 1,226 | `@Composable` annotations in production Kotlin |
+| Kotlin | Named declarations | 3,924 classes, 1,707 objects, 502 interfaces | Anonymous objects excluded |
+| Kotlin | Composable functions | 1,229 | `@Composable` annotations in production Kotlin |
 | Modules | Gradle modules | 11 total | 8 first-party, 1 source-derived (`:core:sqlite`), 2 diagnostic |
 | Modules | Android-kind modules | 5 | Production Android modules (`com.android.*` plugins) |
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |

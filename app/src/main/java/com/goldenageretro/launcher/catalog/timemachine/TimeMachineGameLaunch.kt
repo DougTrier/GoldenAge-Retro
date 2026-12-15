@@ -13,8 +13,12 @@ import android.content.Context
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.net.toUri
 import com.goldenageretro.launcher.art.FrontEndMedia
+import com.goldenageretro.launcher.art.GameEdits
+import com.goldenageretro.launcher.art.GameMedia
+import com.goldenageretro.launcher.art.MediaKind
 import com.goldenageretro.launcher.catalog.CatalogCache
 import com.goldenageretro.launcher.catalog.CatalogRelease
+import com.goldenageretro.launcher.scrape.ScrapedMedia
 import com.goldenageretro.persistence.GameLaunches
 import com.goldenageretro.persistence.LaunchSource
 import com.goldenageretro.persistence.LibraryGamePreview
@@ -24,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Direct-launch request from a Game Card's Antique Brass Pocket Watch into the Discover
- * Time Machine & Year in Review Broadsheet Newspaper for that game's historical release era.
+ * Time Machine & Broadsheet Newspaper for that game's historical release era.
  */
 internal data class TimeMachineLaunchRequest(
     val targetYear: Int,
@@ -33,6 +37,8 @@ internal data class TimeMachineLaunchRequest(
     val platformId: String?,
     val openNewspaperImmediately: Boolean = true,
     val requestId: Long = System.nanoTime(),
+    val targetDay: Int? = null,
+    val spotlightFocus: PocketWatchGameFocus? = null,
 )
 
 /** Pure resolved destination coordinates for a game's historical era lookup. */
@@ -159,10 +165,20 @@ internal suspend fun resolveGameHistoricalTargetAsync(
     val app = context.applicationContext
     val gameId = game.gameId.toString()
     val title = game.title?.takeIf { it.isNotBlank() } ?: "Retro Game"
-    var effectiveMediaRaw = mediaYearRaw?.takeIf { it.isNotBlank() }
+    val effectiveMediaRaw = mediaYearRaw?.takeIf { it.isNotBlank() }
     var indexedYear: Int? = null
     var indexedMonth: Int? = null
+    var resolvedDay: Int? = parseHistoricalDay(effectiveMediaRaw)
     var catalogYear: Int? = null
+
+    val editedMedia = runCatching { GameEdits(app).media(gameId) }.getOrNull()
+    val scrapedMedia = runCatching { ScrapedMedia(app).read(gameId) }.getOrNull()
+    val launchSource = runCatching { GameLaunches.open(app).source(gameId) }.getOrNull() as? LaunchSource.Ready
+    val canonicalPlatform = game.platformId?.let(SearchLibrary::canonicalSystem)
+    val archiveStore = HistoricalArchiveStore(app)
+    val archiveHit = canonicalPlatform?.let { plat ->
+        runCatching { archiveStore.lookupGameRelease(platformId = plat, title = title) }.getOrNull()
+    }
 
     val hasDirectYearAndMonth = parseHistoricalYear(effectiveMediaRaw) != null &&
         parseHistoricalMonth(effectiveMediaRaw) != null
@@ -173,59 +189,46 @@ internal suspend fun resolveGameHistoricalTargetAsync(
             indexedYear = sqlRow.releaseYear
             indexedMonth = sqlRow.releaseMonth
         }
-        // Single-game gamelist.xml lookup when neither card metadata nor SQLite index has a month yet
-        if (parseHistoricalMonth(effectiveMediaRaw) == null && indexedMonth == null) {
-            val src = runCatching { GameLaunches.open(app).source(gameId) }.getOrNull() as? LaunchSource.Ready
-            if (src != null) {
-                val glRaw = runCatching {
-                    FrontEndMedia(app.contentResolver).findYear(src.treeUri.toUri(), src.documentId)
-                }.getOrNull()
-                val glYear = parseHistoricalYear(glRaw)
-                val glMonth = parseHistoricalMonth(glRaw)
-                if (glYear != null) {
-                    if (indexedYear == null) {
-                        indexedYear = glYear
-                        indexedMonth = glMonth
-                    } else if (glYear == indexedYear && glMonth != null) {
-                        // Adopt gamelist month only when release year matches indexed year.
-                        indexedMonth = glMonth
-                    }
+        // Single-game gamelist.xml lookup when neither card metadata nor SQLite index has a month yet.
+        if (parseHistoricalMonth(effectiveMediaRaw) == null && indexedMonth == null && launchSource != null) {
+            val glRaw = runCatching {
+                FrontEndMedia(app.contentResolver).findYear(launchSource.treeUri.toUri(), launchSource.documentId)
+            }.getOrNull()
+            val glYear = parseHistoricalYear(glRaw)
+            val glMonth = parseHistoricalMonth(glRaw)
+            val glDay = parseHistoricalDay(glRaw)
+            if (glYear != null) {
+                if (indexedYear == null) {
+                    indexedYear = glYear
+                    indexedMonth = glMonth
+                    if (resolvedDay == null) resolvedDay = glDay
+                } else if (glYear == indexedYear && glMonth != null) {
+                    indexedMonth = glMonth
+                    if (resolvedDay == null) resolvedDay = glDay
                 }
             }
         }
-        // Offline multi-source Historical Archive & cached Wikidata lookup when undated or missing month (P2-2)
+        // Offline multi-source Historical Archive & cached Wikidata lookup when undated or missing month (P2-2).
         val mediaYear = parseHistoricalYear(effectiveMediaRaw)
         val mediaMonth = parseHistoricalMonth(effectiveMediaRaw)
-        if (mediaMonth == null && indexedMonth == null) {
-            val canonicalPlatform = game.platformId?.let(SearchLibrary::canonicalSystem)
-            if (canonicalPlatform != null) {
-                // Strip ROM extensions & parenthetical region/rev tags before matching archive normalized_title,
-                // while preserving explicit territory tags for territory-first lookup (ASTRA-RELEASE-010).
-                val cleanTitle = normalizedMatchTitle(title)
-                val archiveHit = runCatching {
-                    HistoricalArchiveStore(app).lookupGameRelease(
-                        platformId = canonicalPlatform,
-                        title = title,
-                    )
-                }.getOrNull()
-                if (archiveHit != null) {
-                    val archiveHasExactMonth =
-                        archiveHit.datePrecision == HistoricalDatePrecision.EXACT_DAY ||
-                            archiveHit.datePrecision == HistoricalDatePrecision.EXACT_MONTH
-                    val knownYear = mediaYear ?: indexedYear
-                    if (knownYear == null) {
-                        indexedYear = archiveHit.year
-                        indexedMonth = if (archiveHasExactMonth) archiveHit.month else null
-                    } else if (knownYear == archiveHit.year && archiveHasExactMonth) {
-                        // Adopt archive month ONLY when archive year matches known year (INV-927).
-                        if (indexedYear == null) indexedYear = knownYear
-                        indexedMonth = archiveHit.month
-                    }
+        if (mediaMonth == null && indexedMonth == null && canonicalPlatform != null) {
+            val cleanTitle = normalizedMatchTitle(title)
+            if (archiveHit != null) {
+                val archiveHasExactMonth =
+                    archiveHit.datePrecision == HistoricalDatePrecision.EXACT_DAY ||
+                        archiveHit.datePrecision == HistoricalDatePrecision.EXACT_MONTH
+                val knownYear = mediaYear ?: indexedYear
+                if (knownYear == null) {
+                    indexedYear = archiveHit.year
+                    indexedMonth = if (archiveHasExactMonth) archiveHit.month else null
+                } else if (knownYear == archiveHit.year && archiveHasExactMonth) {
+                    if (indexedYear == null) indexedYear = knownYear
+                    indexedMonth = archiveHit.month
                 }
-                if (mediaYear == null && indexedYear == null && cleanTitle.length >= 2) {
-                    val cached = runCatching { CatalogCache(app).read(canonicalPlatform) }.getOrNull()
-                    catalogYear = cached?.releases?.let { resolveUnambiguousCatalogYear(it, cleanTitle) }
-                }
+            }
+            if (mediaYear == null && indexedYear == null && cleanTitle.length >= 2) {
+                val cached = runCatching { CatalogCache(app).read(canonicalPlatform) }.getOrNull()
+                catalogYear = cached?.releases?.let { resolveUnambiguousCatalogYear(it, cleanTitle) }
             }
         }
     }
@@ -238,15 +241,105 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         indexedMonth = indexedMonth,
         catalogYear = catalogYear,
     )
-    val clampedMonth = if (resolved.hasExactMonth) resolved.month?.coerceIn(1, 12) else null
     val maxYear = maxOf(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, TemporalDate.today().year)
+    val targetYear = resolved.year.coerceIn(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxYear)
+    val clampedMonth = if (resolved.hasExactMonth) resolved.month?.coerceIn(1, 12) else null
+
+    // Adopt verified archive exact day only when archive year & month match our resolved target.
+    if (resolvedDay == null &&
+        clampedMonth != null &&
+        archiveHit != null &&
+        archiveHit.datePrecision == HistoricalDatePrecision.EXACT_DAY &&
+        archiveHit.year == targetYear &&
+        archiveHit.month == clampedMonth &&
+        archiveHit.day != null
+    ) {
+        resolvedDay = archiveHit.day
+    }
+    val verifiedDay = if (clampedMonth != null && resolvedDay != null &&
+        isValidCalendarDay(targetYear, clampedMonth, resolvedDay)
+    ) {
+        resolvedDay
+    } else {
+        null
+    }
+
+    val folderMedia = if ((editedMedia?.image == null && scrapedMedia?.image == null) ||
+        (editedMedia?.description == null && scrapedMedia?.description == null)
+    ) {
+        launchSource?.let { src ->
+            runCatching { FrontEndMedia(app.contentResolver).find(src.treeUri.toUri(), src.documentId) }.getOrNull()
+        }
+    } else {
+        null
+    }
+    val coverUri = pickSpotlightCoverUri(editedMedia, scrapedMedia, folderMedia)
+    val evidence = archiveHit?.releaseId?.let { id ->
+        runCatching { archiveStore.loadEvidence(id) }.getOrDefault(emptyList())
+    }.orEmpty()
+    val precision = when {
+        verifiedDay != null -> HistoricalDatePrecision.EXACT_DAY
+        clampedMonth != null -> HistoricalDatePrecision.EXACT_MONTH
+        else -> HistoricalDatePrecision.YEAR_ONLY
+    }
+    val displayTitle = cleanNewspaperGameTitle(
+        editedMedia?.title?.takeIf { it.isNotBlank() }
+            ?: scrapedMedia?.title?.takeIf { it.isNotBlank() }
+            ?: title,
+    )
+    val platformName = game.platformId?.let(SearchLibrary::systemName) ?: "Classic System"
+    val localDesc = editedMedia?.description?.takeIf { it.isNotBlank() }
+        ?: scrapedMedia?.description?.takeIf { it.isNotBlank() }
+        ?: folderMedia?.description?.takeIf { it.isNotBlank() }
+    val publisher = editedMedia?.publisher?.takeIf { it.isNotBlank() }
+        ?: scrapedMedia?.publisher?.takeIf { it.isNotBlank() }
+        ?: folderMedia?.publisher?.takeIf { it.isNotBlank() }
+    val genre = editedMedia?.genre?.takeIf { it.isNotBlank() }
+        ?: scrapedMedia?.genre?.takeIf { it.isNotBlank() }
+        ?: folderMedia?.genre?.takeIf { it.isNotBlank() }
+
+    val focus = PocketWatchGameFocus(
+        game = game,
+        displayTitle = displayTitle,
+        platformId = game.platformId,
+        platformName = platformName,
+        releaseYear = targetYear,
+        releaseMonth = clampedMonth,
+        releaseDay = verifiedDay,
+        datePrecision = precision,
+        isEraEstimate = resolved.isEraEstimate,
+        releaseDateDisplay = formatSpotlightDateDisplay(targetYear, clampedMonth, verifiedDay, resolved.isEraEstimate),
+        localDescription = localDesc,
+        publisher = publisher,
+        genre = genre,
+        coverUriString = coverUri,
+        archiveRecord = archiveHit,
+        evidenceLinks = evidence,
+    )
+
     TimeMachineLaunchRequest(
-        targetYear = resolved.year.coerceIn(TemporalDate.EARLIEST_VIDEO_GAME_YEAR, maxYear),
+        targetYear = targetYear,
         targetMonth = clampedMonth,
         gameTitle = title,
         platformId = game.platformId,
         openNewspaperImmediately = true,
+        targetDay = verifiedDay,
+        spotlightFocus = focus,
     )
+}
+
+private fun pickSpotlightCoverUri(
+    edited: GameMedia?,
+    scraped: GameMedia?,
+    folder: GameMedia?,
+): String? {
+    val chosen = edited?.ownCover
+        ?: edited?.image
+        ?: scraped?.kinds?.get(MediaKind.BOX)
+        ?: scraped?.image
+        ?: folder?.kinds?.get(MediaKind.BOX)
+        ?: folder?.image
+    return chosen?.toString()
 }
 
 /**

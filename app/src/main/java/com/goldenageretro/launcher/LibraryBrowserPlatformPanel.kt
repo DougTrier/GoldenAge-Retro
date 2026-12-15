@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalView
@@ -100,6 +102,7 @@ internal data class LibraryPlatformPanelActions(
     val onOpenNativePorts: (() -> Unit)? = null,
     val onOpenPcSteam: (() -> Unit)? = null,
     val onDeviceSetup: (() -> Unit)? = null,
+    val onCollapseRail: (() -> Unit)? = null,
 )
 
 /** A root insertion advances the registry even if the folder is later removed. */
@@ -320,7 +323,7 @@ internal fun LibraryPlatformPanel(
             }
         }
         if (!sheet) {
-            LibrarySidebarCountFooter(theme, data)
+            LibrarySidebarCountFooter(theme, data, actions.onCollapseRail)
         }
     }
 }
@@ -528,15 +531,26 @@ private fun buildPlatformAndProviderRows(
 }
 
 @Composable
-private fun LibrarySidebarCountFooter(theme: Theme, data: LibraryPlatformPanelData) {
-    Box(
+private fun LibrarySidebarCountFooter(
+    theme: Theme,
+    data: LibraryPlatformPanelData,
+    onCollapseRail: (() -> Unit)? = null,
+) {
+    Row(
         Modifier.fillMaxWidth().padding(top = 4.dp)
             .background(theme.ink(ColorRole.INSET).copy(alpha = 0.65f), RoundedCornerShape(6.dp))
             .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LibraryResultCount(
-            theme, data.matchedCount, data.searching, data.shownGamesCount,
-            data.viewTotal, data.numbers, data.sidebarCountHeights,
-        )
+        Box(Modifier.weight(1f)) {
+            LibraryResultCount(
+                theme, data.matchedCount, data.searching, data.shownGamesCount,
+                data.viewTotal, data.numbers, data.sidebarCountHeights,
+            )
+        }
+        if (onCollapseRail != null) {
+            LibraryRailCollapseButton(theme = theme, onCollapse = onCollapseRail)
+        }
     }
 }
