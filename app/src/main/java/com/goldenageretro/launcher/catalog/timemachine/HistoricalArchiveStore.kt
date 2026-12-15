@@ -366,17 +366,17 @@ internal class HistoricalArchiveStore internal constructor(
 
     /**
      * Exact same-platform game lookup for Pocket Watch (`INV-926`, `INV-927`, `CFC-006`, `ASTRA-RELEASE-010`):
-     * never falls back across platforms, filters explicit ROM territory BEFORE edition priority and `LIMIT`,
+     * never falls back across platforms, filters explicit ROM territory before ranking exact editions,
      * prefers `ORIGINAL_RELEASE` over `DIGITAL_DISTRIBUTION` and `REISSUE`, and never borrows a foreign
      * region's month when an explicitly tagged ROM has no matching original release.
      */
     fun lookupGameRelease(
         platformId: String,
-        normalizedTitle: String,
-        preferredRegion: String? = null,
-        preferredRegions: Set<String> = preferredRegion?.let(::setOf).orEmpty(),
+        title: String,
     ): HistoricalArchiveRecord? {
-        if (platformId.isBlank() || normalizedTitle.length < 2) return null
+        val lookup = HistoricalTitleLookup(title)
+        if (platformId.isBlank() || lookup.edition.isBlank()) return null
+        val preferredRegions = LocalOwnershipMatcher.extractExplicitRegions(title)
         val explicitRegions = preferredRegions.filter { it != "UNSPECIFIED" && it != "WORLD" }.toSet()
         return withReadOnly { db ->
             val regionFilterSql = if (explicitRegions.isNotEmpty()) {
@@ -385,19 +385,25 @@ internal class HistoricalArchiveStore internal constructor(
             } else {
                 ""
             }
+            val keys = lookup.indexKeys
+            if (keys.isEmpty()) return@withReadOnly null
             val sql = "$SELECT_RECORD_COLS " +
-                "WHERE e.category = 'GAME' AND e.platform_id = ? AND e.normalized_title = ? " +
+                "WHERE e.category = 'GAME' AND e.platform_id = ? " +
+                "AND e.normalized_title IN (${keys.joinToString(",") { "?" }}) " +
                 "AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') " +
                 regionFilterSql +
                 "ORDER BY CASE r.event_type WHEN 'ORIGINAL_RELEASE' THEN 0 WHEN 'DIGITAL_DISTRIBUTION' THEN 1 " +
-                "ELSE 2 END, $TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC LIMIT 64"
+                "ELSE 2 END, $TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC, r.release_id ASC"
             val candidates = db.prepare(sql).use { stmt ->
                 var idx = 1
                 stmt.bindText(idx++, platformId)
-                stmt.bindText(idx++, normalizedTitle)
+                for (key in keys) stmt.bindText(idx++, key)
                 for (reg in explicitRegions) stmt.bindText(idx++, reg)
                 buildList {
-                    while (stmt.step()) add(readArchiveRecord(stmt))
+                    while (size < 64 && stmt.step()) {
+                        val record = readArchiveRecord(stmt)
+                        if (lookup.matches(record.title)) add(record)
+                    }
                 }
             }
             selectBestPocketWatchRecord(candidates, explicitRegions)
@@ -602,6 +608,17 @@ internal class HistoricalArchiveStore internal constructor(
             }
         }.getOrDefault(emptyList())
     }
+}
+
+/** Archive search keys are intentionally lossy. Never authorize an edition from the index alone. */
+internal class HistoricalTitleLookup(title: String) {
+    val edition = normalizedMatchTitle(title)
+    val indexKeys = listOf(
+        HistoricalIntegrityRules.normalizeArchiveTitle(title),
+        HistoricalIntegrityRules.normalizeArchiveTitle(historicalTitleLabel(title)),
+    ).filter { it.isNotEmpty() }.distinct()
+
+    fun matches(candidate: String): Boolean = edition.isNotBlank() && normalizedMatchTitle(candidate) == edition
 }
 
 private const val TIER_ORDER_SQL =

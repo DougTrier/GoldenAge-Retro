@@ -202,13 +202,10 @@ internal suspend fun resolveGameHistoricalTargetAsync(
                 // Strip ROM extensions & parenthetical region/rev tags before matching archive normalized_title,
                 // while preserving explicit territory tags for territory-first lookup (ASTRA-RELEASE-010).
                 val cleanTitle = normalizedMatchTitle(title)
-                val preferredRegions = LocalOwnershipMatcher.extractExplicitRegions(title)
-                val archivePlain = HistoricalIntegrityRules.normalizeArchiveTitle(cleanTitle)
                 val archiveHit = runCatching {
                     HistoricalArchiveStore(app).lookupGameRelease(
                         platformId = canonicalPlatform,
-                        normalizedTitle = archivePlain,
-                        preferredRegions = preferredRegions,
+                        title = title,
                     )
                 }.getOrNull()
                 if (archiveHit != null) {

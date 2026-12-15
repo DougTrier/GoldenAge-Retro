@@ -101,6 +101,7 @@ import com.goldenageretro.launcher.launchMessage
 import com.goldenageretro.persistence.LaunchChoiceResult
 import com.goldenageretro.persistence.LaunchChoiceScope
 import com.goldenageretro.persistence.LibraryGamePreview
+import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.persistence.SearchLibrary
 import com.goldenageretro.theme.ColorRole
@@ -133,22 +134,27 @@ internal class TimeMachineSessionController(
     var committedPlatform by mutableStateOf<String?>(null)
     var fetchingPlatform by mutableStateOf<String?>(null)
     var fetchProgressText by mutableStateOf<String?>(null)
-    var favorites by mutableStateOf<Set<String>>(emptySet())
-    var libraryFavorites by mutableStateOf<Map<java.util.UUID, Boolean>>(emptyMap())
+    val favoriteState = TimeMachineFavorites(
+        readCatalog = { withContext(Dispatchers.IO) { CatalogFavorites(context).readChecked() } },
+        toggleCatalog = { qid -> withContext(Dispatchers.IO) { CatalogFavorites(context).toggle(qid) } },
+        saveLibrary = { game, want ->
+            withContext(Dispatchers.IO) { LibraryShelf.open(context).favoriteStamped(game, want) }
+        },
+        readLibrary = { game ->
+            withContext(Dispatchers.IO) {
+                LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, game.platformId)
+                    .firstOrNull { it.gameId == game.gameId }
+            }
+        },
+    )
+    val favorites get() = favoriteState.catalog
     var activeJourneyTrigger by mutableLongStateOf(0L)
     var preferAlmanacOnArrival by mutableStateOf(false)
     private var activeQueryJob: Job? = null
     private var queryGeneration: Long = 0L
-    private var favoritesGeneration: Long = 0L
 
     init {
-        val initGen = favoritesGeneration
-        scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching { CatalogFavorites(context).read() }.getOrDefault(emptySet())
-            }
-            if (favoritesGeneration == initGen) favorites = loaded
-        }
+        scope.launch { favoriteState.load() }
     }
 
     fun pulse(view: View?, cue: HapticCue, cfg: TimeMachineConfig) {
@@ -351,29 +357,15 @@ internal class TimeMachineSessionController(
     }
 
     fun toggleFavorite(qid: String) {
-        val wantFav = qid !in favorites
-        // Optimistic update + monotonic generation fence so older disk reads never clobber newer toggles.
-        favorites = if (wantFav) favorites + qid else favorites - qid
-        val gen = ++favoritesGeneration
-        scope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                val store = CatalogFavorites(context)
-                if (store.set(qid, wantFav)) store.read() else null
-            }
-            if (updated != null && favoritesGeneration == gen) favorites = updated
-        }
+        scope.launch { favoriteState.toggle(qid) }
     }
 
     fun addToLibraryFav(local: LibraryGamePreview) {
-        libraryFavorites = libraryFavorites + (local.gameId to true)
-        scope.launch { LibraryShelf.open(context).favorite(local, true) }
+        scope.launch { favoriteState.change(local, addOnly = true) }
     }
 
     fun toggleLibraryFavorite(local: LibraryGamePreview) {
-        val current = libraryFavorites[local.gameId] ?: (local.favorite == true)
-        val want = !current
-        libraryFavorites = libraryFavorites + (local.gameId to want)
-        scope.launch { LibraryShelf.open(context).favorite(local, want) }
+        scope.launch { favoriteState.change(local) }
     }
 
     fun fetchPlatform(platformId: String, onlineAllowed: Boolean = true, cacheLimitMb: Int = 100) {
@@ -1170,7 +1162,14 @@ private fun TimeMachineResultsView(
         it.journeyId == committedId && it.destination == ctrl.session.currentOrigin
     }
     val isLoadingGames = result == null || result.loading
-    val items = result?.items.orEmpty()
+    val items = remember(result, ctrl.favoriteState.saved) {
+        val matches = result?.items.orEmpty()
+        if (ctrl.favoriteState.saved.isEmpty()) matches else matches.map { match ->
+            val local = match.localGame
+            val current = local?.let { ctrl.favoriteState.current(it) }
+            if (current === local) match else match.copy(localGame = current)
+        }
+    }
     val arrivedYear = ctrl.session.currentOrigin.year
     val committedPrecision = ctrl.session.originPrecision
     val committedPlatform = result?.platformFilter ?: ctrl.committedPlatform
@@ -1282,6 +1281,7 @@ private fun TimeMachineResultsView(
                 )
             }
             result?.error?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            ctrl.favoriteState.notice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             gameNotice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             TimeMachineResultsContent(
                 showingAlmanac = showingAlmanac,
@@ -1362,7 +1362,6 @@ private fun TimeMachineResultsContent(
             destLabel = destLabel,
             items = items,
             favorites = ctrl.favorites,
-            libraryFavorites = ctrl.libraryFavorites,
             selectedPlatform = committedPlatform,
             fetchingPlatform = ctrl.fetchingPlatform,
             cfg = cfg,

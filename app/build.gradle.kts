@@ -61,6 +61,7 @@ val verifyHelpResources = tasks.register<Exec>("verifyHelpResources") {
     commandLine(providers.gradleProperty("quality.python").getOrElse("python"), "-B", "-X", "utf8",
         "scripts/check_help_resources.py")
 }
+val archiveTitleFixture = layout.buildDirectory.file("verification/historical-game-titles.tsv")
 val verifyHistoricalArchive = tasks.register<Exec>("verifyHistoricalArchive") {
     group = "verification"
     description = "Runs permanent deterministic accuracy checks across Games, Hardware, Print, Music, Movies, and TV."
@@ -70,10 +71,17 @@ val verifyHistoricalArchive = tasks.register<Exec>("verifyHistoricalArchive") {
         file("src/main/assets/time-machine/historical_archive_manifest.json"),
         rootProject.file("scripts/verify_historical_archive_accuracy.py"),
     )
+    // Keep the full archive checks unconditional even when the test fixture already exists.
+    outputs.file(archiveTitleFixture)
+    outputs.upToDateWhen { false }
     commandLine(providers.gradleProperty("quality.python").getOrElse("python"), "-B", "-X", "utf8",
-        "scripts/verify_historical_archive_accuracy.py")
+        "scripts/verify_historical_archive_accuracy.py", "--title-fixture", archiveTitleFixture.get().asFile)
 }
-tasks.withType<Test>().configureEach { dependsOn(verifyHistoricalArchive) }
+tasks.withType<Test>().configureEach {
+    dependsOn(verifyHistoricalArchive)
+    inputs.file(archiveTitleFixture)
+    systemProperty("historical.titleFixture", archiveTitleFixture.get().asFile.absolutePath)
+}
 val bundleHelpResources = tasks.register<Sync>("bundleHelpResources") {
     dependsOn(verifyHelpResources)
     from(rootProject.file("docs/help-resources")) { include("catalog.json", "categories.json"); into("help-resources") }

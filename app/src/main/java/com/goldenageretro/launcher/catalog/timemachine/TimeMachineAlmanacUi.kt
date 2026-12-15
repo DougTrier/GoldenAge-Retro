@@ -78,8 +78,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -135,7 +137,7 @@ private fun NewspaperPageTurnSoundEffect(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val soundLatch = remember { PageTurnSoundLatch(initialPage = 0) }
+    val soundLatch = remember(pagerState) { PageTurnSoundLatch(initialPage = pagerState.settledPage) }
     val latestCfg by rememberUpdatedState(cfg)
     LaunchedEffect(pagerState) {
         snapshotFlow {
@@ -170,7 +172,6 @@ internal fun TimeMachineYearInReviewPanel(
     destLabel: String,
     items: List<TemporalGameMatch>,
     favorites: Set<String>,
-    libraryFavorites: Map<java.util.UUID, Boolean>,
     selectedPlatform: String?,
     fetchingPlatform: String?,
     cfg: TimeMachineConfig,
@@ -189,12 +190,19 @@ internal fun TimeMachineYearInReviewPanel(
     val totalPages = newspaperTotalPages(items.size)
     val pagerState = rememberPagerState(initialPage = 0) { totalPages }
     val zoomState = remember { NewspaperZoomState() }
-    var onlineDispatch by remember(almanac.year) { mutableStateOf<OnlineYearDispatch?>(null) }
-    var monthlyDispatch by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyHistoryDispatch?>(null) }
-    var monthlyEnt by remember(almanac.year, arrivedMonth) { mutableStateOf<MonthlyEntertainmentDispatch?>(null) }
-    var eraBundle by remember(almanac.year, arrivedMonth) { mutableStateOf(HistoricalEraBundle.EMPTY) }
-    var loadingMonthWire by remember(almanac.year, arrivedMonth) {
-        mutableStateOf(arrivedMonth != null && cfg.newspaperOnlineEnrichment)
+    val year = almanac.year
+    val online = cfg.newspaperOnlineEnrichment
+    val cacheMb = cfg.newspaperCacheLimitMb
+    var onlineDispatch by remember(year, online, cacheMb) { mutableStateOf<OnlineYearDispatch?>(null) }
+    var monthlyDispatch by remember(year, arrivedMonth, online, cacheMb) {
+        mutableStateOf<MonthlyHistoryDispatch?>(null)
+    }
+    var monthlyEnt by remember(year, arrivedMonth, online, cacheMb) {
+        mutableStateOf<MonthlyEntertainmentDispatch?>(null)
+    }
+    var eraBundle by remember(year, arrivedMonth) { mutableStateOf(HistoricalEraBundle.EMPTY) }
+    var loadingMonthWire by remember(year, arrivedMonth, online, cacheMb) {
+        mutableStateOf(arrivedMonth != null && online)
     }
     var activeDetail by remember(almanac.year, arrivedMonth) { mutableStateOf<NewspaperClippingDetail?>(null) }
     var linkNotice by remember(almanac.year, arrivedMonth) { mutableStateOf<String?>(null) }
@@ -202,16 +210,27 @@ internal fun TimeMachineYearInReviewPanel(
     NewspaperGamepadZoomEffect(zoomState = zoomState, enabled = activeDetail == null)
     NewspaperPageTurnSoundEffect(pagerState = pagerState, cfg = cfg, audio = audio, zoomState = zoomState)
 
-    LaunchedEffect(almanac.year, arrivedMonth, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb) {
+    LaunchedEffect(year, arrivedMonth) {
         zoomState.reset()
         if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
-        loadingMonthWire = arrivedMonth != null && cfg.newspaperOnlineEnrichment
-        val loaded = loadNewspaperDispatches(context, almanac.year, arrivedMonth, cfg)
-        eraBundle = loaded.eraBundle
-        monthlyDispatch = loaded.monthlyDispatch
+        eraBundle = newspaperSection {
+            withContext(Dispatchers.IO) { loadHistoricalEraBundle(context, year, arrivedMonth) }
+        } ?: HistoricalEraBundle.EMPTY
+    }
+    // Each section publishes as soon as it is ready, including offline cache hits.
+    LaunchedEffect(year, arrivedMonth, online, cacheMb) {
+        monthlyDispatch = arrivedMonth?.let { month ->
+            newspaperSection { TimeMachineAlmanac.loadMonthlyHistoryDispatch(context, year, month, online, cacheMb) }
+        }
         loadingMonthWire = false
-        monthlyEnt = loaded.monthlyEnt
-        onlineDispatch = loaded.onlineDispatch
+    }
+    LaunchedEffect(year, arrivedMonth, online, cacheMb) {
+        monthlyEnt = arrivedMonth?.let { month ->
+            newspaperSection { TimeMachineAlmanac.loadMonthlyEntertainment(context, year, month, online, cacheMb) }
+        }
+    }
+    LaunchedEffect(year, online, cacheMb) {
+        onlineDispatch = newspaperSection { TimeMachineAlmanac.loadOnlineDispatch(context, year, online, cacheMb) }
     }
 
     fun flipTo(page: Int) {
@@ -289,7 +308,6 @@ internal fun TimeMachineYearInReviewPanel(
                             onlineDispatch = onlineDispatch,
                             items = items,
                             favorites = favorites,
-                            libraryFavorites = libraryFavorites,
                             selectedPlatform = selectedPlatform,
                             fetchingPlatform = fetchingPlatform,
                             onFetchPlatform = onFetchPlatform,
@@ -338,45 +356,17 @@ internal fun TimeMachineYearInReviewPanel(
     }
 }
 
-private data class LoadedNewspaperDispatches(
-    val eraBundle: HistoricalEraBundle,
-    val monthlyDispatch: MonthlyHistoryDispatch?,
-    val monthlyEnt: MonthlyEntertainmentDispatch?,
-    val onlineDispatch: OnlineYearDispatch?,
-)
-
-private suspend fun loadNewspaperDispatches(
-    context: android.content.Context,
-    year: Int,
-    arrivedMonth: Int?,
-    cfg: TimeMachineConfig,
-): LoadedNewspaperDispatches = coroutineScope {
-    val archiveJob = async(Dispatchers.IO) { loadHistoricalEraBundle(context, year, arrivedMonth) }
-    val monthJob = arrivedMonth?.let { m ->
-        async {
-            TimeMachineAlmanac.loadMonthlyHistoryDispatch(
-                context, year, m, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
-            )
-        }
+/** A missing section must not cancel its siblings or publish after navigation. */
+internal suspend fun <T> newspaperSection(load: suspend () -> T?): T? {
+    val result = try {
+        load()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
-    val entJob = arrivedMonth?.let { m ->
-        async {
-            TimeMachineAlmanac.loadMonthlyEntertainment(
-                context, year, m, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
-            )
-        }
-    }
-    val gamingJob = async {
-        TimeMachineAlmanac.loadOnlineDispatch(
-            context, year, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb,
-        )
-    }
-    LoadedNewspaperDispatches(
-        eraBundle = runCatching { archiveJob.await() }.getOrDefault(HistoricalEraBundle.EMPTY),
-        monthlyDispatch = monthJob?.await(),
-        monthlyEnt = entJob?.await(),
-        onlineDispatch = gamingJob.await(),
-    )
+    currentCoroutineContext().ensureActive()
+    return result
 }
 
 private fun loadHistoricalEraBundle(
@@ -521,7 +511,6 @@ private fun NewspaperPageBody(
     onlineDispatch: OnlineYearDispatch?,
     items: List<TemporalGameMatch>,
     favorites: Set<String>,
-    libraryFavorites: Map<java.util.UUID, Boolean>,
     selectedPlatform: String?,
     fetchingPlatform: String?,
     onFetchPlatform: (String) -> Unit,
@@ -556,7 +545,6 @@ private fun NewspaperPageBody(
             gamePageCount = newspaperGamePageCount(items.size),
             chromeCollapsed = chromeCollapsed,
             favorites = favorites,
-            libraryFavorites = libraryFavorites,
             eraBundle = eraBundle,
             selectedPlatform = selectedPlatform,
             fetchingPlatform = fetchingPlatform,

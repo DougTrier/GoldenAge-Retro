@@ -206,7 +206,9 @@ internal data class HistoricalArchiveRecord(
     val aliases: List<String> = emptyList(),
 ) {
     /** Readable English / source-attested Latin title for newspaper & list display (never fabricates translations). */
-    fun readableTitle(): String = readableHistoricalTitle(title, aliases)
+    fun readableTitle(): String = if (category == HistoricalCategory.GAME) {
+        historicalGameTitle(title, aliases)
+    } else readableHistoricalTitle(title, aliases)
 
     fun formattedDate(): String = when (datePrecision) {
         HistoricalDatePrecision.EXACT_DAY -> if (month != null && day != null) {

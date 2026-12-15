@@ -11,9 +11,11 @@ package com.goldenageretro.launcher.catalog
 
 import android.content.Context
 import com.goldenageretro.launcher.BuildConfig
+import com.goldenageretro.launcher.catalog.timemachine.normalizedMatchTitle
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import com.goldenageretro.launcher.storage.BoundedRead
 import com.goldenageretro.launcher.storage.ListEdit
+import com.goldenageretro.launcher.storage.StoredList
 import com.goldenageretro.launcher.storage.StoredListFile
 import com.goldenageretro.persistence.KeptAtomicFile
 import com.goldenageretro.persistence.LibraryBrowseScope
@@ -264,6 +266,24 @@ internal class CatalogFavorites(
     /** The favorites that can be read; none when the file cannot be read. */
     fun read(): Set<String> = list.read().rows.toSet()
 
+    fun readChecked(): Set<String>? = when (val stored = list.read()) {
+        is StoredList.Unreadable -> null
+        else -> stored.rows.toSet()
+    }
+
+    /** Toggle against the locked file, even if a different screen edited it since the last read. */
+    fun toggle(qid: String): Set<String>? {
+        if (!qid.matches(ITEM)) return null
+        var updated: Set<String>? = null
+        val receipt = list.edit { rows ->
+            val ids = rows.toSet()
+            val next = if (qid in ids) ids - qid else ids + qid
+            updated = next
+            next.toList()
+        }
+        return if (receipt == ListEdit.SAVED) updated else null
+    }
+
     /** Favorites or unfavorites [qid]; false for one that is not a catalog item, which is never written. */
     fun set(qid: String, on: Boolean): Boolean = qid.matches(ITEM) &&
         list.edit { rows -> (if (on) rows.toSet() + qid else rows.toSet() - qid).toList() } == ListEdit.SAVED
@@ -296,18 +316,20 @@ internal class LibraryMatcher(private val games: List<LibraryGamePreview>) {
     fun match(platform: String, release: CatalogRelease): Pair<MatchState, LibraryGamePreview?> {
         val local = byPlatform[platform].orEmpty()
         val title = plain(release.title)
-        local.firstOrNull { it.first == title }?.let { (_, game) ->
+        if (title.isBlank()) return MatchState.NotInLibrary to null
+        val exact = local.filter { it.first == title }
+        if (exact.size > 1) return MatchState.Uncertain to null
+        exact.singleOrNull()?.let { (_, game) ->
             return (if (game.unavailable) MatchState.StorageOffline else MatchState.InLibrary) to game
         }
         val near = local.firstOrNull { (name, _) -> title.length >= 4 && (name.startsWith(title) || title.startsWith(name)) && name.length >= 4 }
-        return if (near != null) MatchState.Uncertain to near.second else MatchState.NotInLibrary to null
+        return if (near != null) MatchState.Uncertain to null else MatchState.NotInLibrary to null
     }
 
     companion object {
         suspend fun load(context: Context): LibraryMatcher =
             LibraryMatcher(LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null))
 
-        fun plain(title: String): String =
-            title.lowercase().replace(Regex("[(\\[][^)\\]]*[)\\]]"), " ").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        fun plain(title: String): String = normalizedMatchTitle(title)
     }
 }

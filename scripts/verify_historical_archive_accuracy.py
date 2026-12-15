@@ -22,6 +22,7 @@ Verifies:
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import io
@@ -294,6 +295,9 @@ def run_synthetic_importer_admission_self_test() -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--title-fixture", type=Path, help="Export title and index key pairs for host JVM tests.")
+    args = parser.parse_args()
     errors: list[str] = []
     if not DB_PATH.is_file() or not MANIFEST_PATH.is_file():
         print("FAIL: bundled historical_archive.db or manifest missing", file=sys.stderr)
@@ -425,6 +429,20 @@ def main() -> int:
                 errors.append(f"Disallowed URL in {col_name}: {url_val}")
                 break
 
+    if args.title_fixture and not errors:
+        rows = con.execute(
+            "SELECT canonical_title, normalized_title FROM historical_entities "
+            "WHERE category = 'GAME' ORDER BY entity_id"
+        )
+        args.title_fixture.parent.mkdir(parents=True, exist_ok=True)
+        with args.title_fixture.open("w", encoding="utf-8", newline="\n") as fixture:
+            count = con.execute("SELECT COUNT(*) FROM historical_entities WHERE category = 'GAME'").fetchone()[0]
+            fixture.write(f"{count}\n")
+            for title, key in rows:
+                if any(ch in title or ch in key for ch in "\t\r\n"):
+                    errors.append("Invalid delimiter in historical game title or index key")
+                    break
+                fixture.write(f"{title}\t{key}\n")
     con.close()
 
     # 7. Benchmark mutation self-test (ASTRA-FINAL-005 & CFC-009) + Importer admission self-test (D01/D05/D06/D07)

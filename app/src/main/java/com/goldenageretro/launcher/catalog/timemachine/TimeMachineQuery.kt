@@ -15,7 +15,6 @@ import com.goldenageretro.launcher.AppProviderPauses
 import com.goldenageretro.launcher.art.FrontEndMedia
 import com.goldenageretro.launcher.art.GameEdits
 import com.goldenageretro.launcher.catalog.CatalogCache
-import com.goldenageretro.launcher.catalog.LibraryMatcher
 import com.goldenageretro.launcher.catalog.MatchState
 import com.goldenageretro.launcher.catalog.WikidataCatalog
 import com.goldenageretro.persistence.GameLaunches
@@ -258,6 +257,23 @@ internal object LocalOwnershipMatcher {
         return found
     }
 
+    // Only remove recognized file metadata. An edition name in parentheses is still part of the title.
+    fun stripRomTags(label: String): String = GROUP_RE.replace(label) { match ->
+        val group = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
+        val parts = TOKEN_SPLIT_RE.split(group).map { it.trim() }.filter { it.isNotEmpty() }
+        when {
+            parts.isEmpty() || EDITION_TAG.containsMatchIn(group) -> match.value
+            isLanguageOnlyGroup(parts) -> " "
+            parts.all { mapRegionToken(it) != null || NON_REGION_TAG_RE.matches(it) ||
+                it.lowercase() in ISO_LANGUAGE_TOKENS } -> " "
+            else -> match.value
+        }
+    }.trim()
+
+    private val EDITION_TAG = Regex(
+        """(?i)edition|remake|remastered|deluxe|director'?s cut|special|bonus disc|rumble version""",
+    )
+
     fun extractExplicitRegion(title: String?): String? {
         val regions = extractExplicitRegions(title)
         return when {
@@ -376,11 +392,20 @@ private val ROM_EXTENSION_RE = Regex(
 )
 private val DIACRITICS_RE = Regex("""\p{InCombiningDiacriticalMarks}+""")
 
-/** Normalizes ROM filenames (stripping `.gba`/`.rvz`/`.chd`/`.nes` + accents) and catalog titles for exact matching. */
+private val MATCH_SEPARATOR = Regex("""[^\p{L}\p{N}]+""")
+
+/** Remove filename metadata before deriving either the database index or the stricter action key. */
+internal fun historicalTitleLabel(raw: String): String {
+    val label = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC).replace(ROM_EXTENSION_RE, "")
+    return LocalOwnershipMatcher.stripRomTags(label)
+}
+
+/** Mirror the importer's edition_identity_key. Recompose kana before removing separators. */
 internal fun normalizedMatchTitle(raw: String): String {
-    val noExt = raw.trim().replace(ROM_EXTENSION_RE, "")
-    val ascii = Normalizer.normalize(noExt, Normalizer.Form.NFD).replace(DIACRITICS_RE, "")
-    return LibraryMatcher.plain(ascii)
+    val decomposed = Normalizer.normalize(historicalTitleLabel(raw), Normalizer.Form.NFD)
+    return Normalizer.normalize(decomposed.replace(DIACRITICS_RE, ""), Normalizer.Form.NFC)
+        .lowercase().replace("+", " plus ").replace("&", " and ").replace("★", " star ")
+        .replace(MATCH_SEPARATOR, " ").trim()
 }
 
 private fun maxPlausibleYear(): Int = TemporalDate.today().year + 2
@@ -450,7 +475,7 @@ internal fun releaseYearMatchesDestination(
 }
 
 /**
- * Reuses GoldenAge Retro's existing offline-first [CatalogCache], [LibraryMatcher], [FrontEndMedia],
+ * Reuses GoldenAge Retro's existing offline-first [CatalogCache], [FrontEndMedia],
  * [GameEdits], scraped details, and on-demand [WikidataCatalog] (INV-28: never contacts Wikidata
  * without explicit user action).
  */
@@ -632,7 +657,10 @@ internal object TimeMachineCatalogQuery {
                 val isMonthScoped = precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY
                 matches[key] = TemporalGameMatch(
                     id = "local:${row.gameId}",
-                    title = liveTitle,
+                    title = if (containsNonLatinCjk(liveTitle)) {
+                        historicalGameTitle(historicalTitleLabel(liveTitle))
+                    } else liveTitle,
+                    originalTitle = liveTitle.takeIf(::containsNonLatinCjk),
                     platformId = livePlatform,
                     platformName = SearchLibrary.systemName(livePlatform),
                     releaseYear = row.releaseYear,
@@ -828,7 +856,8 @@ internal object TimeMachineCatalogQuery {
                 val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
                 matches[key] = TemporalGameMatch(
                     id = "wikidata:$platformId:${release.qid}:$plainTitle",
-                    title = release.title,
+                    title = historicalGameTitle(release.title),
+                    originalTitle = release.title.takeIf(::containsNonLatinCjk),
                     platformId = platformId,
                     platformName = pName,
                     releaseYear = year,
@@ -957,7 +986,8 @@ internal object TimeMachineCatalogQuery {
                 }
                 matches[key] = TemporalGameMatch(
                     id = "wiki:${destination.year}:${rel.month}:$primaryPlat:$plainTitle",
-                    title = rel.title,
+                    title = historicalGameTitle(rel.title),
+                    originalTitle = rel.title.takeIf(::containsNonLatinCjk),
                     platformId = primaryPlat,
                     platformName = platLabel,
                     releaseYear = destination.year,
