@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -91,19 +92,28 @@ internal fun DiscoverPanel(
 ) {
     val context = LocalContext.current.applicationContext
     val tmCfg = com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.rememberConfig()
+    var keepTimeMachineOpen by rememberSaveable { mutableStateOf(initialLaunch != null) }
+    LaunchedEffect(initialLaunch?.requestId) {
+        if (initialLaunch != null) keepTimeMachineOpen = true
+    }
     if (initialLaunch != null ||
+        keepTimeMachineOpen ||
         tmCfg.discoverMode == com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.TIME_MACHINE
     ) {
         com.goldenageretro.launcher.catalog.timemachine.TimeMachineDiscoverDialog(
             theme = theme,
             initialLaunch = initialLaunch,
             onSwitchToClassic = {
+                keepTimeMachineOpen = false
                 onClearInitialLaunch()
                 com.goldenageretro.launcher.catalog.timemachine.TimeMachineSettingsStore.update(context) {
                     it.copy(discoverMode = com.goldenageretro.launcher.catalog.timemachine.DiscoverPresentationMode.CLASSIC_DISCOVER)
                 }
             },
-            onClose = onClose,
+            onClose = {
+                keepTimeMachineOpen = false
+                onClose()
+            },
         )
         return
     }

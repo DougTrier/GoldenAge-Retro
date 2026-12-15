@@ -256,6 +256,8 @@ internal fun BbsPageContent(theme: Theme) {
                             )
                         }
                     } else null,
+                    waitingCount = shown.waiting.size,
+                    devicesCount = shown.devices.size,
                 )
             )
         }
@@ -534,6 +536,10 @@ fun IncomingCallPrompt(theme: Theme, host: BbsUiHost) {
     androidx.compose.runtime.CompositionLocalProvider(LocalBbsUiHost provides host) { IncomingCallContent(theme) }
 }
 
+/** True when outside Connect and Abuse Hotline so the 1s BBS host poll never clobbers Hotline LEDs (GEM-AUDIT-014). */
+internal fun shouldSyncBbsModemOutsideConnect(section: Section): Boolean =
+    section != Section.CONNECT && section != Section.HOTLINE
+
 @Composable
 private fun SyncModemWhenOutsideConnect(
     modemController: ModemPresentationController,
@@ -543,7 +549,7 @@ private fun SyncModemWhenOutsideConnect(
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(shown, section) {
-        if (section != Section.CONNECT) {
+        if (shouldSyncBbsModemOutsideConnect(section)) {
             val active = AndroidBbs.call
             modemController.activeCallStatus = active?.view?.status
             modemController.activeCallTarget = active?.view?.let { it.bbsName.ifBlank { it.number } }.orEmpty()

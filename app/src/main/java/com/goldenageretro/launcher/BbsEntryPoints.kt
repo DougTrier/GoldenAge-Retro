@@ -73,6 +73,8 @@ internal fun bbsUiHost(folderResolver: ((android.content.Intent) -> android.cont
                             onTogglePower = it.onTogglePower,
                             onOpenSection = it.onOpenSection,
                             modemPanel = it.modemPanel,
+                            waitingCount = it.waitingCount,
+                            devicesCount = it.devicesCount,
                         )
                     }
                 }

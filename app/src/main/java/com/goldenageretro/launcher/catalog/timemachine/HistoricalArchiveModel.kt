@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.catalog.timemachine
 
+import com.goldenageretro.security.http.HttpsTarget
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.time.YearMonth
@@ -405,12 +406,22 @@ internal object HistoricalIntegrityRules {
         return sanitizeExternalHistoricalUrl(candidate)
     }
 
-    /** Enforces strict HTTPS and allowlisted host validation on any external historical URL. */
+    private val SAFE_FRAGMENT_RE = Regex("^[A-Za-z0-9_.-]{1,64}$")
+    private const val FORBIDDEN_URL_CHARS = "\"<>^`{|} "
+
+    /** Enforces strict HTTPS, standard port 443, HttpsTarget parsing, and allowlisted host validation. */
     fun sanitizeExternalHistoricalUrl(raw: String?): String? {
         val s = raw?.trim()?.takeIf { it.length in 10..500 } ?: return null
-        if (!s.startsWith("https://")) return null
-        if (s.any { it.isISOControl() || it.isWhitespace() }) return null
-        val host = s.removePrefix("https://").substringBefore('/').substringBefore('?').lowercase()
-        return if (host in ALLOWED_RECORD_HOSTS) s else null
+        if (s.any { it.isISOControl() || it.isWhitespace() || it in FORBIDDEN_URL_CHARS }) return null
+        val hashIdx = s.indexOf('#')
+        val base = if (hashIdx >= 0) {
+            val frag = s.substring(hashIdx + 1)
+            if (!SAFE_FRAGMENT_RE.matches(frag)) return null
+            s.substring(0, hashIdx)
+        } else {
+            s
+        }
+        val parsed = HttpsTarget.parse(base) ?: return null
+        return if (parsed.port == 443 && parsed.host.lowercase() in ALLOWED_RECORD_HOSTS) s else null
     }
 }

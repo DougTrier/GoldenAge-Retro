@@ -19,7 +19,7 @@ them. Compatible emulators handle gameplay.
 - [Game identification and system review](#game-identification-and-system-review)
 - [Browsing, favorites and collections](#browsing-favorites-and-collections)
 - [Search and voice control](#search-and-voice-control)
-- [Discover game catalogs](#discover-game-catalogs)
+- [Discover game catalogs & Time Machine](#discover-game-catalogs--time-machine)
 - [Game details and personal metadata](#game-details-and-personal-metadata)
 - [Emulators, launching and returning](#emulators-launching-and-returning)
 - [Two-screen experiences](#two-screen-experiences)
@@ -50,7 +50,7 @@ them. Compatible emulators handle gameplay.
 - **Optional Android Home app.** Choose GoldenAge Retro as the device's launcher through Android's Home-app chooser,
   or use it as an ordinary app.
 - **Controller and touch navigation.** Browse with a controller, use touch, and enter text with Android's keyboard. On controller-equipped handhelds, GoldenAge hides Android's status and navigation bars edge-to-edge (swipe down to reveal them temporarily).
-- **Tactile UI Haptics and Arcade Rumble.** Consistent 10-cue tactile feedback across D-pad navigation, button clicks, platform switching, game launches, favorites, Back/Cancel, errors, and Slot Machine reels. Configure **UI Haptics** (`Off`, `Light`, `Medium`, `Strong`) and **Arcade Rumble** (`On`/`Off`) independently under **Settings › Theming and panels › Theming**; TVs and motorless devices fall back silently, and pending UI pulses cancel before emulator launch so emulator-controlled rumble stays untouched.
+- **Tactile UI Haptics and Arcade Rumble.** Consistent 25-cue tactile feedback across D-pad navigation, button clicks, platform switching, game launches, favorites, Back/Cancel, errors, mechanical Typewriter keys, BBS Smartmodem relays/ringing, Time Machine brass dials/warp/newspaper page turns, and Slot Machine reels. Configure **UI Haptics** (`Off`, `Light`, `Medium`, `Strong`) and **Arcade Rumble** (`On`/`Off`) independently under **Settings › Theming and panels › Theming**; TVs and motorless devices fall back silently, and pending UI pulses cancel before emulator launch so emulator-controlled rumble stays untouched.
 - **Contextual button hints.** See the controls that apply to the current page, selection or dialog.
 - **Android apps page.** Browse installed launchable apps with their icons, open them, and reach Android's app
   management actions. The list responds to installations and removals.
@@ -143,17 +143,13 @@ Playable choices use the installed emulator and its supported launch route.
 - **Numbered results.** Select by spoken number, button or touch, ask for more results, or cancel.
 - **One launch path.** Voice selections use the same emulator choices and launch checks as an ordinary Play action.
 
-## Discover game catalogs
+## Discover game catalogs & Time Machine
 
-- **Browse by platform.** Explore a Wikidata-backed game catalog and keep fetched entries on the device.
-- **No catalog account.** Fetch catalog information without registering for a GoldenAge or Wikidata account.
-- **Library matching.** See whether a catalog title is in the library, absent, on offline storage or awaiting a clearer
-  match.
-- **Attributed review scores.** Show an available score with its source, or an explicit No rating value.
-- **Useful filters.** Narrow the catalog by the available platform, decade and rating choices.
-- **Alphabet browsing.** Move through the retained catalog with counts and an A–Z jump.
-- **Catalog favorites.** Favorite a title and link it with Library Favorites when the matching game is present.
-- **Fetch-date context.** Keep the source and retrieval date with downloaded catalog information.
+- **Time Machine cockpit & Year in Review newspaper.** Spin brass month and year drums, warp to any gaming era, and browse period-accurate multi-page broadsheet newspapers (Front Page, Shopping, Music & Film, and paginated 12-card Game pages with Play, Library Favorite, Details, and Source Provenance).
+- **Offline multi-source historical archive.** Bundles an offline read-only SQLite reference archive built reproducibly from Wikidata, Game Preservation Society (GACN), Japan Media Arts Database (MADB v1.2.22), GameDB, and MusicBrainz Core metadata with explicit date precision (`EXACT_DAY`, `EXACT_MONTH`, `YEAR_ONLY`) and provenance inspection.
+- **Antique Brass Pocket Watch.** Launch directly from any Library game card into that title's verified release era and newspaper, honoring explicit ROM region tags without guessing foreign release dates.
+- **Optional online Wikipedia enrichment.** Serialized, cached enrichment for annual gaming summaries and monthly history, Billboard, Box Office, and game release lists (toggleable to Offline Only anytime under **Discover › Settings**).
+- **Classic Discover & on-demand platform catalogs.** Switch back to Classic Discover anytime under **Discover › Settings** to browse on-demand Wikidata platform lists with library matching, attributed review scores, filters, A–Z jump, catalog favorites, and fetch-date context — with no account required.
 
 ## Game details and personal metadata
 

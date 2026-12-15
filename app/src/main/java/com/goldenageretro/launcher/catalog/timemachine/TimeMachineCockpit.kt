@@ -150,6 +150,11 @@ internal class TimeMachineSessionController(
     val favorites get() = favoriteState.catalog
     var activeJourneyTrigger by mutableLongStateOf(0L)
     var preferAlmanacOnArrival by mutableStateOf(false)
+    var resultsShowingAlmanac by mutableStateOf(true)
+    var resultsFullPageView by mutableStateOf(true)
+    var resultsSavedEditionKey by mutableStateOf("")
+    var resultsSavedPage by mutableIntStateOf(0)
+    var resultsUnfoldedKey by mutableStateOf("")
     private var activeQueryJob: Job? = null
     private var queryGeneration: Long = 0L
 
@@ -232,6 +237,9 @@ internal class TimeMachineSessionController(
         activeQueryJob = null
         queryGeneration++
         fetchProgressText = null
+        favoriteState.clearNotice()
+        resultsShowingAlmanac = true
+        resultsFullPageView = true
         if (journey.isPreGamingAnomaly || journey.isAutomaticReturn) {
             queryResult = null
             committedPlatform = null
@@ -360,12 +368,9 @@ internal class TimeMachineSessionController(
         scope.launch { favoriteState.toggle(qid) }
     }
 
-    fun addToLibraryFav(local: LibraryGamePreview) {
-        scope.launch { favoriteState.change(local, addOnly = true) }
-    }
-
     fun toggleLibraryFavorite(local: LibraryGamePreview) {
-        scope.launch { favoriteState.change(local) }
+        val epoch = favoriteState.conflictEpoch(local.gameId)
+        scope.launch { favoriteState.change(local, expectedConflictEpoch = epoch) }
     }
 
     fun fetchPlatform(platformId: String, onlineAllowed: Boolean = true, cacheLimitMb: Int = 100) {
@@ -799,6 +804,7 @@ private fun TimeMachineDialogBody(
                                 reducedFlashing = cfg.reducedFlashing,
                                 onSkip = { ctrl.skipWarpNow(view, cfg) },
                                 onAbort = { ctrl.abortWarp(view, cfg) },
+                                bottomSystemInset = false,
                             )
                         }
                         TimeMachineConsoleBound(
@@ -977,7 +983,7 @@ internal fun TimeMachineInstrumentConsole(
         } else {
             baseDestH
         }
-        val needScroll = compact || maxHeight < 460.dp
+        val needScroll = compact || maxHeight < 520.dp
 
         Column(
             Modifier
@@ -1183,8 +1189,8 @@ private fun TimeMachineResultsView(
         almanac = withContext(Dispatchers.IO) { TimeMachineAlmanac.forYear(context, arrivedYear) }
     }
     val activeAlmanac = almanac ?: loadingYearInReview(arrivedYear)
-    var showingAlmanac by remember(committedId, ctrl.session.currentOrigin) { mutableStateOf(true) }
-    var fullPageView by remember(committedId, ctrl.session.currentOrigin) { mutableStateOf(true) }
+    val showingAlmanac = ctrl.resultsShowingAlmanac
+    val fullPageView = ctrl.resultsFullPageView
     var activeGameDetail by remember(committedId, ctrl.session.currentOrigin) {
         mutableStateOf<NewspaperClippingDetail?>(null)
     }
@@ -1261,9 +1267,9 @@ private fun TimeMachineResultsView(
                     showingAlmanac = showingAlmanac,
                     hasSecondary = hasSecondary,
                     almanacTabDesc = almanacTabDesc,
-                    onShowGames = { showingAlmanac = false; fullPageView = false },
-                    onShowAlmanac = { showingAlmanac = true },
-                    onFullPage = { fullPageView = true },
+                    onShowGames = { ctrl.resultsShowingAlmanac = false; ctrl.resultsFullPageView = false },
+                    onShowAlmanac = { ctrl.resultsShowingAlmanac = true },
+                    onFullPage = { ctrl.resultsFullPageView = true },
                     onOpenCockpit = { ctrl.session = ctrl.session.openCockpit() },
                     onPullReturn = onPullReturn,
                     onOpenSettings = { ctrl.settingsOpen = true },
@@ -1281,7 +1287,9 @@ private fun TimeMachineResultsView(
                 )
             }
             result?.error?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
-            ctrl.favoriteState.notice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+            ctrl.favoriteState.notice?.let { msg ->
+                TimeMachineFavoriteNoticeRow(msg, theme) { ctrl.favoriteState.clearNotice() }
+            }
             gameNotice?.let { Copy(it, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
             TimeMachineResultsContent(
                 showingAlmanac = showingAlmanac,
@@ -1298,8 +1306,8 @@ private fun TimeMachineResultsView(
                 cfg = cfg,
                 theme = theme,
                 almanacTabDesc = almanacTabDesc,
-                onExpandChrome = { fullPageView = false },
-                onShowAlmanac = { showingAlmanac = true },
+                onExpandChrome = { ctrl.resultsFullPageView = false },
+                onShowAlmanac = { ctrl.resultsShowingAlmanac = true },
                 onOpenDetail = { item ->
                     gameNotice = null
                     activeGameDetail = TimeMachineAlmanac.detailForGame(item)
@@ -1326,6 +1334,23 @@ private fun TimeMachineResultsView(
             onPlayLocalGame = { local -> activeGameDetail = null; playLocalGame(local) },
             onChooseEmulator = ::confirmEmulatorAndPlay,
             onClosePick = { pendingPick = null },
+        )
+    }
+}
+
+@Composable
+private fun TimeMachineFavoriteNoticeRow(msg: String, theme: Theme, onDismiss: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.weight(1f)) { Copy(msg, theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+        CockpitActionChip(
+            label = "DISMISS",
+            desc = stringResource(R.string.tm_a11y_exit),
+            accent = TimeMachinePalette.BrassMid,
+            onClick = onDismiss,
         )
     }
 }
@@ -1361,12 +1386,20 @@ private fun TimeMachineResultsContent(
             arrivedMonth = arrivedMonth,
             destLabel = destLabel,
             items = items,
+            isLoadingGames = isLoadingGames,
             favorites = ctrl.favorites,
             selectedPlatform = committedPlatform,
             fetchingPlatform = ctrl.fetchingPlatform,
             cfg = cfg,
             audio = ctrl.audio,
             chromeCollapsed = collapsedChrome,
+            persistence = NewspaperPagePersistence(
+                editionKey = ctrl.resultsSavedEditionKey,
+                page = ctrl.resultsSavedPage,
+                unfoldedKey = ctrl.resultsUnfoldedKey,
+                onPersistPage = { key, page -> ctrl.resultsSavedEditionKey = key; ctrl.resultsSavedPage = page },
+                onPersistUnfoldedKey = { ctrl.resultsUnfoldedKey = it },
+            ),
             onExpandChrome = onExpandChrome,
             onFetchPlatform = fetchPlatform,
             onPlayLocalGame = onPlayLocalGame,
@@ -1398,7 +1431,7 @@ private fun TimeMachineResultsContent(
                     onOpenDetail = onOpenDetail,
                     onPlayLocal = onPlayLocalGame,
                     onToggleFav = ctrl::toggleFavorite,
-                    onAddToLibFav = ctrl::addToLibraryFav,
+                    onToggleLibFav = ctrl::toggleLibraryFavorite,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -1705,7 +1738,7 @@ private fun TimeMachineMatchingGamesList(
     onOpenDetail: (TemporalGameMatch) -> Unit,
     onPlayLocal: (LibraryGamePreview) -> Unit,
     onToggleFav: (String) -> Unit,
-    onAddToLibFav: (LibraryGamePreview) -> Unit,
+    onToggleLibFav: (LibraryGamePreview) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1741,11 +1774,14 @@ private fun TimeMachineMatchingGamesList(
                 }
                 val infoDesc = stringResource(R.string.tm_a11y_open_link)
                 CockpitActionChip("INFO", infoDesc, TimeMachinePalette.BrassBright) { onOpenDetail(item) }
-                if (item.qid != null) {
+                if (local != null) {
+                    Action(
+                        if (local.favorite == true) "★ Favorite" else "☆ Favorite",
+                        theme,
+                        compact = true,
+                    ) { onToggleLibFav(local) }
+                } else if (item.qid != null) {
                     Action(if (isFav) "★ Saved" else "☆ Save", theme, compact = true) { onToggleFav(item.qid) }
-                }
-                if (isFav && local != null && local.favorite != true) {
-                    Action("Add to Favorites", theme, compact = true) { onAddToLibFav(local) }
                 }
             }
         }

@@ -159,6 +159,62 @@ def check(root: Path) -> list[str]:
                         errors.append(
                             f"{md_file.relative_to(root)}: broken anchor fragment #{frag} in {rel_target}"
                         )
+    # Deterministic notice, license, and Manual route sync gate (GEM-AUDIT-011 / 012 / 020).
+    root_notice = root / "NOTICE"
+    asset_notice = root / "app/src/main/assets/licenses/NOTICE.txt"
+    if root_notice.is_file() and asset_notice.is_file():
+        norm_root = root_notice.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        norm_asset = asset_notice.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        if norm_root != norm_asset:
+            errors.append("app/src/main/assets/licenses/NOTICE.txt has drifted from root NOTICE")
+    licenses_dir = root / "app/src/main/assets/licenses"
+    if licenses_dir.is_dir():
+        for req_notice in (
+            "NOTICE.txt",
+            "HISTORICAL-DATA-NOTICES.txt",
+            "MIT-RetroArch-Autoconfig.txt",
+            "ZLIB-SDL-GameControllerDB.txt",
+            "THIRD-PARTY-NOTICES.txt",
+        ):
+            if not (licenses_dir / req_notice).is_file():
+                errors.append(f"app/src/main/assets/licenses/{req_notice}: missing required bundled license notice")
+    legal_xml = root / "app/src/main/res/values/resources-legal1204.xml"
+    if legal_xml.is_file() and root_notice.is_file():
+        import xml.etree.ElementTree as ET
+        xml_root = ET.parse(legal_xml).getroot()
+        xml_strings = {}
+        for elem in xml_root.findall("string"):
+            raw_val = elem.text or ""
+            if len(raw_val) >= 2 and raw_val.startswith('"') and raw_val.endswith('"'):
+                raw_val = raw_val[1:-1]
+            xml_strings[elem.attrib.get("name", "")] = (
+                raw_val.replace("\\n", "\n").replace("\\'", "'").replace('\\"', '"').replace("\r\n", "\n").strip()
+            )
+        for xml_key, src_path in (
+            ("manual1204_notice_body", root_notice),
+            ("manual1204_third_party_body", licenses_dir / "THIRD-PARTY-NOTICES.txt"),
+            ("manual1204_historical_data_body", licenses_dir / "HISTORICAL-DATA-NOTICES.txt"),
+        ):
+            if src_path.is_file():
+                src_norm = src_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+                if xml_strings.get(xml_key, "") != src_norm:
+                    errors.append(f"resources-legal1204.xml ({xml_key}) has drifted from {src_path.relative_to(root)}")
+    platform_buttons_dir = root / "app/src/main/assets/platform-buttons"
+    if platform_buttons_dir.is_dir() and not (platform_buttons_dir / "LICENSING.md").is_file():
+        errors.append("app/src/main/assets/platform-buttons/LICENSING.md: missing provenance notice for bundled sprites")
+    manual_topics = root / "app/src/main/java/com/goldenageretro/launcher/ManualFeatureTopics.kt"
+    if manual_topics.is_file() and (licenses_dir / "HISTORICAL-DATA-NOTICES.txt").is_file():
+        if "manual.historical_data" not in manual_topics.read_text(encoding="utf-8"):
+            errors.append("ManualFeatureTopics.kt: missing manual.historical_data topic for HISTORICAL-DATA-NOTICES.txt")
+    manual_discover = root / "app/src/main/res/values/resources-manual617.xml"
+    if manual_discover.is_file():
+        md_xml = manual_discover.read_text(encoding="utf-8")
+        if "Settings, Discover &amp; Time Machine" in md_xml or "Settings, Discover & Time Machine" in md_xml:
+            errors.append("resources-manual617.xml: cites nonexistent route 'Settings, Discover & Time Machine'")
+    gass_doc = root / "docs/AUDIT-SEVERITY-STANDARD.md"
+    if (root / "scripts/run_gass_gate.py").is_file():
+        if not gass_doc.is_file() or "GASS v1.0" not in gass_doc.read_text(encoding="utf-8"):
+            errors.append("docs/AUDIT-SEVERITY-STANDARD.md: missing or invalid GASS v1.0 audit severity standard")
     return errors
 
 

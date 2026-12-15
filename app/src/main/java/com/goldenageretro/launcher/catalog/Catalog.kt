@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.catalog
 
 import android.content.Context
 import com.goldenageretro.launcher.BuildConfig
+import com.goldenageretro.launcher.catalog.timemachine.LocalOwnershipMatcher
 import com.goldenageretro.launcher.catalog.timemachine.normalizedMatchTitle
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import com.goldenageretro.launcher.storage.BoundedRead
@@ -318,7 +319,14 @@ internal class LibraryMatcher(private val games: List<LibraryGamePreview>) {
         val title = plain(release.title)
         if (title.isBlank()) return MatchState.NotInLibrary to null
         val exact = local.filter { it.first == title }
-        if (exact.size > 1) return MatchState.Uncertain to null
+        if (exact.size > 1) {
+            val multiDiscFirst = resolveUniqueMultiDiscSet(exact.map { it.second })
+            return if (multiDiscFirst != null) {
+                (if (multiDiscFirst.unavailable) MatchState.StorageOffline else MatchState.InLibrary) to multiDiscFirst
+            } else {
+                MatchState.Uncertain to null
+            }
+        }
         exact.singleOrNull()?.let { (_, game) ->
             return (if (game.unavailable) MatchState.StorageOffline else MatchState.InLibrary) to game
         }
@@ -326,7 +334,42 @@ internal class LibraryMatcher(private val games: List<LibraryGamePreview>) {
         return if (near != null) MatchState.Uncertain to null else MatchState.NotInLibrary to null
     }
 
+    private fun resolveUniqueMultiDiscSet(candidates: List<LibraryGamePreview>): LibraryGamePreview? {
+        val discEntries = candidates.map { g ->
+            val raw = g.title.orEmpty()
+            val discKey = extractMultiDiscSortKey(raw) ?: return null
+            val regions = LocalOwnershipMatcher.extractExplicitRegions(raw)
+            Triple(g, discKey, regions)
+        }
+        if (discEntries.map { it.third }.distinct().size != 1) return null
+        if (discEntries.map { it.second }.distinct().size != discEntries.size) return null
+        return discEntries.minWith(compareBy<Triple<LibraryGamePreview, Int, Set<String>>> { it.second }
+            .thenBy { it.first.unavailable }
+            .thenBy { it.first.gameId.toString() }).first
+    }
+
+    private fun extractMultiDiscSortKey(raw: String): Int? {
+        var discNum = 0
+        var sideNum = 0
+        var found = false
+        for (match in MULTI_DISC_TAG_RE.findAll(raw)) {
+            found = true
+            val d = match.groupValues[1].toIntOrNull()
+            if (d != null && discNum == 0) discNum = d
+            val s = match.groupValues[2]
+            if (s.isNotEmpty() && sideNum == 0) {
+                sideNum = s.toIntOrNull() ?: (s[0].uppercaseChar() - 'A' + 1)
+            }
+        }
+        return if (found) discNum * 100 + sideNum else null
+    }
+
     companion object {
+        private val MULTI_DISC_TAG_RE = Regex(
+            """[\(\[]\s*(?:(?:disc|disk|part|tape)\s*(\d+)(?:\s+of\s+\d+)?|side\s*([a-z]|\d+))\s*[\)\]]""",
+            RegexOption.IGNORE_CASE,
+        )
+
         suspend fun load(context: Context): LibraryMatcher =
             LibraryMatcher(LibraryShelf.every(context, LibraryBrowseScope.SOURCE_ALL, null))
 

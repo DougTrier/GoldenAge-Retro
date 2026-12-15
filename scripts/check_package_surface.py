@@ -203,6 +203,7 @@ def findings(root, cross_host_native=False):
         for extra_notice in (
             "assets/time-machine/licenses.md",
             "assets/typewriter/audio/LICENSING.md",
+            "assets/platform-buttons/LICENSING.md",
         ):
             if (root / "app" / "src" / "main" / extra_notice).is_file() and extra_notice not in name_set:
                 found.append(f"Required feature license notice is missing from the release package: {extra_notice}")

@@ -615,7 +615,7 @@ internal fun ColumnScope.Connect(theme: Theme, onBack: () -> Unit,
         }
     }
     androidx.compose.runtime.SideEffect {
-        modemController?.onHangUpCall = if (call != null) ({ hangUp() }) else null
+        if (!hotline) modemController?.onHangUpCall = if (call != null) ({ hangUp() }) else null
     }
     fun dial(number: String) {
         if (!screen.dial(AbuseHotline.answers(number))) return

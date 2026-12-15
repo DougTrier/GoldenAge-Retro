@@ -207,11 +207,14 @@ internal data class ThorBbsDeckState(
     val onTogglePower: () -> Unit,
     val onOpenSection: (String) -> Unit,
     val modemPanel: (@Composable (androidx.compose.ui.Modifier) -> Unit)? = null,
+    val waitingCount: Int = 0,
+    val devicesCount: Int = 0,
 ) {
     fun sameData(other: ThorBbsDeckState): Boolean =
         online == other.online && boardName == other.boardName && number == other.number &&
             friendsOn == other.friendsOn && limit == other.limit && missed == other.missed &&
             activeSection == other.activeSection &&
+            waitingCount == other.waitingCount && devicesCount == other.devicesCount &&
             (modemPanel != null) == (other.modemPanel != null)
 }
 

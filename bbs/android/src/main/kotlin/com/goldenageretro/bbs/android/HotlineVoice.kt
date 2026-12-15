@@ -135,33 +135,19 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
                 override fun onError(utteranceId: String?) { if (utteranceId == id && done.isActive) done.resume(false) }
                 override fun onError(utteranceId: String?, errorCode: Int) { if (utteranceId == id && done.isActive) done.resume(false) }
             })
+            done.invokeOnCancellation {
+                runCatching { tts.stop() }
+                runCatching { tts.setOnUtteranceProgressListener(null) }
+            }
             if (tts.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS && done.isActive) done.resume(false)
         }
 
     /** The 16-bit mono samples and rate of a canonical WAV file, or null when it is anything else. */
     private fun readWav(file: File): Pair<ShortArray, Int>? {
+        val maxBytes = MAX_SAMPLES * 2L + 65_536L
+        if (file.length() !in HEADER.toLong()..maxBytes) return null
         val bytes = try { file.readBytes() } catch (_: IOException) { return null }
-        if (bytes.size < HEADER || String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-            String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        var at = 12
-        var rate = 0; var channels = 0; var bits = 0
-        while (at + 8 <= bytes.size) {
-            val id = String(bytes, at, 4, Charsets.US_ASCII)
-            val size = buffer.getInt(at + 4)
-            if (size < 0 || at + 8 + size > bytes.size) return null
-            when (id) {
-                "fmt " -> { channels = buffer.getShort(at + 10).toInt(); rate = buffer.getInt(at + 12); bits = buffer.getShort(at + 22).toInt() }
-                "data" -> {
-                    if (channels != 1 || bits != 16 || rate !in 8_000..48_000 || size / 2 > MAX_SAMPLES) return null
-                    val samples = ShortArray(size / 2)
-                    for (i in samples.indices) samples[i] = buffer.getShort(at + 8 + i * 2)
-                    return samples to rate
-                }
-            }
-            at += 8 + size + (size and 1)
-        }
-        return null
+        return parseWavBytes(bytes)
     }
 
     /** A telephone band and a soft limiter, in place: a 300 Hz high-pass and a 3,400 Hz low-pass (biquads). */
@@ -180,15 +166,21 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
         rate: Int,
         onSpeechActivity: ((Boolean) -> Unit)? = null,
     ): Boolean {
-        val t = synchronized(lock) {
-            if (released) return false
-            AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
-                .also { track = it }
+        val t = try {
+            synchronized(lock) {
+                if (released || samples.isEmpty()) return false
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
+                    .also { track = it }
+            }
+        } catch (_: IllegalArgumentException) {
+            return false
+        } catch (_: IllegalStateException) {
+            return false
         }
         return try {
             t.write(samples, 0, samples.size)
@@ -213,7 +205,17 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
                 onSpeechActivity(false)
             }
             true
-        } catch (_: IllegalStateException) { false }
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        } finally {
+            synchronized(lock) {
+                if (track === t) track = null
+            }
+            runCatching { t.stop() }
+            runCatching { t.release() }
+        }
     }
 
     /** One second-order filter section (RBJ cookbook). */
@@ -248,6 +250,40 @@ class HotlineVoice(context: Context, private val androidPicksFirst: Boolean = tr
         const val MAX_SAMPLES = 48_000 * 180
         const val DRIVE = 1.6
         const val SPEECH_ACTIVITY_THRESHOLD = 650
+
+        /** Parses 16-bit mono PCM WAV bytes with overflow-safe bounds so malformed chunks fail closed. */
+        fun parseWavBytes(bytes: ByteArray): Pair<ShortArray, Int>? {
+            if (bytes.size < HEADER || String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            var at = 12L
+            var format = 0; var rate = 0; var channels = 0; var bits = 0
+            while (at + 8L <= bytes.size.toLong()) {
+                val pos = at.toInt()
+                val id = String(bytes, pos, 4, Charsets.US_ASCII)
+                val size = buffer.getInt(pos + 4)
+                if (size < 0 || size.toLong() > bytes.size.toLong() - at - 8L) return null
+                when (id) {
+                    "fmt " -> {
+                        if (size < 16) return null
+                        format = buffer.getShort(pos + 8).toInt()
+                        channels = buffer.getShort(pos + 10).toInt()
+                        rate = buffer.getInt(pos + 12)
+                        bits = buffer.getShort(pos + 22).toInt()
+                    }
+                    "data" -> {
+                        val sampleCount = size / 2
+                        if (format != 1 || channels != 1 || bits != 16 || rate !in 8_000..48_000 ||
+                            sampleCount !in 1..MAX_SAMPLES) return null
+                        val samples = ShortArray(sampleCount)
+                        for (i in samples.indices) samples[i] = buffer.getShort(pos + 8 + i * 2)
+                        return samples to rate
+                    }
+                }
+                at += 8L + size.toLong() + (size and 1).toLong()
+            }
+            return null
+        }
 
         /** Pure PCM speech-envelope check driving Smartmodem RD flicker directly from live voice energy. */
         fun isSpeechWindowActive(samples: ShortArray, startIndex: Int, windowSamples: Int): Boolean {

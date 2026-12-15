@@ -104,8 +104,16 @@ internal enum class OnlineFetchStatus {
 internal object LocalOwnershipMatcher {
     private val GROUP_RE = Regex("""\(([^)]+)\)|\[([^\]]+)\]""")
     private val TOKEN_SPLIT_RE = Regex("""[,/+&]""")
+    private val YEAR_GROUP_RE = Regex("""^(?:19|20)(?:\d\d(?:-\d\d(?:-\d\d)?)?|\dx|xx)$""", RegexOption.IGNORE_CASE)
+    private val WHOLE_GROUP_NON_REGION_RE = Regex(
+        """^(?:t[+-].*|cgb\s*\+\s*sgb\s+enhanced|(?:disc|disk|part|tape)\s*\d+\s+of\s+\d+|""" +
+            """(?:sgb|dsi)\s+enhanced|(?:gb|cgb)\s+compatible|virtual\s+console|switch\s+online|""" +
+            """nintendo\s+power)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val GOODTOOLS_COMBO_RE = Regex("""^(?:jue|jeu|uje|uej|eju|euj|ju|uj|je|ej|ue)$""", RegexOption.IGNORE_CASE)
     private val ALT_OR_REV_RE = Regex(
-        """[\(\[]\s*(?:Rev\b|Beta|Proto|Demo|Sample|Alt|Unl|Hack|Virtual\s+Console|Switch\s+Online)""",
+        """[\(\[]\s*(?:Rev[\s.\-_A-Z0-9]|Beta|Proto|Demo|Sample|Alt|Unl|Hack|Virtual\s+Console|Switch\s+Online)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -125,18 +133,44 @@ internal object LocalOwnershipMatcher {
     private val STANDALONE_REGION_TWO_LETTER = setOf("eu", "uk")
 
     private val NON_REGION_TAG_RE = Regex(
-        """^(?:rev\b.*|v\d+.*|ver\.?\s*\d+.*|r\d+|beta\b.*|proto\b.*|demo\b.*|sample\b.*|alt\b.*|""" +
-            """unl|unlicensed|aftermarket|homebrew|pirate|hack\b.*|debug|promo|kiosk|bios|program|""" +
-            """virtual\s+console|switch\s+online|nintendo\s+power|np|satellaview|lodgenet|""" +
-            """competition.*|mini|classic|arcade|sgb\s+enhanced|gb\s+compatible|dsi\s+enhanced|""" +
+        """^(?:(?:rev|beta|proto|demo|sample|alt)(?:\b.*|\d+[a-z0-9._-]*)|""" +
+            """prg\s*\d+|v\d+.*|ver\.?\s*\d+.*|r\d+|m\d+|""" +
+            """unl|unlicensed|aftermarket|homebrew|pirate|hack(?:\b.*|\d*)|debug|promo|kiosk|bios|program|""" +
+            """virtual\s+console|switch\s+online|nintendo\s+power|np|satellaview|lodgenet|pd|ntsc|""" +
+            """competition.*|mini|classic|arcade|cgb|sgb|cgb\s*\+\s*sgb\s+enhanced|sgb\s+enhanced|""" +
+            """gb\s+compatible|cgb\s+compatible|dsi\s+enhanced|""" +
             """rumble\s+version|bonus\s+disc|special\s+edition|collector'?s\s+edition|limited\s+edition|""" +
             """director'?s\s+cut|deluxe|enhanced|remastered|remake|color|monochrome|""" +
-            """disc\s*\d+|disk\s*\d+|side\s*[a-z\d]+|tape\s*\d+|part\s*\d+|track\s*\d+|vol\.?\s*\d+|""" +
-            """19\d\d(?:-\d\d(?:-\d\d)?)?|20\d\d(?:-\d\d(?:-\d\d)?)?|19\d\dx|20\d\dx|""" +
+            """disc\s*\d+(?:\s+of\s+\d+)?|disk\s*\d+(?:\s+of\s+\d+)?|side\s*[a-z\d]+|""" +
+            """tape\s*\d+(?:\s+of\s+\d+)?|part\s*\d+(?:\s+of\s+\d+)?|track\s*\d+|vol\.?\s*\d+|""" +
+            """(?:19|20)(?:\d\d(?:-\d\d(?:-\d\d)?)?|\dx|xx)|""" +
             """[a-z]{2,5}-\d{3,6}|\d+|8-bit|16-bit|32-bit|64-bit|cd|dvd|umd|fds|msu-1|""" +
-            """!|b\d*|a\d*|h\d*|o\d*|f\d*|p\d*|t\d*|t[+-].*)$""",
+            """!|b\d*|a\d*|c\d*|h\d*|o\d*|f\d*|p\d*|t\d*|t[+-].*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    private fun splitGroupTokens(rawGroup: String): List<String> {
+        val trimmed = rawGroup.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (WHOLE_GROUP_NON_REGION_RE.matches(trimmed)) return listOf(trimmed)
+        return TOKEN_SPLIT_RE.split(trimmed).map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun expandRegionTokens(token: String): List<String>? {
+        val lower = token.trim().lowercase()
+        mapRegionToken(lower)?.let { return listOf(it) }
+        if (GOODTOOLS_COMBO_RE.matches(lower)) {
+            return lower.mapNotNull { ch ->
+                when (ch) {
+                    'j' -> "JP"
+                    'u' -> "NA"
+                    'e' -> "EU"
+                    else -> null
+                }
+            }.distinct()
+        }
+        return null
+    }
 
     private fun isLanguageOnlyGroup(parts: List<String>): Boolean {
         if (parts.isEmpty()) return false
@@ -146,8 +180,8 @@ internal object LocalOwnershipMatcher {
     }
 
     private fun mapRegionToken(token: String): String? = when (token.trim().lowercase()) {
-        "usa", "us", "u", "north america", "united states", "canada" -> "NA"
-        "japan", "jpn", "jp", "j" -> "JP"
+        "usa", "us", "u", "ntsc-u", "north america", "united states", "canada" -> "NA"
+        "japan", "jpn", "jp", "j", "ntsc-j" -> "JP"
         "europe", "eur", "eu", "e", "pal", "uk", "united kingdom", "great britain", "england",
         "france", "germany", "spain", "italy", "netherlands", "holland", "sweden", "norway",
         "denmark", "finland", "poland", "portugal", "belgium", "switzerland", "austria", "ireland",
@@ -157,7 +191,7 @@ internal object LocalOwnershipMatcher {
         "moldova" -> "EU"
         "australia", "au", "new zealand", "nz", "oceania" -> "AU"
         "korea", "south korea", "kr" -> "KR"
-        "brazil", "br" -> "BR"
+        "brazil", "br", "pal-m" -> "BR"
         "china", "cn" -> "CN"
         "taiwan", "tw" -> "TW"
         "hong kong", "hk" -> "HK"
@@ -206,7 +240,7 @@ internal object LocalOwnershipMatcher {
         "kenya" -> "KE"
         "morocco" -> "MA"
         "export", "unknown", "other" -> "OTHER_GEO"
-        "world", "worldwide", "global" -> "WORLD"
+        "world", "worldwide", "global", "w" -> "WORLD"
         else -> null
     }
 
@@ -220,30 +254,80 @@ internal object LocalOwnershipMatcher {
      *   `(Atlantis)` -> `{"OTHER_GEO"}`, `(USA, UnknownPlace)` -> `{"NA", "OTHER_GEO"}`) so an unrecognized
      *   country tag NEVER decays to empty and falls through to an untagged foreign edition.
      */
-    fun extractExplicitRegions(title: String?): Set<String> {
+    fun extractExplicitRegions(title: String?): Set<String> =
+        extractExplicitRegionsInternal(title, excludedParenGroups = emptySet())
+
+    /**
+     * Extracts explicit ROM territory tags while ignoring parenthetical groups that literally belong
+     * to the matched canonical archive title (e.g. `Klax (Mindscape)` or `Space Invaders (1994)`).
+     */
+    fun extractExplicitRegionsExcludingCanonical(title: String?, canonicalTitle: String?): Set<String> {
+        if (title.isNullOrBlank()) return emptySet()
+        val canonicalGroups = if (canonicalTitle.isNullOrBlank()) {
+            emptySet()
+        } else {
+            GROUP_RE.findAll(canonicalTitle)
+                .mapNotNull { it.groups[1]?.value ?: it.groups[2]?.value }
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+        return extractExplicitRegionsInternal(title, excludedParenGroups = canonicalGroups)
+    }
+
+    private fun tosecPublisherGroupRanges(title: String): Set<IntRange> {
+        val matches = GROUP_RE.findAll(title).toList()
+        if (matches.size < 2) return emptySet()
+        val out = HashSet<IntRange>()
+        for (i in 0 until matches.lastIndex) {
+            val prev = matches[i]
+            val next = matches[i + 1]
+            val prevVal = prev.groups[1]?.value?.trim() ?: continue
+            val nextVal = next.groups[1]?.value?.trim() ?: continue
+            if (!YEAR_GROUP_RE.matches(prevVal)) continue
+            val between = title.substring(prev.range.last + 1, next.range.first)
+            if (between.isNotEmpty()) continue
+            val nextParts = splitGroupTokens(nextVal)
+            if (nextParts.isEmpty() || EDITION_TAG.containsMatchIn(nextVal)) continue
+            val isKnownMeta = isLanguageOnlyGroup(nextParts) ||
+                nextParts.all { NON_REGION_TAG_RE.matches(it) } ||
+                nextParts.any { expandRegionTokens(it) != null }
+            if (!isKnownMeta) out.add(next.range)
+        }
+        return out
+    }
+
+    private fun extractExplicitRegionsInternal(
+        title: String?,
+        excludedParenGroups: Set<String>,
+    ): Set<String> {
         if (title.isNullOrBlank()) return emptySet()
         val found = LinkedHashSet<String>()
+        val tosecPublishers = tosecPublisherGroupRanges(title)
         for (match in GROUP_RE.findAll(title)) {
             val isParen = match.groups[1] != null
             val rawGroup = match.groups[1]?.value ?: match.groups[2]?.value ?: continue
-            val parts = TOKEN_SPLIT_RE.split(rawGroup).map { it.trim() }.filter { it.isNotEmpty() }
+            val trimmed = rawGroup.trim()
+            if (trimmed.isEmpty()) continue
+            if (match.range in tosecPublishers) continue
+            if (isParen && trimmed.lowercase() in excludedParenGroups) continue
+            if (EDITION_TAG.containsMatchIn(trimmed)) continue
+            val parts = splitGroupTokens(trimmed)
             if (parts.isEmpty()) continue
             if (isLanguageOnlyGroup(parts)) continue
             if (parts.all { NON_REGION_TAG_RE.matches(it) }) continue
-            val mapped = parts.map(::mapRegionToken)
+            val mapped = parts.map(::expandRegionTokens)
             if (mapped.any { it != null }) {
                 for (i in parts.indices) {
-                    val code = mapped[i]
+                    val codes = mapped[i]
                     val part = parts[i]
-                    if (code != null) {
-                        found.add(code)
+                    if (codes != null) {
+                        found.addAll(codes)
                     } else if (!NON_REGION_TAG_RE.matches(part) && part.lowercase() !in ISO_LANGUAGE_TOKENS) {
                         found.add("OTHER_GEO")
                     }
                 }
-            } else if (isParen) {
-                // Standalone unrecognized parenthetical group (neither language-only nor known metadata):
-                // mark as explicit unresolved geography rather than letting it decay to untagged (ASTRA-RELEASE-001).
+            } else if (isParen && match.range.first > 0 && !containsNonLatinCjk(trimmed)) {
                 val hasGeoCandidate = parts.any { p ->
                     !NON_REGION_TAG_RE.matches(p) &&
                         p.lowercase() !in ISO_LANGUAGE_TOKENS &&
@@ -258,20 +342,29 @@ internal object LocalOwnershipMatcher {
     }
 
     // Only remove recognized file metadata. An edition name in parentheses is still part of the title.
-    fun stripRomTags(label: String): String = GROUP_RE.replace(label) { match ->
-        val group = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
-        val parts = TOKEN_SPLIT_RE.split(group).map { it.trim() }.filter { it.isNotEmpty() }
-        when {
-            parts.isEmpty() || EDITION_TAG.containsMatchIn(group) -> match.value
-            isLanguageOnlyGroup(parts) -> " "
-            parts.all { mapRegionToken(it) != null || NON_REGION_TAG_RE.matches(it) ||
-                it.lowercase() in ISO_LANGUAGE_TOKENS } -> " "
-            else -> match.value
-        }
-    }.trim()
+    fun stripRomTags(label: String, keepYearParens: Boolean = false): String {
+        val tosecPublishers = tosecPublisherGroupRanges(label)
+        return GROUP_RE.replace(label) { match ->
+            val isParen = match.groups[1] != null
+            val group = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
+            val trimmed = group.trim()
+            if (trimmed.isEmpty()) return@replace match.value
+            if (match.range in tosecPublishers) return@replace " "
+            if (keepYearParens && isParen && YEAR_GROUP_RE.matches(trimmed)) return@replace match.value
+            if (EDITION_TAG.containsMatchIn(trimmed)) return@replace match.value
+            val parts = splitGroupTokens(trimmed)
+            when {
+                parts.isEmpty() -> match.value
+                isLanguageOnlyGroup(parts) -> " "
+                parts.all { expandRegionTokens(it) != null || NON_REGION_TAG_RE.matches(it) ||
+                    it.lowercase() in ISO_LANGUAGE_TOKENS } -> " "
+                else -> match.value
+            }
+        }.trim()
+    }
 
     private val EDITION_TAG = Regex(
-        """(?i)edition|remake|remastered|deluxe|director'?s cut|special|bonus disc|rumble version""",
+        """(?i)\b(?:edition|remake|remastered|deluxe|director'?s\s+cut|special|bonus\s+disc|rumble\s+version)\b""",
     )
 
     fun extractExplicitRegion(title: String?): String? {
@@ -283,14 +376,22 @@ internal object LocalOwnershipMatcher {
         }
     }
 
-    private fun candidateMatchesRegion(candidate: LibraryGamePreview, normalizedRecordRegion: String): Boolean {
-        val regions = extractExplicitRegions(candidate.title)
+    private fun candidateMatchesRegion(
+        candidate: LibraryGamePreview,
+        normalizedRecordRegion: String,
+        canonicalTitle: String?,
+    ): Boolean {
+        val regions = extractExplicitRegionsExcludingCanonical(candidate.title, canonicalTitle)
         if (regions.isEmpty()) return false
         return "WORLD" in regions || normalizedRecordRegion in regions
     }
 
-    private fun candidateConflictsWithRegion(candidate: LibraryGamePreview, normalizedRecordRegion: String): Boolean {
-        val regions = extractExplicitRegions(candidate.title)
+    private fun candidateConflictsWithRegion(
+        candidate: LibraryGamePreview,
+        normalizedRecordRegion: String,
+        canonicalTitle: String?,
+    ): Boolean {
+        val regions = extractExplicitRegionsExcludingCanonical(candidate.title, canonicalTitle)
         if (regions.isEmpty() || "WORLD" in regions) return false
         return normalizedRecordRegion !in regions
     }
@@ -329,6 +430,7 @@ internal object LocalOwnershipMatcher {
         candidates: List<LibraryGamePreview>,
         recordRegion: String?,
         distinctRegionsForTitle: Set<String>,
+        canonicalTitle: String? = null,
     ): LibraryGamePreview? {
         if (candidates.isEmpty()) return null
         val normalizedRecordRegion = recordRegion?.takeIf { it != "UNSPECIFIED" }
@@ -337,7 +439,7 @@ internal object LocalOwnershipMatcher {
 
         // D02: Reject any candidate whose explicit territory tag contradicts the archive row FIRST.
         val compatible = if (normalizedRecordRegion != null) {
-            candidates.filterNot { candidateConflictsWithRegion(it, normalizedRecordRegion) }
+            candidates.filterNot { candidateConflictsWithRegion(it, normalizedRecordRegion, canonicalTitle) }
         } else {
             candidates
         }
@@ -346,7 +448,9 @@ internal object LocalOwnershipMatcher {
         // CFC-002: Explicit matching territory candidates (including same-region revisions and (World) dumps)
         // resolve deterministically without cancelling each other out.
         if (normalizedRecordRegion != null) {
-            val exactRegionMatches = compatible.filter { candidateMatchesRegion(it, normalizedRecordRegion) }
+            val exactRegionMatches = compatible.filter {
+                candidateMatchesRegion(it, normalizedRecordRegion, canonicalTitle)
+            }
             if (exactRegionMatches.isNotEmpty()) {
                 return pickCanonicalSameRegionCandidate(exactRegionMatches)
             }
@@ -395,9 +499,9 @@ private val DIACRITICS_RE = Regex("""\p{InCombiningDiacriticalMarks}+""")
 private val MATCH_SEPARATOR = Regex("""[^\p{L}\p{N}]+""")
 
 /** Remove filename metadata before deriving either the database index or the stricter action key. */
-internal fun historicalTitleLabel(raw: String): String {
+internal fun historicalTitleLabel(raw: String, keepYearParens: Boolean = false): String {
     val label = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC).replace(ROM_EXTENSION_RE, "")
-    return LocalOwnershipMatcher.stripRomTags(label)
+    return LocalOwnershipMatcher.stripRomTags(label, keepYearParens = keepYearParens)
 }
 
 /** Mirror the importer's edition_identity_key. Recompose kana before removing separators. */
@@ -655,12 +759,13 @@ internal object TimeMachineCatalogQuery {
             if (!alreadyRepresented) {
                 val exactMonth = row.releaseMonth != null && row.releaseMonth == destination.month
                 val isMonthScoped = precision == TemporalPrecision.MONTH || precision == TemporalPrecision.DAY
+                val localDisplay = if (containsNonLatinCjk(liveTitle)) {
+                    historicalGameTitle(historicalTitleLabel(liveTitle))
+                } else liveTitle
                 matches[key] = TemporalGameMatch(
                     id = "local:${row.gameId}",
-                    title = if (containsNonLatinCjk(liveTitle)) {
-                        historicalGameTitle(historicalTitleLabel(liveTitle))
-                    } else liveTitle,
-                    originalTitle = liveTitle.takeIf(::containsNonLatinCjk),
+                    title = localDisplay,
+                    originalTitle = liveTitle.takeIf { it != localDisplay && containsNonLatinCjk(it) },
                     platformId = livePlatform,
                     platformName = SearchLibrary.systemName(livePlatform),
                     releaseYear = row.releaseYear,
@@ -780,6 +885,7 @@ internal object TimeMachineCatalogQuery {
                 candidates = candidates,
                 recordRegion = rec.region,
                 distinctRegionsForTitle = regionsByTitle[plat to plainTitle].orEmpty(),
+                canonicalTitle = rec.title,
             )
             val resolvedLocal = candidateLocal?.takeIf { boundLocalGameIds.add(it.gameId) }
             val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
@@ -854,10 +960,11 @@ internal object TimeMachineCatalogQuery {
                     distinctRegionsForTitle = emptySet(),
                 )
                 val state = if (resolvedLocal != null) MatchState.InLibrary else MatchState.NotInLibrary
+                val wdDisplay = historicalGameTitle(release.title)
                 matches[key] = TemporalGameMatch(
                     id = "wikidata:$platformId:${release.qid}:$plainTitle",
-                    title = historicalGameTitle(release.title),
-                    originalTitle = release.title.takeIf(::containsNonLatinCjk),
+                    title = wdDisplay,
+                    originalTitle = release.title.takeIf { it != wdDisplay && containsNonLatinCjk(it) },
                     platformId = platformId,
                     platformName = pName,
                     releaseYear = year,
@@ -984,10 +1091,11 @@ internal object TimeMachineCatalogQuery {
                 } else {
                     SearchLibrary.systemName(primaryPlat)
                 }
+                val wikiDisplay = historicalGameTitle(rel.title)
                 matches[key] = TemporalGameMatch(
                     id = "wiki:${destination.year}:${rel.month}:$primaryPlat:$plainTitle",
-                    title = historicalGameTitle(rel.title),
-                    originalTitle = rel.title.takeIf(::containsNonLatinCjk),
+                    title = wikiDisplay,
+                    originalTitle = rel.title.takeIf { it != wikiDisplay && containsNonLatinCjk(it) },
                     platformId = primaryPlat,
                     platformName = platLabel,
                     releaseYear = destination.year,

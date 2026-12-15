@@ -83,8 +83,15 @@ private val CARD_ROM_EXT_RE = Regex(
         """bin|cue|img|mdf|md|gen|smd|sms|gg|sg|pce|col|a26|a52|a78|lnx|j64|z80|tap|tzx|dsk|adf|zip|7z|rar)$""",
     RegexOption.IGNORE_CASE,
 )
-private val CARD_DUMP_BRACKETS_RE = Regex("""\s*\[[^\]]*]""")
+private val CARD_DUMP_BRACKETS_RE = Regex(
+    """\s*\[(?:!|[abcfhopt]\d*|t[+-][^]]*|bios|unl|unlicensed|hack[^]]*|""" +
+        """proto[^]]*|beta[^]]*|demo[^]]*|sample[^]]*|pd)\]""",
+    RegexOption.IGNORE_CASE,
+)
 private val CARD_TRAILING_PAREN_RE = Regex("""(?:\s*\([^)]*\))+$""")
+
+internal fun localCardMetaKeys(pageItems: List<TemporalGameMatch>): List<UUID> =
+    pageItems.mapNotNull { it.localGame?.gameId }
 
 /** Deterministic responsive column count for vintage broadsheet game cards (no nested SubcomposeLayout). */
 internal fun newspaperCardGridColumns(availableWidthDp: Float): Int = when {
@@ -139,6 +146,7 @@ internal fun NewspaperGamesAndSourcesPage(
     almanac: YearInReview,
     destLabel: String,
     items: List<TemporalGameMatch>,
+    isLoadingGames: Boolean,
     gamePageIndex: Int,
     gamePageCount: Int,
     chromeCollapsed: Boolean,
@@ -163,8 +171,9 @@ internal fun NewspaperGamesAndSourcesPage(
     }
     val ownedOnPage = remember(pageItems) { pageItems.count { it.inLibrary } }
     val isLastGamePage = gamePageIndex >= (gamePageCount - 1).coerceAtLeast(0)
-    var localMeta by remember(pageItems) { mutableStateOf<Map<UUID, LocalCardMeta>>(emptyMap()) }
-    LaunchedEffect(pageItems) {
+    val localMetaKeys = remember(pageItems) { localCardMetaKeys(pageItems) }
+    var localMeta by remember(localMetaKeys) { mutableStateOf<Map<UUID, LocalCardMeta>>(emptyMap()) }
+    LaunchedEffect(localMetaKeys) {
         localMeta = loadLocalCardMeta(context, pageItems)
     }
 
@@ -259,8 +268,12 @@ internal fun NewspaperGamesAndSourcesPage(
                     .padding(10.dp),
             ) {
                 BasicText(
-                    text = "No games matched $destLabel yet. Tap any active ${almanac.year} console below " +
-                        "to pull verified releases offline:",
+                    text = if (isLoadingGames) {
+                        "Loading games for $destLabel…"
+                    } else {
+                        "No games matched $destLabel yet. Tap any active ${almanac.year} console below " +
+                            "to pull verified releases offline:"
+                    },
                     style = TextStyle(
                         color = NewsprintPalette.InkBody,
                         fontFamily = FontFamily.Serif,

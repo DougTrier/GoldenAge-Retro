@@ -82,7 +82,10 @@ internal object ManualFeatureTopics {
             "bbs sound credits", "dial up sound licence"),
         topic("manual.third_party", R.string.manual1204_third_party_title, R.string.manual1204_third_party_body,
             "third party notices", "runtime licences", "sqlite licence", "bios data credits"),
-        // Random game (baseline 1229), appended after the existing fifty-nine topics.
+        topic("manual.historical_data", R.string.manual1204_historical_data_title,
+            R.string.manual1204_historical_data_body,
+            "historical data notices", "madb", "gacn", "musicbrainz", "wikidata", "gamedb"),
+        // Random game (baseline 1229), appended after the existing topics.
         topic("manual.random_game", R.string.manual1229_random_title, R.string.manual1229_random_body,
             "random game", "slot machine", "spin the reels", "pick a game", "systems on the reels"),
     ))

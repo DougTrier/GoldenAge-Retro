@@ -63,6 +63,11 @@ clean-room compiled Android controller profiles derived from:
   licensed under the zlib License;
 plus Goldenage first-party verified handheld profiles.
 
+Offline historical archive (app/src/main/assets/time-machine/historical_archive.db):
+reproducibly compiled from openly licensed historical datasets (Wikidata CC0, Game Preservation Society GACN CC0,
+Japan Media Arts Database MADB v1.2.22, GameDB CC0, and MusicBrainz Core CC0); full attributions and transformation
+disclosures ship in app/src/main/assets/licenses/HISTORICAL-DATA-NOTICES.txt.
+
 Third-party dependencies retain their own copyrights and licenses; their
 notices ship in the app (app/src/main/assets/licenses/THIRD-PARTY-NOTICES.txt).
 The source-derived SQLite module (core/sqlite) contains SQLite 3.55.0,

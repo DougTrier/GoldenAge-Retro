@@ -19,7 +19,11 @@ internal fun historicalGameTitle(title: String, aliases: List<String> = emptyLis
     if (!containsNonLatinCjk(title)) return title.trim()
     val label = Normalizer.normalize(title, Normalizer.Form.NFKC).trim()
     val suffix = editionLabels.keys.firstOrNull { label.endsWith(it) }
-    val base = if (suffix == null) label else label.removeSuffix(suffix).trimEnd()
+    val base = if (suffix == null) {
+        label
+    } else {
+        label.removeSuffix(suffix).trimEnd().trimEnd(';', ':', '-', '—', '–', '/').trimEnd()
+    }
     val english = englishTitles[base]
     if (english != null) return if (suffix == null) english else "$english — " + editionLabels.getValue(suffix)
     if (suffix != null && isReadableEnglishDisplay(base)) return "$base — " + editionLabels.getValue(suffix)

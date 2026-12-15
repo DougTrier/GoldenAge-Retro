@@ -95,6 +95,7 @@ internal fun TimeMachineWindshield(
     onSkip: (() -> Unit)?,
     onAbort: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    bottomSystemInset: Boolean = true,
 ) {
     val canopyBmp = rememberTimeMachineSprite(TimeMachineAssetKeys.CANOPY)
     val particles = remember {
@@ -231,7 +232,7 @@ internal fun TimeMachineWindshield(
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
+                    .then(if (bottomSystemInset) Modifier.navigationBarsPadding() else Modifier)
                     .padding(bottom = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {

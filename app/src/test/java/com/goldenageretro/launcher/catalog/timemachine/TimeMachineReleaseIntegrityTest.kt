@@ -37,8 +37,16 @@ class TimeMachineReleaseIntegrityTest {
         identityLinkRevision = 1L, editable = true,
     )
 
+    private fun resolveTitleFixture(): File {
+        System.getProperty("historical.titleFixture")?.let { return File(it) }
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").exists() }
+        return File(root, "app/build/verification/historical-game-titles.tsv")
+    }
+
     @Test fun everyBundledGameCanRetrieveItsOwnArchiveKey() {
-        val fixture = File(requireNotNull(System.getProperty("historical.titleFixture")))
+        val fixture = resolveTitleFixture()
+        assertTrue("Missing historical title fixture at ${fixture.path}", fixture.isFile)
         fixture.bufferedReader().use { reader ->
             val expected = reader.readLine().toInt()
             assertTrue("Empty historical game fixture", expected > 0)
@@ -48,10 +56,178 @@ class TimeMachineReleaseIntegrityTest {
                 val lookup = HistoricalTitleLookup(title)
                 assertTrue("Missing archive index key for $title", key in lookup.indexKeys)
                 assertTrue("Rejected own edition for $title", lookup.matches(title))
+                val regions = LocalOwnershipMatcher.extractExplicitRegionsExcludingCanonical(title, title)
+                assertFalse("False OTHER_GEO on canonical archive title: $title", "OTHER_GEO" in regions)
                 count++
             }
             assertEquals("Incomplete historical game fixture", expected, count)
         }
+    }
+
+    @Test fun standardRomTagsAndParenthesizedEditionsMatchAccurately() {
+        assertEquals("chrono trigger", normalizedMatchTitle("Chrono Trigger (USA) [T+Eng1.01].sfc"))
+        assertEquals("pokemon yellow", normalizedMatchTitle("Pokemon Yellow (USA, Europe) (CGB+SGB Enhanced).gbc"))
+        assertEquals("super mario 64", normalizedMatchTitle("Super Mario 64 (USA) (REV01) (PRG1) (M5) (NTSC).z64"))
+        assertEquals("sonic the hedgehog", normalizedMatchTitle("Sonic the Hedgehog (W) (Rev1) [c].md"))
+        assertEquals("super mario bros", normalizedMatchTitle("Super Mario Bros. (1985)(Nintendo)(US)[!].nes"))
+        assertEquals("final fantasy vii", normalizedMatchTitle("Final Fantasy VII (USA) (Disc 1 of 3).chd"))
+        assertEquals("tetris", normalizedMatchTitle("Tetris (JUE) (Beta1) (Proto1) (PD).gb"))
+        assertEquals("sonic", normalizedMatchTitle("Sonic (USA) (Beta 1991-05-15).md"))
+        assertEquals("zelda", normalizedMatchTitle("Zelda (USA) (Proto 1996-05-01).n64"))
+        assertEquals("game", normalizedMatchTitle("Game (198x) (Demo 1 - Kiosk).nes"))
+        assertEquals("game revolution", normalizedMatchTitle("Game (Revolution)"))
+        assertEquals("game demons", normalizedMatchTitle("Game (Demons)"))
+        assertEquals(
+            setOf("OTHER_GEO"),
+            LocalOwnershipMatcher.extractExplicitRegions("Space Invaders (1994) (Atlantis).gb"),
+        )
+        val klaxLocal = game.copy(gameId = UUID(3, 1), platformId = "gameboy", title = "Klax (Mindscape)")
+        assertEquals(
+            klaxLocal.gameId,
+            LocalOwnershipMatcher.resolveUnambiguousOwner(
+                listOf(klaxLocal), "NA", setOf("NA"), canonicalTitle = "Klax (Mindscape)",
+            )?.gameId,
+        )
+        assertEquals(setOf("WORLD"), LocalOwnershipMatcher.extractExplicitRegions("Sonic (W).md"))
+        assertEquals(setOf("JP", "NA", "EU"), LocalOwnershipMatcher.extractExplicitRegions("Tetris (JUE).gb"))
+        assertEquals(setOf("NA"), LocalOwnershipMatcher.extractExplicitRegions("Mario (1985)(Nintendo)(US)[!].nes"))
+        assertEquals(emptySet<String>(), LocalOwnershipMatcher.extractExplicitRegions("Game (Deluxe Edition)"))
+        assertEquals(emptySet<String>(), LocalOwnershipMatcher.extractExplicitRegions("Game (CGB+SGB Enhanced)"))
+        assertEquals(
+            emptySet<String>(),
+            LocalOwnershipMatcher.extractExplicitRegions("Game (REV01) (PRG1) (M5) (NTSC)"),
+        )
+        assertEquals(emptySet<String>(), LocalOwnershipMatcher.extractExplicitRegions("Game (Disc 1 of 3) [T+Eng]"))
+        assertEquals(
+            setOf("OTHER_GEO"),
+            LocalOwnershipMatcher.extractExplicitRegionsExcludingCanonical("Klax (Atlantis).gb", "Klax"),
+        )
+        assertEquals(
+            emptySet<String>(),
+            LocalOwnershipMatcher.extractExplicitRegionsExcludingCanonical("Klax (Mindscape)", "Klax (Mindscape)"),
+        )
+        val si = HistoricalTitleLookup("Space Invaders (1994) (USA).gb")
+        assertTrue("space invaders 1994" in si.indexKeys)
+        assertTrue(si.matches("Space Invaders (1994)"))
+    }
+
+    @Test fun classicDiscoverResolvesMultiDiscSetsWithoutAllowingAmbiguousDuplicates() {
+        val disc1 = game.copy(
+            gameId = UUID(2, 1), platformId = "playstation", title = "Final Fantasy VII (USA) (Disc 1).chd",
+        )
+        val disc2 = game.copy(
+            gameId = UUID(2, 2), platformId = "playstation", title = "Final Fantasy VII (USA) (Disc 2).chd",
+        )
+        val disc3 = game.copy(
+            gameId = UUID(2, 3), platformId = "playstation", title = "Final Fantasy VII (USA) (Disc 3).chd",
+        )
+        val ff7 = CatalogRelease("Q214232", "Final Fantasy VII", 1997, emptyList())
+        assertEquals(
+            MatchState.InLibrary to disc1,
+            LibraryMatcher(listOf(disc3, disc1, disc2)).match("playstation", ff7),
+        )
+        val jpDisc2 = disc2.copy(title = "Final Fantasy VII (Japan) (Disc 2).chd")
+        assertEquals(MatchState.Uncertain to null, LibraryMatcher(listOf(disc1, jpDisc2)).match("playstation", ff7))
+        val d1a = game.copy(
+            gameId = UUID(2, 4), platformId = "famicom-disk", title = "Metroid (Japan) (Disk 1) (Side A).fds",
+        )
+        val d1b = game.copy(
+            gameId = UUID(2, 5), platformId = "famicom-disk", title = "Metroid (Japan) (Disk 1) (Side B).fds",
+        )
+        val metroid = CatalogRelease("Q999", "Metroid", 1986, emptyList())
+        assertEquals(MatchState.InLibrary to d1a, LibraryMatcher(listOf(d1b, d1a)).match("famicom-disk", metroid))
+    }
+
+    @Test fun queuedDoubleTapDuringConflictReadIoDoesNotOverwriteConcurrentWriter() = runBlocking {
+        val readStarted = CompletableDeferred<Unit>()
+        val finishRead = CompletableDeferred<Unit>()
+        val fresh = game.copy(favorite = true, favoriteRevision = 5L)
+        var writes = 0
+        val state = TimeMachineFavorites({ emptySet() }, { null }, { _, _ ->
+            writes++
+            ShelfChange(ShelfWrite.ChangedElsewhere)
+        }, {
+            readStarted.complete(Unit)
+            finishRead.await()
+            fresh
+        })
+        val epoch0 = state.conflictEpoch(game.gameId)
+        val tap1 = launch { state.change(game, expectedConflictEpoch = epoch0) }
+        readStarted.await()
+        val tap2 = launch { state.change(game, expectedConflictEpoch = state.conflictEpoch(game.gameId)) }
+        kotlinx.coroutines.yield()
+        finishRead.complete(Unit)
+        tap1.join()
+        tap2.join()
+        assertEquals("Tap arriving during readLibrary I/O must not overwrite", 1, writes)
+        assertEquals(fresh, state.current(game))
+        assertNotNull("Conflict notice must remain visible", state.notice)
+        state.clearNotice()
+        assertNull(state.notice)
+    }
+
+    @Test fun localCardMetaKeysStayInvariantAcrossFavoriteToggles() {
+        val matchBefore = TemporalGameMatch(
+            id = "a1", title = "Test", platformId = "nes", platformName = "NES", releaseYear = 1989,
+            inLibrary = true, matchState = MatchState.InLibrary, qid = null, scores = emptyList(), localGame = game,
+            yearOnlyPrecision = false,
+        )
+        val matchAfter = matchBefore.copy(localGame = game.copy(favorite = true, favoriteRevision = 1L))
+        assertEquals(localCardMetaKeys(listOf(matchBefore)), localCardMetaKeys(listOf(matchAfter)))
+    }
+
+    @Test fun newspaperPaginationPreservesRestoredPageWhileLoadingAndSuppressesShrinkSound() {
+        assertEquals(8, newspaperEffectivePageCount(itemCount = 0, isLoadingGames = true, savedPage = 7))
+        assertEquals(4, newspaperEffectivePageCount(itemCount = 0, isLoadingGames = false, savedPage = 7))
+        val latch = PageTurnSoundLatch(initialPage = 7)
+        assertFalse(latch.onPagerSample(3, 0f, 3, false, pageCount = 4))
+    }
+
+    @Test fun wikipediaRequestsSerializeOneAtATime() = runBlocking {
+        val active = java.util.concurrent.atomic.AtomicInteger(0)
+        val peak = java.util.concurrent.atomic.AtomicInteger(0)
+        val jobs = (1..4).map {
+            launch(kotlinx.coroutines.Dispatchers.Default) {
+                TimeMachineAlmanac.runSerializedWikipediaRequest(minGapMs = 0L) {
+                    val now = active.incrementAndGet()
+                    peak.accumulateAndGet(now, ::maxOf)
+                    kotlinx.coroutines.delay(15L)
+                    active.decrementAndGet()
+                }
+            }
+        }
+        jobs.forEach { it.join() }
+        assertEquals(1, peak.get())
+    }
+
+    @Test fun externalReferenceUrlsAcceptSafeFragmentsRejectSpacesAndPinPort443() {
+        assertTrue(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org/wiki/1989#December"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org/wiki/1989#bad space"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org/wiki/1989 bad"))
+        assertFalse(TimeMachineAlmanac.isAllowedExternalReferenceUrl("https://en.wikipedia.org:8443/wiki/1989"))
+        assertNotNull(HistoricalIntegrityRules.sanitizeExternalHistoricalUrl("https://www.wikidata.org/wiki/Q123#P577"))
+        assertNull(HistoricalIntegrityRules.sanitizeExternalHistoricalUrl("https://www.wikidata.org/wiki/Q1 <bad>"))
+        assertNull(HistoricalIntegrityRules.sanitizeExternalHistoricalUrl("https://www.wikidata.org:8443/wiki/Q123"))
+    }
+
+    @Test fun historicalTitleFormattingUnicodeAndWikitextBounds() {
+        assertEquals(
+            "Minecraft New Nintendo 3DS Edition — Download Edition",
+            historicalGameTitle("Minecraft New Nintendo 3DS Edition; ダウンロード版"),
+        )
+        assertEquals(
+            "D+VINE[LUV] — Limited First Print Edition",
+            cleanNewspaperGameTitle("D+VINE[LUV] — Limited First Print Edition"),
+        )
+        assertEquals("Chrono Trigger", cleanNewspaperGameTitle("Chrono Trigger (USA) [!] [T+Eng].sfc"))
+        assertTrue(containsNonLatinCjk("ㄱ"))
+        assertTrue(containsNonLatinCjk("ㄅ"))
+        assertTrue(containsNonLatinCjk("々"))
+        assertTrue(containsNonLatinCjk("〇"))
+        assertTrue(containsNonLatinCjk("\uF900"))
+        assertTrue(containsNonLatinCjk(String(Character.toChars(0x20000))))
+        val huge = "x".repeat(600_000)
+        assertTrue(TimeMachineAlmanac.parseBoxOfficeMoviesByMonth(huge).isEmpty())
     }
 
     @Test fun ownershipAndPocketWatchKeepDistinctEditionsEvenWithSharedArchiveKey() {

@@ -27,6 +27,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -57,6 +58,7 @@ HOT_INDEXED_QUERIES: list[tuple[str, str, tuple]] = [
     ("year1989_games", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.year=1989 LIMIT 220", ()),
     ("platform_nes_1989", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE r.category='GAME' AND r.year=1989 AND r.platform_id='nes' LIMIT 220", ()),
     ("pocket_watch_lookup", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE e.category='GAME' AND e.platform_id='mega-drive' AND e.normalized_title='golden axe' LIMIT 1", ()),
+    ("pocket_watch_dual_key_lookup", "SELECT r.release_id FROM historical_releases r JOIN historical_entities e ON e.entity_id=r.entity_id WHERE e.category='GAME' AND e.platform_id='mega-drive' AND e.normalized_title IN ('golden axe', 'golden axe usa') AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') ORDER BY r.year ASC, r.release_id ASC LIMIT 64", ()),
     ("newspaper_dec1989_films", "SELECT r.release_id FROM historical_releases r WHERE r.category='FILM_TV' AND r.year=1989 AND (r.month=12 OR r.month IS NULL) LIMIT 40", ()),
     ("provenance_evidence_lookup", "SELECT evidence_id FROM historical_evidence WHERE release_id = 1", ()),
     ("conflict_entity_lookup", "SELECT conflict_id FROM historical_conflicts WHERE entity_id = 1", ()),
@@ -435,14 +437,23 @@ def main() -> int:
             "WHERE category = 'GAME' ORDER BY entity_id"
         )
         args.title_fixture.parent.mkdir(parents=True, exist_ok=True)
-        with args.title_fixture.open("w", encoding="utf-8", newline="\n") as fixture:
-            count = con.execute("SELECT COUNT(*) FROM historical_entities WHERE category = 'GAME'").fetchone()[0]
-            fixture.write(f"{count}\n")
-            for title, key in rows:
-                if any(ch in title or ch in key for ch in "\t\r\n"):
-                    errors.append("Invalid delimiter in historical game title or index key")
-                    break
-                fixture.write(f"{title}\t{key}\n")
+        tmp_fixture = args.title_fixture.with_name(f".{args.title_fixture.name}.{os.getpid()}.tmp")
+        try:
+            with tmp_fixture.open("w", encoding="utf-8", newline="\n") as fixture:
+                count = con.execute("SELECT COUNT(*) FROM historical_entities WHERE category = 'GAME'").fetchone()[0]
+                fixture.write(f"{count}\n")
+                for title, key in rows:
+                    if any(ch in title or ch in key for ch in "\t\r\n"):
+                        errors.append("Invalid delimiter in historical game title or index key")
+                        break
+                    fixture.write(f"{title}\t{key}\n")
+            if errors:
+                tmp_fixture.unlink(missing_ok=True)
+            else:
+                os.replace(tmp_fixture, args.title_fixture)
+        except Exception:
+            tmp_fixture.unlink(missing_ok=True)
+            raise
     con.close()
 
     # 7. Benchmark mutation self-test (ASTRA-FINAL-005 & CFC-009) + Importer admission self-test (D01/D05/D06/D07)

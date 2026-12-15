@@ -813,7 +813,13 @@ internal fun NewspaperClippingModal(
             if (parchmentBmp != null) {
                 Image(parchmentBmp, null, contentScale = ContentScale.FillBounds, alpha = 0.50f, modifier = Modifier.matchParentSize())
             }
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     BasicText(
                         text = detail.category,

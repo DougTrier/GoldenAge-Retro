@@ -19,6 +19,7 @@ import check_build_docs  # noqa: E402
 import check_package_surface  # noqa: E402
 import generate_code_metrics  # noqa: E402
 import generate_invariants_index  # noqa: E402
+import run_gass_gate  # noqa: E402
 
 
 def _make_minimal_fixture(tmp: Path, version="1.2.3.4", build="9", digest="a" * 64):
@@ -148,6 +149,64 @@ class BuildDocsAndMetricsTest(unittest.TestCase):
             (tmp / "docs/INVARIANTS.md").write_text("# Empty\n", encoding="utf-8")
             errs = check_build_docs.check(tmp)
             self.assertTrue(any("INVARIANTS.md" in e for e in errs), errs)
+
+    def test_check_build_docs_catches_notice_drift_and_broken_manual_route(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            _make_minimal_fixture(tmp)
+            (tmp / "NOTICE").write_text("Root notice\n", encoding="utf-8")
+            lic = tmp / "app/src/main/assets/licenses"
+            lic.mkdir(parents=True, exist_ok=True)
+            (lic / "NOTICE.txt").write_text("Stale notice\n", encoding="utf-8")
+            (lic / "HISTORICAL-DATA-NOTICES.txt").write_text("Historical\n", encoding="utf-8")
+            (tmp / "app/src/main/assets/platform-buttons").mkdir(parents=True, exist_ok=True)
+            (tmp / "app/src/main/java/com/goldenageretro/launcher/ManualFeatureTopics.kt").write_text(
+                "object ManualFeatureTopics {}\n", encoding="utf-8"
+            )
+            res = tmp / "app/src/main/res/values"
+            res.mkdir(parents=True, exist_ok=True)
+            (res / "resources-manual617.xml").write_text(
+                "<resources><string name='x'>Settings, Discover &amp; Time Machine</string></resources>\n",
+                encoding="utf-8",
+            )
+            errs = check_build_docs.check(tmp)
+            self.assertTrue(any("NOTICE.txt has drifted" in e for e in errs), errs)
+            self.assertTrue(any("MIT-RetroArch-Autoconfig.txt" in e for e in errs), errs)
+            self.assertTrue(any("ZLIB-SDL-GameControllerDB.txt" in e for e in errs), errs)
+            self.assertTrue(any("platform-buttons/LICENSING.md" in e for e in errs), errs)
+            self.assertTrue(any("manual.historical_data" in e for e in errs), errs)
+            self.assertTrue(any("nonexistent route" in e for e in errs), errs)
+
+    def test_run_gass_gate_classifies_failures_and_never_rubber_stamps(self):
+        from unittest import mock
+
+        failing = [
+            run_gass_gate.GateResult(
+                gate_id="GASS-SEC-SECRETS", gass_tier="P0", reproducibility="B: deterministic gate",
+                summary="Synthetic secret leak", status="FAIL", exit_code=1, duration_sec=0.1,
+                excerpt="FAIL synthetic secret",
+            ),
+            run_gass_gate.GateResult(
+                gate_id="GASS-FUNC-ARCHIVE", gass_tier="P1", reproducibility="B: deterministic gate",
+                summary="Synthetic archive failure", status="FAIL", exit_code=1, duration_sec=0.1,
+                excerpt="FAIL synthetic archive",
+            ),
+            run_gass_gate.GateResult(
+                gate_id="GASS-REL-DOCS", gass_tier="P2", reproducibility="B: deterministic gate",
+                summary="Docs OK", status="PASS", exit_code=0, duration_sec=0.1, excerpt="PASS",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            out_json = Path(td) / "gass.json"
+            with mock.patch.object(run_gass_gate, "run_gates", return_value=failing):
+                rc = run_gass_gate.main(["--json", str(out_json)])
+            self.assertEqual(1, rc)
+            import json
+            data = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual("FAIL", data["verdict"])
+            self.assertEqual(1, data["tier_failures"]["P0"])
+            self.assertEqual(1, data["tier_failures"]["P1"])
+            self.assertEqual(0, data["tier_failures"]["P2"])
 
 
 if __name__ == "__main__":

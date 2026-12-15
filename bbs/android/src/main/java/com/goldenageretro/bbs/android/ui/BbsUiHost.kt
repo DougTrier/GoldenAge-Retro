@@ -33,6 +33,8 @@ data class BbsDeckBridge(
     val onTogglePower: () -> Unit,
     val onOpenSection: (String) -> Unit,
     val modemPanel: (@Composable (Modifier) -> Unit)? = null,
+    val waitingCount: Int = 0,
+    val devicesCount: Int = 0,
 )
 
 /**

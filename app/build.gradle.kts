@@ -79,8 +79,15 @@ val verifyHistoricalArchive = tasks.register<Exec>("verifyHistoricalArchive") {
 }
 tasks.withType<Test>().configureEach {
     dependsOn(verifyHistoricalArchive)
-    inputs.file(archiveTitleFixture)
-    systemProperty("historical.titleFixture", archiveTitleFixture.get().asFile.absolutePath)
+    val fixtureProvider = archiveTitleFixture
+    jvmArgumentProviders.add(object : org.gradle.process.CommandLineArgumentProvider {
+        @get:org.gradle.api.tasks.InputFile
+        @get:org.gradle.api.tasks.PathSensitive(PathSensitivity.RELATIVE)
+        val fixture = fixtureProvider
+
+        override fun asArguments(): Iterable<String> =
+            listOf("-Dhistorical.titleFixture=${fixture.get().asFile.absolutePath}")
+    })
 }
 val bundleHelpResources = tasks.register<Sync>("bundleHelpResources") {
     dependsOn(verifyHelpResources)
@@ -104,6 +111,12 @@ tasks.withType<Test>().configureEach {
     ).withPropertyName("historicalArchiveAssets")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files("src/main/AndroidManifest.xml").withPropertyName("appManifestSource")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files("../NOTICE", "src/main/assets/platform-buttons/LICENSING.md")
+        .withPropertyName("noticeAndSpriteLicensing")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree("src/main/assets/licenses") { include("*") })
+        .withPropertyName("bundledLicenseAssets")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(fileTree("../bbs/android/src/main/res/values") { include("*.xml") }).withPropertyName("bbsStrings")
         .withPathSensitivity(PathSensitivity.RELATIVE)

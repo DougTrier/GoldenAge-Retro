@@ -12,11 +12,13 @@ package com.goldenageretro.launcher.catalog.timemachine
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import android.os.SystemClock
 import com.goldenageretro.launcher.AppProviderPauses
 import com.goldenageretro.launcher.BuildConfig
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.security.http.BodyRole
+import com.goldenageretro.security.http.BoundedHttps
 import com.goldenageretro.security.http.HttpsRequest
 import com.goldenageretro.security.http.HttpsResult
 import com.goldenageretro.security.http.HttpsTarget
@@ -26,7 +28,10 @@ import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -474,8 +479,7 @@ internal object TimeMachineAlmanac {
             val apiUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/${year}_in_video_games"
             val target = HttpsTarget.parse(apiUrl) ?: return@withContext null
             val agent = "GoldenageRetro/${BuildConfig.VERSION_NAME} (offline game launcher; no account)"
-            val answer = AppProviderPauses.client(app)
-                .get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered
+            val answer = wikipediaGet(AppProviderPauses.client(app), target, agent)
                 ?: return@withContext sql.readDispatch(year, 0, "gaming", CACHE_TTL_MS, allowStale = true)
                     ?.takeIf { it.summary != NEGATIVE_CACHE_SENTINEL }
             currentCoroutineContext().ensureActive()
@@ -489,7 +493,8 @@ internal object TimeMachineAlmanac {
             val rawPageUrl = json.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page")
             val pageUrl = rawPageUrl?.let { u ->
                 val parsed = HttpsTarget.parse(u)
-                if (parsed != null && parsed.host.equals("en.wikipedia.org", ignoreCase = true)) u else null
+                if (parsed != null && parsed.port == 443 && parsed.host.equals("en.wikipedia.org", ignoreCase = true) &&
+                    isAllowedExternalReferenceUrl(u)) u else null
             } ?: "https://en.wikipedia.org/wiki/${year}_in_video_games"
             val now = System.currentTimeMillis()
             val dispatch = OnlineYearDispatch(
@@ -719,13 +724,13 @@ internal object TimeMachineAlmanac {
     }
 
     private suspend fun fetchWikiFullWikitext(
-        client: com.goldenageretro.security.http.BoundedHttps,
+        client: BoundedHttps,
         agent: String,
         pageTitle: String,
     ): String? {
         val url = "https://en.wikipedia.org/w/api.php?action=parse&page=$pageTitle&prop=wikitext&format=json"
         val target = HttpsTarget.parse(url) ?: return null
-        val ans = client.get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered ?: return null
+        val ans = wikipediaGet(client, target, agent) ?: return null
         if (ans.status != 200) return null
         return ScreenScraperJson.parseObject(String(ans.body, Charsets.UTF_8))
             .optJSONObject("parse")?.optJSONObject("wikitext")?.optString("*")
@@ -786,10 +791,11 @@ internal object TimeMachineAlmanac {
 
     /** Parses Wikipedia `List_of_<year>_box_office_number-one_films_in_the_United_States` into 1..12 month lists. */
     internal fun parseBoxOfficeMoviesByMonth(wikitext: String): Map<Int, List<String>> {
-        val headerPos = wikitext.indexOf("Week ending", ignoreCase = true)
-            .takeIf { it >= 0 } ?: wikitext.indexOf("Weekend end", ignoreCase = true)
+        val capped = wikitext.take(MAX_WIKITEXT_CHARS)
+        val headerPos = capped.indexOf("Week ending", ignoreCase = true)
+            .takeIf { it >= 0 } ?: capped.indexOf("Weekend end", ignoreCase = true)
         if (headerPos < 0) return emptyMap()
-        val table = wikitext.substring(headerPos)
+        val table = capped.substring(headerPos)
         val out = LinkedHashMap<Int, LinkedHashSet<String>>()
         var activeFilm: String? = null
         val monthRe = Regex("\\b(${FULL_MONTH_NAMES.joinToString("|")})\\b", RegexOption.IGNORE_CASE)
@@ -884,7 +890,7 @@ internal object TimeMachineAlmanac {
             val page = "${year}_in_video_games"
             val secUrl = "https://en.wikipedia.org/w/api.php?action=parse&page=$page&prop=sections&format=json"
             val secTarget = HttpsTarget.parse(secUrl) ?: return@withContext staleFallback()
-            val secAns = client.get(HttpsRequest(secTarget, BodyRole.Api, agent)) as? HttpsResult.Answered
+            val secAns = wikipediaGet(client, secTarget, agent)
                 ?: return@withContext staleFallback()
             currentCoroutineContext().ensureActive()
             if (secAns.status != 200) return@withContext staleFallback()
@@ -905,7 +911,7 @@ internal object TimeMachineAlmanac {
             currentCoroutineContext().ensureActive()
             val wtUrl = "https://en.wikipedia.org/w/api.php?action=parse&page=$page&section=$secIdx&prop=wikitext&format=json"
             val wtTarget = HttpsTarget.parse(wtUrl) ?: return@withContext staleFallback()
-            val wtAns = client.get(HttpsRequest(wtTarget, BodyRole.Api, agent)) as? HttpsResult.Answered
+            val wtAns = wikipediaGet(client, wtTarget, agent)
                 ?: return@withContext staleFallback()
             currentCoroutineContext().ensureActive()
             if (wtAns.status != 200) return@withContext staleFallback()
@@ -1183,7 +1189,7 @@ internal object TimeMachineAlmanac {
         // Fallback: look up exact "Events" section index via prop=sections (never Births or Deaths).
         val secUrl = "https://en.wikipedia.org/w/api.php?action=parse&page=$year&prop=sections&format=json"
         val secTarget = HttpsTarget.parse(secUrl) ?: return direct
-        val secAns = client.get(HttpsRequest(secTarget, BodyRole.Api, agent)) as? HttpsResult.Answered ?: return direct
+        val secAns = wikipediaGet(client, secTarget, agent) ?: return direct
         if (secAns.status != 200) return direct
         val secArr = ScreenScraperJson.parseObject(String(secAns.body, Charsets.UTF_8))
             .optJSONObject("parse")?.optJSONArray("sections") ?: return direct
@@ -1203,7 +1209,7 @@ internal object TimeMachineAlmanac {
         raw?.trim()?.toIntOrNull()?.takeIf { it in 1..9999 }?.toString()
 
     private suspend fun fetchWikiSectionWikitext(
-        client: com.goldenageretro.security.http.BoundedHttps,
+        client: BoundedHttps,
         agent: String,
         year: Int,
         sectionIndex: String,
@@ -1211,7 +1217,7 @@ internal object TimeMachineAlmanac {
         val safeIdx = safeWikiSectionIndex(sectionIndex) ?: return null
         val url = "https://en.wikipedia.org/w/api.php?action=parse&page=$year&section=$safeIdx&prop=wikitext&format=json"
         val target = HttpsTarget.parse(url) ?: return null
-        val ans = client.get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered ?: return null
+        val ans = wikipediaGet(client, target, agent) ?: return null
         if (ans.status != 200) return null
         return ScreenScraperJson.parseObject(String(ans.body, Charsets.UTF_8))
             .optJSONObject("parse")?.optJSONObject("wikitext")?.optString("*")
@@ -1530,10 +1536,55 @@ internal object TimeMachineAlmanac {
         return dbOk && dirOk
     }
 
-    /** Pure curated-host URL validator rejecting non-HTTPS, userinfo, backslashes, and untrusted hosts. */
+    private val wikipediaGate = Mutex()
+    @Volatile private var lastWikipediaRequestMs = 0L
+    private const val WIKIPEDIA_MIN_GAP_MS = 120L
+
+    /** Serializes all Wikipedia HTTPS enrichment requests with polite spacing (INV-28 / GEM-AUDIT-010). */
+    internal suspend fun <T> runSerializedWikipediaRequest(
+        nowMs: () -> Long = { runCatching { SystemClock.elapsedRealtime() }.getOrElse { System.currentTimeMillis() } },
+        minGapMs: Long = WIKIPEDIA_MIN_GAP_MS,
+        block: suspend () -> T,
+    ): T = wikipediaGate.withLock {
+        currentCoroutineContext().ensureActive()
+        val elapsed = nowMs() - lastWikipediaRequestMs
+        if (lastWikipediaRequestMs > 0L && elapsed in 0 until minGapMs) {
+            delay(minGapMs - elapsed)
+        }
+        currentCoroutineContext().ensureActive()
+        try {
+            block()
+        } finally {
+            lastWikipediaRequestMs = nowMs()
+        }
+    }
+
+    private suspend fun wikipediaGet(
+        client: BoundedHttps,
+        target: HttpsTarget,
+        agent: String,
+    ): HttpsResult.Answered? = runSerializedWikipediaRequest {
+        client.get(HttpsRequest(target, BodyRole.Api, agent)) as? HttpsResult.Answered
+    }
+
+    private val SAFE_URL_FRAGMENT_RE = Regex("^[A-Za-z0-9_.-]{1,64}$")
+    private const val FORBIDDEN_EXTERNAL_URL_CHARS = "\"<>^`{|} "
+
+    /** Curated-host URL validator rejecting non-HTTPS, non-443 ports, userinfo, whitespace, and unsafe fragments. */
     internal fun isAllowedExternalReferenceUrl(url: String): Boolean {
-        val target = HttpsTarget.parse(url.trim()) ?: return false
-        return target.host.lowercase() in ALLOWED_EXTERNAL_HOSTS
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.any { it.isISOControl() || it.isWhitespace() || it in FORBIDDEN_EXTERNAL_URL_CHARS }) return false
+        val hashIdx = trimmed.indexOf('#')
+        val baseUrl = if (hashIdx >= 0) {
+            val fragment = trimmed.substring(hashIdx + 1)
+            if (!SAFE_URL_FRAGMENT_RE.matches(fragment)) return false
+            trimmed.substring(0, hashIdx)
+        } else {
+            trimmed
+        }
+        val target = HttpsTarget.parse(baseUrl) ?: return false
+        return target.port == 443 && target.host.lowercase() in ALLOWED_EXTERNAL_HOSTS
     }
 
     /** Opens a validated HTTPS reference link on an allowlisted host; never throws on missing browser. */

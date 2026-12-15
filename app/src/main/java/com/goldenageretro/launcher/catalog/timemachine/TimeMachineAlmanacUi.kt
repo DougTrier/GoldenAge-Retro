@@ -36,10 +36,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -107,10 +109,12 @@ internal class PageTurnSoundLatch(initialPage: Int = 0) {
         currentPageOffsetFraction: Float,
         settledPage: Int,
         scrollInProgress: Boolean,
+        pageCount: Int = Int.MAX_VALUE,
     ): Boolean {
         val continuous = currentPage + currentPageOffsetFraction
         if (!scrollInProgress) {
-            val fireOnInstantJump = !firedThisGesture && abs(settledPage - anchorPage) >= 1
+            val clampedByShrink = anchorPage >= pageCount && settledPage == (pageCount - 1).coerceAtLeast(0)
+            val fireOnInstantJump = !clampedByShrink && !firedThisGesture && abs(settledPage - anchorPage) >= 1
             anchorPage = settledPage
             firedThisGesture = false
             return fireOnInstantJump
@@ -128,6 +132,11 @@ internal fun newspaperGamePageCount(itemCount: Int): Int =
 
 internal fun newspaperTotalPages(itemCount: Int): Int = 3 + newspaperGamePageCount(itemCount)
 
+internal fun newspaperEffectivePageCount(itemCount: Int, isLoadingGames: Boolean, savedPage: Int): Int {
+    val actual = newspaperTotalPages(itemCount)
+    return if (isLoadingGames && savedPage >= actual) savedPage + 1 else actual
+}
+
 @Composable
 private fun NewspaperPageTurnSoundEffect(
     pagerState: androidx.compose.foundation.pager.PagerState,
@@ -142,9 +151,18 @@ private fun NewspaperPageTurnSoundEffect(
     LaunchedEffect(pagerState) {
         snapshotFlow {
             val offset = pagerState.currentPageOffsetFraction
-            Triple(pagerState.currentPage + offset, pagerState.settledPage, pagerState.isScrollInProgress)
-        }.distinctUntilChanged().collect { (continuous, settled, scrolling) ->
-            if (soundLatch.onPagerSample(0, continuous, settled, scrolling)) {
+            listOf(
+                pagerState.currentPage + offset,
+                pagerState.settledPage,
+                pagerState.isScrollInProgress,
+                pagerState.pageCount,
+            )
+        }.distinctUntilChanged().collect { sample ->
+            val continuous = sample[0] as Float
+            val settled = sample[1] as Int
+            val scrolling = sample[2] as Boolean
+            val pages = sample[3] as Int
+            if (soundLatch.onPagerSample(0, continuous, settled, scrolling, pageCount = pages)) {
                 val c = latestCfg
                 if (c.newspaperPaperSounds) audio.play(TimeMachineSound.PAGE_TURN, c)
                 if (c.hapticsEnabled) {
@@ -165,18 +183,68 @@ private fun NewspaperPageTurnSoundEffect(
  * multi-stage broadsheet page-turn audio, paginated 12-card vintage game pages with Play & Favorite,
  * and ink-printed columns with tap-to-explore clippings.
  */
+internal data class NewspaperPagePersistence(
+    val editionKey: String,
+    val page: Int,
+    val unfoldedKey: String,
+    val onPersistPage: (String, Int) -> Unit,
+    val onPersistUnfoldedKey: (String) -> Unit,
+)
+
+@Composable
+private fun rememberNewspaperSavedPage(
+    editionKey: String,
+    persistence: NewspaperPagePersistence,
+): Pair<Int, (Int) -> Unit> {
+    var savedEditionKey by rememberSaveable { mutableStateOf(persistence.editionKey.ifEmpty { editionKey }) }
+    var savedPage by rememberSaveable {
+        mutableIntStateOf(if (persistence.editionKey == editionKey) persistence.page else 0)
+    }
+    if (savedEditionKey != editionKey) {
+        savedEditionKey = editionKey
+        savedPage = if (persistence.editionKey == editionKey) persistence.page else 0
+    }
+    return savedPage to { page ->
+        savedPage = page
+        persistence.onPersistPage(editionKey, page)
+    }
+}
+
+@Composable
+private fun NewspaperUnfoldSoundEffect(
+    year: Int,
+    arrivedMonth: Int?,
+    cfg: TimeMachineConfig,
+    audio: TimeMachineAudio,
+    zoomState: NewspaperZoomState,
+    persistence: NewspaperPagePersistence,
+) {
+    var unfoldedEditionKey by rememberSaveable { mutableStateOf(persistence.unfoldedKey) }
+    LaunchedEffect(year, arrivedMonth) {
+        zoomState.reset()
+        val unfoldKey = "$year:${arrivedMonth ?: 0}"
+        if (unfoldedEditionKey != unfoldKey && persistence.unfoldedKey != unfoldKey) {
+            unfoldedEditionKey = unfoldKey
+            persistence.onPersistUnfoldedKey(unfoldKey)
+            if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
+        }
+    }
+}
+
 @Composable
 internal fun TimeMachineYearInReviewPanel(
     almanac: YearInReview,
     arrivedMonth: Int?,
     destLabel: String,
     items: List<TemporalGameMatch>,
+    isLoadingGames: Boolean,
     favorites: Set<String>,
     selectedPlatform: String?,
     fetchingPlatform: String?,
     cfg: TimeMachineConfig,
     audio: TimeMachineAudio,
     chromeCollapsed: Boolean,
+    persistence: NewspaperPagePersistence,
     onExpandChrome: () -> Unit,
     onFetchPlatform: (String) -> Unit,
     onPlayLocalGame: (LibraryGamePreview) -> Unit,
@@ -187,10 +255,15 @@ internal fun TimeMachineYearInReviewPanel(
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val totalPages = newspaperTotalPages(items.size)
-    val pagerState = rememberPagerState(initialPage = 0) { totalPages }
-    val zoomState = remember { NewspaperZoomState() }
     val year = almanac.year
+    val editionKey = "$year:${arrivedMonth ?: 0}:${selectedPlatform.orEmpty()}"
+    val (savedPage, setSavedPage) = rememberNewspaperSavedPage(editionKey, persistence)
+    val totalPages = newspaperEffectivePageCount(items.size, isLoadingGames, savedPage)
+    val pagerState = rememberPagerState(initialPage = savedPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))) {
+        totalPages
+    }
+    LaunchedEffect(pagerState.settledPage) { setSavedPage(pagerState.settledPage) }
+    val zoomState = remember { NewspaperZoomState() }
     val online = cfg.newspaperOnlineEnrichment
     val cacheMb = cfg.newspaperCacheLimitMb
     var onlineDispatch by remember(year, online, cacheMb) { mutableStateOf<OnlineYearDispatch?>(null) }
@@ -209,10 +282,9 @@ internal fun TimeMachineYearInReviewPanel(
 
     NewspaperGamepadZoomEffect(zoomState = zoomState, enabled = activeDetail == null)
     NewspaperPageTurnSoundEffect(pagerState = pagerState, cfg = cfg, audio = audio, zoomState = zoomState)
+    NewspaperUnfoldSoundEffect(year, arrivedMonth, cfg, audio, zoomState, persistence)
 
     LaunchedEffect(year, arrivedMonth) {
-        zoomState.reset()
-        if (cfg.newspaperPaperSounds) audio.play(TimeMachineSound.PAPER_UNFOLD, cfg)
         eraBundle = newspaperSection {
             withContext(Dispatchers.IO) { loadHistoricalEraBundle(context, year, arrivedMonth) }
         } ?: HistoricalEraBundle.EMPTY
@@ -307,6 +379,7 @@ internal fun TimeMachineYearInReviewPanel(
                             loadingMonthWire = loadingMonthWire,
                             onlineDispatch = onlineDispatch,
                             items = items,
+                            isLoadingGames = isLoadingGames,
                             favorites = favorites,
                             selectedPlatform = selectedPlatform,
                             fetchingPlatform = fetchingPlatform,
@@ -510,6 +583,7 @@ private fun NewspaperPageBody(
     loadingMonthWire: Boolean,
     onlineDispatch: OnlineYearDispatch?,
     items: List<TemporalGameMatch>,
+    isLoadingGames: Boolean,
     favorites: Set<String>,
     selectedPlatform: String?,
     fetchingPlatform: String?,
@@ -541,6 +615,7 @@ private fun NewspaperPageBody(
             almanac = almanac,
             destLabel = destLabel,
             items = items,
+            isLoadingGames = isLoadingGames,
             gamePageIndex = (pageIndex - 3).coerceAtLeast(0),
             gamePageCount = newspaperGamePageCount(items.size),
             chromeCollapsed = chromeCollapsed,

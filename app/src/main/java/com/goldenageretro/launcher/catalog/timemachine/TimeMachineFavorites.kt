@@ -28,12 +28,17 @@ internal class TimeMachineFavorites(
     private val readLibrary: suspend (LibraryGamePreview) -> LibraryGamePreview?,
 ) {
     private val edits = Mutex()
+    private val conflictEpochs = java.util.concurrent.ConcurrentHashMap<UUID, Long>()
     var catalog by mutableStateOf<Set<String>>(emptySet())
         private set
     var saved by mutableStateOf<Map<UUID, LibraryGamePreview>>(emptyMap())
         private set
     var notice by mutableStateOf<String?>(null)
         private set
+
+    fun clearNotice() {
+        notice = null
+    }
 
     suspend fun load() = edits.withLock {
         checked { readCatalog() }?.let { catalog = it } ?: run { notice = "Could not read saved discoveries." }
@@ -52,27 +57,39 @@ internal class TimeMachineFavorites(
         return game.copy(favorite = latest.favorite, favoriteRevision = latest.favoriteRevision)
     }
 
-    suspend fun change(game: LibraryGamePreview, addOnly: Boolean = false) = edits.withLock {
-        val base = current(game)
-        if (addOnly && base.favorite == true) return@withLock
-        val want = base.favorite != true
-        val receipt = checked { saveLibrary(base, want) }
-        val revision = receipt?.fieldRevision
-        if (receipt?.write == ShelfWrite.Saved && revision != null) {
-            saved = saved + (base.gameId to base.copy(favorite = want, favoriteRevision = revision))
-            notice = null
-        } else {
-            // Never retry a refused edit against a different identity or a concurrent writer.
-            val fresh = checked { readLibrary(base) }
-            if (fresh != null && fresh.gameId == base.gameId &&
-                fresh.identityLinkRevision == base.identityLinkRevision &&
-                fresh.favoriteRevision >= base.favoriteRevision
-            ) {
-                saved = saved + (fresh.gameId to fresh)
+    fun conflictEpoch(gameId: UUID): Long = conflictEpochs[gameId] ?: 0L
+
+    suspend fun change(
+        game: LibraryGamePreview,
+        addOnly: Boolean = false,
+        expectedConflictEpoch: Long = conflictEpoch(game.gameId),
+    ) {
+        edits.withLock {
+            if (conflictEpoch(game.gameId) != expectedConflictEpoch) return@withLock
+            val base = current(game)
+            if (addOnly && base.favorite == true) return@withLock
+            val want = base.favorite != true
+            val receipt = checked { saveLibrary(base, want) }
+            val revision = receipt?.fieldRevision
+            if (receipt?.write == ShelfWrite.Saved && revision != null) {
+                saved = saved + (base.gameId to base.copy(favorite = want, favoriteRevision = revision))
+                notice = null
+            } else {
+                // Never retry or let queued rapid taps overwrite a concurrent writer after ChangedElsewhere.
+                val fresh = checked { readLibrary(base) }
+                if (fresh != null && fresh.gameId == base.gameId &&
+                    fresh.identityLinkRevision == base.identityLinkRevision &&
+                    fresh.favoriteRevision >= base.favoriteRevision
+                ) {
+                    saved = saved + (fresh.gameId to fresh)
+                }
+                notice = if (receipt?.write == ShelfWrite.ChangedElsewhere) {
+                    "Library changed elsewhere. Check Favorites before trying again."
+                } else "Could not confirm the Library favorite change."
+                if (receipt?.write == ShelfWrite.ChangedElsewhere) {
+                    conflictEpochs[base.gameId] = conflictEpoch(base.gameId) + 1L
+                }
             }
-            notice = if (receipt?.write == ShelfWrite.ChangedElsewhere) {
-                "Library changed elsewhere. Check Favorites before trying again."
-            } else "Could not confirm the Library favorite change."
         }
     }
 

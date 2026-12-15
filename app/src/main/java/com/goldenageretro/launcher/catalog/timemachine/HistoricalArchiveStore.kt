@@ -116,7 +116,7 @@ internal class HistoricalArchiveStore internal constructor(
             shaFile: File,
             driver: SQLiteDriver = BundledSQLiteDriver(),
         ): Boolean {
-            if (tmp.exists()) runCatching { tmp.delete() }
+            runCatching { java.nio.file.Files.deleteIfExists(tmp.toPath()) }
             val digest = MessageDigest.getInstance("SHA-256")
             sourceStream().use { input ->
                 tmp.outputStream().use { out ->
@@ -376,29 +376,19 @@ internal class HistoricalArchiveStore internal constructor(
     ): HistoricalArchiveRecord? {
         val lookup = HistoricalTitleLookup(title)
         if (platformId.isBlank() || lookup.edition.isBlank()) return null
-        val preferredRegions = LocalOwnershipMatcher.extractExplicitRegions(title)
-        val explicitRegions = preferredRegions.filter { it != "UNSPECIFIED" && it != "WORLD" }.toSet()
         return withReadOnly { db ->
-            val regionFilterSql = if (explicitRegions.isNotEmpty()) {
-                val ph = explicitRegions.joinToString(",") { "?" }
-                "AND r.region IN ($ph) "
-            } else {
-                ""
-            }
             val keys = lookup.indexKeys
             if (keys.isEmpty()) return@withReadOnly null
             val sql = "$SELECT_RECORD_COLS " +
                 "WHERE e.category = 'GAME' AND e.platform_id = ? " +
                 "AND e.normalized_title IN (${keys.joinToString(",") { "?" }}) " +
                 "AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') " +
-                regionFilterSql +
                 "ORDER BY CASE r.event_type WHEN 'ORIGINAL_RELEASE' THEN 0 WHEN 'DIGITAL_DISTRIBUTION' THEN 1 " +
                 "ELSE 2 END, $TIER_ORDER_SQL r.lineage_count DESC, $PREC_ORDER_SQL r.year ASC, r.release_id ASC"
             val candidates = db.prepare(sql).use { stmt ->
                 var idx = 1
                 stmt.bindText(idx++, platformId)
                 for (key in keys) stmt.bindText(idx++, key)
-                for (reg in explicitRegions) stmt.bindText(idx++, reg)
                 buildList {
                     while (size < 64 && stmt.step()) {
                         val record = readArchiveRecord(stmt)
@@ -406,6 +396,13 @@ internal class HistoricalArchiveStore internal constructor(
                     }
                 }
             }
+            if (candidates.isEmpty()) return@withReadOnly null
+            val canonicalSample = candidates.first().title
+            val preferredRegions = LocalOwnershipMatcher.extractExplicitRegionsExcludingCanonical(
+                title = title,
+                canonicalTitle = canonicalSample,
+            )
+            val explicitRegions = preferredRegions.filter { it != "UNSPECIFIED" && it != "WORLD" }.toSet()
             selectBestPocketWatchRecord(candidates, explicitRegions)
         }
     }
@@ -615,6 +612,7 @@ internal class HistoricalTitleLookup(title: String) {
     val edition = normalizedMatchTitle(title)
     val indexKeys = listOf(
         HistoricalIntegrityRules.normalizeArchiveTitle(title),
+        HistoricalIntegrityRules.normalizeArchiveTitle(historicalTitleLabel(title, keepYearParens = true)),
         HistoricalIntegrityRules.normalizeArchiveTitle(historicalTitleLabel(title)),
     ).filter { it.isNotEmpty() }.distinct()
 

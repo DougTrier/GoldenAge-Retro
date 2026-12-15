@@ -37,14 +37,31 @@ internal fun readableHistoricalTitle(title: String, aliases: List<String> = empt
     return clean
 }
 
-internal fun containsNonLatinCjk(text: String): Boolean = text.any { ch ->
-    ch in '\u3040'..'\u30FF' || // Hiragana & Katakana
-        ch in '\u31F0'..'\u31FF' || // Katakana Phonetic Extensions
-        ch in '\u3400'..'\u4DBF' || // CJK Unified Ideographs Extension A
-        ch in '\u4E00'..'\u9FFF' || // CJK Unified Ideographs
-        ch in '\uAC00'..'\uD7AF' || // Hangul Syllables
-        ch in '\uFF65'..'\uFF9F' // Halfwidth Katakana
+internal fun containsNonLatinCjk(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        if (isNonLatinCjkCodePoint(cp)) return true
+        i += Character.charCount(cp)
+    }
+    return false
 }
+
+private fun isNonLatinCjkCodePoint(cp: Int): Boolean =
+    cp == 0x3005 || // CJK Ideographic Iteration Mark '々'
+        cp == 0x3007 || // CJK Ideographic Number Zero '〇'
+        cp in 0x1100..0x11FF || // Hangul Jamo
+        cp in 0x3040..0x30FF || // Hiragana & Katakana
+        cp in 0x3100..0x312F || // Bopomofo
+        cp in 0x3130..0x318F || // Hangul Compatibility Jamo
+        cp in 0x31F0..0x31FF || // Katakana Phonetic Extensions
+        cp in 0x3400..0x4DBF || // CJK Unified Ideographs Extension A
+        cp in 0x4E00..0x9FFF || // CJK Unified Ideographs
+        cp in 0xA960..0xA97F || // Hangul Jamo Extended-A
+        cp in 0xAC00..0xD7FF || // Hangul Syllables & Extended-B
+        cp in 0xF900..0xFAFF || // CJK Compatibility Ideographs
+        cp in 0xFF65..0xFF9F || // Halfwidth Katakana
+        cp in 0x20000..0x3FFFF // CJK Unified Ideographs Extensions B–I & Compatibility Supplement
 
 /** True when [text] is non-blank and contains zero Japanese/Chinese/Korean script characters. */
 internal fun isReadableEnglishDisplay(text: String): Boolean = text.isNotBlank() && !containsNonLatinCjk(text)
@@ -210,9 +227,22 @@ private fun containsKana(text: String): Boolean = text.any { ch ->
     ch in '\u3041'..'\u3096' || ch in '\u30A1'..'\u30FA' || ch in '\uFF65'..'\uFF9F'
 }
 
-private fun containsIdeographOrHangul(text: String): Boolean = text.any { ch ->
-    ch in '\u3400'..'\u4DBF' || ch in '\u4E00'..'\u9FFF' || ch in '\uAC00'..'\uD7AF'
+private fun containsIdeographOrHangul(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        if (isIdeographOrHangulCodePoint(cp)) return true
+        i += Character.charCount(cp)
+    }
+    return false
 }
+
+private fun isIdeographOrHangulCodePoint(cp: Int): Boolean =
+    cp == 0x3005 || cp == 0x3007 ||
+        cp in 0x1100..0x11FF || cp in 0x3100..0x318F ||
+        cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF ||
+        cp in 0xA960..0xA97F || cp in 0xAC00..0xD7FF ||
+        cp in 0xF900..0xFAFF || cp in 0x20000..0x3FFFF
 
 /** Deterministic Modified Hepburn phonetic transliteration for pure Kana + ASCII titles. */
 internal fun kanaToRomaji(raw: String): String {
