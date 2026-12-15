@@ -1,0 +1,24 @@
+# GoldenAge Retro 1.33.9.3 · build 41
+
+This release elevates **Discover: The Time Machine Broadsheet Newspaper** with a dedicated **Pocket Watch Front-Page Game Spotlight**, **70 engraved sepia console illustrations**, seamless **Game Details Time Machine integration** for Grid & Carousel users, and a **Collapsible Library Side Panel** that unlocks three full game cards across and wider Grid & Carousel browsing — certified to **GASS v1.0 A+ (97%–98.5%)** across independent re-audits.
+
+## What changed
+
+- **Pocket Watch Front-Page Game Spotlight & Blended Masthead (`PocketWatchSpotlight.kt`, `PocketWatchSpotlightUi.kt`, `TimeMachineAlmanacUi.kt`, `TimeMachineGameLaunch.kt`, `TimeMachineQuery.kt`):**
+  - Clicking the Antique Brass Pocket Watch on any game now replaces the front page's center column with a dedicated **Pocket Watch Feature** broadsheet spotlight for that exact title — complete with GPU-rendered **halftone newsprint box art** (`BlendMode.Multiply` + 45-degree dot screen), release metadata, direct `PLAY NOW` & Library `FAVORITE` buttons, curated HTTPS reference links, and on-demand SQLite-cached Wikipedia summaries (respecting Offline Only mode).
+  - Blended the `GoldenAge Retro`, `Special Edition`, and engraved year masthead artwork directly into the aged newsprint fibers (`BlendMode.Multiply`) so nothing looks like a sticker, and replaced `"Year in Review"` on game editions with authentic **`DAILY NEWS`** (exact day) or **`GAMING GAZETTE`** (month/year) banners.
+  - Enforced strict **Daily vs. Monthly News Honesty (`INV-931`)**: exact-day wire headlines appear under **On This Day — Month Day, Year** alongside a crimson-circled calendar day, while monthly stories are explicitly labeled under **Monthly Roundup** so a monthly article is never misrepresented as happening on that exact date; year-only editions now display a rich left column with the Gaming Desk brief, On The Horizon notes, and a 7-row **Prices At A Glance** ledger.
+  - Expanded `ROM_EXTENSION_RE` and `CARD_ROM_EXT_RE` so `.ps3folder`, `.swf`, `.gdi`, `.m3u`, `.wua`, `.vpk`, etc. render cleanly in newspaper headlines while preserving ROM territory & edition tags for historical archive matching.
+- **70 Engraved Sepia Console Illustrations (`NewspaperConsoleArt.kt`, `assets/time-machine/newspaper/consoles/*.webp`):**
+  - Bundled 70 authentic sepia-engraved console illustrations covering every hardware generation from the 1972 Magnavox Odyssey through PlayStation 5 Pro, Xbox Series X, Nintendo Switch 2, and Steam Deck (`1.57 MB` total).
+  - Powers platform-accurate fallback artwork inside the **Pocket Watch Spotlight** (e.g. PlayStation 3 for PS3 games, vintage CRT monitor for Adobe Flash/computers — never a generic NES), era-accurate dual hardware showcases in the **Front Page Lead Art Box** (`1958–2026`), and matching hardware engravings beside every **Page 2 Shopping Circular** retail price tag.
+- **Game Details Option A Time Machine Integration (`GameDetailsTimeMachine.kt`, `GameView.kt`, `GameDetailsSections.kt`):**
+  - Pairs `Settings` and `Play with…` cleanly onto one responsive row (auto-stacking under narrow widths or enlarged font scales) and introduces a dedicated antique-brass **Time Machine · Daily News** banner directly above **Play** — giving Grid and Carousel users one-tap access to a game's Pocket Watch Daily News spotlight on both single-screen devices (Flip 2, RG DS, S25) and dual-screen companion displays (AYN Thor bottom → top screen handoff).
+- **Collapsible Library Side Panel (`LibraryRailState.kt`, `LibraryScreen.kt`, `LibraryBrowseScaffold.kt`, `LibraryBrowserCards.kt`):**
+  - Added a persistent, controller-friendly collapsible left platform rail with focus recovery and compact card spacing, enabling **3 full game cards across** and wider Grid & Carousel layouts while keeping instant one-tap / D-pad access to all platform filters.
+
+## Qualification
+
+- **Host JVM, Lint & GASS v1.0 Verification:** All **12/12 GASS v1.0** deterministic gates PASS (`P0=0, P1=0, P2=0, P3=0, P4=0`), all Gradle unit test suites (`1,696` `:app` JVM unit tests + module suites), `:app:lintRelease` (`0` errors, `0` warnings), `:app:verifyReleaseSurface`, and clean `--no-build-cache` release assembly with ScreenScraper developer credentials provisioned.
+- **Independent GASS v1.0 Audits:** Every feature domain (Pocket Watch Spotlight & Newspaper, Collapsible Side Rail, Game Details Option A + Rich Left Column, and 70 Engraved Console Sprites) independently audited and remediated to **97%–98.5% (Grade A+)** with `0` P0–P4 findings.
+- **Live Hardware Verification:** Verified live across **AYN Thor** (dual-screen bottom-to-top Time Machine handoff, 2006/2012 Daily News & Page 2 circulars), **Retroid Pocket Flip 2** (3-across collapsed rail, Option A Game Details, 1989 broadsheet), and **Anbernic RG DS** (4:3 layout). See [build40.md](build40.md) for prior baseline qualification scope.
