@@ -57,7 +57,8 @@ class DecoderAndDeckTest {
         val decoder = PcmDecoder.open(file.path).also { closers += it }
         assertEquals(44_100, decoder.sampleRate)
         assertEquals(2, decoder.sourceChannels)
-        assertEquals(150_000L, decoder.durationFrames)
+        // Some devices state the length rounded down to a millisecond; the decoded length below is exact.
+        assertEquals(150_000.0, decoder.durationFrames.toDouble(), 45.0)
         assertTrue(pcm.contentEquals(decodeAll(decoder)))
         for (target in longArrayOf(100_000, 17, 149_990, 65_536)) {
             decoder.seekTo(target)
@@ -80,7 +81,7 @@ class DecoderAndDeckTest {
         // The platform either hands FLAC to a codec or decodes it in the extractor; both are the device's own decoder.
         assertTrue(decoder.mime, decoder.mime == "audio/flac" || decoder.mime == "audio/raw")
         assertEquals(48_000, decoder.sampleRate)
-        assertEquals(200_000L, decoder.durationFrames)
+        assertEquals(200_000.0, decoder.durationFrames.toDouble(), 49.0)
         assertTrue(pcm.contentEquals(decodeAll(decoder)))
         for (target in longArrayOf(123_456, 5_000, 199_000)) {
             decoder.seekTo(target)
@@ -236,7 +237,8 @@ class DecoderAndDeckTest {
         val engine = deck.engine
         val opened = System.nanoTime() + 5_000_000_000L
         while (deck.track == null && System.nanoTime() < opened) Thread.sleep(5)
-        assertEquals(total.toLong(), checkNotNull(deck.track).totalFrames)
+        // The stated length may be a millisecond short; the deck corrects it when the decoder reaches the real end.
+        assertEquals(total.toDouble(), checkNotNull(deck.track).totalFrames.toDouble(), 49.0)
         engine.setInertia(0.0, 0.0)
         engine.setMotor(true)
         val out = FloatArray(960)
@@ -263,6 +265,7 @@ class DecoderAndDeckTest {
         }
         run(1) { it.atEnd }
         assertEquals(total - 1L, expected)
+        assertEquals(total.toLong(), checkNotNull(deck.track).totalFrames)
         assertEquals(total - 1.0, engine.state().position, 0.0)
         engine.setRate(-1.0)
         run(-1) { it.atStart }

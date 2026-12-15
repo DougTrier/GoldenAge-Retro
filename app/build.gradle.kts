@@ -222,6 +222,8 @@ dependencies {
     implementation(project(":core:persistence"))
     // Same pinned engine already present through persistence; no framework/mixed SQLite copy.
     implementation(project(":core:sqlite"))
+    // GoldenAge Vinyl Engine (The Hop): first-party native audio; reached only from the debug harness until Phase 2.
+    implementation(project(":core:vinyl"))
     implementation(project(":core:security"))
     implementation(project(":core:peer"))
     implementation(project(":bbs"))

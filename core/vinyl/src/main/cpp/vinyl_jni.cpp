@@ -186,6 +186,8 @@ Java_com_goldenageretro_vinyl_VinylNative_startStream(JNIEnv*, jobject, jlong ha
     deck->lastXRuns = 0;
     deck->xruns.store(0, std::memory_order_relaxed);
     deck->disconnected.store(0, std::memory_order_relaxed);
+    // Two bursts to start with: measured free of underruns on both a fast path (4 ms bursts) and a normal
+    // mixer (20 ms bursts). The callback grows it by a burst whenever the mixer reports an underrun.
     AAudioStream_setBufferSizeInFrames(stream, deck->burst * 2);
     deck->stream = stream;
     result = AAudioStream_requestStart(stream);

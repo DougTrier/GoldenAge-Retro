@@ -89,12 +89,12 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
         private fun feed(decoder: PcmDecoder) {
             val stated = decoder.durationFrames
             if (stated <= 0) throw IOException("The file does not state its length")
-            // The container's length is an estimate for some formats; leave room and correct it at the real end.
+            // The container's length is an estimate (rounded to a millisecond on some devices, guessed for some
+            // formats): leave room past it, keep those chunks in the plan, and correct it at the real end.
             val capacity = stated + decoder.sampleRate * SLACK_SECONDS
             if (!engine.openTrack(decoder.sampleRate, capacity)) throw IOException("The engine refused the track")
             engine.setTotalFrames(stated)
             val plan = CacheWindowPlanner(VinylMath.chunkCount(capacity), engine.slotCount)
-            plan.trim(VinylMath.chunkCount(stated))
             planner = plan
             var total = stated
             track = VinylTrackInfo(decoder.mime, decoder.sampleRate, decoder.sourceChannels, total)
@@ -104,18 +104,27 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
                 val cursor = VinylMath.chunkOf(state.position.toLong())
                 val wanted = synchronized(plan) { plan.nextWanted(cursor, direction) }
                 if (wanted < 0) { sleep(IDLE_MILLIS); continue }
-                // Going backward, decode a short run ending at the wanted chunk in one pass: one seek, several chunks.
+                // One seek, several chunks: extend the run away from the stylus over its undecoded neighbours.
+                // Past the stylus the wanted chunk is stored first; behind it the run has to end at the wanted
+                // chunk, so that run is kept short.
                 var first = wanted
-                if (direction < 0) {
-                    while (first > 0 && wanted - first < REVERSE_RUN - 1 && !synchronized(plan) { plan.isCached(first - 1) }) first--
+                var last = wanted
+                val range = synchronized(plan) { plan.window(cursor, direction) }
+                if (if (wanted == cursor) direction > 0 else wanted > cursor) {
+                    while (last < range.last && last - wanted < FORWARD_RUN - 1 && !synchronized(plan) { plan.isCached(last + 1) }) last++
+                } else {
+                    while (first > range.first && wanted - first < REVERSE_RUN - 1 && !synchronized(plan) { plan.isCached(first - 1) }) first--
                 }
-                val end = decodeRun(decoder, plan, first, wanted, cursor)
-                if (end in 0 until total) {
+                val end = decodeRun(decoder, plan, first, last, cursor)
+                if (end < 0) continue
+                // The stream ended. Shorter than stated always counts; longer only when frames were decoded up to it.
+                if (end != total && (end < total || decoder.reachedFrame(-1L) == end)) {
+                    if (end == 0L) throw IOException("The file has no decodable audio")
                     total = end
                     engine.setTotalFrames(total)
-                    synchronized(plan) { plan.trim(VinylMath.chunkCount(total)) }
                     track = VinylTrackInfo(decoder.mime, decoder.sampleRate, decoder.sourceChannels, total)
                 }
+                synchronized(plan) { plan.trim(VinylMath.chunkCount(total)) }
             }
         }
 
@@ -167,6 +176,7 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
 
     private companion object {
         const val IDLE_MILLIS = 15L
+        const val FORWARD_RUN = 8
         const val REVERSE_RUN = 4
         const val PREROLL_MILLIS = 200
         const val SLACK_SECONDS = 2
