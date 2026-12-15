@@ -1,104 +1,143 @@
-# GoldenAge Retro
+<div align="center">
 
-[![Checks](https://github.com/DougTrier/GoldenAge-Retro/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/DougTrier/GoldenAge-Retro/actions/workflows/checks.yml) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
+<h1><img src="docs/images/goldenage-retro-wordmark.png" alt="GoldenAge Retro" width="460"></h1>
 
-![GoldenAge Retro on a purple AYN Thor, with the game library on the top display and the selected game on the lower display](docs/images/goldenage-retro-hero.jpg)
+**A free, open-source, controller-first Android launcher for single- and dual-screen retro handhelds.**
 
-A free, controller-first Android launcher for the games and emulators you already own. Pick a folder, browse your collection by box art, and press **Play**. Your library works offline on one screen or two. You can set it up entirely on the handheld.
+[![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Development:** GoldenAge Retro is designed and maintained by Doug Trier, with agentic AI-assisted coding as part of the development process. Engineering guarantees are cross-referenced inline and mapped in the [public invariant index](docs/INVARIANTS.md) and [design rules](docs/DESIGN-RULES.md), backed by automated CI/release gates and live testing on physical devices. Doug directs the product and release decisions.
+[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.33.9.3.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
 
-**[Install the app](#install)** · [Screenshots](#screenshots) · [Launcher features](#inside-the-launcher) · [Qualified emulators](docs/QUALIFIED-EMULATORS.md) · [Tested devices](#devices) · [Release notes](docs/releases/v1.33.9.3.md) · [Get help](SUPPORT.md)
+</div>
+
+![GoldenAge Retro on a purple AYN Thor, showing the collapsed-rail 3-card game library on the top display and the Command Deck on the lower display](docs/images/goldenage-retro-hero.jpg)
+
+Pick a game folder, browse your collection by box art, and press **Play**. GoldenAge Retro runs completely offline on one screen or two, sets up directly on your handheld without a PC, and launches games through the emulators you already use.
+
+---
 
 ## Install
 
-**Published download: Version 1.33.9.3 · build 41** · Android 11 or later (API 30+) · Signed APK, 34.1 MB
+**Published download: Version 1.33.9.3 · build 41** · Android 11 or later (API 30+) · Signed APK (`34.1 MB`)
 
-**Current source: Version 1.33.9.3 · build 41.** The [build notes](docs/releases/build41.md) detail the Pocket Watch Front-Page Game Spotlight (with GPU halftone newsprint box art, blended Daily News / Gaming Gazette mastheads, honest exact-day vs. monthly roundup sourcing, SQLite cache, and 70 engraved newspaper console sprites across Page 1 & Page 2 circulars), Game Details Time Machine Option A integration (paired Settings / Play with… row + brass Time Machine banner across single-screen and dual-screen companion displays), and the Collapsible Library Side Panel (3 full game cards across plus wider Grid and Carousel views). Browse the [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) by platform, or check the [full connector catalog and status](docs/EMULATOR-CONNECTORS.md) (122 cataloged packages across 136 reviewed inventory entries).
+**Current source: Version 1.33.9.3 · build 41.** See the [v1.33.9.3 release notes](docs/releases/v1.33.9.3.md) and [build 41 details](docs/releases/build41.md) for everything new in this release.
 
-1. Download the [signed APK][apk] on your handheld, or copy it across from a computer. The [release page][release] includes the [SHA-256 checksum][checksum].
-2. Open the APK from **Downloads**. If Android prompts you, allow your browser or file manager to install unknown apps for this install.
-3. In Build 41, choose a drive in **Library** and approve its game folder. For **Scan both drives**, approve a folder on each drive. The last approval starts the scan. For manual setup, open **Settings › Library and files › Game folders**, add a folder and choose **Scan games**.
-4. Select a game in **Library** and press **Play**. GoldenAge uses the one compatible emulator installed for that system, or asks you to pick a default when it finds several.
+1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
+2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.
+3. Open **Library**, choose a storage drive (or **Scan both drives**), and approve your game folder to start scanning automatically. For manual setup, use **Settings › Library and files › Game folders**.
+4. Select any game and press **Play**. GoldenAge launches automatically when one compatible emulator is installed, or lets you pick your default when several are available.
 
-**RetroArch is optional.** Install your preferred standalone emulator, finish its setup and confirm a game opens there. In GoldenAge, open a game and choose **Play with…** to select it. If it is missing, use **Add installed emulator…** and **Refresh emulators**. See the [emulator setup and compatibility guide](docs/EMULATORS.md).
-
-You supply the games, BIOS files and emulators. To make GoldenAge Retro your handheld’s home screen, open **Settings › Android Home**. You can switch back there at any time.
+> **Bring your own games and emulators.** GoldenAge Retro is a launcher only — it does not include ROMs, BIOS files, or emulators. **RetroArch is optional**: install any standalone emulator, confirm it runs a game once, then choose **Play with…** on any card (or **Add installed emulator…** › **Refresh emulators**). See the [emulator setup guide](docs/EMULATORS.md).
+>
+> To use GoldenAge Retro as your handheld’s Android home screen, open **Settings › Android Home** (reversible anytime).
 
 <details>
-<summary><strong>Verify the download or update an existing installation</strong></summary>
+<summary><strong>Verify the download SHA-256 or update an existing installation</strong></summary>
 
-Run the command for your system and compare the result with the [release checksum][checksum]. For version 1.33.9.3 (build 41), the signed APK has this SHA-256.
+Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.33.9.3 (build 41)**:
 
 ```text
 823091fc979cfc8713117381ec73bb09778802b6e9dfa0b32430c1be542ac6d9
 ```
 
-| System | Command |
+| Platform | Verification command |
 | --- | --- |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.33.9.3-build41.apk` |
 | macOS | `shasum -a 256 GoldenAge-Retro-1.33.9.3-build41.apk` |
 | Linux | `sha256sum GoldenAge-Retro-1.33.9.3-build41.apk` |
 
-Install the signed update over your existing copy to keep your library, settings and themes. Android checks the signing identity. With automatic update notices enabled, GoldenAge checks on launch and hourly while it is active. A small red **Update available** control below Settings lets you update, dismiss that build or turn notices off. **Settings › Updates** still offers a manual check; downloading and installing require your confirmation.
+**Updating:** Install the signed APK directly over your existing version to preserve your library, settings, collections, and themes. With update notices enabled, GoldenAge checks for new signed releases on launch and hourly while active — downloads and installs always require your confirmation (**Settings › Updates**).
 
 </details>
 
+---
+
+## Features
+
+| Experience | What you get |
+| --- | --- |
+| **Fast library browsing** | Browse by Full Cards, Grid, or Carousel with a collapsible side panel (giving three full cards across on widescreen displays). Search by game title or filename, use the optional mechanical typewriter keyboard, jump A–Z with shoulder buttons, or search by voice. |
+| **Retro Time Machine & Pocket Watch** | Tap the brass pocket watch on any game card or details screen to open a multi-page historical newspaper from that game’s release era — complete with halftone newsprint box art, 70 engraved console illustrations, real headlines, and period retail circulars. |
+| **Dual-screen Command Center** | Purpose-built for dual-screen handhelds like the AYN Thor and Anbernic RG DS. Control Library, Discover, BBS Modem, Apps, Manual, and Settings from touchable lower-screen Command Center decks while keeping artwork and gameplay views up top. ([Dual-screen guide](docs/SCREENS.md)) |
+| **Nostalgia Jackpot & collections** | Organize Favorites, hide entries, build custom Collections, or pull the lever on the Nostalgia Jackpot slot machine to let luck pick tonight’s game across your active systems. |
+| **98 qualified emulators** | Automatic launch routing across [98 qualified Android emulator editions](docs/QUALIFIED-EMULATORS.md) ([122 cataloged packages](docs/EMULATOR-CONNECTORS.md)), with per-system defaults, per-game overrides, and RetroArch/standalone controller profile helpers. |
+| **Full theming & desktop studio** | Switch between Polished Neon-Gold arcade art and Classic minimal controls, tune independent UI haptics and arcade rumble, or customize colors, fonts, backgrounds, and icons right on the handheld — or live from your computer’s browser with **Theme Studio**. |
+| **Artwork, metadata & Wi-Fi transfer** | Keep local art offline or fetch covers and metadata from Libretro, ScreenScraper, SteamGridDB, TheGamesDB, or IGDB. Pair a desktop browser over local Wi-Fi for encrypted file transfers and portable library/theme backups. |
+| **Optional extras** | Includes an offline searchable **Manual**, a private end-to-end encrypted **BBS** with authentic dial-up modem audio ([BBS guide](docs/BBS.md)), gameplay recording, RetroAchievements, Steam library import, and shortcuts for Moonlight, GameNative, Steam Link, and Xbox. |
+
+---
+
 ## Screenshots
 
-**One game, two screens.** On this AYN Thor, selecting *Astral Courier* in the Library brings its artwork, description and **Play** button onto the companion display. Both captures use the same fictional game from the demo collection.
+### Dual-Screen Experience (AYN Thor)
 
-<p>
-  <a href="docs/images/library.webp"><img src="docs/images/library.webp" alt="Thor main display with Astral Courier selected beside Cloud Harbor Dash in the Library" width="490"></a>
-  <a href="docs/images/companion.webp"><img src="docs/images/companion.webp" alt="Thor companion display showing Astral Courier details, emulator settings and the Play button" width="298"></a>
-</p>
+| Library & Collapsed Side Panel (3 Cards Across) | Nostalgia Jackpot Slot Machine |
+| :---: | :---: |
+| [![Dual-screen library with collapsed side panel and lower Command Deck](docs/images/library-dualscreen.webp)](docs/images/library-dualscreen.webp) | [![Dual-screen Nostalgia Jackpot slot machine random game picker](docs/images/slot-machine-dualscreen.webp)](docs/images/slot-machine-dualscreen.webp) |
 
-**Theme studio on a computer.** Here the browser is paired with an Odin. Changing the body font previews it on a sample button, and **Undo last change** lets you try another. The handheld keeps the theme.
+| Mechanical Typewriter Search | Private BBS & Hayes Smartmodem |
+| :---: | :---: |
+| [![Dual-screen search with lower-screen mechanical typewriter keyboard](docs/images/typewriter-dualscreen.webp)](docs/images/typewriter-dualscreen.webp) | [![Dual-screen Private BBS and lower-screen Hayes Smartmodem deck](docs/images/bbs-smartmodem-dualscreen.webp)](docs/images/bbs-smartmodem-dualscreen.webp) |
 
-[![GoldenAge Retro Theme studio showing a serif font preview, the font picker and Undo last change](docs/images/theme-studio.webp)](docs/images/theme-studio.webp)
+### Retro Time Machine Newspaper
 
-## Inside the launcher
+| Pocket Watch Front-Page Spotlight | Period Retail Circular & Engraved Consoles |
+| :---: | :---: |
+| [![Retro Time Machine Gaming Gazette front page with Pocket Watch spotlight and engraved console art](docs/images/timemachine-frontpage.webp)](docs/images/timemachine-frontpage.webp) | [![Retro Time Machine period shopping circular with console MSRP and everyday prices](docs/images/timemachine-circular.webp)](docs/images/timemachine-circular.webp) |
 
-| What you want to do | How GoldenAge Retro helps |
-| --- | --- |
-| Find tonight’s game | Search by the title on the card or the original filename. Browse by system, filter, or jump through the alphabet with a controller. Mark favorites, hide entries, build collections, or let the random-game spinner choose. |
-| Launch with the right emulator | Press Play to use the one compatible emulator installed for a system. When several are available, choose your default. You can override it for an individual game. |
-| Use a second display | Command Library, BBS Modem, Apps, Manual and Settings from unified touchable lower-screen Command Center decks, or display game details and supported apps on the second screen. [Screen arrangement and controller focus](docs/SCREENS.md). |
-| Make the library yours | Switch between built-in Polished Neon-Gold arcade button sprites (with optional local overrides) and Classic minimal text, tune independent UI Haptics and Arcade Rumble, or customize colors, fonts, backgrounds and icons on the handheld or via desktop Theme studio. Changes save as you work, and Undo lets you try another look. |
-| Add artwork and game details | Use local art offline, fetch box art from libretro, or connect ScreenScraper, SteamGridDB, TheGamesDB or IGDB with the credentials each service requires. Storage settings show downloaded box art, other images and game details separately. |
-| Bring a collection across | Pair a computer’s browser with the code on your handheld for encrypted file transfers over your own Wi-Fi. Export settings, collections and themes to a backup you keep. |
+### Theming & Desktop Theme Studio
 
-The **Manual** includes offline instructions and a searchable **Help & Resources** catalogue. It remembers your place when you return from a guide. Optional features include a private, end-to-end encrypted BBS for approved friends, gameplay recording, streaming with your own keys, and shortcuts for Moonlight, GameNative, Steam Link and Xbox. You can also connect your Steam library or RetroAchievements, or search by voice.
+| Classic Minimal Style | Desktop Theme Studio (Live Wi-Fi Editor) |
+| :---: | :---: |
+| [![GoldenAge Retro Classic minimal text theme without arcade buttons](docs/images/classic-minimal.webp)](docs/images/classic-minimal.webp) | [![GoldenAge Retro Desktop Theme Studio showing live font preview, picker, and Undo last change](docs/images/theme-studio.webp)](docs/images/theme-studio.webp) |
 
-## Devices
+---
 
-The signed build 41 APK passed production signature (`c4905224c0b72a50115e230cec2761b593f6f0bc06c1358535fda2918d3a3570`), 16 KiB alignment, source provenance (`256eb134`), ScreenScraper developer key provisioning, manifest/package/SBOM release surface, 12/12 **GASS v1.0** deterministic gates, `:app:lintRelease` (`0` errors, `0` warnings), independent **GASS v1.0 A+ (97%–98.5%)** audits, and live in-place signed upgrade & verification on **AYN Thor** (`140 ms` cold start), **Retroid Pocket Flip 2**, and **Anbernic RG DS** (**0 crashes, 0 ANRs**). See [v1.33.9.3 release notes](docs/releases/v1.33.9.3.md#qualification) and [exact build 41 scope](docs/releases/build41.md#qualification). Earlier Build 40 5-device 7,500-event adversarial torture battery, Build 38 persistence/corruption/attacker-probe/BBS checks, Build 37 dual-screen Thor emulator checks, and Build 35/34/33/31/30 hardware qualifications are retained.
+## Emulators & Devices
 
-GoldenAge Retro supports Android 11 and later, with one screen or two. Phone support is best effort. Gameplay compatibility depends on the emulator and hardware. [Device gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Emulator setup](docs/EMULATORS.md)
+GoldenAge Retro supports **Android 11 and later** across single-screen and dual-screen handhelds (phone support is best effort; gameplay performance depends on each emulator and device).
+
+- **Hardware-verified for Build 41:** AYN Thor (dual-screen), Retroid Pocket Flip 2, and Anbernic RG DS, building on ongoing hardware qualification across Retroid Pocket 5, Odin, Android phones, and Android TV.
+- **Browse compatibility:** [98 Qualified Emulators](docs/QUALIFIED-EMULATORS.md) · [Emulator Setup Guide](docs/EMULATORS.md) · [Device Gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Build 41 Qualification Summary](docs/releases/v1.33.9.3.md#qualification)
+
+---
 
 ## Privacy
 
-Your library, play history and settings stay on your device. The launcher has no account, ads or analytics. Optional features such as artwork lookup, streaming and BBS contact the services you choose. The privacy guide lists the data each feature sends and where it goes. [Privacy guide](docs/PRIVACY.md)
+Your library, play history, and settings stay strictly on your device. GoldenAge Retro has **no accounts, no ads, and no telemetry**. Optional integrations (artwork scrapers, streaming, RetroAchievements, Steam, and Private BBS) connect only when you enable them and only to the services you configure. See the [Privacy Guide](docs/PRIVACY.md) for the exact breakdown.
 
-## Known limitations
+---
 
-- **Library ordering and formats.** A–Z ordering uses original filenames. Unpacked PS3 folder dumps are indexed via `.ps3folder` stub files (which resolve automatically to `PS3_GAME/USRDIR/EBOOT.BIN` or `USRDIR/EBOOT.BIN` for ARMSX3 and to the sibling title directory for aPS3e) while raw inner asset trees stay pruned out of the Library.
-- **Background work.** Android can interrupt a long scan or transfer in the background. GoldenAge reports the interruption and preserves eligible completed work; reopen the app to continue.
-- **Sharing from other Android apps.** Android 11–14 asks you to choose the shared file again so GoldenAge can verify access. Android 15 and later support direct sharing after the sender's access is checked.
-- **Android TV storage.** TVs that cannot browse internal storage need a game folder on a USB drive. Select it in **Settings › Library and files › Game folders**. The tested Sansui Google TV required this setup.
+## Known Limitations
 
-The [BBS guide](docs/BBS.md), offline Manual and [support guide](SUPPORT.md) cover connection setup, storage choices and recovery steps.
+- **A–Z ordering & PS3 folders:** Alphabetical sorting follows original filenames. Unpacked PS3 folder dumps are indexed through `.ps3folder` stub files (automatically resolving `EBOOT.BIN` for ARMSX3 and title folders for aPS3e) while keeping internal asset trees out of the library.
+- **Background tasks:** Android may pause long scans or file transfers if backgrounded. GoldenAge reports interruptions, preserves completed work, and resumes when you return.
+- **Sharing from other apps:** Android 11–14 asks you to re-confirm shared files so GoldenAge can verify access; Android 15+ supports direct sharing after access validation.
+- **Android TV storage:** TVs that restrict internal storage browsing require storing games on a USB drive configured under **Settings › Library and files › Game folders**.
 
-## Developers and support
+---
 
-For a debug build, follow the toolchain setup in the [build guide](docs/BUILDING.md), then run `./gradlew assembleDebug` (in Windows PowerShell, `.\gradlew.bat assembleDebug`).
+## Developers & Support
 
-- **Develop** · [Architecture](ARCHITECTURE.md) · [Code metrics](docs/CODE-METRICS.md) · [Public invariant index](docs/INVARIANTS.md) · [Audit severity standard (GASS v1.0)](docs/AUDIT-SEVERITY-STANDARD.md) · [Runtime SBOM](config/sbom-release-runtime.json) · [Design rules](docs/DESIGN-RULES.md) · [Contributing](CONTRIBUTING.md)
-- **Get help** · [Player support and bug reports](SUPPORT.md) · [Report a security issue privately](SECURITY.md)
+To build a debug APK from source, follow the toolchain steps in the [Build Guide](docs/BUILDING.md) and run `./gradlew assembleDebug` (`.\gradlew.bat assembleDebug` in Windows PowerShell).
 
-## License and credits
+GoldenAge Retro is designed and maintained by Doug Trier with agentic AI-assisted coding. Product direction, engineering standards, release signing, and physical-device qualification are owner-directed and backed by inline invariants, automated CI, and deterministic release gates.
 
-Copyright © 2026 Doug Trier. The launcher uses the [Apache License 2.0](LICENSE). The Private BBS modules in `bbs/` use the [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt). Bundled fonts use the SIL Open Font License. See the [third-party notices](NOTICE) for attribution.
+| Area | Resources |
+| --- | --- |
+| **Architecture & quality** | [Architecture](ARCHITECTURE.md) · [Code Metrics](docs/CODE-METRICS.md) · [Public Invariant Index](docs/INVARIANTS.md) · [Audit Severity Standard (GASS v1.0)](docs/AUDIT-SEVERITY-STANDARD.md) · [Design Rules](docs/DESIGN-RULES.md) · [Runtime SBOM](config/sbom-release-runtime.json) |
+| **Contributing & support** | [Contributing](CONTRIBUTING.md) · [Player Support & Bug Reports](SUPPORT.md) · [Private Security Disclosure](SECURITY.md) |
+
+---
+
+## License
+
+Copyright © 2026 Doug Trier.
+
+- **Launcher:** [Apache License 2.0](LICENSE)
+- **Private BBS modules (`bbs/`):** [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt)
+- **Bundled fonts & attributions:** SIL Open Font License and third-party attributions listed in [NOTICE](NOTICE)
 
 [apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.3%2B41/GoldenAge-Retro-1.33.9.3-build41.apk
 [checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.33.9.3%2B41/GoldenAge-Retro-1.33.9.3-build41.apk.sha256
