@@ -183,11 +183,28 @@ private fun loadTrackIntoTurntable(
     val sideIdx = if (isSideB) sideBIdx else sideAIdx.coerceAtLeast(0)
     val sideCount = if (isSideB) album?.sideB?.size ?: 1 else album?.sideA?.size ?: 1
 
+    // Enforce physical lid/door interlock (`HOP-TAPE-MECH-007` & `HOP-CD-MECH-002`):
+    // NEVER start music playback from the upper tracklist while the cassette door or CD lid is open!
+    val doorBlocked = when (table.settings.deckMode) {
+        HopDeckMode.TAPE -> table.tapeMachine.doorState != HopTapeDoorState.CLOSED_LATCHED || table.tapeMachine.isFlipping
+        HopDeckMode.CD -> table.cdMachine.lidState != HopCdLidState.CLOSED_LATCHED
+        HopDeckMode.VINYL -> false
+    }
+    val effectivePlay = play && !doorBlocked
+
     val sameAlbum = album != null && prevAlbum != null && album.key == prevAlbum.key
     when {
-        sameAlbum && isSideB != prevIsSideB -> table.flipToSide(track, isSideB, sideIdx, sideCount, play)
-        sameAlbum && isSideB == prevIsSideB -> table.cueToTrackOnSameSide(track, sideIdx, sideCount, isSideB, play)
-        else -> table.load(track, play, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+        sameAlbum && isSideB != prevIsSideB -> {
+            if (table.settings.deckMode == HopDeckMode.TAPE && !table.tapeMachine.isFlipping) {
+                table.tapeMachine.startCassetteFlipAnimation(audioCurrentlyPlaying = table.motor)
+                table.stop()
+                table.load(track, play = false, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+            } else {
+                table.flipToSide(track, isSideB, sideIdx, sideCount, effectivePlay)
+            }
+        }
+        sameAlbum && isSideB == prevIsSideB -> table.cueToTrackOnSameSide(track, sideIdx, sideCount, isSideB, effectivePlay)
+        else -> table.load(track, effectivePlay, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
     }
     val sideList = if (album != null) (if (isSideB) album.sideB else album.sideA) else emptyList()
     if (sideList.size >= 2) {

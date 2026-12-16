@@ -129,6 +129,30 @@ class HopTapePlayerTest {
     }
 
     @Test
+    fun choreographedCassetteFlipOpensDoorFlips180PreservingTapeAreaAndLatchesShut() {
+        val m = HopTapeMachine()
+        m.seatCassette("album-flip", HopTapeSide.SIDE_A)
+        repeat(20) { m.step(1f / 60f, enginePlaying = true, engineSideProgress = 0.65f, sideTotalSeconds = 600.0) }
+        val xBefore = m.canonicalX
+        assertTrue(m.startCassetteFlipAnimation(audioCurrentlyPlaying = true))
+        assertTrue(m.isFlipping)
+
+        var sawOpenDoorMidFlip = false
+        var completed = false
+        repeat(150) {
+            m.step(1f / 60f, enginePlaying = false, engineSideProgress = 0.65f, sideTotalSeconds = 600.0)
+            if (m.doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 1f) sawOpenDoorMidFlip = true
+            if (m.consumeFlipCompleted()) completed = true
+        }
+        assertTrue("Door must open during 3D cassette flip", sawOpenDoorMidFlip)
+        assertTrue("Flip animation must complete cleanly", completed)
+        assertFalse(m.isFlipping)
+        assertEquals(HopTapeSide.SIDE_B, m.activeSide)
+        assertEquals(HopTapeDoorState.CLOSED_LATCHED, m.doorState)
+        assertEquals("Flip animation must preserve canonical x strictly", xBefore, m.canonicalX, 0.0001f)
+    }
+
+    @Test
     fun thousandStepSeededFuzzMaintainsValidConservationAndBounds() {
         val m = HopTapeMachine()
         m.seatCassette("fuzz-tape", HopTapeSide.SIDE_A)

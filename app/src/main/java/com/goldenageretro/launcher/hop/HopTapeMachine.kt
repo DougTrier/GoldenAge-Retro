@@ -202,6 +202,14 @@ internal class HopTapeMachine {
     var pressedButton: HopTapeButton? = null
         private set
 
+    /** Choreographed 1.8s physical 3D Side A <-> Side B flip progress (`0f` = idle, `0f..1f` = flipping). */
+    var flipProgress: Float = 0f
+        private set
+    val isFlipping: Boolean get() = flipActive
+    private var flipActive: Boolean = false
+    private var flipSwappedMidpoint: Boolean = false
+    private var flipWasPlaying: Boolean = false
+
     private var buttonTimerSec: Float = 0f
     private var pendingDoorOpenAfterStop: Boolean = false
     private val sfxQueue = ArrayDeque<HopSound>()
@@ -251,6 +259,30 @@ internal class HopTapeMachine {
         sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
         return activeSide
     }
+
+    /**
+     * Starts the full 1.8-second choreographed 3D physical cassette flip (door open -> lift & 180° flip -> seat -> door close).
+     * Returns `true` if caller MUST stop active audio while the cassette is flipped.
+     */
+    fun startCassetteFlipAnimation(audioCurrentlyPlaying: Boolean): Boolean {
+        if (flipActive || tapeOwner != HopTapeOwner.SEATED) return false
+        flipActive = true
+        flipProgress = 0f
+        flipSwappedMidpoint = false
+        flipWasPlaying = audioCurrentlyPlaying
+        transport = HopTapeTransport.STOPPED
+        if (audioCurrentlyPlaying) sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        return audioCurrentlyPlaying
+    }
+
+    /** Returns `true` once on the frame a choreographed flip completes so the caller can cue the newly flipped side. */
+    fun consumeFlipCompleted(): Boolean {
+        if (!flipCompletedPending) return false
+        flipCompletedPending = false
+        return true
+    }
+    private var flipCompletedPending: Boolean = false
 
     /** Seats a cassette into the well and closes the smoked acrylic door (`HOP-TAPE-MECH-009`). */
     fun seatCassette(albumKey: String, side: HopTapeSide = HopTapeSide.SIDE_A): Boolean {
@@ -364,6 +396,41 @@ internal class HopTapeMachine {
             active = true
         }
 
+        // 0. Choreographed 1.8s physical 3D cassette flip (open door -> lift & 180° flip -> seat -> latch door)
+        if (flipActive) {
+            flipProgress = (flipProgress + h / FLIP_DURATION_SEC).coerceAtMost(1f)
+            headEngagement = (headEngagement - 10f * h).coerceAtLeast(0f)
+            when {
+                flipProgress < 0.22f -> {
+                    val u = (flipProgress / 0.22f).coerceIn(0f, 1f)
+                    doorAngleDeg = u * HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.OPENING
+                }
+                flipProgress < 0.78f -> {
+                    doorAngleDeg = HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.OPEN
+                    if (flipProgress >= 0.50f && !flipSwappedMidpoint) {
+                        flipSwappedMidpoint = true
+                        flipCassetteSide()
+                    }
+                }
+                else -> {
+                    val u = ((flipProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                    doorAngleDeg = (1f - u) * HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.CLOSING
+                }
+            }
+            if (flipProgress >= 1f) {
+                flipActive = false
+                flipProgress = 0f
+                doorAngleDeg = 0f
+                doorState = HopTapeDoorState.CLOSED_LATCHED
+                sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+                flipCompletedPending = true
+            }
+            return true
+        }
+
         // 1. Hinged door animation around rear axis (`HOP-TAPE-GEO-001`)
         when (doorState) {
             HopTapeDoorState.OPENING -> {
@@ -459,5 +526,6 @@ internal class HopTapeMachine {
     companion object {
         private const val SUBSTEP_DT = 1f / 120f
         private const val MAX_FRAME_DT = 0.05f
+        private const val FLIP_DURATION_SEC = 1.8f
     }
 }

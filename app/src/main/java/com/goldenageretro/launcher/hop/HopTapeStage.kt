@@ -183,6 +183,9 @@ internal fun HopTapePlayerStage(
                 val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
                 val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
                 moving = machine.step(dt, playing, sideProg, sideTotal)
+                if (machine.consumeFlipCompleted()) {
+                    onFlipSide()
+                }
                 for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
                 if (moving || playing) frameTick = now
             }
@@ -300,9 +303,9 @@ internal fun HopTapePlayerStage(
             doorOpen = machine.doorState == HopTapeDoorState.OPEN,
             nonCanonicalVinyl = nonCanonicalVinyl,
             onFlipSide = {
-                machine.flipCassetteSide()
+                val mustStop = machine.startCassetteFlipAnimation(enginePlaying)
+                if (mustStop) table.stop()
                 for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                onFlipSide()
                 uiRev++
                 frameTick++
             },
@@ -333,6 +336,7 @@ private fun HopTapeStatusOverlay(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val sideTag = if (machine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
         val stateTag = when {
+            machine.isFlipping -> "FLIPPING"
             doorOpen -> "DOOR OPEN"
             machine.transport == HopTapeTransport.PLAYING -> "PLAY"
             machine.transport == HopTapeTransport.PAUSED -> "PAUSE"
@@ -394,14 +398,46 @@ private fun DrawScope.drawTapePlayerHardware(
     }
 
     // 3. Seated physical cassette with exact conservation-of-tape dynamic packs & spinning hubs (`HOP-TAPE-GFX-001`)!
+    //    During a Side A <-> Side B flip, lifts cleanly out of the well and rotates 180 deg in 3D without distortion!
     if (machine.tapeOwner == HopTapeOwner.SEATED) {
-        drawSeatedCassetteWithConservedReels(
-            art = art,
-            wellRect = body.rect(0.088f, 0.095f, 0.912f, 0.555f),
-            machine = machine,
-            labelTitle = labelTitle,
-            measurer = measurer,
-        )
+        val baseWell = body.rect(0.088f, 0.095f, 0.912f, 0.555f)
+        if (machine.isFlipping && machine.flipProgress in 0.22f..0.78f) {
+            val u = ((machine.flipProgress - 0.22f) / 0.56f).coerceIn(0f, 1f)
+            val lift = kotlin.math.sin(Math.PI * u).toFloat()
+            val yawDeg = u * 180f
+            val equivYaw = if (yawDeg > 90f) yawDeg - 180f else yawDeg
+            val cx = baseWell.center.x
+            val cy = baseWell.center.y - lift * body.height * 0.34f
+            val scaleUp = 1f + 0.16f * lift
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.withSave {
+                    TapeCamera.save()
+                    TapeCamera.setLocation(0f, 0f, -42f)
+                    TapeCamera.rotateY(equivYaw)
+                    TapeCamera.getMatrix(TapeMatrix)
+                    TapeCamera.restore()
+                    TapeMatrix.preScale(scaleUp, scaleUp)
+                    TapeMatrix.preTranslate(-baseWell.width * 0.5f, -baseWell.height * 0.5f)
+                    TapeMatrix.postTranslate(cx, cy)
+                    concat(TapeMatrix)
+                    drawSeatedCassetteWithConservedReels(
+                        art = art,
+                        wellRect = Rect(0f, 0f, baseWell.width, baseWell.height),
+                        machine = machine,
+                        labelTitle = labelTitle,
+                        measurer = measurer,
+                    )
+                }
+            }
+        } else {
+            drawSeatedCassetteWithConservedReels(
+                art = art,
+                wellRect = baseWell,
+                machine = machine,
+                labelTitle = labelTitle,
+                measurer = measurer,
+            )
+        }
     }
 
     // 4. Translucent smoked-acrylic cassette door pivoting around rear hinge so spools stay visible through glass!
@@ -550,14 +586,15 @@ private fun DrawScope.drawSpinningCassetteHub(
 
 private fun DrawScope.drawTapeDoorClosedOuter(art: HopArt, body: HopCdBodyRect, doorAngleDeg: Float) {
     val door = art.sprite("tape-player/tape-door-outer.webp") ?: return
-    val dw = body.width * 0.915f
-    val dh = body.height * 0.560f
+    // Pixel-calibrated against `tape-player-closed.webp` reference: sits flush on champagne chassis rim!
+    val dw = body.width * 0.952f
+    val dh = body.height * 0.715f
     val hingeX = body.left + body.width * 0.50f
-    val hingeY = body.top + body.height * HopTapeAnchors.HINGE_Y
+    val hingeY = body.top - body.height * 0.115f
     drawIntoCanvas { canvas ->
         canvas.nativeCanvas.withSave {
             TapeCamera.save()
-            TapeCamera.setLocation(0f, 0f, -30f)
+            TapeCamera.setLocation(0f, 0f, -34f)
             TapeCamera.rotateX(doorAngleDeg * 1.15f)
             TapeCamera.getMatrix(TapeMatrix)
             TapeCamera.restore()
@@ -565,26 +602,29 @@ private fun DrawScope.drawTapeDoorClosedOuter(art: HopArt, body: HopCdBodyRect, 
             TapeMatrix.postTranslate(hingeX, hingeY)
             concat(TapeMatrix)
             // Keep smoked acrylic door gently translucent so moving tape packs stay crisp & legible through glass!
-            drawImage(door, IntOffset.Zero, IntSize(door.width, door.height), IntOffset.Zero, IntSize(dw.roundToInt(), dh.roundToInt()), alpha = 0.68f)
+            drawImage(door, IntOffset.Zero, IntSize(door.width, door.height), IntOffset.Zero, IntSize(dw.roundToInt(), dh.roundToInt()), alpha = 0.72f)
         }
     }
 }
 
 private fun DrawScope.drawTapeDoorOpenBehind(art: HopArt, body: HopCdBodyRect, doorAngleDeg: Float) {
     val doorInner = art.sprite("tape-player/tape-door-inner.webp") ?: return
-    val dw = body.width * 0.915f
-    val dh = body.height * 0.560f
+    // Pixel-calibrated against `tape-player-open.webp`: vertically flipped so brass hinges join chassis rim cleanly!
+    val dw = body.width * 0.935f
+    val dh = body.height * 0.695f
     val hingeX = body.left + body.width * 0.50f
-    val hingeY = body.top + body.height * (HopTapeAnchors.HINGE_Y + 0.045f)
+    val hingeY = body.top + body.height * 0.095f
     val openFrac = ((doorAngleDeg - 44f) / (HopTapePhysics.DOOR_OPEN_DEG - 44f)).coerceIn(0f, 1f)
     drawIntoCanvas { canvas ->
         canvas.nativeCanvas.withSave {
             TapeCamera.save()
-            TapeCamera.setLocation(0f, 0f, -34f)
+            TapeCamera.setLocation(0f, 0f, -38f)
             TapeCamera.rotateX(-(1f - openFrac) * 44f)
             TapeCamera.getMatrix(TapeMatrix)
             TapeCamera.restore()
-            TapeMatrix.preTranslate(-dw * 0.5f, -dh)
+            // Flip inner-door sprite vertically around its vertical midpoint so the two brass hinges sit at the bottom seam!
+            TapeMatrix.preTranslate(-dw * 0.5f, 0f)
+            TapeMatrix.preScale(1f, -1f)
             TapeMatrix.postTranslate(hingeX, hingeY)
             concat(TapeMatrix)
             drawImage(doorInner, IntOffset.Zero, IntSize(doorInner.width, doorInner.height), IntOffset.Zero, IntSize(dw.roundToInt(), dh.roundToInt()))
