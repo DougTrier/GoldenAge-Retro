@@ -85,7 +85,12 @@ internal class HopTurntable(
     private val app = context.applicationContext
     private val deck = VinylDeck()
     val engine: VinylEngine get() = deck.engine
-    private val session = VinylAudioSession(app, engine) { interrupted = true }
+    private val session = VinylAudioSession(app, engine) {
+        playIntentGate.invalidateOnInterruption()
+        interrupted = true
+    }
+    /** Monotonic playback-intent gate (`INV-GB-05`) invalidating stale async start/seek intents on interruption. */
+    val playIntentGate = HopPlaybackIntentGate()
     @Volatile private var interrupted = false
     @Volatile private var decodeFailed = false
 
@@ -222,6 +227,7 @@ internal class HopTurntable(
         if (decodeFailed) {
             decodeFailed = false
             failed = true
+            playIntentGate.invalidateOnInterruption()
             playWhenReady = false
             pendingContinuousPlay = false
             pendingDropSeekProgress = null
@@ -229,19 +235,22 @@ internal class HopTurntable(
         val raise = if (reducedMotion) 1f else elapsed / if (armLifted) LIFT_SECONDS else LOWER_SECONDS
         lift = if (armLifted) (lift + raise).coerceAtMost(1f) else (lift - raise).coerceAtLeast(0f)
         // VinylDeck.openTrack posts kCmdReset to C++ (which clears motor_ = false and rate_ = 0).
-        // The instant the new VinylTrackInfo attaches, re-sync motor & playback mode into C++ so the platter
-        // keeps spinning uninterrupted and never goes silent after a same-side track cue or auto-advance!
+        // The instant the new VinylTrackInfo attaches, re-sync motor & playback mode into C++ ONLY if
+        // the current playback intent has not been invalidated by an interruption (`INV-GB-05`).
         val activeTrack = deck.track
         if (activeTrack != null && activeTrack !== syncedTrack) {
             syncedTrack = activeTrack
             applyMode()
-            if (motor && openOutput()) engine.setMotor(true)
+            if (motor && !interrupted && playIntentGate.isCurrentIntentActive() && openOutput()) {
+                engine.setMotor(true)
+            }
         }
         if (pendingContinuousPlay && totalFrames > 0) {
+            val allowed = !interrupted && playIntentGate.consumePendingStart()
             pendingContinuousPlay = false
             val targetProgress = pendingDropSeekProgress?.coerceIn(0.0, 0.995) ?: 0.0
             pendingDropSeekProgress = null
-            if (openOutput()) {
+            if (allowed && openOutput()) {
                 motor = true
                 engine.setMotor(true)
                 applyMode()
@@ -251,7 +260,7 @@ internal class HopTurntable(
                 armRadius = grooveBand.radiusAt(targetProgress)
                 armMode = ArmMode.DOWN
                 landedAtNanos = nowNanos
-            } else {
+            } else if (allowed) {
                 halt(state)
             }
         }
@@ -279,8 +288,9 @@ internal class HopTurntable(
         if (flipProgress < 1f) flipProgress = (flipProgress + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else FLIP_SECONDS)
             .coerceAtMost(1f)
         if (!unloading && playWhenReady && arrival >= 1f && flipProgress >= 1f && totalFrames > 0) {
+            val allowed = !interrupted && playIntentGate.consumePendingStart()
             playWhenReady = false
-            start()
+            if (allowed) start()
         }
         // Optical stroboscopic dot drift under the 60 Hz neon lamp across all 4 beveled platter rows:
         // At 0.0% pitch, the center 0% row freezes still while +6%/+3.3% drift CCW and -3.3% drifts CW (opposite)!
@@ -403,7 +413,10 @@ internal class HopTurntable(
 
     /** START: the platter turns and, from rest, travel-to-rest, or the cue lever, the stylus goes to the record. */
     fun start() {
-        if (record == null || failed || !openOutput()) return
+        if (record == null || failed) return
+        interrupted = false
+        playIntentGate.recordExplicitPlay()
+        if (!openOutput()) return
         runMotor(true)
         when (armMode) {
             ArmMode.REST, ArmMode.TRAVEL -> {
@@ -417,10 +430,13 @@ internal class HopTurntable(
 
     /** STOP: the arm lifts and goes home and the platter brakes. */
     fun stop() {
+        playIntentGate.invalidateOnInterruption()
         sideEnding = false
         playWhenReady = false
         pendingContinuousPlay = false
         pendingDropSeekProgress = null
+        cdMachine.clearPendingAutoPlay()
+        tapeMachine.clearPendingAutoPlay()
         raiseStylus()
         if (armMode != ArmMode.REST && armMode != ArmMode.HELD) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
@@ -528,12 +544,17 @@ internal class HopTurntable(
     /** Engages nominal clean playback for CD mode without altering the user's saved vinyl preferences. */
     fun startCleanDigitalPlayback() {
         if (record == null) return
+        playIntentGate.recordExplicitPlay()
         start()
     }
 
-    /** Pauses or resumes clean digital playback using the single authoritative audio engine without losing cursor position. */
-    fun toggleDigitalPause() {
+    /** Idempotent target-state digital pause for system MediaSession commands (`INV-GB-04`); never resumes. */
+    fun pauseDigital() {
         if (record == null) return
+        playIntentGate.invalidateOnInterruption()
+        pendingContinuousPlay = false
+        pendingDropSeekProgress = null
+        playWhenReady = false
         if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
             if (armMode == ArmMode.TRAVEL || armMode == ArmMode.LANDING) {
                 armRadius = grooveBand.outerRadius
@@ -544,7 +565,16 @@ internal class HopTurntable(
             }
             armMode = ArmMode.CUED
             runMotor(false)
+        }
+    }
+
+    /** Pauses or resumes clean digital playback using the single authoritative audio engine without losing cursor position. */
+    fun toggleDigitalPause() {
+        if (record == null) return
+        if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
+            pauseDigital()
         } else {
+            playIntentGate.recordExplicitPlay()
             start()
         }
     }
@@ -705,6 +735,7 @@ internal class HopTurntable(
         )
         arrival = 1f
         flipProgress = 1f
+        playIntentGate.recordPendingStart()
         pendingDropSeekProgress = seekProgress.coerceIn(0.0, 0.995)
         pendingContinuousPlay = true
         deck.load { PcmDecoder.open(app, track.uri) }
@@ -758,7 +789,9 @@ internal class HopTurntable(
         )
         arrival = 0f
         flipProgress = 1f
-        playWhenReady = play && settings.autoDropOnLoad
+        val wantAutoPlay = play && settings.autoDropOnLoad
+        if (wantAutoPlay) playIntentGate.recordPendingStart() else playIntentGate.invalidateOnInterruption()
+        playWhenReady = wantAutoPlay
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
@@ -767,6 +800,7 @@ internal class HopTurntable(
     /** Pulls the vinyl smoothly off the turntable platter and slides it back into its album sleeve. */
     fun unloadToSleeve() {
         if (record == null || unloading) return
+        playIntentGate.invalidateOnInterruption()
         playWhenReady = false
         sideEnding = false
         pendingContinuousPlay = false
@@ -850,6 +884,7 @@ internal class HopTurntable(
         )
         arrival = 1f
         flipProgress = 1f
+        playIntentGate.recordPendingStart()
         pendingContinuousPlay = true
         deck.load { PcmDecoder.open(app, track.uri) }
         runMotor(true)
@@ -888,6 +923,7 @@ internal class HopTurntable(
         arrival = 1f
         flipFromSideTrackCount = current?.sideTrackCount ?: sideTrackCount
         flipProgress = 0f
+        if (play) playIntentGate.recordPendingStart() else playIntentGate.invalidateOnInterruption()
         playWhenReady = play
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
@@ -933,8 +969,13 @@ internal class HopTurntable(
         if (on) playSfx(HopSound.MOTOR_START)
     }
 
-    /** Another app took the audio, or the headphones came out: the stylus goes up and the platter stops. */
+    /** Another app took the audio, or the headphones came out: the stylus goes up, intents invalidate, platter stops (`INV-GB-05`). */
     private fun halt(state: VinylState, releaseFocus: Boolean = false) {
+        playIntentGate.invalidateOnInterruption()
+        pendingContinuousPlay = false
+        pendingDropSeekProgress = null
+        cdMachine.clearPendingAutoPlay()
+        tapeMachine.clearPendingAutoPlay()
         if (armMode == ArmMode.DOWN) {
             heldFrame = state.position
             armMoved = false
@@ -980,5 +1021,54 @@ internal class HopTurntable(
         const val SPIN_UP_SECONDS = 0.7
         const val SPIN_DOWN_SECONDS = 0.9
         const val SLEEVES = 3
+    }
+}
+
+/**
+ * Pure-Kotlin monotonic playback-intent gate (`INV-GB-05`).
+ *
+ * Only play intent strictly newer than the last permanent interruption (audio focus loss,
+ * route removal, activity stop, explicit pause/stop, or decode error) may request audio
+ * output or engage the motor.
+ */
+internal class HopPlaybackIntentGate {
+    private val lock = Any()
+    private var generation: Long = 0L
+    private var activeIntentGen: Long = -1L
+    private var pendingStartGen: Long = -1L
+
+    fun recordExplicitPlay(): Long = synchronized(lock) {
+        val g = ++generation
+        activeIntentGen = g
+        pendingStartGen = -1L
+        g
+    }
+
+    fun recordPendingStart(): Long = synchronized(lock) {
+        val g = ++generation
+        activeIntentGen = g
+        pendingStartGen = g
+        g
+    }
+
+    fun invalidateOnInterruption(): Long = synchronized(lock) {
+        val g = ++generation
+        activeIntentGen = -1L
+        pendingStartGen = -1L
+        g
+    }
+
+    fun isCurrentIntentActive(): Boolean = synchronized(lock) {
+        activeIntentGen == generation && activeIntentGen > 0L
+    }
+
+    fun hasPendingStart(): Boolean = synchronized(lock) {
+        pendingStartGen == generation && pendingStartGen > 0L
+    }
+
+    fun consumePendingStart(): Boolean = synchronized(lock) {
+        val allowed = pendingStartGen == generation && pendingStartGen > 0L
+        pendingStartGen = -1L
+        allowed
     }
 }

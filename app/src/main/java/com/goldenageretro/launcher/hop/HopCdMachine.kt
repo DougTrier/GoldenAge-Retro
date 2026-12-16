@@ -589,8 +589,59 @@ internal class HopCdMachine {
         return true
     }
 
+    /** Clears any pending deferred auto-play (e.g. on interruption, focus loss, or system Stop — `INV-GB-04`, `INV-GB-05`). */
+    fun clearPendingAutoPlay() {
+        pendingAutoPlay = false
+        autoPlayReady = false
+    }
+
+    /**
+     * Target-state system Pause (`INV-GB-04`): idempotent, NEVER resumes playback when already paused,
+     * and cancels any pending autoplay even while loading or Hold-locked.
+     */
+    fun pauseFromSystem(): Boolean {
+        clearPendingAutoPlay()
+        if (pausedLatched) return false
+        if (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER || loadActive) {
+            return false
+        }
+        val activelyPlaying = opticalState == HopCdOpticalState.PLAY_VISUAL ||
+            opticalState == HopCdOpticalState.SEEK_VISUAL ||
+            opticalState == HopCdOpticalState.SPIN_UP ||
+            opticalState == HopCdOpticalState.READ_TOC ||
+            visualRpm > 5f
+        if (!activelyPlaying) return false
+        pausedLatched = true
+        sfxQueue.addLast(HopSound.SWITCH)
+        return true
+    }
+
+    /**
+     * Target-state system Stop (`INV-GB-04`): idempotent, retires pending autoplay and loading rituals
+     * in every state (including Hold-locked or mid-load).
+     */
+    fun stopFromSystem(): Boolean {
+        clearPendingAutoPlay()
+        pausedLatched = false
+        if (loadActive) {
+            loadActive = false
+            loadProgress = 0f
+            if (lidState != HopCdLidState.CLOSED_LATCHED) lidState = HopCdLidState.CLOSING
+        }
+        tocTimerSec = 0f
+        initBreathSec = 0f
+        sfxQueue.removeAll { it == HopSound.CD_SPIN_UP }
+        opticalState = HopCdOpticalState.SPIN_DOWN
+        sfxQueue.addLast(HopSound.SWITCH)
+        return true
+    }
+
     /** Validates whether a physical transport button can be forwarded to the authoritative audio engine. */
     fun onTransportButton(button: HopCdButton): Boolean {
+        if (button == HopCdButton.STOP) {
+            // Stop always retires pending autoplay even if Hold-locked or mid-load (`INV-GB-04`).
+            clearPendingAutoPlay()
+        }
         if (holdLocked) return false
         if (button == HopCdButton.EJECT) return false
         pressButtonVisual(button)

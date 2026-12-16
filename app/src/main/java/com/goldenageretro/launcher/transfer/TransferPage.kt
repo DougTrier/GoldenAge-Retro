@@ -337,7 +337,7 @@ function loadHopLibraries() {
       var remP = document.createElement('button'); remP.type = 'button'; remP.textContent = 'Remove Server';
       remP.onclick = function () {
         hopPost({ action: 'remove_profile', profileId: p.id, forgetCredentials: true }, function (res) {
-          hopMsg(res.ok ? 'Server removed and Vault credentials cleared.' : (res.message || 'Remove failed.'), res.ok ? 'ok' : 'bad');
+          hopMsg(res.message || (res.ok ? 'Server removed.' : 'Remove failed.'), res.ok ? 'ok' : 'bad');
           loadHopLibraries();
         });
       };
@@ -349,7 +349,12 @@ function loadHopLibraries() {
         var togR = document.createElement('button'); togR.type = 'button'; togR.textContent = r.enabled ? 'Disable' : 'Enable';
         togR.onclick = function () { hopPost({ action: 'update_root', rootId: r.id, enabled: !r.enabled }, function () { loadHopLibraries(); }); };
         var scanR = document.createElement('button'); scanR.type = 'button'; scanR.textContent = r.scanning ? 'Cancel' : 'Rescan';
-        scanR.onclick = function () { hopPost({ action: r.scanning ? 'cancel_scan' : 'rescan_root', rootId: r.id }, function () { loadHopLibraries(); }); };
+        scanR.onclick = function () {
+          hopPost({ action: r.scanning ? 'cancel_scan' : 'rescan_root', rootId: r.id }, function (res) {
+            if (res && res.message) hopMsg(res.message, res.ok ? 'ok' : 'bad');
+            loadHopLibraries();
+          });
+        };
         var delR = document.createElement('button'); delR.type = 'button'; delR.textContent = 'Remove Folder';
         delR.onclick = function () { hopPost({ action: 'remove_root', rootId: r.id }, function () { loadHopLibraries(); }); };
         row.appendChild(togR); row.appendChild(scanR); row.appendChild(delR);
@@ -374,7 +379,7 @@ if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
   if (hopBrowseProfileId) {
     hopPost({ action: 'add_root', profileId: hopBrowseProfileId, share: hopBrowsePath[0], subfolder: hopBrowsePath.slice(1).join('/'), recursive: true }, function (o) {
       el('hopBrowser').hidden = true;
-      hopMsg(o.ok ? 'Folder added and scanning.' : (o.message || 'Failed.'), o.ok ? 'ok' : 'bad');
+      hopMsg(o.message || (o.ok ? 'Folder added.' : 'Failed.'), o.ok ? 'ok' : 'bad');
       loadHopLibraries();
     });
   } else {

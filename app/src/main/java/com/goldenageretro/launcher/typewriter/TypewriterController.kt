@@ -118,8 +118,7 @@ internal class TypewriterController(
     @Volatile private var hasExactExtractedText = false
 
     /** Tracks active gamepad press ownership `(deviceId, sessionId, keyCode)` so canceled/unplugged keys never fire. */
-    private data class ActivePress(val deviceId: Int, val sessionId: Long, val keyCode: Int)
-    private var activePress: ActivePress? = null
+    private val pressTracker = TypewriterPressTracker()
 
     /** Current rendered key rows published by the active surface for exact D-pad navigation. */
     @Volatile var currentRows: List<List<TypewriterKeySpec>> = emptyList()
@@ -245,7 +244,7 @@ internal class TypewriterController(
         editToolsOpen = false
         controllerFocusActive = false
         activeStrikes.clear()
-        activePress = null
+        pressTracker.clearAll()
         syncPaperFromConnection()
         active = true
         playSound(TypewriterSoundEvent.OPEN, cfg)
@@ -257,7 +256,7 @@ internal class TypewriterController(
         activeSessionId = 0L
         activeInputConnection = null
         pendingFallbackSwitch = null
-        activePress = null
+        pressTracker.clearAll()
         hasExactExtractedText = false
         active = false
         pressedKeyId = null
@@ -607,9 +606,10 @@ internal class TypewriterController(
     }
 
     /**
-     * Handles physical hardware gamepad navigation when the typewriter has control focus.
-     * Binds discrete key commits to `(deviceId, activeSessionId, keyCode)` and ignores canceled/unplugged
-     * releases (ASTRA-IN-03) while honoring [TypewriterConfig.keyRepeatEnabled].
+     * Handles physical hardware gamepad navigation when the typewriter has control focus (`INV-GB-03`).
+     * Separates directional navigation presses from discrete confirmation presses and verifies
+     * `(deviceId, activeSessionId, keyCode)` before clearing so overlapping D-pad / confirm releases
+     * or unrelated controllers never drop a pending character commit.
      */
     fun handleControllerKey(event: KeyEvent, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean {
         if (!active || rows.isEmpty()) return false
@@ -620,16 +620,16 @@ internal class TypewriterController(
         val cfg = TypewriterSettingsStore.config(context)
 
         if (action == KeyEvent.ACTION_UP) {
-            val owned = activePress
-            activePress = null
-            pressedKeyId = null
-            if (canceled) return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
-            if (
-                owned == null ||
-                owned.deviceId != deviceId ||
-                owned.sessionId != activeSessionId ||
-                owned.keyCode != keyCode
-            ) {
+            val outcome = pressTracker.onKeyUp(
+                deviceId = deviceId,
+                sessionId = activeSessionId,
+                keyCode = keyCode,
+                canceled = canceled,
+            )
+            if (outcome.clearedActionPress) {
+                pressedKeyId = null
+            }
+            if (!outcome.shouldCommit) {
                 return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
             }
             when (keyCode) {
@@ -669,18 +669,13 @@ internal class TypewriterController(
             if (!cfg.keyRepeatEnabled) {
                 return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
             }
-            val owned = activePress
-            val matchesPress = owned != null &&
-                owned.deviceId == deviceId &&
-                owned.sessionId == activeSessionId &&
-                owned.keyCode == keyCode
-            if (!matchesPress) {
+            if (!pressTracker.matchesRepeat(deviceId, activeSessionId, keyCode)) {
                 return isTypewriterControllerKey(keyCode) || keyCode == KeyEvent.KEYCODE_ESCAPE
             }
         }
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> {
-                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                if (event.repeatCount == 0) pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 focusRow = (focusRow - 1 + rows.size) % rows.size
                 focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
@@ -688,7 +683,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                if (event.repeatCount == 0) pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 focusRow = (focusRow + 1) % rows.size
                 focusCol = focusCol.coerceIn(0, rows[focusRow].lastIndex)
@@ -696,7 +691,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                if (event.repeatCount == 0) pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 val r = focusRow.coerceIn(0, rows.lastIndex)
                 focusRow = r
@@ -705,7 +700,7 @@ internal class TypewriterController(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (event.repeatCount == 0) activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                if (event.repeatCount == 0) pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 controllerFocusActive = true
                 val r = focusRow.coerceIn(0, rows.lastIndex)
                 focusRow = r
@@ -720,7 +715,7 @@ internal class TypewriterController(
                 val spec = rows[r][c]
                 pressedKeyId = spec.id
                 if (event.repeatCount == 0) {
-                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                    pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 } else {
                     pressKey(spec, view)
                 }
@@ -728,7 +723,7 @@ internal class TypewriterController(
             }
             KeyEvent.KEYCODE_BUTTON_X -> {
                 if (event.repeatCount == 0) {
-                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                    pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 } else {
                     rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Backspace }
                         ?.let { pressKey(it, view) }
@@ -742,7 +737,7 @@ internal class TypewriterController(
             KeyEvent.KEYCODE_BUTTON_B,
             KeyEvent.KEYCODE_ESCAPE -> {
                 if (event.repeatCount == 0) {
-                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
+                    pressTracker.onKeyDown(deviceId, activeSessionId, keyCode)
                 }
                 return true
             }
@@ -871,4 +866,71 @@ internal fun rememberTypewriterController(onRequestVoice: (() -> Unit)? = null):
         onDispose { controller.close() }
     }
     return controller
+}
+
+/**
+ * Pure-Kotlin controller key-press tracker for Typewriter (`INV-GB-03`).
+ *
+ * Separates directional navigation presses from discrete confirmation/action presses and verifies
+ * `(deviceId, sessionId, keyCode)` before retiring any press so an unrelated release (e.g. rolling
+ * D-pad Right-up while holding A, or a second controller's release) NEVER consumes a pending confirmation.
+ */
+internal class TypewriterPressTracker {
+    data class OwnedPress(val deviceId: Int, val sessionId: Long, val keyCode: Int)
+    data class KeyUpOutcome(val shouldCommit: Boolean, val clearedActionPress: Boolean)
+
+    private var directionPress: OwnedPress? = null
+    private var actionPress: OwnedPress? = null
+
+    val hasPendingActionPress: Boolean get() = actionPress != null
+
+    fun onKeyDown(deviceId: Int, sessionId: Long, keyCode: Int) {
+        val press = OwnedPress(deviceId, sessionId, keyCode)
+        if (isDirectionalKey(keyCode)) {
+            directionPress = press
+        } else {
+            actionPress = press
+        }
+    }
+
+    fun matchesRepeat(deviceId: Int, sessionId: Long, keyCode: Int): Boolean {
+        val slot = if (isDirectionalKey(keyCode)) directionPress else actionPress
+        return slot != null &&
+            slot.deviceId == deviceId &&
+            slot.sessionId == sessionId &&
+            slot.keyCode == keyCode
+    }
+
+    fun onKeyUp(deviceId: Int, sessionId: Long, keyCode: Int, canceled: Boolean): KeyUpOutcome {
+        if (isDirectionalKey(keyCode)) {
+            val dir = directionPress
+            if (dir != null && dir.deviceId == deviceId && dir.sessionId == sessionId && dir.keyCode == keyCode) {
+                directionPress = null
+            }
+            return KeyUpOutcome(shouldCommit = false, clearedActionPress = false)
+        }
+        val act = actionPress ?: return KeyUpOutcome(shouldCommit = false, clearedActionPress = false)
+        val matches = act.deviceId == deviceId && act.sessionId == sessionId && act.keyCode == keyCode
+        if (!matches) {
+            return KeyUpOutcome(shouldCommit = false, clearedActionPress = false)
+        }
+        actionPress = null
+        return KeyUpOutcome(shouldCommit = !canceled, clearedActionPress = true)
+    }
+
+    fun clearAll() {
+        directionPress = null
+        actionPress = null
+    }
+
+    companion object {
+        fun isDirectionalKey(keyCode: Int): Boolean = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            -> true
+            else -> false
+        }
+    }
 }

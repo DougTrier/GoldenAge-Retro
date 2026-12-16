@@ -111,7 +111,9 @@ internal object StartupPreparation {
                 val theme = StartupShedding.theme(level)
                 val paused = StartupShedding.libraryPaused(level)
                 val folders = LibraryFolderSelection.open(app) { uri ->
-                    RetroArchSystemFolder.ownsReadGrant(app, uri) || ConvertedJavaGames.ownsReadGrant(app, uri)
+                    RetroArchSystemFolder.ownsReadGrant(app, uri) ||
+                        ConvertedJavaGames.ownsReadGrant(app, uri) ||
+                        com.goldenageretro.launcher.hop.HopCrate.ownsReadGrant(app, uri)
                 }
                 // Facades open lazily: read durable state before UI coroutines can encounter a migration failure.
                 if (folders.readiness() == LibraryFolderReadiness.Unavailable) return@withLock recovery(guard)

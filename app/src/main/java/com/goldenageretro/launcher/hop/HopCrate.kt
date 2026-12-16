@@ -20,8 +20,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import com.goldenageretro.launcher.launch.ConvertedJavaGames
+import com.goldenageretro.launcher.launch.RetroArchSystemFolder
 import com.goldenageretro.launcher.storage.WholeJson
+import com.goldenageretro.persistence.EmulatorDataTrees
 import com.goldenageretro.persistence.KeptAtomicFile
+import com.goldenageretro.persistence.LibraryFolderSelection
+import com.goldenageretro.persistence.TreeGrantChanges
 import java.io.File
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
@@ -111,6 +116,8 @@ internal data class HopTrack(
     val linkedNetworkSourceId: String = "",
     val linkedNetworkUri: Uri? = null,
     val linkedNetworkAvailable: Boolean = true,
+    val sourceSizeBytes: Long = -1L,
+    val sourceLastModifiedMs: Long = 0L,
 ) {
     val isNetwork: Boolean get() = sourceKind == HopSourceKind.NAS || sourceKind == HopSourceKind.NETWORK_SHARE
 
@@ -278,20 +285,95 @@ internal object HopCrate {
         }
     }
 
-    /** Keeps read + write access to [folder] across restarts (for authorized local downloads) and releases the replaced grant. */
-    fun remember(context: Context, folder: Uri) {
+    /** True if The Hop's configured local Music folder owns a read/write SAF grant for [uri]. */
+    fun ownsReadGrant(context: Context, uri: Uri): Boolean =
+        savedFolder(context.applicationContext) == uri
+
+    /**
+     * Keeps durable read+write (or read-only fallback) authority for [folder] via the shared
+     * [HopFolderGrantCoordinator] (`INV-GB-02`): confirms durable authority BEFORE committing the new
+     * selection, keeps the previous selection on failure, and releases ONLY flags no remaining
+     * owner (Library, Emulator SAF, RetroArch, ConvertedJavaGames) requires.
+     */
+    suspend fun rememberAsync(context: Context, folder: Uri): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val resolver = app.contentResolver
         val previous = savedFolder(app)
-        val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        val tookRw = runCatching { resolver.takePersistableUriPermission(folder, rwFlags) }.isSuccess
-        if (!tookRw) {
-            runCatching { resolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val activeLibraryUris: Set<Uri>? = try {
+            LibraryFolderSelection.open(app).folders().mapNotNull { it.location?.toUri() }.toSet()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null // Conservative: unknown ownership blocks release (`INV-GB-02`).
         }
-        if (previous != null && previous != folder) {
-            runCatching { resolver.releasePersistableUriPermission(previous, rwFlags) }
+        fun isOwnAppProvider(uri: Uri): Boolean =
+            uri.authority?.startsWith("${app.packageName}.") == true
+        val ledger = object : HopFolderGrantCoordinator.GrantLedger<Uri> {
+            override fun takeReadWrite(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
+                runCatching {
+                    resolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }.isSuccess
+            }
+
+            override fun takeRead(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
+                runCatching {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+            }
+
+            override fun hasPersistedRead(uri: Uri): Boolean = runCatching {
+                isOwnAppProvider(uri) ||
+                    resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+            }.getOrDefault(false)
+
+            override fun hasPersistedWrite(uri: Uri): Boolean = runCatching {
+                isOwnAppProvider(uri) ||
+                    resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+            }.getOrDefault(false)
+
+            override fun otherOwnerNeedsRead(uri: Uri): Boolean {
+                if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
+                if (RetroArchSystemFolder.ownsReadGrant(app, uri)) return true
+                if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
+                if (activeLibraryUris == null || uri in activeLibraryUris) return true
+                return hasExternalWriteOwner(app, uri)
+            }
+
+            override fun otherOwnerNeedsWrite(uri: Uri): Boolean {
+                if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
+                if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
+                return hasExternalWriteOwner(app, uri)
+            }
+
+            override fun releaseFlags(uri: Uri, flags: Int) {
+                if (flags == 0 || isOwnAppProvider(uri) || EmulatorDataTrees.contains(uri)) return
+                TreeGrantChanges.change(uri) {
+                    runCatching { resolver.releasePersistableUriPermission(uri, flags) }
+                }
+            }
+
+            override fun saveSelection(uri: Uri): Boolean = runCatching {
+                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+                    putString(KEY_FOLDER, uri.toString())
+                }
+                true
+            }.getOrDefault(false)
         }
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_FOLDER, folder.toString()) }
+        HopFolderGrantCoordinator.switchFolder(previous, folder, ledger) is HopFolderGrantCoordinator.SwitchResult.Committed
+    }
+
+    private fun hasExternalWriteOwner(app: Context, uri: Uri): Boolean {
+        val raw = uri.toString()
+        val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
+        val prefFiles = prefsDir.listFiles { _, name ->
+            name.endsWith(".xml") && name != "$PREFS.xml"
+        } ?: return false
+        return prefFiles.any { file ->
+            runCatching { file.length() <= 512_000L && file.readText().contains(raw) }.getOrDefault(false)
+        }
     }
 
     /** True when the user's configured local Music SAF folder holds an active persisted write grant. */
@@ -358,6 +440,8 @@ internal object HopCrate {
                         sidecars = readSidecarsFromJson(obj),
                         sourceKind = localKind,
                         sourceName = localKind.label,
+                        sourceSizeBytes = obj.optLong("size", -1L).takeIf { it > 0L } ?: -1L,
+                        sourceLastModifiedMs = obj.optLong("mtime", 0L).coerceAtLeast(0L),
                     ),
                 )
             }
@@ -418,7 +502,9 @@ internal object HopCrate {
                         .put("cassCaseFrontUri", t.sidecars.cassetteCaseFront?.toString().orEmpty())
                         .put("cassCaseBackUri", t.sidecars.cassetteCaseBack?.toString().orEmpty())
                         .put("cassAUri", t.sidecars.cassetteA?.toString().orEmpty())
-                        .put("cassBUri", t.sidecars.cassetteB?.toString().orEmpty()),
+                        .put("cassBUri", t.sidecars.cassetteB?.toString().orEmpty())
+                        .put("size", t.sourceSizeBytes)
+                        .put("mtime", t.sourceLastModifiedMs),
                 )
             }
             val payload = JSONObject().put("folder", folder.toString()).put("tracks", arr)
@@ -434,11 +520,28 @@ internal object HopCrate {
         }
     }
 
-    /** Recursively lists supported audio files inside [folder], capturing folder cover art and album hints. */
-    suspend fun list(context: Context, folder: Uri): List<HopTrack>? = withContext(Dispatchers.IO) {
+    /** Result of a local SAF directory enumeration capturing completeness vs skipped/truncated boundaries (`INV-GB-12`, `INV-GB-14`). */
+    internal data class LocalScanResult(
+        val tracks: List<HopTrack>,
+        val complete: Boolean,
+        val truncatedByLimit: Boolean,
+        val depthLimitSkipped: Int,
+        val failedSubtreeQueries: Int,
+    )
+
+    private class LocalScanTracker {
+        var truncatedByLimit: Boolean = false
+        var depthLimitSkipped: Int = 0
+        var failedSubtreeQueries: Int = 0
+        val isComplete: Boolean get() = !truncatedByLimit && depthLimitSkipped == 0 && failedSubtreeQueries == 0
+    }
+
+    /** Recursively lists supported audio files inside [folder], capturing completeness & file stamps (`INV-GB-12`, `INV-GB-14`). */
+    suspend fun listDetailed(context: Context, folder: Uri): LocalScanResult? = withContext(Dispatchers.IO) {
         try {
             val rootId = DocumentsContract.getTreeDocumentId(folder)
             val found = ArrayList<HopTrack>()
+            val tracker = LocalScanTracker()
             val rootOk = scanDir(
                 context = context,
                 treeUri = folder,
@@ -446,6 +549,7 @@ internal object HopCrate {
                 depth = 0,
                 parentLabel = "",
                 found = found,
+                tracker = tracker,
                 checkActive = { coroutineContext.ensureActive() },
             )
             if (!rootOk) return@withContext null
@@ -456,16 +560,28 @@ internal object HopCrate {
                     .thenBy { it.trackNumber }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.fileName },
             )
-            if (savedFolder(context) == folder) {
+            // INV-GB-14: Only overwrite the cached local inventory when enumeration completed without skipped subtrees!
+            if (tracker.isComplete && savedFolder(context) == folder) {
                 saveCachedIndex(context, folder, sorted)
             }
-            sorted
+            LocalScanResult(
+                tracks = sorted,
+                complete = tracker.isComplete,
+                truncatedByLimit = tracker.truncatedByLimit,
+                depthLimitSkipped = tracker.depthLimitSkipped,
+                failedSubtreeQueries = tracker.failedSubtreeQueries,
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         }
     }
+
+    /** Recursively lists supported audio files inside [folder], capturing folder cover art and album hints. */
+    suspend fun list(context: Context, folder: Uri): List<HopTrack>? = listDetailed(context, folder)?.tracks
+
+    private data class LocalAudioEntry(val id: String, val name: String, val sizeBytes: Long, val lastModifiedMs: Long)
 
     private fun scanDir(
         context: Context,
@@ -474,6 +590,7 @@ internal object HopCrate {
         depth: Int,
         parentLabel: String,
         found: MutableList<HopTrack>,
+        tracker: LocalScanTracker,
         checkActive: () -> Unit,
         parentFront: Uri? = null,
         parentBack: Uri? = null,
@@ -481,15 +598,20 @@ internal object HopCrate {
         inheritParentArt: Boolean = false,
     ): Boolean {
         checkActive()
-        if (depth > MAX_SCAN_DEPTH || found.size >= MAX_SCAN_FILES) return true
+        if (found.size >= MAX_SCAN_FILES) {
+            tracker.truncatedByLimit = true
+            return true
+        }
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
         val columns = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val subdirs = ArrayList<Pair<String, String>>()
-        val localAudio = ArrayList<Pair<String, String>>()
+        val localAudio = ArrayList<LocalAudioEntry>()
         var folderArt: Uri? = null
         var backArt: Uri? = null
         var labelA: Uri? = null
@@ -506,14 +628,26 @@ internal object HopCrate {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return depth > 0
-        } ?: return depth > 0
+            if (depth > 0) {
+                tracker.failedSubtreeQueries++
+                return true
+            }
+            return false
+        } ?: run {
+            if (depth > 0) {
+                tracker.failedSubtreeQueries++
+                return true
+            }
+            return false
+        }
         cursor.use { c ->
             while (c.moveToNext()) {
                 checkActive()
                 val id = c.getString(0) ?: continue
                 val name = c.getString(1).orEmpty()
                 val mime = c.getString(2)
+                val sz = if (c.columnCount > 3 && !c.isNull(3)) c.getLong(3).takeIf { it > 0L } ?: -1L else -1L
+                val lm = if (c.columnCount > 4 && !c.isNull(4)) c.getLong(4).coerceAtLeast(0L) else 0L
                 val lower = name.lowercase(Locale.US)
                 fun docUri() = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
                 when {
@@ -531,7 +665,7 @@ internal object HopCrate {
                     cassCaseBack == null && lower in HopMediaMetadata.CASSETTE_CASE_BACK_SIDECARS -> cassCaseBack = docUri()
                     cassA == null && lower in HopMediaMetadata.CASSETTE_A_SIDECARS -> cassA = docUri()
                     cassB == null && lower in HopMediaMetadata.CASSETTE_B_SIDECARS -> cassB = docUri()
-                    isAudio(name, mime) -> localAudio.add(id to name)
+                    isAudio(name, mime) -> localAudio.add(LocalAudioEntry(id, name, sz, lm))
                 }
             }
         }
@@ -544,20 +678,22 @@ internal object HopCrate {
             cassetteA = cassA, cassetteB = cassB,
         )
         val effectiveSidecars = if (inheritParentArt) localSidecars.mergeFallback(parentSidecars) else localSidecars
-        val parsedLocal = localAudio.map { (id, name) -> Triple(id, name, parseFileName(name, parentLabel)) }
-        // Mixed-album folder guard: only attach folder sidecars when the folder does not mix unrelated albums/artists.
+        val parsedLocal = localAudio.map { entry -> entry to parseFileName(entry.name, parentLabel) }
         val sidecarSafe = HopMediaMetadata.folderSidecarIsUnambiguous(
-            albumHintsInFolder = parsedLocal.map { it.third.album },
-            artistHintsInFolder = parsedLocal.map { it.third.artist },
+            albumHintsInFolder = parsedLocal.map { it.second.album },
+            artistHintsInFolder = parsedLocal.map { it.second.artist },
         )
         val localKind = detectLocalSourceKind(treeUri)
-        for ((id, name, parsed) in parsedLocal) {
-            if (found.size >= MAX_SCAN_FILES) break
-            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+        for ((entry, parsed) in parsedLocal) {
+            if (found.size >= MAX_SCAN_FILES) {
+                tracker.truncatedByLimit = true
+                break
+            }
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.id)
             found.add(
                 HopTrack(
                     uri = docUri,
-                    fileName = name,
+                    fileName = entry.name,
                     title = parsed.title,
                     artist = parsed.artist,
                     album = parsed.album,
@@ -567,12 +703,21 @@ internal object HopCrate {
                     sidecars = if (sidecarSafe) effectiveSidecars else HopSidecarUris(),
                     sourceKind = localKind,
                     sourceName = localKind.label,
+                    sourceSizeBytes = entry.sizeBytes,
+                    sourceLastModifiedMs = entry.lastModifiedMs,
                 ),
             )
         }
+        if (depth >= MAX_SCAN_DEPTH && subdirs.isNotEmpty()) {
+            tracker.depthLimitSkipped += subdirs.size
+            return true
+        }
         for ((subId, subName) in subdirs) {
             checkActive()
-            if (found.size >= MAX_SCAN_FILES) break
+            if (found.size >= MAX_SCAN_FILES) {
+                tracker.truncatedByLimit = true
+                break
+            }
             val isDiscChild = DISC_SUBDIR_REGEX.matches(subName.trim())
             val nextLabel = if (isDiscChild && parentLabel.isNotBlank()) parentLabel else subName
             scanDir(
@@ -582,6 +727,7 @@ internal object HopCrate {
                 depth = depth + 1,
                 parentLabel = nextLabel,
                 found = found,
+                tracker = tracker,
                 checkActive = checkActive,
                 parentFront = effectiveFront,
                 parentBack = effectiveBack,
@@ -746,13 +892,25 @@ internal object HopCrate {
     private fun isCompilationArtist(norm: String): Boolean =
         norm == "various artists" || norm == "various" || norm == "va"
 
-    /** Loads the unified cached library (Local Music + all enabled Network Folder Roots, local-first deduplicated) without network I/O. */
+    /** Loads the unified cached library (Local Music + all enabled Network Folder Roots, verified local-first deduplicated) without network I/O. */
     fun loadCachedIndexSnapshot(context: Context): List<HopTrack> {
-        val local = savedFolder(context)?.let { loadCachedIndex(context, it) }.orEmpty()
+        val folder = savedFolder(context)
+        val local = folder?.let { loadCachedIndex(context, it) }.orEmpty()
         val network = runCatching { HopNetworkLibraryManager.shared(context).loadAllCachedNetworkTracks() }.getOrDefault(emptyList())
         if (network.isEmpty()) return local
-        val copyLinks = runCatching { HopNetworkDownloader.shared(context).registry.all() }.getOrDefault(emptyMap())
-        return HopUnifiedLibraryMerger.mergeTracks(local, network, copyLinks, preferLocalInUnified = true)
+        val dl = runCatching { HopNetworkDownloader.shared(context) }.getOrNull() ?: return local + network
+        val activeTree = folder?.toString()
+        val copyRecords = runCatching { dl.registry.allRecords() }.getOrDefault(emptyMap())
+        return HopUnifiedLibraryMerger.mergeTracks(
+            localTracks = local,
+            networkTracks = network,
+            copyRecords = copyRecords,
+            preferLocalInUnified = true,
+            expectedTreeUri = activeTree,
+            verifyLocalContent = { rec, loc, netTrack ->
+                dl.verifyRecordForBrowse(rec, loc, netTrack, activeTree)
+            },
+        )
     }
 
     /**
@@ -847,28 +1005,67 @@ internal object HopCrate {
         return matchTrack(tracks, songEntry, creatorHint)
     }
 
-    internal fun matchTrack(tracks: List<HopTrack>, songEntry: String, creatorHint: String = ""): HopTrack? {
+    /**
+     * Exact-first, ambiguity-safe Discover track matcher (`INV-GB-13`):
+     * - Retains short artist/title names (`U2`, `H`, `Go`).
+     * - Exact title+artist outranks weaker matches regardless of list order.
+     * - Withholds Play (`null`) on conflicting equal-score ties across different artists.
+     * - Never infers a song solely from an album title.
+     */
+    internal fun <T> selectDiscoverMatch(
+        items: List<T>,
+        songEntry: String,
+        creatorHint: String = "",
+        titleOf: (T) -> String,
+        artistOf: (T) -> String,
+        albumOf: (T) -> String,
+        fileNameOf: (T) -> String,
+        sameRecording: (T, T) -> Boolean = { a, b -> a == b },
+    ): T? {
         val rawParts = songEntry.split("—", "–", " - ").map(String::trim).filter(String::isNotBlank)
         val parts = if (creatorHint.isNotBlank() && rawParts.size == 1) rawParts + creatorHint.trim() else rawParts
-        val queryParts = parts.map(::normalizeToken).filter { it.length >= 3 }
+        val queryParts = parts.map(::normalizeToken).filter { it.isNotEmpty() }
         if (queryParts.isEmpty()) return null
+        if (queryParts.size == 1 && queryParts[0].length < 3) return null
         val fullNorm = normalizeToken(songEntry)
-        var best: HopTrack? = null
+        var best: T? = null
         var bestScore = 0
-        for (track in tracks) {
-            val titleNorm = normalizeToken(track.title)
-            val artistNorm = normalizeToken(track.artist.ifBlank { track.albumArtist })
-            val albumNorm = normalizeToken(track.album)
-            val fileNorm = normalizeToken(track.fileName.substringBeforeLast('.'))
-            if (titleNorm.length < 3 && fileNorm.length < 3) continue
+        var bestArtistKey = ""
+        var bestTitleKey = ""
+        var ambiguousTie = false
+        for (item in items) {
+            val titleNorm = normalizeToken(titleOf(item))
+            val artistNorm = normalizeToken(artistOf(item))
+            val albumNorm = normalizeToken(albumOf(item))
+            val fileNorm = normalizeToken(fileNameOf(item).substringBeforeLast('.'))
+            if (titleNorm.isEmpty() && fileNorm.isEmpty()) continue
             val score = scoreDiscoverMatch(queryParts, fullNorm, titleNorm, artistNorm, albumNorm, fileNorm)
             if (score > bestScore) {
                 bestScore = score
-                best = track
+                best = item
+                bestArtistKey = artistNorm
+                bestTitleKey = titleNorm
+                ambiguousTie = false
+            } else if (score == bestScore && score >= 55 && best != null && !sameRecording(best, item)) {
+                if (artistNorm != bestArtistKey || (artistNorm.isEmpty() && titleNorm != bestTitleKey)) {
+                    ambiguousTie = true
+                }
             }
         }
-        return if (bestScore >= 55) best else null
+        return if (bestScore >= 55 && !ambiguousTie) best else null
     }
+
+    internal fun matchTrack(tracks: List<HopTrack>, songEntry: String, creatorHint: String = ""): HopTrack? =
+        selectDiscoverMatch(
+            items = tracks,
+            songEntry = songEntry,
+            creatorHint = creatorHint,
+            titleOf = { it.title },
+            artistOf = { it.artist.ifBlank { it.albumArtist } },
+            albumOf = { it.album },
+            fileNameOf = { it.fileName },
+            sameRecording = { a, b -> a.matchesTrack(b) },
+        )
 
     internal fun scoreDiscoverCandidate(
         songEntry: String,
@@ -880,13 +1077,14 @@ internal object HopCrate {
     ): Int {
         val rawParts = songEntry.split("—", "–", " - ").map(String::trim).filter(String::isNotBlank)
         val parts = if (creatorHint.isNotBlank() && rawParts.size == 1) rawParts + creatorHint.trim() else rawParts
-        val queryParts = parts.map(::normalizeToken).filter { it.length >= 3 }
+        val queryParts = parts.map(::normalizeToken).filter { it.isNotEmpty() }
         if (queryParts.isEmpty()) return 0
+        if (queryParts.size == 1 && queryParts[0].length < 3) return 0
         val titleNorm = normalizeToken(title)
         val artistNorm = normalizeToken(artist)
         val albumNorm = normalizeToken(album)
         val fileNorm = normalizeToken(fileName.substringBeforeLast('.'))
-        if (titleNorm.length < 3 && fileNorm.length < 3) return 0
+        if (titleNorm.isEmpty() && fileNorm.isEmpty()) return 0
         return scoreDiscoverMatch(queryParts, normalizeToken(songEntry), titleNorm, artistNorm, albumNorm, fileNorm)
     }
 
@@ -895,48 +1093,52 @@ internal object HopCrate {
         fullNorm: String,
         titleNorm: String,
         artistNorm: String,
-        albumNorm: String,
+        @Suppress("UNUSED_PARAMETER") albumNorm: String,
         fileNorm: String,
     ): Int {
-        fun matchesTitle(q: String, allowAlbumExact: Boolean): Int = when {
-            titleNorm == q || fileNorm == q -> 65
-            titleNorm.length >= 5 && q.length >= 4 && titleNorm.contains(q) -> 42
-            fileNorm.length >= 5 && q.length >= 4 && fileNorm.contains(q) -> 36
-            allowAlbumExact && albumNorm.length >= 5 && albumNorm == q -> 58
-            else -> 0
+        fun matchesTitle(q: String, allowShortExact: Boolean): Int {
+            if (q.isEmpty()) return 0
+            val exactAllowed = allowShortExact || q.length >= 3
+            return when {
+                exactAllowed && (titleNorm == q || fileNorm == q) -> 65
+                titleNorm.length >= 5 && q.length >= 4 && titleNorm.contains(q) -> 42
+                fileNorm.length >= 5 && q.length >= 4 && fileNorm.contains(q) -> 36
+                else -> 0 // INV-GB-13: Never infer a song solely from its album title!
+            }
         }
-        fun matchesArtist(q: String): Boolean =
-            artistNorm.length >= 3 && q.length >= 3 &&
-                (artistNorm == q || artistNorm.contains(q) || q.contains(artistNorm))
+        fun matchesArtist(q: String): Boolean {
+            if (artistNorm.isEmpty() || q.isEmpty()) return false
+            if (artistNorm == q) return true
+            return artistNorm.length >= 3 && q.length >= 3 && (artistNorm.contains(q) || q.contains(artistNorm))
+        }
 
         var best = 0
         if (queryParts.size >= 2) {
-            // Try both (Title, Artist) and (Artist, Title) pairings so artist-only or self-titled album hits never false-match!
             val a = queryParts[0]
             val b = queryParts[1]
-            val tA = matchesTitle(a, allowAlbumExact = false)
+            val tA = matchesTitle(a, allowShortExact = true)
             if (tA > 0) {
                 val bonus = when {
                     matchesArtist(b) -> 30
                     artistNorm.isEmpty() && b.length >= 4 && fileNorm.contains(b) -> 15
                     artistNorm.isEmpty() -> 0
-                    else -> -25
+                    else -> -40 // Conflicting artist drops a 65 title match to 25 (< 55 threshold).
                 }
                 best = maxOf(best, tA + bonus)
             }
-            val tB = matchesTitle(b, allowAlbumExact = false)
+            val tB = matchesTitle(b, allowShortExact = true)
             if (tB > 0) {
                 val bonus = when {
                     matchesArtist(a) -> 30
                     artistNorm.isEmpty() && a.length >= 4 && fileNorm.contains(a) -> 15
                     artistNorm.isEmpty() -> 0
-                    else -> -25
+                    else -> -40
                 }
                 best = maxOf(best, tB + bonus)
             }
         } else {
             val q = queryParts[0]
-            best = matchesTitle(q, allowAlbumExact = true)
+            best = matchesTitle(q, allowShortExact = false)
         }
         if (fullNorm.length >= 6 && fileNorm.contains(fullNorm)) best = maxOf(best, 70)
         return best
@@ -987,4 +1189,78 @@ internal object HopCrate {
                 isVerifiedVinylLabel = centerLabel != null,
             )
         }
+}
+
+/**
+ * Pure-Kotlin SAF tree grant coordinator for The Hop (`INV-GB-02`).
+ *
+ * Changing one feature's SAF tree NEVER reduces another owner's effective grants and NEVER commits
+ * an unretained replacement: new durable authority is verified BEFORE committing the preference,
+ * and ONLY flags not required by any remaining owner are released on the retired tree.
+ */
+internal object HopFolderGrantCoordinator {
+    const val FLAG_READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
+    const val FLAG_WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    interface GrantLedger<U> {
+        fun takeReadWrite(uri: U): Boolean
+        fun takeRead(uri: U): Boolean
+        fun hasPersistedRead(uri: U): Boolean
+        fun hasPersistedWrite(uri: U): Boolean
+        fun otherOwnerNeedsRead(uri: U): Boolean
+        fun otherOwnerNeedsWrite(uri: U): Boolean
+        fun releaseFlags(uri: U, flags: Int)
+        fun saveSelection(uri: U): Boolean
+    }
+
+    sealed interface SwitchResult {
+        data class Committed(val writable: Boolean, val releasedPreviousFlags: Int) : SwitchResult
+        data object GrantNotRetained : SwitchResult
+        data object SelectionCommitFailed : SwitchResult
+    }
+
+    fun <U> switchFolder(previous: U?, next: U, ledger: GrantLedger<U>): SwitchResult {
+        val hadReadBefore = ledger.hasPersistedRead(next)
+        val hadWriteBefore = ledger.hasPersistedWrite(next)
+        val tookRw = ledger.takeReadWrite(next)
+        if (!tookRw) {
+            ledger.takeRead(next)
+        }
+        val retainedRead = ledger.hasPersistedRead(next)
+        if (!retainedRead) {
+            return SwitchResult.GrantNotRetained
+        }
+        val retainedWrite = ledger.hasPersistedWrite(next)
+        if (!ledger.saveSelection(next)) {
+            val rollbackFlags = computeRollbackFlags(
+                newlyTakenRead = !hadReadBefore,
+                newlyTakenWrite = !hadWriteBefore && retainedWrite,
+                otherNeedsRead = ledger.otherOwnerNeedsRead(next),
+                otherNeedsWrite = ledger.otherOwnerNeedsWrite(next),
+            )
+            if (rollbackFlags != 0) ledger.releaseFlags(next, rollbackFlags)
+            return SwitchResult.SelectionCommitFailed
+        }
+        var releasedPrevFlags = 0
+        if (previous != null && previous != next) {
+            val otherRead = ledger.otherOwnerNeedsRead(previous)
+            val otherWrite = ledger.otherOwnerNeedsWrite(previous)
+            if (!otherRead && !otherWrite) releasedPrevFlags = releasedPrevFlags or FLAG_READ
+            if (!otherWrite) releasedPrevFlags = releasedPrevFlags or FLAG_WRITE
+            if (releasedPrevFlags != 0) ledger.releaseFlags(previous, releasedPrevFlags)
+        }
+        return SwitchResult.Committed(writable = retainedWrite, releasedPreviousFlags = releasedPrevFlags)
+    }
+
+    private fun computeRollbackFlags(
+        newlyTakenRead: Boolean,
+        newlyTakenWrite: Boolean,
+        otherNeedsRead: Boolean,
+        otherNeedsWrite: Boolean,
+    ): Int {
+        var flags = 0
+        if (newlyTakenRead && !otherNeedsRead && !otherNeedsWrite) flags = flags or FLAG_READ
+        if (newlyTakenWrite && !otherNeedsWrite) flags = flags or FLAG_WRITE
+        return flags
+    }
 }

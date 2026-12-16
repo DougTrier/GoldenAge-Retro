@@ -39,6 +39,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -201,9 +202,120 @@ internal object BackupRestoreHandlers {
     }
 }
 
-/** This device's games, indexed by platform and plain title once per restore (IMP-11.03 identity linkage). */
+internal data class BackupLookupKey(val platform: String, val plainTitle: String)
+
+/**
+ * Edition-preserving portable identity matcher for backup restore (`INV-GB-01`).
+ *
+ * A restore can mutate only a game whose edition is consistent with the portable reference:
+ * coarse title collisions never short-circuit past edition-significant punctuation or conflicting filenames,
+ * while benign renames of the same edition (e.g. adding region/verification tags or changing container extension)
+ * remain restorable when edition identity agrees.
+ */
+internal object BackupGameMatcher {
+    private val NON_ALNUM = Regex("[^\\p{L}\\p{N}]+")
+    private val NON_EDITION = Regex("[^\\p{L}\\p{N}+!'#&*?²³]+")
+    private val BRACKET_TAG = Regex("\\(([^)]+)\\)|\\[([^\\]]+)\\]")
+    private val REGION_TAGS = setOf(
+        "usa", "us", "u", "japan", "jp", "jpn", "j", "europe", "eu", "eur", "e",
+        "world", "w", "uk", "france", "fr", "germany", "de", "spain", "es", "italy", "it",
+        "korea", "kr", "asia", "australia", "au", "brazil", "br", "canada", "ca", "china", "cn",
+    )
+    private val REV_TAG = Regex("^(?:rev\\s*[a-z0-9.]+|v\\d+(?:\\.\\d+)*|ver\\.?\\s*\\d+(?:\\.\\d+)*|beta\\s*\\d*|proto\\s*\\d*)$")
+    private val DISC_TAG = Regex("^(?:disc|disk|cd|side|tape)\\s*[a-z0-9]+$")
+
+    fun plainKey(title: String): String =
+        title.lowercase(Locale.ROOT).replace(NON_ALNUM, " ").trim()
+
+    fun editionTitleKey(title: String): String = title
+        .replace('＋', '+')
+        .replace('！', '!')
+        .replace('’', '\'')
+        .replace('‘', '\'')
+        .lowercase(Locale.ROOT)
+        .replace(NON_EDITION, " ")
+        .trim()
+        .replace(Regex("\\s+"), " ")
+
+    fun fileEditionStem(fileName: String): String {
+        val base = fileName.substringAfterLast('/').substringAfterLast('\\')
+        val withoutExt = base.substringBeforeLast('.', base)
+        val withoutTags = BRACKET_TAG.replace(withoutExt, " ")
+        return editionTitleKey(withoutTags)
+    }
+
+    private fun extractTagCategories(fileName: String): Map<String, Set<String>> {
+        val base = fileName.substringAfterLast('/').substringAfterLast('\\')
+        val withoutExt = base.substringBeforeLast('.', base)
+        val regions = LinkedHashSet<String>()
+        val revs = LinkedHashSet<String>()
+        val discs = LinkedHashSet<String>()
+        for (match in BRACKET_TAG.findAll(withoutExt)) {
+            val raw = (match.groupValues[1].ifEmpty { match.groupValues[2] })
+                .lowercase(Locale.ROOT)
+                .trim()
+                .replace(Regex("\\s+"), " ")
+            if (raw.isEmpty()) continue
+            val parts = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            for (part in parts) {
+                when {
+                    part in REGION_TAGS -> regions.add(part)
+                    REV_TAG.matches(part) -> revs.add(part)
+                    DISC_TAG.matches(part) -> discs.add(part)
+                }
+            }
+        }
+        return mapOf("region" to regions, "rev" to revs, "disc" to discs)
+    }
+
+    fun filesEditionCompatible(refFile: String, candidateFile: String): Boolean {
+        val refBase = refFile.substringAfterLast('/').substringAfterLast('\\')
+        val candBase = candidateFile.substringAfterLast('/').substringAfterLast('\\')
+        if (refBase == candBase) return true
+        val refStem = fileEditionStem(refBase)
+        val candStem = fileEditionStem(candBase)
+        if (refStem.isEmpty() || candStem.isEmpty() || refStem != candStem) return false
+        val refTags = extractTagCategories(refBase)
+        val candTags = extractTagCategories(candBase)
+        for (cat in listOf("region", "rev", "disc")) {
+            val r = refTags[cat].orEmpty()
+            val c = candTags[cat].orEmpty()
+            if (r.isNotEmpty() && c.isNotEmpty() && r != c) return false
+        }
+        return true
+    }
+
+    suspend fun <T> resolve(
+        ref: GameRef,
+        coarseCandidates: List<T>,
+        titleOf: (T) -> String,
+        fileOf: suspend (T) -> String?,
+    ): T? {
+        if (coarseCandidates.isEmpty()) return null
+        val refEdition = editionTitleKey(ref.title)
+        if (coarseCandidates.size > 1) {
+            val wantFile = ref.file ?: return null
+            val matched = ArrayList<T>()
+            for (candidate in coarseCandidates) {
+                if (editionTitleKey(titleOf(candidate)) != refEdition) continue
+                if (fileOf(candidate) == wantFile) matched.add(candidate)
+            }
+            return matched.singleOrNull()
+        }
+        val only = coarseCandidates.single()
+        if (editionTitleKey(titleOf(only)) != refEdition) return null
+        val wantFile = ref.file
+        if (wantFile != null) {
+            val candFile = fileOf(only)
+            if (candFile != null && !filesEditionCompatible(wantFile, candFile)) return null
+        }
+        return only
+    }
+}
+
+/** This device's games, indexed by platform and plain title once per restore (IMP-11.03, `INV-GB-01`). */
 internal class LocalGames(private val context: Context) {
-    private var index: Map<Pair<String, String>, List<LibraryGamePreview>>? = null
+    private var index: Map<BackupLookupKey, List<LibraryGamePreview>>? = null
     private val launches = GameLaunches.open(context)
 
     suspend fun find(ref: GameRef): LibraryGamePreview? {
@@ -211,18 +323,21 @@ internal class LocalGames(private val context: Context) {
             .mapNotNull { game ->
                 val platform = game.platformId ?: return@mapNotNull null
                 val title = game.title ?: return@mapNotNull null
-                (SearchLibrary.canonicalSystem(platform) to plain(title)) to game
+                BackupLookupKey(SearchLibrary.canonicalSystem(platform), BackupGameMatcher.plainKey(title)) to game
             }
             .groupBy({ it.first }, { it.second }).also { index = it }
-        val candidates = all[SearchLibrary.canonicalSystem(ref.platform) to plain(ref.title)].orEmpty()
-        if (candidates.size <= 1 || ref.file == null) return candidates.singleOrNull()
-        return candidates.filter { game ->
-            (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/') ==
-                ref.file
-        }.singleOrNull()
+        val candidates = all[
+            BackupLookupKey(SearchLibrary.canonicalSystem(ref.platform), BackupGameMatcher.plainKey(ref.title)),
+        ].orEmpty()
+        return BackupGameMatcher.resolve(
+            ref = ref,
+            coarseCandidates = candidates,
+            titleOf = { it.title.orEmpty() },
+            fileOf = { game ->
+                (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/')
+            },
+        )
     }
-
-    private fun plain(title: String) = title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 }
 
 /** Ends a read past [limit] bytes, so a huge or endless file cannot fill memory. */

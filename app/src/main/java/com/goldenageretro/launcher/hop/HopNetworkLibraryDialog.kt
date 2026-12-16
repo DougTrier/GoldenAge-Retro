@@ -263,7 +263,7 @@ private fun NetworkOverviewBody(
                         onRemoveProfile = {
                             scope.launch {
                                 when (val res = manager.removeProfile(profile.id, forgetCredentials = true)) {
-                                    is HopNetworkOpResult.Ok -> onStatus("Removed ${profile.displayName} and cleared its Vault credentials.")
+                                    is HopNetworkOpResult.Ok -> onStatus(res.value.userMessage())
                                     is HopNetworkOpResult.Failed -> onStatus(res.message)
                                 }
                             }
@@ -275,8 +275,15 @@ private fun NetworkOverviewBody(
                             scope.launch { manager.updateFolderRoot(root.id, recursive = !root.recursive) }
                         },
                         onRescanRoot = { root ->
-                            if (progress[root.id]?.running == true) manager.cancelScan(root.id)
-                            else manager.startRescanRoot(root.id)
+                            if (progress[root.id]?.running == true) {
+                                manager.cancelScan(root.id)
+                            } else {
+                                when (manager.startRescanRoot(root.id)) {
+                                    HopScanAdmission.ROOT_DISABLED -> onStatus("Enable '${root.displayName}' before scanning it.")
+                                    HopScanAdmission.PROFILE_DISABLED -> onStatus("Reconnect '${profile.displayName}' before scanning.")
+                                    else -> Unit
+                                }
+                            }
                         },
                         onRemoveRoot = { root ->
                             scope.launch {
@@ -507,8 +514,17 @@ private fun NetworkProfileFormBody(
                         when (res) {
                             is HopNetworkOpResult.Ok -> {
                                 password = ""
-                                val (prof, root) = res.value
-                                onSaved(if (root != null) "Saved ${prof.displayName} & scanning ${root.displayName}." else "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders.")
+                                val receipt = res.value
+                                val prof = receipt.profile
+                                val root = receipt.initialRoot
+                                val msg = when {
+                                    root != null && receipt.scanStarted -> "Saved ${prof.displayName} & scanning ${root.displayName}."
+                                    root != null && receipt.scanAdmission == HopScanAdmission.ROOT_DISABLED ->
+                                        "Saved ${prof.displayName}. Folder '${root.displayName}' is disabled — enable it to scan."
+                                    root != null -> "Saved ${prof.displayName} (${root.displayName})."
+                                    else -> "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders."
+                                }
+                                onSaved(msg)
                             }
                             is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
                         }
@@ -692,7 +708,7 @@ private fun NetworkBrowseSavedBody(
                     Action("Add This Folder", theme, primary = true, compact = true) {
                         scope.launch {
                             when (val res = manager.addFolderRoot(profile.id, curShare, curSub, recursive = true, triggerScan = true)) {
-                                is HopNetworkOpResult.Ok -> onFolderAdded("Added folder '${res.value.displayName}' and started scanning.")
+                                is HopNetworkOpResult.Ok -> onFolderAdded(res.value.userMessage())
                                 is HopNetworkOpResult.Failed -> error = res.message
                             }
                         }

@@ -10,8 +10,11 @@
 package com.goldenageretro.launcher.transfer
 
 import android.content.Context
+import com.goldenageretro.launcher.hop.HopFolderRootAddReceipt
 import com.goldenageretro.launcher.hop.HopNetworkLibraryManager
 import com.goldenageretro.launcher.hop.HopNetworkOpResult
+import com.goldenageretro.launcher.hop.HopProfileRemovalReceipt
+import com.goldenageretro.launcher.hop.HopScanAdmission
 import com.goldenageretro.launcher.hop.HopSourceKind
 import java.util.concurrent.Semaphore
 import kotlinx.coroutines.runBlocking
@@ -155,8 +158,12 @@ internal class TransferHopLibraries(context: Context) {
                         addInitialRoot = addInitial,
                         triggerScan = true,
                     ),
-                ) { (prof, root) ->
-                    buildSaveProfileResponse(profileId = prof.id, rootId = root?.id, scanStarted = root != null)
+                ) { receipt ->
+                    buildSaveProfileResponse(
+                        profileId = receipt.profile.id,
+                        rootId = receipt.initialRoot?.id,
+                        scanAdmission = receipt.scanAdmission,
+                    )
                 }
             }
 
@@ -179,7 +186,9 @@ internal class TransferHopLibraries(context: Context) {
             "remove_profile" -> {
                 val profId = str("profileId", 120) ?: return badReq()
                 val forget = optStrictBoolean(body, "forgetCredentials", default = true) ?: return badReq()
-                toResponse(manager.removeProfile(profileId = profId, forgetCredentials = forget)) { JSONObject().put("ok", true) }
+                toResponse(manager.removeProfile(profileId = profId, forgetCredentials = forget)) { receipt ->
+                    buildRemoveProfileResponse(receipt)
+                }
             }
 
             "add_root" -> {
@@ -188,8 +197,8 @@ internal class TransferHopLibraries(context: Context) {
                 val sub = str("subfolder") ?: return badReq()
                 val displayName = str("displayName", 120) ?: return badReq()
                 val recursive = optStrictBoolean(body, "recursive", default = true) ?: return badReq()
-                toResponse(manager.addFolderRoot(profId, share, sub, displayName, recursive, triggerScan = true)) { root ->
-                    JSONObject().put("ok", true).put("rootId", root.id)
+                toResponse(manager.addFolderRoot(profId, share, sub, displayName, recursive, triggerScan = true)) { receipt ->
+                    buildAddRootResponse(receipt)
                 }
             }
 
@@ -216,11 +225,19 @@ internal class TransferHopLibraries(context: Context) {
 
             "rescan_root" -> {
                 val rootId = str("rootId", 120) ?: return badReq()
-                if (manager.findRoot(rootId) == null) {
-                    Response.json(JSONObject().put("error", "not_found"), status = 404)
+                val admission = manager.startRescanRoot(rootId)
+                val summary = buildRescanRootSummary(rootId, admission)
+                if (admission == HopScanAdmission.ROOT_NOT_FOUND) {
+                    Response.json(JSONObject().put("error", "not_found").put("message", summary.message), status = 404)
                 } else {
-                    manager.startRescanRoot(rootId)
-                    Response.json(JSONObject().put("ok", true))
+                    Response.json(
+                        JSONObject()
+                            .put("ok", summary.ok)
+                            .put("rootId", rootId)
+                            .put("scanStarted", summary.scanStarted)
+                            .put("scanAdmission", summary.scanAdmission.name)
+                            .put("message", summary.message),
+                    )
                 }
             }
 
@@ -264,18 +281,32 @@ internal class TransferHopLibraries(context: Context) {
             val profileId: String,
             val rootId: String?,
             val scanStarted: Boolean,
+            val scanAdmission: HopScanAdmission,
             val message: String,
         )
 
-        /** Pure-Kotlin builder distinguishing server-only saves (`rootId == null`) from active scans (R09). */
+        internal data class RescanRootReply(
+            val ok: Boolean,
+            val rootId: String,
+            val scanStarted: Boolean,
+            val scanAdmission: HopScanAdmission,
+            val message: String,
+        )
+
+        /** Pure-Kotlin builder reflecting actual scheduler [scanAdmission] (`R09`, `INV-GB-16`). */
         internal fun buildSaveProfileSummary(
             profileId: String,
             rootId: String?,
             scanStarted: Boolean,
+            scanAdmission: HopScanAdmission = if (rootId != null && scanStarted) HopScanAdmission.STARTED else HopScanAdmission.NOT_REQUESTED,
         ): SaveProfileReply {
-            val activeScan = rootId != null && scanStarted
+            val admitted = rootId != null && (scanAdmission == HopScanAdmission.STARTED || scanAdmission == HopScanAdmission.ALREADY_RUNNING)
             val message = when {
-                activeScan -> "Saved! Scanning network music folder..."
+                admitted -> "Saved! Scanning network music folder..."
+                rootId != null && scanAdmission == HopScanAdmission.ROOT_DISABLED ->
+                    "Saved! Folder is disabled — click Enable to start scanning."
+                rootId != null && scanAdmission == HopScanAdmission.PROFILE_DISABLED ->
+                    "Saved! Server profile is disconnected — click Reconnect to scan."
                 rootId != null -> "Saved! Folder added."
                 else -> "Server profile saved. Select + Add Folder below to choose a music folder and start scanning."
             }
@@ -283,23 +314,62 @@ internal class TransferHopLibraries(context: Context) {
                 ok = true,
                 profileId = profileId,
                 rootId = rootId,
-                scanStarted = activeScan,
+                scanStarted = admitted,
+                scanAdmission = scanAdmission,
                 message = message,
             )
         }
 
-        /** Builds honest save_profile JSON distinguishing server-only saves (`rootId == null`) from active scans (R09). */
+        internal fun buildRescanRootSummary(rootId: String, admission: HopScanAdmission): RescanRootReply {
+            val started = admission == HopScanAdmission.STARTED || admission == HopScanAdmission.ALREADY_RUNNING
+            val message = when (admission) {
+                HopScanAdmission.STARTED -> "Rescanning folder..."
+                HopScanAdmission.ALREADY_RUNNING -> "Folder scan is already running."
+                HopScanAdmission.ROOT_DISABLED -> "Folder is disabled — click Enable to scan it."
+                HopScanAdmission.PROFILE_DISABLED -> "Server profile is disconnected — click Reconnect to scan."
+                HopScanAdmission.ROOT_NOT_FOUND -> "Folder not found."
+                HopScanAdmission.NOT_REQUESTED -> "Scan not requested."
+            }
+            return RescanRootReply(
+                ok = started,
+                rootId = rootId,
+                scanStarted = started,
+                scanAdmission = admission,
+                message = message,
+            )
+        }
+
+        internal fun buildRemoveProfileResponse(receipt: HopProfileRemovalReceipt): JSONObject =
+            JSONObject()
+                .put("ok", true)
+                .put("profileId", receipt.profileId)
+                .put("credentialsCleared", receipt.credentialsCleared)
+                .put("credentialOutcome", receipt.credentialOutcome.name)
+                .put("message", receipt.userMessage())
+
+        internal fun buildAddRootResponse(receipt: HopFolderRootAddReceipt): JSONObject =
+            JSONObject()
+                .put("ok", true)
+                .put("rootId", receipt.root.id)
+                .put("alreadyExisted", receipt.alreadyExisted)
+                .put("scanStarted", receipt.scanStarted)
+                .put("scanAdmission", receipt.scanAdmission.name)
+                .put("message", receipt.userMessage())
+
+        /** Builds honest save_profile JSON reflecting real scheduler admission (`R09`, `INV-GB-16`). */
         internal fun buildSaveProfileResponse(
             profileId: String,
             rootId: String?,
-            scanStarted: Boolean,
+            scanStarted: Boolean = false,
+            scanAdmission: HopScanAdmission = if (rootId != null && scanStarted) HopScanAdmission.STARTED else HopScanAdmission.NOT_REQUESTED,
         ): JSONObject {
-            val reply = buildSaveProfileSummary(profileId, rootId, scanStarted)
+            val reply = buildSaveProfileSummary(profileId, rootId, scanStarted, scanAdmission)
             return JSONObject()
                 .put("ok", reply.ok)
                 .put("profileId", reply.profileId)
                 .put("rootId", reply.rootId ?: JSONObject.NULL)
                 .put("scanStarted", reply.scanStarted)
+                .put("scanAdmission", reply.scanAdmission.name)
                 .put("message", reply.message)
         }
     }

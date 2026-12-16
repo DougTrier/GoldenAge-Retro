@@ -504,8 +504,7 @@ class HopNetworkLibraryTest {
             networkItems = listOf(remoteTrack),
             localUriOf = { it.uri },
             networkKeyOf = { it.key },
-            fingerprintOf = { it.fp },
-            copyLinks = emptyMap(),
+            copyRecords = emptyMap(),
             preferLocalInUnified = true,
             markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
             markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
@@ -514,13 +513,17 @@ class HopNetworkLibraryTest {
         assertFalse("Unrelated local file must NOT receive offline badge", noLinkMerged[0].offline)
 
         // With verified link to Track (2).flac, ONLY Track (2).flac receives the offline badge and is played!
+        val verifiedRec = HopLocalCopyRecord(
+            localUri = downloadedLocal.uri,
+            byteSize = remoteBytes.size.toLong(),
+            sha256 = completed.sha256,
+        )
         val linkedMerged = HopUnifiedLibraryMerger.mergeUnifiedItems(
             localItems = listOf(unrelatedLocal, downloadedLocal),
             networkItems = listOf(remoteTrack),
             localUriOf = { it.uri },
             networkKeyOf = { it.key },
-            fingerprintOf = { it.fp },
-            copyLinks = mapOf("prof|Track.flac" to downloadedLocal.uri),
+            copyRecords = mapOf("prof|Track.flac" to verifiedRec),
             preferLocalInUnified = true,
             markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
             markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
@@ -624,7 +627,14 @@ class HopNetworkLibraryTest {
             isNetwork = true,
             available = false,
         )
-        val links = mapOf("prof-1|music/acdc/01.flac" to localDownloaded.uri)
+        val verifiedHash = "a".repeat(64)
+        val links = mapOf(
+            "prof-1|music/acdc/01.flac" to HopLocalCopyRecord(
+                localUri = localDownloaded.uri,
+                byteSize = 4096L,
+                sha256 = verifiedHash,
+            ),
+        )
 
         // Unified view: deduplicates 01.flac into ONE local-preferred item marked Available Offline even when NAS is offline!
         val unified = HopUnifiedLibraryMerger.mergeUnifiedItems(
@@ -632,8 +642,7 @@ class HopNetworkLibraryTest {
             networkItems = listOf(nasOfflineSameTrack, nasOtherTrack),
             localUriOf = { it.uri },
             networkKeyOf = { it.netKey },
-            fingerprintOf = { it.fp },
-            copyLinks = links,
+            copyRecords = links,
             preferLocalInUnified = true,
             markLocalWithNetworkLink = { loc, _ -> loc.copy(hasOffline = true, available = true, linkedSource = "Studio NAS") },
             markNetworkHasOfflineCopy = { net -> net.copy(hasOffline = true) },
@@ -651,8 +660,7 @@ class HopNetworkLibraryTest {
             networkItems = listOf(nasOfflineSameTrack, nasOtherTrack),
             localUriOf = { it.uri },
             networkKeyOf = { it.netKey },
-            fingerprintOf = { it.fp },
-            copyLinks = links,
+            copyRecords = links,
             preferLocalInUnified = false,
             markLocalWithNetworkLink = { loc, _ -> loc },
             markNetworkHasOfflineCopy = { net -> net.copy(hasOffline = true) },

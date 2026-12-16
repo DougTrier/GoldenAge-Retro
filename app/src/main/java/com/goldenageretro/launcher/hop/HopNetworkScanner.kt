@@ -97,7 +97,13 @@ internal class HopMultiLaneCanceller {
     }
 }
 
-/** Pure-Kotlin folder budget decision helper for R06 (deterministic JVM-testable partial-scan enforcement). */
+/**
+ * Pure-Kotlin scan completeness & budget decision policy (`R06`, `INV-GB-14`).
+ *
+ * Only a genuinely complete enumeration of the requested scope can certify absence or advance
+ * `lastScanEpochMs` / `completed_gen`. Folder limits, depth limits on recursive roots, and skipped
+ * inaccessible/failed subtrees all produce [HopNetworkScanResult.Partial].
+ */
 internal object HopScanBudgetPolicy {
     fun evaluateCompletion(
         truncated: Boolean,
@@ -105,16 +111,26 @@ internal object HopScanBudgetPolicy {
         albumCount: Int,
         foldersVisited: Int,
         maxFolders: Int,
-    ): HopNetworkScanResult = if (truncated) {
-        HopNetworkScanResult.Partial(
-            trackCount = trackCount,
-            albumCount = albumCount,
-            foldersVisited = foldersVisited,
-            maxFolders = maxFolders,
-            reason = "Folder limit reached ($maxFolders folders); select narrower subfolders to index the rest.",
-        )
-    } else {
-        HopNetworkScanResult.Success(trackCount, albumCount, foldersVisited)
+        depthLimitSkipped: Int = 0,
+        accessDeniedSkipped: Int = 0,
+        listingFailedSkipped: Int = 0,
+    ): HopNetworkScanResult {
+        val reasons = ArrayList<String>(3)
+        if (truncated) reasons.add("folder limit reached ($maxFolders folders)")
+        if (depthLimitSkipped > 0) reasons.add("$depthLimitSkipped nested folder(s) exceeded depth limit")
+        if (accessDeniedSkipped > 0) reasons.add("$accessDeniedSkipped subfolder(s) could not be accessed")
+        if (listingFailedSkipped > 0) reasons.add("$listingFailedSkipped subfolder listing(s) failed")
+        return if (reasons.isNotEmpty()) {
+            HopNetworkScanResult.Partial(
+                trackCount = trackCount,
+                albumCount = albumCount,
+                foldersVisited = foldersVisited,
+                maxFolders = maxFolders,
+                reason = "Partial scan (${reasons.joinToString("; ")}); select narrower subfolders or restore access for a complete scan.",
+            )
+        } else {
+            HopNetworkScanResult.Success(trackCount, albumCount, foldersVisited)
+        }
     }
 }
 
@@ -177,6 +193,8 @@ internal class HopNetworkScanner(
         val pendingDirs = AtomicInteger(0)
         val aborted = AtomicBoolean(false)
         val truncated = AtomicBoolean(false)
+        val depthLimitSkipped = AtomicInteger(0)
+        val accessDeniedSkipped = AtomicInteger(0)
         val fatalError = AtomicReference<String?>(null)
 
         suspend fun recordFolderWork(
@@ -321,8 +339,11 @@ internal class HopNetworkScanner(
             state.flushRemaining()
             coroutineContext.ensureActive()
             val isTruncated = state.truncated.get()
-            val (finalTracks, finalAlbums) = if (isTruncated) {
-                // R06: Bounded-folder truncation skips destructive pruning and preserves last-complete checkpoint.
+            val depthSkipped = state.depthLimitSkipped.get()
+            val accessSkipped = state.accessDeniedSkipped.get()
+            val isIncomplete = isTruncated || depthSkipped > 0 || accessSkipped > 0
+            val (finalTracks, finalAlbums) = if (isIncomplete) {
+                // R06 & INV-GB-14: Incomplete enumeration skips destructive pruning and preserves last-complete checkpoint.
                 db.countsForRoot(root.id)
             } else {
                 db.finalizeCompletedScan(root.id, scanGen, state.foldersVisited.get())
@@ -333,6 +354,8 @@ internal class HopNetworkScanner(
                 albumCount = finalAlbums,
                 foldersVisited = state.foldersVisited.get(),
                 maxFolders = state.maxFolders,
+                depthLimitSkipped = depthSkipped,
+                accessDeniedSkipped = accessSkipped,
             )
         } finally {
             work.close()
@@ -416,7 +439,10 @@ internal class HopNetworkScanner(
             null
         } catch (e: SmbFailure) {
             val skippable = frame.depth > 0 && e.problem in SKIPPABLE_SUBFOLDER_PROBLEMS
-            if (!skippable) {
+            if (skippable) {
+                // INV-GB-14: Skipped child subtree prevents false complete receipt & destructive pruning!
+                state.accessDeniedSkipped.incrementAndGet()
+            } else {
                 state.fatalError.compareAndSet(null, "Connection interrupted (${e.problem.name})")
                 state.aborted.set(true)
                 canceller.cancelAll()
@@ -499,6 +525,10 @@ internal class HopNetworkScanner(
                     )
                 }
             }
+        } else if (root.recursive && subDirs.isNotEmpty() && !state.aborted.get()) {
+            // INV-GB-14: Recursive scan hit depth cap with eligible child directories; never report Complete!
+            // Intentionally non-recursive roots (`!root.recursive`) are honored without marking partial.
+            state.depthLimitSkipped.addAndGet(subDirs.size)
         }
 
         val folderMeta = HopCachedFolderMeta(

@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,6 +59,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -433,6 +435,111 @@ internal fun HopVinylCloseUpOverlay(
     }
 }
 
+@Composable
+private fun HopSourceFilterAndPagerRow(
+    sourceFilter: String,
+    roots: List<HopNetworkFolderRoot>,
+    page: HopNetworkIndexDb.TrackPageResult,
+    large: Boolean,
+    onSelect: (String) -> Unit,
+    onOpenNetwork: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.weight(1f)) {
+            HopSourceFilterStrip(
+                selected = sourceFilter,
+                roots = roots,
+                large = large,
+                onSelect = onSelect,
+                onOpenNetwork = onOpenNetwork,
+            )
+        }
+        if (page.hasMore) {
+            CratePill(
+                text = "Load More (${page.nextOffset}/${page.totalTracks})",
+                active = true,
+                large = large,
+                onClick = onLoadMore,
+            )
+        }
+    }
+}
+
+private fun resolveFilteredBrowseTracks(
+    tracks: List<HopTrack>,
+    sourceFilter: String,
+    scopedNetPage: HopNetworkIndexDb.TrackPageResult,
+    browseLimit: Int,
+): List<HopTrack> = when {
+    sourceFilter == "LOCAL" -> filterTracksBySource(tracks, sourceFilter)
+    sourceFilter != "ALL" -> scopedNetPage.tracks
+    browseLimit > HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW && scopedNetPage.tracks.isNotEmpty() -> scopedNetPage.tracks
+    else -> tracks
+}
+
+@Composable
+private fun rememberScopedNetworkPage(
+    sourceFilter: String,
+    browseLimit: Int,
+    tracks: List<HopTrack>,
+    netRoots: List<HopNetworkFolderRoot>,
+): HopNetworkIndexDb.TrackPageResult {
+    val ctx = LocalContext.current
+    val netManager = remember(ctx) { HopNetworkLibraryManager.shared(ctx) }
+    val downloader = remember(ctx) { HopNetworkDownloader.shared(ctx) }
+    val netIdxVer by netManager.indexVersionFlow.collectAsState()
+    val localDlVer by downloader.localChangeVersionFlow.collectAsState()
+    val scopedNetPage by produceState(
+        initialValue = HopNetworkIndexDb.TrackPageResult(emptyList(), false, 0, 0),
+        key1 = sourceFilter,
+        key2 = "$browseLimit|$netIdxVer|$localDlVer|${netRoots.size}",
+    ) {
+        value = if (sourceFilter == "LOCAL") {
+            HopNetworkIndexDb.TrackPageResult(emptyList(), false, 0, 0)
+        } else {
+            withContext(Dispatchers.IO) {
+                val rootIds: Set<String>? = when {
+                    sourceFilter.startsWith("ROOT:") -> setOf(sourceFilter.removePrefix("ROOT:"))
+                    sourceFilter == "NAS" -> {
+                        val nasProfiles = netManager.profiles().filter { it.enabled && it.sourceKind == HopSourceKind.NAS }.map { it.id }.toSet()
+                        netRoots.filter { it.enabled && it.profileId in nasProfiles }.map { it.id }.toSet()
+                    }
+                    sourceFilter == "NET" -> {
+                        val shareProfiles = netManager.profiles().filter { it.enabled && it.sourceKind == HopSourceKind.NETWORK_SHARE }.map { it.id }.toSet()
+                        netRoots.filter { it.enabled && it.profileId in shareProfiles }.map { it.id }.toSet()
+                    }
+                    else -> null
+                }
+                val page = netManager.loadCachedNetworkTracksPage(filterRootIds = rootIds, limit = browseLimit, offset = 0)
+                if (sourceFilter == "ALL" && browseLimit <= HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) {
+                    page
+                } else {
+                    val localOnly = tracks.filter { !it.isNetwork }
+                    val activeTree = HopCrate.savedFolder(ctx)?.toString()
+                    val copyRecords = runCatching { downloader.registry.allRecords() }.getOrDefault(emptyMap())
+                    val merged = HopUnifiedLibraryMerger.mergeTracks(
+                        localTracks = if (sourceFilter == "ALL") localOnly else emptyList(),
+                        networkTracks = page.tracks,
+                        copyRecords = copyRecords,
+                        preferLocalInUnified = sourceFilter == "ALL",
+                        expectedTreeUri = activeTree,
+                        verifyLocalContent = { rec, loc, netTrack ->
+                            downloader.verifyRecordForBrowse(rec, loc, netTrack, activeTree)
+                        },
+                    )
+                    page.copy(tracks = merged)
+                }
+            }
+        }
+    }
+    return scopedNetPage
+}
+
 /**
  * Dual-screen Upper Display Showcase (AYN Thor / RG DS top screen):
  * - When an album is open, its square LP cover fills the ENTIRE left height of the top screen while the right
@@ -471,13 +578,18 @@ internal fun HopUpperDualScreen(
     var fullscreenAlbumKey by remember { mutableStateOf<String?>(null) }
     var fullscreenStartVu by remember { mutableStateOf(false) }
     var sourceFilter by remember { mutableStateOf("ALL") }
+    var browseLimit by remember(sourceFilter) { mutableIntStateOf(HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val netManager = remember(ctx) { HopNetworkLibraryManager.shared(ctx) }
     val netRoots by netManager.rootsFlow.collectAsState()
-    val filteredTracks = remember(tracks, sourceFilter) { filterTracksBySource(tracks, sourceFilter) }
-    val filteredAlbums = remember(albums, filteredTracks, sourceFilter) {
-        if (sourceFilter == "ALL") albums else HopCrate.groupAlbums(filteredTracks)
+    val scopedNetPage = rememberScopedNetworkPage(sourceFilter, browseLimit, tracks, netRoots)
+    val filteredTracks = remember(tracks, sourceFilter, scopedNetPage, browseLimit) {
+        resolveFilteredBrowseTracks(tracks, sourceFilter, scopedNetPage, browseLimit)
+    }
+    val filteredAlbums = remember(albums, filteredTracks, sourceFilter, browseLimit) {
+        if (sourceFilter == "ALL" && browseLimit <= HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) albums
+        else HopCrate.groupAlbums(filteredTracks)
     }
     LaunchedEffect(albums.size, table.settings.deckMode) {
         if (!userPickedTab && albums.isNotEmpty()) {
@@ -579,14 +691,15 @@ internal fun HopUpperDualScreen(
             )
         }
 
-        val hasNetworkSources = netRoots.isNotEmpty() || tracks.any { it.isNetwork }
-        if (hasNetworkSources) {
-            HopSourceFilterStrip(
-                selected = sourceFilter,
+        if (netRoots.isNotEmpty() || tracks.any { it.isNetwork }) {
+            HopSourceFilterAndPagerRow(
+                sourceFilter = sourceFilter,
                 roots = netRoots.filter { it.enabled },
+                page = scopedNetPage,
                 large = largePills,
                 onSelect = { sourceFilter = it; openAlbumKey = null },
                 onOpenNetwork = onOpenNetwork,
+                onLoadMore = { browseLimit += HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW },
             )
         }
 
@@ -1266,12 +1379,17 @@ internal fun HopCrateDrawer(
     var viewMode by remember { mutableStateOf(if (albums.size > 1) CrateViewMode.ALBUMS else CrateViewMode.RECORDS) }
     var openAlbumKey by remember { mutableStateOf<String?>(null) }
     var sourceFilter by remember { mutableStateOf("ALL") }
+    var browseLimit by remember(sourceFilter) { mutableIntStateOf(HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) }
     val ctx = LocalContext.current
     val netManager = remember(ctx) { HopNetworkLibraryManager.shared(ctx) }
     val netRoots by netManager.rootsFlow.collectAsState()
-    val filteredTracks = remember(tracks, sourceFilter) { filterTracksBySource(tracks, sourceFilter) }
-    val filteredAlbums = remember(albums, filteredTracks, sourceFilter) {
-        if (sourceFilter == "ALL") albums else HopCrate.groupAlbums(filteredTracks)
+    val scopedNetPage = rememberScopedNetworkPage(sourceFilter, browseLimit, tracks, netRoots)
+    val filteredTracks = remember(tracks, sourceFilter, scopedNetPage, browseLimit) {
+        resolveFilteredBrowseTracks(tracks, sourceFilter, scopedNetPage, browseLimit)
+    }
+    val filteredAlbums = remember(albums, filteredTracks, sourceFilter, browseLimit) {
+        if (sourceFilter == "ALL" && browseLimit <= HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) albums
+        else HopCrate.groupAlbums(filteredTracks)
     }
     val selectedAlbum = remember(filteredAlbums, openAlbumKey) { filteredAlbums.firstOrNull { it.key == openAlbumKey } }
 
@@ -1321,12 +1439,14 @@ internal fun HopCrateDrawer(
                 CratePill(stringResource(R.string.hop_crate_close), active = true, onClick = onDismiss)
             }
             if (netRoots.isNotEmpty() || tracks.any { it.isNetwork }) {
-                HopSourceFilterStrip(
-                    selected = sourceFilter,
+                HopSourceFilterAndPagerRow(
+                    sourceFilter = sourceFilter,
                     roots = netRoots.filter { it.enabled },
+                    page = scopedNetPage,
                     large = false,
                     onSelect = { sourceFilter = it; openAlbumKey = null },
                     onOpenNetwork = onOpenNetwork,
+                    onLoadMore = { browseLimit += HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW },
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1655,7 +1775,6 @@ private fun AlbumDetailView(
     val pickOverride = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch { repo.setUserOverride(context, album.key, uri) }
     }
-    val onlineEnabled = remember(artVer) { HopSettingsStore.load(context).onlineArtEnabled }
     val shownCover = if (showBack && resolved.backDetail != null) resolved.backDetail
     else resolved.frontDetail ?: art?.sprite("sleeve-goldenage-1.webp")
 
@@ -1701,7 +1820,8 @@ private fun AlbumDetailView(
                     CratePill(stringResource(R.string.hop_art_reset_override), active = false) {
                         scope.launch { repo.store.clearUserOverride(album.key); repo.onOnlineArtDisabled() }
                     }
-                } else if (onlineEnabled) {
+                } else {
+                    // Explicit one-off lookup always available even when automatic online lookups are off (`INV-GB-17`).
                     CratePill(stringResource(R.string.hop_art_lookup_now), active = false) {
                         repo.requestOnlineEnrichment(context, album, force = true, oneOffExplicit = true)
                     }
@@ -1746,7 +1866,9 @@ private fun AlbumDetailView(
                         val c = sc.candidate
                         val tag = listOf(c.title, c.editionDate.take(4), c.country, c.mediaFormats.firstOrNull().orEmpty())
                             .filter(String::isNotBlank).joinToString(" · ")
-                        CratePill(tag, active = false) { repo.confirmManualCandidate(context, album, sc) }
+                        CratePill(tag, active = false) {
+                            repo.confirmManualCandidate(context, album, sc, oneOffExplicit = true)
+                        }
                     }
                 }
             }

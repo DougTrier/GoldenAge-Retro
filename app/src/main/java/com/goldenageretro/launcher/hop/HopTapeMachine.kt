@@ -424,10 +424,48 @@ internal class HopTapeMachine {
         return true
     }
 
+    /** Clears any pending deferred auto-play (e.g. on interruption, focus loss, or Stop — `INV-GB-04`, `INV-GB-05`). */
+    fun clearPendingAutoPlay() {
+        pendingAutoPlay = false
+        autoPlayReady = false
+    }
+
+    /**
+     * Target-state system Pause (`INV-GB-04`): idempotent, NEVER resumes playback when already paused,
+     * and cancels any pending autoplay.
+     */
+    fun pauseFromSystem(): Boolean {
+        clearPendingAutoPlay()
+        if (loadActive || flipActive || doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
+            return false
+        }
+        if (transport != HopTapeTransport.PLAYING) return false
+        transport = HopTapeTransport.PAUSED
+        sfxQueue.addLast(HopSound.SWITCH)
+        return true
+    }
+
+    /**
+     * Target-state system Stop (`INV-GB-04`): idempotent, retires pending autoplay in EVERY state
+     * including during cassette load or flip animation.
+     */
+    fun stopFromSystem(): Boolean {
+        clearPendingAutoPlay()
+        if (transport != HopTapeTransport.STOPPED) {
+            transport = HopTapeTransport.STOPPED
+            sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+        }
+        return true
+    }
+
     /** Exclusive mechanical transport key actions (no simultaneous FF + RW — `HOP-TAPE-INP-003`). */
     fun pressTransport(button: HopTapeButton): Boolean {
         if (button == HopTapeButton.EJECT) return false
         pressVisual(button)
+        if (button == HopTapeButton.STOP) {
+            // Stop retires pending autoplay in EVERY transport/load state (`INV-GB-04`).
+            clearPendingAutoPlay()
+        }
         if (loadActive || flipActive || doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
             if (!loadActive && !flipActive && button == HopTapeButton.PLAY && doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED) {
                 doorState = HopTapeDoorState.CLOSING

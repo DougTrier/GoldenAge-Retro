@@ -40,6 +40,7 @@ private val SrcMuted = Color(0xFFB59F7E)
 private val SrcGreen = Color(0xFF42E87F)
 private val SrcTeal = Color(0xFF5AD2C5)
 private val SrcSky = Color(0xFF7CB7F2)
+private val SrcAmber = Color(0xFFF2B652)
 private val SrcRed = Color(0xFFE26658)
 private val SrcBorder = Color(0xFF5C462A)
 
@@ -106,6 +107,7 @@ internal fun HopDownloadStatusBar(
     if (!status.active && status.message.isBlank()) return
     val accent = when {
         status.active -> SrcTeal
+        status.partialFailure -> SrcAmber
         status.isError -> SrcRed
         else -> SrcGreen
     }

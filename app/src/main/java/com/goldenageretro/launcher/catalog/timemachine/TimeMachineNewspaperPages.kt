@@ -816,13 +816,18 @@ internal fun rememberDiscoverSongMatch(
             } else {
                 val localOnly = crateTracks.filter { !it.isNetwork }
                 val existingNet = crateTracks.filter { it.isNetwork }
-                val copyLinks = runCatching { downloader.registry.all() }.getOrDefault(emptyMap())
+                val activeTree = com.goldenageretro.launcher.hop.HopCrate.savedFolder(ctx)?.toString()
+                val copyRecords = runCatching { downloader.registry.allRecords() }.getOrDefault(emptyMap())
                 val mergedNet = (existingNet + netCandidates).distinctBy { it.uri }
                 com.goldenageretro.launcher.hop.HopUnifiedLibraryMerger.mergeTracks(
                     localTracks = localOnly,
                     networkTracks = mergedNet,
-                    copyLinks = copyLinks,
+                    copyRecords = copyRecords,
                     preferLocalInUnified = true,
+                    expectedTreeUri = activeTree,
+                    verifyLocalContent = { rec, loc, netTrack ->
+                        downloader.verifyRecordForBrowse(rec, loc, netTrack, activeTree)
+                    },
                 )
             }
             com.goldenageretro.launcher.hop.HopCrate.matchDiscoverSong(

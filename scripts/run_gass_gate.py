@@ -140,6 +140,13 @@ def build_gate_specs(base_rev: str) -> list[GateSpec]:
             summary="Repo-wide production guards (0 !!, 0 UNCHECKED_CAST, 0 Pair/Triple state, <200-line fns)",
             command=(py, "-B", "scripts/check_style.py", "--base", base_rev, "--production-guards"),
         ),
+        GateSpec(
+            gate_id="GASS-ENG-BEHAVIOR",
+            gass_tier="P1",
+            reproducibility="B: deterministic gate",
+            summary="Gate-blind behavioral invariants (INV-GB-01..20 JVM suite + HopNetworkIndexDb SQLite replays)",
+            command=(py, "-B", "scripts/check_gate_blind_behavior.py"),
+        ),
     ]
 
 

@@ -137,28 +137,27 @@ internal class HopArtworkRepository(
             }
         }
 
-        // Priority 1 (Cached on disk): Previously retrieved MusicBrainz + CAA art (only when online art is enabled!).
-        val settings = HopSettingsStore.load(app)
-        if (settings.onlineArtEnabled) {
-            val frontRec = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT, rendition)
-                ?: store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)
-            val frontBmp = frontRec?.first?.let { decodeCachedFile(it, targetPx) }
-            val prov = store.readProvenance(album.key)
-            if (frontBmp != null || prov != null) {
-                val label = when {
-                    prov?.matchKind == "EXACT_EDITION" -> "MusicBrainz · Exact Edition (${prov.confidence}%)"
-                    prov?.matchKind == "RELEASE_GROUP" -> "MusicBrainz · Album Fallback (${prov.confidence}%)"
-                    prov?.matchKind == "MANUAL" -> "MusicBrainz · User Confirmed"
-                    else -> "Cover Art Archive"
-                }
-                return@withContext extras.copy(
-                    frontThumb = frontBmp,
-                    frontDetail = frontBmp,
-                    sourceLabel = label,
-                    provenance = prov,
-                    ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
-                )
+        // Priority 1 (Cached on disk): Previously fetched or explicitly requested MusicBrainz + CAA art (`INV-GB-17`).
+        // Rendering already-cached artwork NEVER hits the network, so a one-time Scrape/Find Art fetch remains
+        // visible even when automatic online lookups are disabled.
+        val frontRec = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT, rendition)
+            ?: store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)
+        val frontBmp = frontRec?.first?.let { decodeCachedFile(it, targetPx) }
+        val prov = store.readProvenance(album.key)
+        if (allowRenderCachedProviderArt(frontBmp != null || prov != null)) {
+            val label = when {
+                prov?.matchKind == "EXACT_EDITION" -> "MusicBrainz · Exact Edition (${prov.confidence}%)"
+                prov?.matchKind == "RELEASE_GROUP" -> "MusicBrainz · Album Fallback (${prov.confidence}%)"
+                prov?.matchKind == "MANUAL" -> "MusicBrainz · User Confirmed"
+                else -> "Cover Art Archive"
             }
+            return@withContext extras.copy(
+                frontThumb = frontBmp,
+                frontDetail = frontBmp,
+                sourceLabel = label,
+                provenance = prov,
+                ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
+            )
         }
 
         extras.copy(
@@ -270,10 +269,15 @@ internal class HopArtworkRepository(
         saved
     }
 
-    /** Applies a user's manual selection from ambiguous MusicBrainz candidates and fetches its CAA art. */
-    fun confirmManualCandidate(context: Context, album: HopAlbum, chosen: ScoredMbCandidate) {
+    /** Applies a user's explicit manual selection from ambiguous MusicBrainz candidates (`INV-GB-17`). */
+    fun confirmManualCandidate(
+        context: Context,
+        album: HopAlbum,
+        chosen: ScoredMbCandidate,
+        oneOffExplicit: Boolean = true,
+    ) {
         val settings = HopSettingsStore.load(context.applicationContext)
-        if (!settings.onlineArtEnabled) return
+        if (!allowConfirmManualCandidate(settings.onlineArtEnabled, oneOffExplicit)) return
         val gen = store.getGeneration()
         lateinit var created: Job
         created = scope.launch(start = CoroutineStart.LAZY) {
@@ -583,6 +587,14 @@ internal class HopArtworkRepository(
                 mbReleaseGroupId = mbReleaseGroupId,
             )
         }
+
+        /** Separates permission to render already-fetched cached artwork from automatic network lookup (`INV-GB-17`). */
+        internal fun allowRenderCachedProviderArt(hasCachedAssetOrProvenance: Boolean): Boolean =
+            hasCachedAssetOrProvenance
+
+        /** Allows explicit manual candidate confirmation under one-off user intent without enabling automatic lookups (`INV-GB-17`). */
+        internal fun allowConfirmManualCandidate(onlineArtEnabled: Boolean, oneOffExplicit: Boolean): Boolean =
+            allowOnlineLookup(onlineArtEnabled, oneOffExplicit)
 
         fun shared(context: Context): HopArtworkRepository =
             instance ?: synchronized(this) {

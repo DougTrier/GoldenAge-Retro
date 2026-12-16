@@ -451,40 +451,88 @@ internal class HopNetworkIndexDb(context: Context) :
         return t to a
     }
 
+    internal data class TrackPageResult(
+        val tracks: List<HopTrack>,
+        val hasMore: Boolean,
+        val nextOffset: Int,
+        val totalTracks: Int,
+    )
+
     /**
-     * Bounded paginated track query across enabled roots (capped by [limit] so 75,552-file NAS collections
-     * never blow the Android Java heap when opening The Hop). Deduplicates overlapping enabled roots cleanly
-     * via `idx_net_tracks_canonical` keeping the most-specific enabled root.
+     * Bounded album-preserving paginated track query across [enabledRootIds] (`INV-GB-12`).
+     *
+     * Applies root filters inside SQLite, fetches at most [limit] tracks plus any trailing tracks needed
+     * to keep the final album intact (NEVER splitting an album across a page boundary), and returns
+     * continuation metadata (`hasMore`, `nextOffset`, `totalTracks`) so every enabled indexed item is reachable.
      */
-    fun queryEnabledTracksBounded(
+    fun queryEnabledTracksPage(
         enabledRootIds: Set<String>,
         availabilityByProfile: Map<String, Boolean>,
         limit: Int = DEFAULT_UI_TRACK_WINDOW,
         offset: Int = 0,
-    ): List<HopTrack> {
-        if (enabledRootIds.isEmpty()) return emptyList()
+    ): TrackPageResult {
+        if (enabledRootIds.isEmpty()) return TrackPageResult(emptyList(), false, offset, 0)
+        val safeLimit = limit.coerceAtLeast(1)
+        val safeOffset = offset.coerceAtLeast(0)
         val db = readableDatabase
         val placeholders = enabledRootIds.joinToString(",") { "?" }
         val rootArgs = enabledRootIds.toTypedArray()
         val dedupClause = if (enabledRootIds.size > 1) {
             " AND NOT EXISTS (SELECT 1 FROM net_tracks t2 WHERE t2.canonical_key = net_tracks.canonical_key AND t2.root_id IN ($placeholders) AND (t2.root_specificity > net_tracks.root_specificity OR (t2.root_specificity = net_tracks.root_specificity AND t2.root_id < net_tracks.root_id)))"
         } else ""
-        val args = if (enabledRootIds.size > 1) {
-            rootArgs + rootArgs + arrayOf(limit.toString(), offset.toString())
-        } else {
-            rootArgs + arrayOf(limit.toString(), offset.toString())
-        }
-        val out = ArrayList<HopTrack>()
+        val countArgs = if (enabledRootIds.size > 1) rootArgs + rootArgs else rootArgs
+        val total = countQuery(db, "SELECT COUNT(*) FROM net_tracks WHERE root_id IN ($placeholders)$dedupClause", countArgs)
+        val pageArgs = countArgs + arrayOf((safeLimit + 1).toString(), safeOffset.toString())
+        val raw = ArrayList<Pair<String, HopTrack>>(safeLimit + 1)
         db.rawQuery(
             "SELECT * FROM net_tracks WHERE root_id IN ($placeholders)$dedupClause ORDER BY album_key ASC, disc_number ASC, track_number ASC, file_name ASC LIMIT ? OFFSET ?",
-            args,
+            pageArgs,
         ).use { c ->
+            val albIdx = c.getColumnIndexOrThrow("album_key")
             while (c.moveToNext()) {
-                out.add(readTrack(c, availabilityByProfile))
+                raw.add(c.getString(albIdx) to readTrack(c, availabilityByProfile))
             }
         }
-        return out
+        val hasMoreBeyondLimit = raw.size > safeLimit
+        val pageTracks = ArrayList<HopTrack>(raw.size)
+        val baseCount = if (hasMoreBeyondLimit) safeLimit else raw.size
+        for (i in 0 until baseCount) {
+            pageTracks.add(raw[i].second)
+        }
+        var consumed = baseCount
+        // Keep the boundary album intact (`INV-GB-12`): if row `safeLimit` shares `album_key` with the last
+        // row in this page, pull the remaining members of that album cleanly so no album is ever split!
+        if (hasMoreBeyondLimit && baseCount > 0) {
+            val boundaryAlbumKey = raw[baseCount - 1].first
+            if (raw[baseCount].first == boundaryAlbumKey) {
+                val fullBoundary = queryTracksForAlbum(boundaryAlbumKey, enabledRootIds, availabilityByProfile)
+                val existingUris = pageTracks.mapTo(HashSet(pageTracks.size)) { it.uri }
+                var addedTail = 0
+                for (tr in fullBoundary) {
+                    if (existingUris.add(tr.uri)) {
+                        pageTracks.add(tr)
+                        addedTail++
+                    }
+                }
+                consumed += addedTail
+            }
+        }
+        val nextOff = safeOffset + consumed
+        return TrackPageResult(
+            tracks = pageTracks,
+            hasMore = nextOff < total,
+            nextOffset = nextOff,
+            totalTracks = total,
+        )
     }
+
+    /** Backwards-compatible bounded page wrapper delegating to [queryEnabledTracksPage]. */
+    fun queryEnabledTracksBounded(
+        enabledRootIds: Set<String>,
+        availabilityByProfile: Map<String, Boolean>,
+        limit: Int = DEFAULT_UI_TRACK_WINDOW,
+        offset: Int = 0,
+    ): List<HopTrack> = queryEnabledTracksPage(enabledRootIds, availabilityByProfile, limit, offset).tracks
 
     /** Loads all tracks for ONE specific album (`< 1 ms` via `idx_net_tracks_album`), deduplicated across enabled roots. */
     fun queryTracksForAlbum(
@@ -511,8 +559,10 @@ internal class HopNetworkIndexDb(context: Context) :
     }
 
     /**
-     * Sub-millisecond B-tree indexed lookup for Discover History song matching (`idx_net_tracks_title_norm` /
-     * `idx_net_tracks_artist_norm`) — searches 75,552+ tracks without full-table scans or artist-overflow eviction!
+     * Sub-millisecond B-tree indexed lookup for Discover History song matching (`INV-GB-13`):
+     * - Preserves short names (`U2`, `H`, `Go`) rather than dropping tokens shorter than 3 characters.
+     * - Resolves EXACT paired `(title_norm, artist_norm)` identity FIRST before any broad prefix query,
+     *   so competing prefix volume (40+ remixes) can NEVER evict the exact recording!
      */
     fun searchCandidatesForDiscover(
         queryTokens: List<String>,
@@ -521,7 +571,7 @@ internal class HopNetworkIndexDb(context: Context) :
         limit: Int = 40,
     ): List<HopTrack> {
         if (enabledRootIds.isEmpty() || queryTokens.isEmpty()) return emptyList()
-        val cleanTokens = queryTokens.take(3).map(HopMediaMetadata::normalizeForMatch).filter { it.length >= 3 }
+        val cleanTokens = queryTokens.take(3).map(HopMediaMetadata::normalizeForMatch).filter { it.isNotEmpty() }
         if (cleanTokens.isEmpty()) return emptyList()
         val db = readableDatabase
         val rootPlaceholders = enabledRootIds.joinToString(",") { "?" }
@@ -545,31 +595,66 @@ internal class HopNetworkIndexDb(context: Context) :
             }
         }
 
-        // Phase 1: Pure B-tree exact & prefix range scan on `idx_net_tracks_title_norm` (< 0.5 ms on 75k+ rows!).
-        val prefixConds = ArrayList<String>(cleanTokens.size)
-        val prefixArgs = ArrayList<String>(cleanTokens.size * 2)
-        for (tok in cleanTokens) {
-            prefixConds.add("(title_norm >= ? AND title_norm < ?)")
-            prefixArgs.add(tok)
-            prefixArgs.add(tok + "\uFFFF")
+        // Phase 0 (`INV-GB-13`): Exact paired (title_norm, artist_norm) identity FIRST in both orders!
+        if (cleanTokens.size >= 2) {
+            val a = cleanTokens[0]
+            val b = cleanTokens[1]
+            runQuery(
+                "(title_norm = ? AND artist_norm = ?) OR (title_norm = ? AND artist_norm = ?)",
+                listOf(a, b, b, a),
+            )
+            // Paired exact title + artist substring (when artist token >= 3 chars) before broad prefix scans.
+            val pairConds = ArrayList<String>(2)
+            val pairArgs = ArrayList<String>(4)
+            if (b.length >= 3) {
+                pairConds.add("(title_norm = ? AND artist_norm LIKE ? ESCAPE '\\')")
+                pairArgs.add(a)
+                pairArgs.add("%${escapeLike(b)}%")
+            }
+            if (a.length >= 3) {
+                pairConds.add("(title_norm = ? AND artist_norm LIKE ? ESCAPE '\\')")
+                pairArgs.add(b)
+                pairArgs.add("%${escapeLike(a)}%")
+            }
+            if (pairConds.isNotEmpty()) {
+                runQuery(pairConds.joinToString(" OR "), pairArgs)
+            }
         }
-        runQuery(prefixConds.joinToString(" OR "), prefixArgs)
 
-        // Phase 2: If >=2 tokens (Artist + Title), require BOTH tokens matched together so large artist discographies
-        // (>40 tracks) NEVER evict the actual matching song!
-        if (out.size < limit && cleanTokens.size >= 2) {
-            val a = "%${escapeLike(cleanTokens[0])}%"
-            val b = "%${escapeLike(cleanTokens[1])}%"
+        // Phase 1: Exact title_norm match (including short titles like "go") BEFORE broad prefix range scan!
+        val exactTitleTokens = if (cleanTokens.size >= 2) cleanTokens else cleanTokens.filter { it.length >= 3 }
+        if (exactTitleTokens.isNotEmpty()) {
+            val exactConds = exactTitleTokens.map { "title_norm = ?" }
+            runQuery(exactConds.joinToString(" OR "), exactTitleTokens)
+        }
+
+        // Phase 2: Bounded prefix range scan on `idx_net_tracks_title_norm` for longer tokens (>= 3 chars).
+        val prefixTokens = cleanTokens.filter { it.length >= 3 }
+        if (out.size < limit && prefixTokens.isNotEmpty()) {
+            val prefixConds = ArrayList<String>(prefixTokens.size)
+            val prefixArgs = ArrayList<String>(prefixTokens.size * 2)
+            for (tok in prefixTokens) {
+                prefixConds.add("(title_norm >= ? AND title_norm < ?)")
+                prefixArgs.add(tok)
+                prefixArgs.add(tok + "\uFFFF")
+            }
+            runQuery(prefixConds.joinToString(" OR "), prefixArgs)
+        }
+
+        // Phase 3: Paired substring match for >= 3-char tokens.
+        if (out.size < limit && prefixTokens.size >= 2) {
+            val a = "%${escapeLike(prefixTokens[0])}%"
+            val b = "%${escapeLike(prefixTokens[1])}%"
             runQuery(
                 "(title_norm LIKE ? ESCAPE '\\' AND artist_norm LIKE ? ESCAPE '\\') OR (title_norm LIKE ? ESCAPE '\\' AND artist_norm LIKE ? ESCAPE '\\')",
                 listOf(a, b, b, a),
             )
         }
 
-        // Phase 3: Title-only substring fallback when exact/prefix + paired match returned empty.
-        if (out.isEmpty()) {
-            val subConds = cleanTokens.map { "title_norm LIKE ? ESCAPE '\\'" }
-            val subArgs = cleanTokens.map { "%${escapeLike(it)}%" }
+        // Phase 4: Title-only substring fallback when earlier phases returned empty.
+        if (out.isEmpty() && prefixTokens.isNotEmpty()) {
+            val subConds = prefixTokens.map { "title_norm LIKE ? ESCAPE '\\'" }
+            val subArgs = prefixTokens.map { "%${escapeLike(it)}%" }
             runQuery(subConds.joinToString(" OR "), subArgs)
         }
         return out
@@ -604,6 +689,8 @@ internal class HopNetworkIndexDb(context: Context) :
             sourceAvailable = available,
             canonicalSourcePath = c.getString(c.getColumnIndexOrThrow("rel_path")),
             genre = c.getString(c.getColumnIndexOrThrow("genre")),
+            sourceSizeBytes = c.getLong(c.getColumnIndexOrThrow("file_size")).takeIf { it > 0L } ?: -1L,
+            sourceLastModifiedMs = c.getLong(c.getColumnIndexOrThrow("mtime_ms")).coerceAtLeast(0L),
         )
     }
 

@@ -61,8 +61,11 @@ internal fun HopSettingsPanel(theme: Theme) {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) {
-            HopCrate.remember(context, folder)
-            folderLabel = HopCrate.savedFolderLabel(context)
+            scope.launch {
+                if (HopCrate.rememberAsync(context, folder)) {
+                    folderLabel = HopCrate.savedFolderLabel(context)
+                }
+            }
         }
     }
     fun update(next: HopSettings) {

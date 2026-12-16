@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -348,23 +348,29 @@ internal fun HopDeckAccessibleOverlay(
                 stringResource(ctrl.stateRes)
             }
             var focused by remember(ctrl.id) { mutableStateOf(false) }
+            val gestureOwner = remember(ctrl.id) { HopFocusedDeckControlGesture() }
             Box(
                 Modifier
                     .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
                     .size(widthDp, heightDp)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        if (!it.isFocused) gestureOwner.reset()
+                    }
                     .focusable(enabled = ctrl.enabled)
-                    .onPreviewKeyEvent { event ->
-                        val activateKey = event.key == Key.Enter ||
-                            event.key == Key.Spacebar ||
-                            event.key == Key.DirectionCenter ||
-                            event.key == Key.ButtonA
-                        if (activateKey && event.type == KeyEventType.KeyUp && ctrl.enabled) {
-                            onActivate(ctrl.id)
-                            true
-                        } else {
-                            false
-                        }
+                    .onKeyEvent { event ->
+                        val native = event.nativeKeyEvent
+                        val activateKey = HopFocusedDeckControlGesture.isActivationKey(event.key)
+                        if (!activateKey) return@onKeyEvent false
+                        val action = gestureOwner.onKey(
+                            isKeyDown = event.type == KeyEventType.KeyDown,
+                            isKeyUp = event.type == KeyEventType.KeyUp,
+                            repeatCount = native.repeatCount,
+                            canceled = native.isCanceled,
+                            enabled = ctrl.enabled,
+                        )
+                        if (action.invokeActivate) onActivate(ctrl.id)
+                        action.consumed
                     }
                     .then(
                         if (focused) {
@@ -458,4 +464,51 @@ internal fun HopTapeAccessibleLayer(
             }
         },
     )
+}
+
+/**
+ * Pure-Kotlin focused deck control key gesture owner (`INV-GB-20`).
+ *
+ * Claims the complete activation gesture (`KeyDown` + repeats + `KeyUp`) on the focused accessible
+ * deck control so parent shortcuts (such as global Play/Pause) NEVER hijack or double-fire when
+ * a focused control like Stop, Eject, or Rewind is activated.
+ */
+internal class HopFocusedDeckControlGesture {
+    data class KeyDecision(val consumed: Boolean, val invokeActivate: Boolean)
+
+    private var pressed: Boolean = false
+
+    fun reset() {
+        pressed = false
+    }
+
+    fun onKey(
+        isKeyDown: Boolean,
+        isKeyUp: Boolean,
+        repeatCount: Int,
+        canceled: Boolean,
+        enabled: Boolean,
+    ): KeyDecision {
+        if (!enabled) {
+            pressed = false
+            return KeyDecision(consumed = isKeyDown || isKeyUp, invokeActivate = false)
+        }
+        if (isKeyDown) {
+            if (repeatCount == 0) pressed = true
+            return KeyDecision(consumed = true, invokeActivate = false)
+        }
+        if (isKeyUp) {
+            val shouldFire = pressed && !canceled
+            pressed = false
+            return KeyDecision(consumed = true, invokeActivate = shouldFire)
+        }
+        return KeyDecision(consumed = false, invokeActivate = false)
+    }
+
+    companion object {
+        fun isActivationKey(key: Key): Boolean = key == Key.Enter ||
+            key == Key.Spacebar ||
+            key == Key.DirectionCenter ||
+            key == Key.ButtonA
+    }
 }

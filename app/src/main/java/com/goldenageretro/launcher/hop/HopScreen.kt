@@ -52,7 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
@@ -411,9 +411,22 @@ private suspend fun publishUnifiedCrate(
         val (merged, grouped) = withContext(Dispatchers.IO) {
             val mgr = HopNetworkLibraryManager.shared(context)
             val dl = HopNetworkDownloader.shared(context)
-            val net = runCatching { mgr.loadAllCachedNetworkTracks() }.getOrDefault(emptyList())
-            val copyLinks = dl.registry.all()
-            val base = HopUnifiedLibraryMerger.mergeTracks(effectiveLocal, net, copyLinks, preferLocalInUnified = true)
+            val netPage = runCatching { mgr.loadCachedNetworkTracksPage() }.getOrDefault(
+                HopNetworkIndexDb.TrackPageResult(emptyList(), false, 0, 0),
+            )
+            val net = netPage.tracks
+            val activeTreeUri = HopCrate.savedFolder(context)?.toString()
+            val copyRecords = dl.registry.allRecords()
+            val base = HopUnifiedLibraryMerger.mergeTracks(
+                localTracks = effectiveLocal,
+                networkTracks = net,
+                copyRecords = copyRecords,
+                preferLocalInUnified = true,
+                expectedTreeUri = activeTreeUri,
+                verifyLocalContent = { rec, loc, netTrack ->
+                    dl.verifyRecordForBrowse(rec, loc, netTrack, activeTreeUri)
+                },
+            )
             val all = if (
                 pinned != null &&
                 (!pinned.isNetwork || mgr.profilesFlow.value.any { it.id == pinned.profileId && it.enabled }) &&
@@ -466,15 +479,21 @@ private fun openCrateFolder(
                 }
             }
             crate.scanning = true
-            val found = HopCrate.list(context, folder)
-            if (found != null) {
-                // Merge any tracks downloaded while the SAF scan was running so downloads are never clobbered.
-                val recent = HopNetworkDownloader.shared(context).snapshotRecentDownloads(folder)
-                val mergedFound = if (recent.isEmpty()) found else {
-                    val map = LinkedHashMap<Uri, HopTrack>(found.size + recent.size)
-                    found.forEach { map[it.uri] = it }
-                    recent.forEach { map.putIfAbsent(it.uri, it) }
-                    map.values.toList()
+            val dl = HopNetworkDownloader.shared(context)
+            val listingWatermark = dl.beginLocalListing(folder)
+            val scanResult = HopCrate.listDetailed(context, folder)
+            if (scanResult != null) {
+                // Reconcile using scan-start watermark (`INV-GB-08`): retire pre-scan history so deleted
+                // downloads never resurrect, while keeping concurrent downloads that finished mid-scan.
+                // When incomplete (`INV-GB-14`), preserve previously known tracks not refuted by a complete listing.
+                val mergedFound = if (scanResult.complete) {
+                    dl.reconcileLocalListing(folder, listingWatermark, scanResult.tracks)
+                } else {
+                    val existingByUri = LinkedHashMap<Uri, HopTrack>(crate.localTracks.size + scanResult.tracks.size)
+                    crate.localTracks.forEach { existingByUri[it.uri] = it }
+                    scanResult.tracks.forEach { existingByUri[it.uri] = it }
+                    dl.snapshotRecentDownloads(folder).forEach { existingByUri.putIfAbsent(it.uri, it) }
+                    existingByUri.values.toList()
                 }
                 publishUnifiedCrate(context, crate, local = mergedFound, currentTrackProvider = { table.record?.track })
             }
@@ -569,9 +588,12 @@ private fun HopStage(
         openCrateFolder(context, scope, crate, table, folder, play, target, ::put)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) {
-            HopCrate.remember(context, folder)
-            crate.userSelectedTrack = false
-            open(folder, play = true)
+            scope.launch {
+                if (HopCrate.rememberAsync(context, folder)) {
+                    crate.userSelectedTrack = false
+                    open(folder, play = true)
+                }
+            }
         }
     }
     fun step(by: Int) {
@@ -843,13 +865,13 @@ private fun rememberHopMediaSession(
             },
             onPause = {
                 when (table.settings.deckMode) {
-                    HopDeckMode.VINYL -> if (table.armMode == ArmMode.DOWN) table.cue()
+                    HopDeckMode.VINYL -> if (table.armMode == ArmMode.DOWN) table.cue() else table.pauseDigital()
                     HopDeckMode.CD -> {
-                        if (table.cdMachine.onTransportButton(HopCdButton.PAUSE)) table.toggleDigitalPause()
+                        if (table.cdMachine.pauseFromSystem()) table.pauseDigital() else table.pauseDigital()
                         for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                     }
                     HopDeckMode.TAPE -> {
-                        if (table.tapeMachine.pressTransport(HopTapeButton.PAUSE)) table.toggleDigitalPause()
+                        if (table.tapeMachine.pauseFromSystem()) table.pauseDigital() else table.pauseDigital()
                         for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                     }
                 }
@@ -858,11 +880,13 @@ private fun rememberHopMediaSession(
                 when (table.settings.deckMode) {
                     HopDeckMode.VINYL -> table.stop()
                     HopDeckMode.CD -> {
-                        if (table.cdMachine.onTransportButton(HopCdButton.STOP)) table.stopAndResetDigital()
+                        table.cdMachine.stopFromSystem()
+                        table.stopAndResetDigital()
                         for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                     }
                     HopDeckMode.TAPE -> {
-                        if (table.tapeMachine.pressTransport(HopTapeButton.STOP)) table.stop()
+                        table.tapeMachine.stopFromSystem()
+                        table.stop()
                         for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                     }
                 }
@@ -940,9 +964,9 @@ private fun Modifier.hopDeckKeyControls(
     onStep: (Int) -> Unit,
     onSelectTrack: (Int) -> Unit,
     onFlipSide: () -> Unit,
-): Modifier = onPreviewKeyEvent { event ->
+): Modifier = onKeyEvent { event ->
     val native = event.nativeKeyEvent
-    if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+    if (native.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
     when (table.settings.deckMode) {
         HopDeckMode.CD -> handleCdKey(native.keyCode, table, crate, onSelectTrack)
         HopDeckMode.TAPE -> handleTapeKey(native.keyCode, table, onFlipSide)
@@ -1236,13 +1260,20 @@ private fun HopFrameLoop(
                 if (rec != null && table.sampleRate > 0) {
                     val posMs = (state.position / table.sampleRate * 1000.0).toLong()
                     val durMs = (table.totalFrames.toDouble() / table.sampleRate * 1000.0).toLong()
+                    val isPlaying = table.armMode == ArmMode.DOWN && table.motor
+                    val speed = if (isPlaying) {
+                        val r = state.rate.toFloat()
+                        if (kotlin.math.abs(r) > 0.01f) r else if (table.reverse) -1f else 1f
+                    } else 0f
                     mediaSession.update(
                         title = rec.info?.title ?: rec.track.title,
                         artist = rec.info?.artist ?: rec.track.artist,
                         album = rec.info?.album ?: rec.track.album,
-                        playing = table.armMode == ArmMode.DOWN && table.motor,
+                        playing = isPlaying,
                         positionMs = posMs,
                         durationMs = durMs,
+                        trackKey = rec.track.uri.toString(),
+                        playbackSpeed = speed,
                     )
                 } else if (rec == null) {
                     mediaSession.setStopped()
