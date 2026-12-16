@@ -163,7 +163,8 @@ internal object HopMediaMetadata {
             var total = 0
             while (true) {
                 val n = stream.read(buf)
-                if (n <= 0) break
+                if (n < 0) break
+                if (n == 0) continue
                 total += n
                 if (total > maxBytes) return@runCatching null
                 out.write(buf, 0, n)
@@ -208,8 +209,20 @@ internal object HopMediaMetadata {
             val track = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
                 ?.substringBefore('/')?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val durationMs = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val artBytes = if (decodeArtMaxPx > 0) reader.embeddedPicture else null
-            val art = artBytes?.let { decodeSafeBitmap(it, decodeArtMaxPx)?.asImageBitmap() }
+            val artBytes = if (decodeArtMaxPx > 0) {
+                try {
+                    reader.embeddedPicture
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            } else null
+            val art = artBytes?.let {
+                try {
+                    decodeSafeBitmap(it, decodeArtMaxPx)?.asImageBitmap()
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            }
             LocalTagSnapshot(
                 title = title,
                 artist = artist,
@@ -223,6 +236,8 @@ internal object HopMediaMetadata {
                 hasEmbeddedArt = art != null,
             )
         } catch (_: Exception) {
+            LocalTagSnapshot()
+        } catch (_: OutOfMemoryError) {
             LocalTagSnapshot()
         } finally {
             runCatching { reader.release() }

@@ -12,10 +12,12 @@ package com.goldenageretro.launcher.hop
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import androidx.core.database.sqlite.transaction
+import java.io.File
 import java.util.Locale
 import org.json.JSONObject
 
@@ -54,11 +56,24 @@ internal data class HopIndexedFileStamp(
  *   strictly for that single `root_id`.
  */
 internal class HopNetworkIndexDb(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+    SQLiteOpenHelper(
+        context.applicationContext,
+        DB_NAME,
+        null,
+        DB_VERSION,
+        DatabaseErrorHandler { dbObj ->
+            val path = runCatching { dbObj.path }.getOrNull()
+            runCatching { dbObj.close() }
+            if (!path.isNullOrBlank()) {
+                runCatching { SQLiteDatabase.deleteDatabase(File(path)) }
+            }
+        },
+    ) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
+        db.rawQuery("PRAGMA busy_timeout = 5000", null).close()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -205,21 +220,32 @@ internal class HopNetworkIndexDb(context: Context) :
     /** Starts a strictly monotonic scan generation for [rootId] (immune to NTP backwards clock steps) without deleting rows. */
     fun beginScanGeneration(rootId: String): Long {
         val db = writableDatabase
-        val prevGen = db.rawQuery(
-            "SELECT MAX(g) FROM (SELECT scan_gen AS g FROM net_scan_checkpoints WHERE root_id = ? UNION ALL SELECT MAX(scan_gen) AS g FROM net_tracks WHERE root_id = ?)",
-            arrayOf(rootId, rootId),
-        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
-        val nextGen = maxOf(System.currentTimeMillis(), prevGen + 1L)
-        val cv = ContentValues().apply {
-            put("root_id", rootId)
-            put("scan_gen", nextGen)
-            put("folders_visited", 0)
-            put("tracks_seen", 0)
-            put("completed", 0)
-            put("updated_ms", System.currentTimeMillis())
+        return db.transaction(exclusive = false) {
+            val prevGen = db.rawQuery(
+                "SELECT MAX(g) FROM (SELECT scan_gen AS g FROM net_scan_checkpoints WHERE root_id = ? UNION ALL SELECT MAX(scan_gen) AS g FROM net_tracks WHERE root_id = ?)",
+                arrayOf(rootId, rootId),
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
+            val nextGen = maxOf(System.currentTimeMillis(), prevGen + 1L)
+            val cv = ContentValues().apply {
+                put("root_id", rootId)
+                put("scan_gen", nextGen)
+                put("folders_visited", 0)
+                put("tracks_seen", 0)
+                put("completed", 0)
+                put("updated_ms", System.currentTimeMillis())
+            }
+            db.insertWithOnConflict("net_scan_checkpoints", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            nextGen
         }
-        db.insertWithOnConflict("net_scan_checkpoints", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-        return nextGen
+    }
+
+    /** Updates cached `source_kind` for all rows belonging to [profileId] when edited in profile settings. */
+    fun updateProfileSourceKind(profileId: String, kind: HopSourceKind) {
+        val db = writableDatabase
+        db.transaction(exclusive = false) {
+            val cv = ContentValues().apply { put("source_kind", kind.name) }
+            db.update("net_tracks", cv, "profile_id = ?", arrayOf(profileId))
+        }
     }
 
     /** Loads existing file stamps for ONE folder directory on [rootId] via exact B-tree index `(root_id, folder_path)`. */
@@ -261,19 +287,22 @@ internal class HopNetworkIndexDb(context: Context) :
         val db = writableDatabase
         db.transaction(exclusive = false) {
             db.compileStatement(
-                "UPDATE net_tracks SET scan_gen = ?, folder_path = ?, folder_art_uri = COALESCE(?, folder_art_uri), back_art_uri = COALESCE(?, back_art_uri), sidecars_json = COALESCE(?, sidecars_json) WHERE root_id = ? AND canonical_key = ?",
+                "UPDATE net_tracks SET scan_gen = ?, folder_path = ?, uri = ?, source_name = ?, source_kind = ?, folder_art_uri = ?, back_art_uri = ?, sidecars_json = ? WHERE root_id = ? AND canonical_key = ?",
             ).use { touchSql ->
                 for (row in entries) {
                     if (row.unchanged) {
                         touchSql.clearBindings()
                         touchSql.bindLong(1, scanGen)
                         touchSql.bindString(2, row.folderPath)
-                        if (row.track.folderArtUri != null) touchSql.bindString(3, row.track.folderArtUri.toString()) else touchSql.bindNull(3)
-                        if (row.track.backArtUri != null) touchSql.bindString(4, row.track.backArtUri.toString()) else touchSql.bindNull(4)
+                        touchSql.bindString(3, row.track.uri.toString())
+                        touchSql.bindString(4, row.track.sourceName)
+                        touchSql.bindString(5, row.track.sourceKind.name)
+                        if (row.track.folderArtUri != null) touchSql.bindString(6, row.track.folderArtUri.toString()) else touchSql.bindNull(6)
+                        if (row.track.backArtUri != null) touchSql.bindString(7, row.track.backArtUri.toString()) else touchSql.bindNull(7)
                         val sc = serializeSidecars(row.track.sidecars)
-                        if (sc != null) touchSql.bindString(5, sc) else touchSql.bindNull(5)
-                        touchSql.bindString(6, rootId)
-                        touchSql.bindString(7, row.canonicalKey)
+                        if (sc != null) touchSql.bindString(8, sc) else touchSql.bindNull(8)
+                        touchSql.bindString(9, rootId)
+                        touchSql.bindString(10, row.canonicalKey)
                         if (touchSql.executeUpdateDelete() > 0) continue
                     }
 

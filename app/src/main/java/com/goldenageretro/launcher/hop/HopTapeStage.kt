@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withSave
 import com.goldenageretro.launcher.HapticCue
 import com.goldenageretro.launcher.HapticFeedbackEngine
+import com.goldenageretro.vinyl.Rpm
 import com.goldenageretro.vinyl.VinylState
 import kotlin.math.abs
 import kotlin.math.cos
@@ -152,7 +153,7 @@ internal object HopTapeAnchors {
 internal fun HopTapePlayerStage(
     art: HopArt,
     table: HopTurntable,
-    vinylState: VinylState,
+    getVinylState: () -> VinylState,
     machine: HopTapeMachine,
     onFlipSide: () -> Unit,
     onCommitWindSeek: (sideProgress: Float) -> Unit,
@@ -162,16 +163,16 @@ internal fun HopTapePlayerStage(
     val measurer = rememberTextMeasurer(cacheSize = 24)
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
-        val latestState = remember { arrayOf(vinylState) }
-    latestState[0] = vinylState
+    val currentGetVinylState by androidx.compose.runtime.rememberUpdatedState(getVinylState)
+    val currentOnFlipSide by androidx.compose.runtime.rememberUpdatedState(onFlipSide)
+    val currentOnCommitWindSeek by androidx.compose.runtime.rememberUpdatedState(onCommitWindSeek)
     val audioMgr = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     var volumeNorm by remember(audioMgr) { mutableFloatStateOf(readMusicVolumeNorm(audioMgr)) }
     var wheelPhase by remember { mutableFloatStateOf(volumeNorm * 14f) }
     var wheelDragging by remember { mutableStateOf(false) }
     var volumeHudUntilMs by remember { mutableLongStateOf(0L) }
 
-    val enginePlaying = table.motor && vinylState.rate > 0.05 && table.armMode == ArmMode.DOWN
-    val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f
+    val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f || abs(table.nominalRate - 1.0) > 0.01
 
     LaunchedEffect(table.record?.track?.uri, table.record?.isSideB) {
         val rec = table.record
@@ -191,7 +192,7 @@ internal fun HopTapePlayerStage(
 
     // Monotonic conservation-of-tape stepper synchronized to authoritative engine playback (`HOP-TAPE-MECH-006`).
     LaunchedEffect(machine, table) {
-        runTapeStepperLoop(machine, table, latestState, onFlipSide) { now -> frameTick = now }
+        runTapeStepperLoop(machine, table, { currentGetVinylState() }, { currentOnFlipSide() }) { now -> frameTick = now }
     }
 
     val applyVolumeNorm: (Float) -> Unit = { targetNorm ->
@@ -205,10 +206,13 @@ internal fun HopTapePlayerStage(
     }
 
     val handleButton: (HopTapeButton) -> Unit = { btn ->
-        dispatchTapeButton(btn, machine, table, enginePlaying, view, context, onCommitWindSeek)
+        val stNow = currentGetVinylState()
+        val livePlaying = table.motor && stNow.rate > 0.05 && table.armMode == ArmMode.DOWN
+        dispatchTapeButton(btn, machine, table, livePlaying, view, context) { currentOnCommitWindSeek(it) }
         uiRev++
         frameTick++
     }
+    val currentHandleButton by androidx.compose.runtime.rememberUpdatedState(handleButton)
 
     Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(TapeDeskTop, TapeDeskEdge)))) {
         Canvas(
@@ -223,14 +227,14 @@ internal fun HopTapePlayerStage(
                         applyVolumeNorm(nextNorm)
                     },
                 )
-                .pointerInput(machine, table, enginePlaying, audioMgr) {
+                .pointerInput(machine, table, audioMgr) {
                     detectTapGestures(
                         onTap = { pos ->
                             val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
                             val hit = HopTapeAnchors.hitButton(body, pos)
                             val wheelHit = body.rect(0.785f, 0.765f, 0.975f, 0.985f)
                             when {
-                                hit != null -> handleButton(hit)
+                                hit != null -> currentHandleButton(hit)
                                 wheelHit.contains(pos) -> {
                                     val dir = if (pos.x >= wheelHit.center.x) 1 else -1
                                     val next = stepMusicVolumeBy(audioMgr, dir)
@@ -256,11 +260,12 @@ internal fun HopTapePlayerStage(
                                 val onRaisedDoor = body.rect(0.06f, -0.78f, 0.94f, 0.05f).contains(pos)
                                 val onExposedCassette = body.rect(0.08f, 0.06f, 0.92f, 0.58f).contains(pos)
                                 when {
-                                    onRaisedDoor -> handleButton(HopTapeButton.EJECT)
+                                    onRaisedDoor -> currentHandleButton(HopTapeButton.EJECT)
                                     onExposedCassette -> {
                                         // INV-HOP-TAPE-010: Start exactly ONE choreographed 3D flip; `runTapeStepperLoop`
                                         // syncs the track side once on `consumeFlipCompleted()` so flipping NEVER loops.
-                                        if (machine.startCassetteFlipAnimation(enginePlaying)) table.stop()
+                                        val livePlayingNow = table.motor && currentGetVinylState().rate > 0.05 && table.armMode == ArmMode.DOWN
+                                        if (machine.startCassetteFlipAnimation(livePlayingNow)) table.stop()
                                         for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
                                         HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                                         uiRev++
@@ -268,7 +273,7 @@ internal fun HopTapePlayerStage(
                                     }
                                 }
                             } else if (body.rect(0.06f, 0.02f, 0.94f, 0.62f).contains(pos)) {
-                                handleButton(HopTapeButton.EJECT)
+                                currentHandleButton(HopTapeButton.EJECT)
                             }
                         },
                     )
@@ -280,12 +285,14 @@ internal fun HopTapePlayerStage(
             uiRev
             val body = HopTapeAnchors.bodyRect(size, machine.doorAngleDeg)
             val rec = table.record
+            val st = currentGetVinylState()
+            val livePlayingNow = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
             val labelTitle = rec?.info?.album?.ifBlank { rec.track.album } ?: rec?.track?.title ?: "GoldenAge Mixtape"
             drawTapePlayerHardware(
                 art = art,
                 body = body,
                 machine = machine,
-                enginePlaying = enginePlaying,
+                enginePlaying = livePlayingNow,
                 labelTitle = labelTitle,
                 measurer = measurer,
                 volumeNorm = volumeNorm,
@@ -306,7 +313,8 @@ internal fun HopTapePlayerStage(
             nonCanonicalVinyl = nonCanonicalVinyl,
             volumePercent = if (showVolHud) (volumeNorm * 100f).roundToInt() else null,
             onFlipSide = {
-                val mustStop = machine.startCassetteFlipAnimation(enginePlaying)
+                val livePlayingNow = table.motor && currentGetVinylState().rate > 0.05 && table.armMode == ArmMode.DOWN
+                val mustStop = machine.startCassetteFlipAnimation(livePlayingNow)
                 if (mustStop) table.stop()
                 for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
                 uiRev++
@@ -320,6 +328,7 @@ internal fun HopTapePlayerStage(
             onReturnToNormalSpeed = {
                 table.chooseReverse(false)
                 table.resetPitch()
+                table.choosePlatterRpm(if (table.format == HopFormat.SINGLE) Rpm.RPM_45 else Rpm.RPM_33)
                 uiRev++
             },
         )
@@ -372,7 +381,7 @@ private fun Modifier.tapeVolumeWheelDrag(
 private suspend fun runTapeStepperLoop(
     machine: HopTapeMachine,
     table: HopTurntable,
-    latestState: Array<VinylState>,
+    getVinylState: () -> VinylState,
     onFlipSide: () -> Unit,
     onFrameTick: (Long) -> Unit,
 ) {
@@ -382,7 +391,7 @@ private suspend fun runTapeStepperLoop(
         withFrameNanos { now ->
             val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
             lastNs = now
-            val st = latestState[0]
+            val st = getVinylState()
             val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
             val rec = table.record
             val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
@@ -438,9 +447,7 @@ private fun dispatchTapeButton(
             }
         }
         HopTapeButton.STOP -> {
-            val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
             if (machine.pressTransport(HopTapeButton.STOP)) {
-                if (wasWinding) onCommitWindSeek(HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide))
                 table.stop()
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
             }

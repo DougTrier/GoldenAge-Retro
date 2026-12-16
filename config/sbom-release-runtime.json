@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:c244b967-0912-5535-8c86-876022e27603",
+  "serialNumber": "urn:uuid:a74bb465-2752-5be4-9ff5-0202d2ca60d6",
   "version": 1,
   "metadata": {
     "component": {
@@ -247,7 +247,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "f0642eb5ab20f944f04d0863d506d783caaab5164445521776ce59207df77e78"
+          "value": "d537c6818dd5f054f71e2096f7e60ed4ac4d832cf0c965314d442a0eb15b5b8d"
         },
         {
           "name": "goldenage:compile-flags",
@@ -462,7 +462,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "f0642eb5ab20f944f04d0863d506d783caaab5164445521776ce59207df77e78"
+          "value": "d537c6818dd5f054f71e2096f7e60ed4ac4d832cf0c965314d442a0eb15b5b8d"
         },
         {
           "name": "goldenage:compile-flags",
@@ -677,7 +677,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "f0642eb5ab20f944f04d0863d506d783caaab5164445521776ce59207df77e78"
+          "value": "d537c6818dd5f054f71e2096f7e60ed4ac4d832cf0c965314d442a0eb15b5b8d"
         },
         {
           "name": "goldenage:compile-flags",
@@ -892,7 +892,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "f0642eb5ab20f944f04d0863d506d783caaab5164445521776ce59207df77e78"
+          "value": "d537c6818dd5f054f71e2096f7e60ed4ac4d832cf0c965314d442a0eb15b5b8d"
         },
         {
           "name": "goldenage:compile-flags",

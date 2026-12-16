@@ -143,6 +143,16 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                         val share = com.goldenageretro.persistence.NetworkShares.parse(current.document)?.first
                         scope.launch {
                             try {
+                                val hopUsingShare = share != null &&
+                                    com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(context)
+                                        .profiles().any { it.smbShareId == share }
+                                if (hopUsingShare) {
+                                    message = ShareStatusMessage(
+                                        "Used by The Hop Network Music — remove it in The Hop Network Libraries first.",
+                                        ColorRole.ACCENT,
+                                    )
+                                    return@launch
+                                }
                                 val ended = share?.let { shares.forgetting(it) } ?: SmbShares.Forgetting.NOT_FORGOTTEN
                                 message = when (ended) {
                                     SmbShares.Forgetting.FORGOTTEN -> ShareStatusMessage(

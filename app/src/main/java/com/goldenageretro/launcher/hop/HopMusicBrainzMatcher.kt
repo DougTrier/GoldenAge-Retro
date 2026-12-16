@@ -381,12 +381,12 @@ internal object HopMusicBrainzMatcher {
         return if (Regex("^\\d{4}(-\\d{2}(-\\d{2})?)?$").matches(trimmed)) trimmed else ""
     }
 
-    private fun safeHttpsUrl(raw: String?): String? {
+    internal fun safeHttpsUrl(raw: String?): String? {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val upgraded = if (s.startsWith("http://coverartarchive.org/", ignoreCase = true) ||
             s.startsWith("http://archive.org/", ignoreCase = true) ||
             Regex("^http://[a-z0-9-]+\\.archive\\.org/", RegexOption.IGNORE_CASE).containsMatchIn(s)
-        ) "https://" + s.removePrefix("http://") else s
+        ) "https://" + s.substring("http://".length) else s
         return upgraded.takeIf { it.startsWith("https://", ignoreCase = true) }
     }
 

@@ -14,6 +14,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Arrays
@@ -79,7 +80,7 @@ internal class CodecPcmDecoder private constructor(
     private var nextUnit = -1
     private val probe: ByteBuffer by lazy {
         val stated = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
-        ByteBuffer.allocate(maxOf(stated, MIN_PROBE_BYTES))
+        ByteBuffer.allocate(stated.coerceIn(MIN_PROBE_BYTES, MAX_PROBE_BYTES))
     }
 
     /**
@@ -87,11 +88,13 @@ internal class CodecPcmDecoder private constructor(
      * later than asked, or past the end; asking again for an earlier time until it does not is the only cure.
      */
     override fun seekTo(frame: Long) {
+        if (sampleRate <= 0) throw IOException("Invalid audio sample rate $sampleRate")
         val target = frame.coerceAtLeast(0) * 1_000_000L / sampleRate
         if (indexed && target > 0 && unitTimes == null) indexUnits()
         var ask = target
         var step = BACKOFF_MICROS
         while (true) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Decoder cancelled")
             extractor.seekTo(ask, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             nextUnit = unitAt(ask)
             val landed = unitTimes?.getOrNull(nextUnit) ?: extractor.sampleTime
@@ -148,6 +151,7 @@ internal class CodecPcmDecoder private constructor(
     private fun fill(): Boolean {
         var idle = 0
         while (blockRead >= blockFrames) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Decoder cancelled")
             if (outputDone) return false
             if (!pump()) { if (++idle > STALL_LIMIT) throw IOException("The audio decoder stopped producing output") } else idle = 0
         }
@@ -191,8 +195,13 @@ internal class CodecPcmDecoder private constructor(
     }
 
     private fun adopt(output: MediaFormat) {
-        sampleRate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        sourceChannels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val rate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        if (rate !in 8_000..384_000 || channels !in 1..8) {
+            throw IOException("Unsupported decoder format rate=$rate channels=$channels")
+        }
+        sampleRate = rate
+        sourceChannels = channels
         val encoding = if (output.containsKey(MediaFormat.KEY_PCM_ENCODING)) output.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
         if (encoding != AudioFormat.ENCODING_PCM_16BIT && encoding != AudioFormat.ENCODING_PCM_FLOAT) {
             throw IOException("Unsupported decoder PCM encoding $encoding")
@@ -272,7 +281,8 @@ internal class CodecPcmDecoder private constructor(
         var prints = LongArray(4_096)
         var count = 0
         extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-        while (true) {
+        while (count < MAX_INDEXED_UNITS) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Decoder cancelled")
             val print = unitPrint() ?: break
             if (count == times.size) {
                 times = times.copyOf(count * 2)
@@ -344,6 +354,8 @@ internal class CodecPcmDecoder private constructor(
         private const val BACKOFF_MICROS = 100_000L
         private const val LANDING_TOLERANCE_MICROS = 1_000L
         private const val MIN_PROBE_BYTES = 64 * 1024
+        private const val MAX_PROBE_BYTES = 4 * 1024 * 1024
+        private const val MAX_INDEXED_UNITS = 500_000
         private const val MAX_LOOKAHEAD = 32
         private const val AMBIGUOUS = -1
 

@@ -218,6 +218,8 @@ internal class TransferServer(context: Context, private val address: InetAddress
     private fun editorBodyLimit(method: String, target: String, headers: Map<String, String>): Int =
         if (colorSession == null && method == "POST" && target.substringBefore('?') == "/intent") {
             TransferIntentPreparation1200.PAGE_BODY_BYTES
+        } else if (colorSession == null && method == "POST" && target.substringBefore('?') == "/hop-library") {
+            TransferHopLibraries.MAX_REQUEST_BYTES
         } else if (gate.token(headers["cookie"]) == null) Request.MAX_BODY else colorSession?.bodyLimit(
             gate.authorized(headers["cookie"], headers["x-goldenage-csrf"]), method, target,
             headers["host"] == "${host()}:$port" && headers["origin"] == origin) ?: Request.MAX_BODY

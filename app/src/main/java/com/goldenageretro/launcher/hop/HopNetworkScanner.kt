@@ -67,7 +67,7 @@ internal class HopNetworkScanner(
     var playbackPriorityActive: Boolean = false
 
     fun deleteCache(rootId: String) {
-        db.deleteRootIndex(rootId)
+        runCatching { db.deleteRootIndex(rootId) }
     }
 
     private data class FolderFrame(
@@ -97,6 +97,7 @@ internal class HopNetworkScanner(
         val tracksSeen = AtomicInteger(0)
         val pendingDirs = AtomicInteger(0)
         val aborted = AtomicBoolean(false)
+        val truncated = AtomicBoolean(false)
         val fatalError = AtomicReference<String?>(null)
 
         suspend fun recordFolderWork(
@@ -105,9 +106,11 @@ internal class HopNetworkScanner(
             carriedFolders: List<String>,
             carriedTracks: Int,
         ) {
+            coroutineContext.ensureActive()
             val visited = foldersVisited.addAndGet(1 + carriedFolders.size)
             val seen = tracksSeen.addAndGet(rows.size + carriedTracks)
             dbMutex.withLock {
+                coroutineContext.ensureActive()
                 pendingRows.addAll(rows)
                 pendingFolders.add(folderMeta)
                 pendingCarryFolders.addAll(carriedFolders)
@@ -122,6 +125,7 @@ internal class HopNetworkScanner(
 
         suspend fun flushRemaining() {
             dbMutex.withLock {
+                coroutineContext.ensureActive()
                 flushLocked(foldersVisited.get(), tracksSeen.get())
             }
         }
@@ -214,7 +218,12 @@ internal class HopNetworkScanner(
             coroutineContext.ensureActive()
             state.flushRemaining()
             coroutineContext.ensureActive()
-            val (finalTracks, finalAlbums) = db.finalizeCompletedScan(root.id, scanGen, state.foldersVisited.get())
+            val (finalTracks, finalAlbums) = if (state.truncated.get()) {
+                // Bounded-folder truncation: skip destructive pruning so folders beyond MAX_SCAN_FOLDERS are not wiped.
+                db.countsForRoot(root.id)
+            } else {
+                db.finalizeCompletedScan(root.id, scanGen, state.foldersVisited.get())
+            }
             HopNetworkScanResult.Success(finalTracks, finalAlbums, state.foldersVisited.get())
         } finally {
             work.close()
@@ -239,7 +248,10 @@ internal class HopNetworkScanner(
             try {
                 coroutineContext.ensureActive()
                 if (state.aborted.get()) continue
-                if (state.foldersVisited.get() >= MAX_SCAN_FOLDERS) continue
+                if (state.foldersVisited.get() >= MAX_SCAN_FOLDERS) {
+                    state.truncated.set(true)
+                    continue
+                }
 
                 val children = if (playbackPriorityActive || ScanPacing.throttled) {
                     // Yield to active audio playback or foreground emulator: serialize onto 1 lane + 50ms pause.
@@ -357,6 +369,8 @@ internal class HopNetworkScanner(
                 if (cached != null && !cached.hasSubdirs && dir.modifiedMillis > 0L && dir.modifiedMillis == cached.mtimeMs) {
                     carriedFolders.add(cached.folderPath)
                     carriedTracks += cached.trackCount
+                } else if (state.foldersVisited.get() + state.pendingDirs.get() >= MAX_SCAN_FOLDERS) {
+                    state.truncated.set(true)
                 } else {
                     state.pendingDirs.incrementAndGet()
                     work.trySend(

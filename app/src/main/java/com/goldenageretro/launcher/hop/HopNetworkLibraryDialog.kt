@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +71,8 @@ private val NetRed = Color(0xFFE26658)
 
 private sealed interface NetDialogPage {
     data object Overview : NetDialogPage
-    data class EditProfile(val existing: HopNetworkProfile? = null) : NetDialogPage
-    data class BrowseSaved(val profile: HopNetworkProfile, val share: String, val subfolder: String) : NetDialogPage
+    data class EditProfile(val profileId: String? = null) : NetDialogPage
+    data class BrowseSaved(val profileId: String, val share: String, val subfolder: String) : NetDialogPage
 }
 
 /**
@@ -96,6 +97,7 @@ internal fun HopNetworkLibraryDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        com.goldenageretro.launcher.RegisterLocalCompanionInput()
         StorageDialogInput()
         TypewriterDialogHost {
             Box(
@@ -119,35 +121,53 @@ internal fun HopNetworkLibraryDialog(
                         statusBanner = statusBanner,
                         onStatus = { statusBanner = it },
                         onAddProfile = { statusBanner = null; page = NetDialogPage.EditProfile(null) },
-                        onEditProfile = { statusBanner = null; page = NetDialogPage.EditProfile(it) },
+                        onEditProfile = { statusBanner = null; page = NetDialogPage.EditProfile(it.id) },
                         onBrowseProfile = { prof ->
-                            statusBanner = null
-                            page = NetDialogPage.BrowseSaved(prof, prof.boundShare, "")
+                            if (!prof.enabled) {
+                                statusBanner = "Reconnect ${prof.displayName} before browsing folders."
+                            } else {
+                                statusBanner = null
+                                page = NetDialogPage.BrowseSaved(prof.id, prof.boundShare, "")
+                            }
                         },
                         onClose = onClose,
                     )
-                    is NetDialogPage.EditProfile -> NetworkProfileFormBody(
-                        theme = theme,
-                        manager = manager,
-                        existing = cur.existing,
-                        onSaved = { msg ->
-                            statusBanner = msg
-                            page = NetDialogPage.Overview
-                        },
-                        onBack = { page = NetDialogPage.Overview },
-                    )
-                    is NetDialogPage.BrowseSaved -> NetworkBrowseSavedBody(
-                        theme = theme,
-                        manager = manager,
-                        profile = cur.profile,
-                        initialShare = cur.share,
-                        initialSubfolder = cur.subfolder,
-                        onFolderAdded = { msg ->
-                            statusBanner = msg
-                            page = NetDialogPage.Overview
-                        },
-                        onBack = { page = NetDialogPage.Overview },
-                    )
+                    is NetDialogPage.EditProfile -> {
+                        val liveExisting = cur.profileId?.let { id -> profiles.firstOrNull { it.id == id } }
+                        if (cur.profileId != null && liveExisting == null) {
+                            LaunchedEffect(cur.profileId) { page = NetDialogPage.Overview }
+                        } else {
+                            NetworkProfileFormBody(
+                                theme = theme,
+                                manager = manager,
+                                existing = liveExisting,
+                                onSaved = { msg ->
+                                    statusBanner = msg
+                                    page = NetDialogPage.Overview
+                                },
+                                onBack = { page = NetDialogPage.Overview },
+                            )
+                        }
+                    }
+                    is NetDialogPage.BrowseSaved -> {
+                        val liveProfile = profiles.firstOrNull { it.id == cur.profileId }
+                        if (liveProfile == null || !liveProfile.enabled) {
+                            LaunchedEffect(cur.profileId, liveProfile?.enabled) { page = NetDialogPage.Overview }
+                        } else {
+                            NetworkBrowseSavedBody(
+                                theme = theme,
+                                manager = manager,
+                                profile = liveProfile,
+                                initialShare = cur.share,
+                                initialSubfolder = cur.subfolder,
+                                onFolderAdded = { msg ->
+                                    statusBanner = msg
+                                    page = NetDialogPage.Overview
+                                },
+                                onBack = { page = NetDialogPage.Overview },
+                            )
+                        }
+                    }
                 }
             }
         }

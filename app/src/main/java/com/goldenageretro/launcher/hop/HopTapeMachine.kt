@@ -262,7 +262,9 @@ internal class HopTapeMachine {
         seatedAlbumKey = albumKey
         if (albumKey != null) {
             tapeOwner = HopTapeOwner.SEATED
-            activeSide = if (sideB) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A
+            if (!flipActive && !loadActive) {
+                activeSide = if (sideB) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A
+            }
         }
     }
 
@@ -285,11 +287,16 @@ internal class HopTapeMachine {
      * Returns `true` if caller MUST stop active audio while the cassette is flipped.
      */
     fun startCassetteFlipAnimation(audioCurrentlyPlaying: Boolean): Boolean {
-        if (flipActive || tapeOwner != HopTapeOwner.SEATED) return false
+        if (flipActive || loadActive || tapeOwner != HopTapeOwner.SEATED) return false
+        val openFrac = (doorAngleDeg / HopTapePhysics.DOOR_OPEN_DEG).coerceIn(0f, 1f)
         val alreadyOpen = doorState == HopTapeDoorState.OPEN && doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 4f
+        pendingDoorOpenAfterStop = false
+        pendingAutoPlay = false
+        autoPlayReady = false
+        flipCompletedPending = false
         flipActive = true
-        // If door is already open, jump cleanly to the 3D lift-and-flip phase (`0.18f`) with zero door snap!
-        flipProgress = if (alreadyOpen) 0.18f else 0f
+        // If door is already open or partway open, resume smoothly from current angle with zero snap!
+        flipProgress = if (alreadyOpen) 0.18f else (openFrac * 0.18f)
         flipSwappedMidpoint = false
         flipWasPlaying = audioCurrentlyPlaying
         transport = HopTapeTransport.STOPPED
@@ -315,10 +322,14 @@ internal class HopTapeMachine {
         side: HopTapeSide = HopTapeSide.SIDE_A,
         autoPlayAfterLoad: Boolean = false,
     ) {
+        val openFrac = (doorAngleDeg / HopTapePhysics.DOOR_OPEN_DEG).coerceIn(0f, 1f)
+        val alreadyOpen = doorState == HopTapeDoorState.OPEN && doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 4f
         flipActive = false
         flipProgress = 0f
+        flipCompletedPending = false
+        pendingDoorOpenAfterStop = false
         loadActive = true
-        loadProgress = 0f
+        loadProgress = if (alreadyOpen) 0.20f else (openFrac * 0.20f)
         loadSeatedSoundFired = false
         pendingAutoPlay = autoPlayAfterLoad
         autoPlayReady = false
@@ -327,7 +338,7 @@ internal class HopTapeMachine {
         activeSide = side
         tapeOwner = HopTapeOwner.SEATED
         canonicalX = HopTapePhysics.sideProgressToCanonicalX(0f, side)
-        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        if (!alreadyOpen) sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
     }
 
     /** Seats a cassette into the well and closes the smoked acrylic door (`HOP-TAPE-MECH-009`). */
@@ -354,6 +365,25 @@ internal class HopTapeMachine {
         pressVisual(HopTapeButton.EJECT)
         pendingAutoPlay = false
         autoPlayReady = false
+        if (loadActive || flipActive) {
+            val discNotYetSeated = loadActive && loadProgress < 0.70f
+            loadActive = false
+            loadProgress = 0f
+            flipActive = false
+            flipProgress = 0f
+            flipCompletedPending = false
+            pendingDoorOpenAfterStop = false
+            transport = HopTapeTransport.STOPPED
+            if (discNotYetSeated) {
+                tapeOwner = HopTapeOwner.IN_CASE
+                seatedAlbumKey = null
+            }
+            if (doorState != HopTapeDoorState.OPEN && doorState != HopTapeDoorState.OPENING) {
+                doorState = HopTapeDoorState.OPENING
+                sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+            }
+            return audioCurrentlyPlaying
+        }
         if (doorState == HopTapeDoorState.OPEN || doorState == HopTapeDoorState.OPENING) {
             if (tapeOwner == HopTapeOwner.HELD) return false
             doorState = HopTapeDoorState.CLOSING
@@ -377,7 +407,11 @@ internal class HopTapeMachine {
     fun unloadCassetteToCase(): Boolean {
         if (tapeOwner != HopTapeOwner.SEATED) return false
         flipActive = false
+        flipProgress = 0f
+        flipCompletedPending = false
         loadActive = false
+        loadProgress = 0f
+        pendingDoorOpenAfterStop = false
         pendingAutoPlay = false
         autoPlayReady = false
         transport = HopTapeTransport.STOPPED
@@ -394,8 +428,8 @@ internal class HopTapeMachine {
     fun pressTransport(button: HopTapeButton): Boolean {
         if (button == HopTapeButton.EJECT) return false
         pressVisual(button)
-        if (doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
-            if (button == HopTapeButton.PLAY && doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED) {
+        if (loadActive || flipActive || doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
+            if (!loadActive && !flipActive && button == HopTapeButton.PLAY && doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED) {
                 doorState = HopTapeDoorState.CLOSING
             }
             return false
@@ -408,6 +442,8 @@ internal class HopTapeMachine {
                 sfxQueue.addLast(HopSound.TAPE_PLAY_CLUNK)
             }
             HopTapeButton.PAUSE -> {
+                // Only toggle PAUSE while actively PLAYING or already PAUSED (never start music from STOPPED!).
+                if (transport != HopTapeTransport.PLAYING && transport != HopTapeTransport.PAUSED) return false
                 pendingAutoPlay = false
                 autoPlayReady = false
                 transport = if (transport == HopTapeTransport.PAUSED) HopTapeTransport.PLAYING else HopTapeTransport.PAUSED
@@ -447,6 +483,9 @@ internal class HopTapeMachine {
         engineSideProgress: Float,
         sideTotalSeconds: Double,
     ): Boolean {
+        if (!dtSeconds.isFinite()) return false
+        val safeSideProgress = if (engineSideProgress.isFinite()) engineSideProgress.coerceIn(0f, 1f) else 0f
+        val safeSideTotal = if (sideTotalSeconds.isFinite()) sideTotalSeconds.coerceAtLeast(60.0) else 180.0
         val dt = dtSeconds.coerceIn(0f, MAX_FRAME_DT)
         if (dt <= 0f) return false
         var rem = dt
@@ -454,7 +493,7 @@ internal class HopTapeMachine {
         while (rem > 1e-5f) {
             val h = rem.coerceAtMost(SUBSTEP_DT)
             rem -= h
-            if (stepOnce(h, enginePlaying, engineSideProgress, sideTotalSeconds)) moving = true
+            if (stepOnce(h, enginePlaying, safeSideProgress, safeSideTotal)) moving = true
         }
         return moving
     }

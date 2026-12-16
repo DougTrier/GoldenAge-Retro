@@ -164,6 +164,9 @@ class OwnedGameDocumentsProvider : ContentProvider() {
                 shareRow(result, NetworkShares.childId(id, entry.name), entry.name, entry)
             }
             return result
+        } catch (cancelled: android.os.OperationCanceledException) {
+            result.close()
+            throw cancelled
         } catch (failure: java.io.IOException) {
             result.close()
             throw FileNotFoundException("Share unavailable").apply { initCause(failure) }
@@ -202,7 +205,7 @@ class OwnedGameDocumentsProvider : ContentProvider() {
                 // Wire keys of public DocumentsContract.isChildDocument (AOSP DocumentsContract.java).
                 val parent = parcelUri(extras, "uri") ?: return null
                 val target = parcelUri(extras, "android.content.extra.TARGET_URI") ?: return null
-                Bundle().apply { putBoolean("result", child(document(parent).first, document(target).first)) }
+                Bundle().apply { putBoolean("result", child(documentId(parent), documentId(target))) }
             }
             else -> null
         }
@@ -219,13 +222,15 @@ class OwnedGameDocumentsProvider : ContentProvider() {
     private fun parcelUri(bundle: Bundle?, key: String): Uri? = if (Build.VERSION.SDK_INT >= 34)
         bundle?.getParcelable(key, Uri::class.java) else bundle?.getParcelable<android.os.Parcelable>(key) as? Uri
 
-    override fun getType(uri: Uri): String {
+    override fun getType(uri: Uri): String? = try {
         val id = documentId(uri)
         val directory = NetworkShares.parse(id)?.let { (share, path) ->
-            val backend = NetworkShares.backend?.takeIf { it.known(share) } ?: throw FileNotFoundException("Share unavailable")
+            val backend = NetworkShares.backend?.takeIf { it.known(share) } ?: return null
             path.isEmpty() || (android.os.Looper.myLooper() != android.os.Looper.getMainLooper() && backend.stat(share, path).directory)
         } ?: document(uri).second.isDirectory
-        return if (directory) Document.MIME_TYPE_DIR else "application/octet-stream"
+        if (directory) Document.MIME_TYPE_DIR else "application/octet-stream"
+    } catch (_: Exception) {
+        null
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = openFile(uri, mode, null)
     override fun openFile(uri: Uri, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {

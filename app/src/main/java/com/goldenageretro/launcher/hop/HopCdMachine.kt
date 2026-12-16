@@ -447,11 +447,17 @@ internal class HopCdMachine {
         val wasInitializing = loadActive || initBreathSec > 0f || tocTimerSec > 0f ||
             opticalState == HopCdOpticalState.SPIN_UP || opticalState == HopCdOpticalState.READ_TOC
         if (wasInitializing) {
+            val discNotYetSeated = loadActive && loadProgress < 0.74f
             loadActive = false
             loadProgress = 0f
             initBreathSec = 0f
             tocTimerSec = 0f
             sfxQueue.removeAll { it == HopSound.CD_SPIN_UP || it == HopSound.CD_DISC_SEAT }
+            if (discNotYetSeated) {
+                discOwner = HopCdDiscOwner.IN_CASE
+                seatedAlbumKey = null
+                discTransferProgress = 0f
+            }
             if (lidState == HopCdLidState.CLOSED_LATCHED || lidState == HopCdLidState.CLOSING) {
                 opticalState = HopCdOpticalState.IDLE
                 visualRpm = 0f
@@ -499,6 +505,7 @@ internal class HopCdMachine {
             if (autoPlayAfterLoad) pendingAutoPlay = true
             return false
         }
+        val openFrac = (lidAngleDeg / HopCdOptics.LID_OPEN_DEG).coerceIn(0f, 1f)
         val alreadyOpen = lidState == HopCdLidState.OPEN && lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 2f
         seatedAlbumKey = albumKey
         caseAlbumKey = albumKey
@@ -506,7 +513,7 @@ internal class HopCdMachine {
         discFlipShowingDataSide = false
         discTransferProgress = 1f
         loadActive = true
-        loadProgress = if (alreadyOpen) 0.18f else 0f
+        loadProgress = if (alreadyOpen) 0.18f else (openFrac * 0.18f)
         loadSeatedSfxFired = false
         discAngleDeg = 0f
         pausedLatched = false
@@ -587,15 +594,20 @@ internal class HopCdMachine {
         if (holdLocked) return false
         if (button == HopCdButton.EJECT) return false
         pressButtonVisual(button)
-        // Cannot start playback while lid is open or no disc is seated.
-        if (button == HopCdButton.PLAY && (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER)) {
-            if (lidState == HopCdLidState.OPEN && discOwner == HopCdDiscOwner.SEATED_IN_PLAYER) {
+        // Cannot start playback or seek tracks while lid is open, disc is missing, or loading ritual is running.
+        if (button == HopCdButton.PLAY && (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER || loadActive)) {
+            if (!loadActive && lidState == HopCdLidState.OPEN && discOwner == HopCdDiscOwner.SEATED_IN_PLAYER) {
                 lidState = HopCdLidState.CLOSING
             }
             return false
         }
+        if ((button == HopCdButton.PREV || button == HopCdButton.NEXT) &&
+            (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER || loadActive)
+        ) {
+            return false
+        }
         if (button == HopCdButton.PAUSE) {
-            if (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) return false
+            if (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER || loadActive) return false
             // Never latch amber PAUSE LED while stopped at 00:00 — only toggle when playing/spinning or already paused.
             val activelyPlaying = opticalState == HopCdOpticalState.PLAY_VISUAL ||
                 opticalState == HopCdOpticalState.SEEK_VISUAL ||
@@ -612,6 +624,11 @@ internal class HopCdMachine {
         // Any other physical transport button clears latched PAUSE immediately (`INV-HOP-CD-008`).
         pausedLatched = false
         if (button == HopCdButton.STOP) {
+            if (loadActive) {
+                loadActive = false
+                loadProgress = 0f
+                if (lidState != HopCdLidState.CLOSED_LATCHED) lidState = HopCdLidState.CLOSING
+            }
             pendingAutoPlay = false
             autoPlayReady = false
             tocTimerSec = 0f
@@ -656,6 +673,8 @@ internal class HopCdMachine {
         enginePaused: Boolean,
         trackProgress: Float,
     ): Boolean {
+        if (!dtSeconds.isFinite()) return false
+        val safeProgress = if (trackProgress.isFinite()) trackProgress.coerceIn(0f, 1f) else 0f
         val dt = dtSeconds.coerceIn(0f, MAX_FRAME_DT)
         if (dt <= 0f) return false
         var rem = dt
@@ -663,7 +682,7 @@ internal class HopCdMachine {
         while (rem > 1e-5f) {
             val h = rem.coerceAtMost(SUBSTEP_DT)
             rem -= h
-            if (stepOnce(h, enginePlaying, enginePaused, trackProgress)) active = true
+            if (stepOnce(h, enginePlaying, enginePaused, safeProgress)) active = true
         }
         return active
     }

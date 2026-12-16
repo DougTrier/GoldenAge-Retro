@@ -11,6 +11,9 @@ package com.goldenageretro.launcher.hop
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Persisted user preferences for The Hop record player.
@@ -56,6 +59,13 @@ internal object HopSettingsStore {
     private const val KEY_DECK_MODE = "deck-mode"
     private const val KEY_QUALITY_MODE = "quality-mode"
     val ART_CACHE_CAP_CHOICES = listOf(50L * 1024 * 1024, 100L * 1024 * 1024, 250L * 1024 * 1024)
+    @Volatile
+    private var stateFlow: MutableStateFlow<HopSettings>? = null
+
+    fun flow(context: Context): StateFlow<HopSettings> =
+        (stateFlow ?: synchronized(this) {
+            stateFlow ?: MutableStateFlow(load(context)).also { stateFlow = it }
+        }).asStateFlow()
 
     fun load(context: Context): HopSettings {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -101,5 +111,6 @@ internal object HopSettingsStore {
             putString(KEY_DECK_MODE, settings.deckMode.name)
             putString(KEY_QUALITY_MODE, settings.qualityMode.name)
         }
+        stateFlow?.value = settings
     }
 }

@@ -363,7 +363,12 @@ class CompanionActivity : ComponentActivity() {
         val resting = renderings.keys.singleOrNull { it.restingReturnRequested && it.sourceAlive() } ?: return
         if (resting.touchable) {
             val main = sourceMainActivity()
-            if (main != null && CompanionEntries.refocusAfterTouch(main, this, resting)) return
+            if (main != null) {
+                if (CompanionEntries.refocusAfterTouch(main, this, resting)) return
+                // Do not relaunch MainActivity over an active local dialog (e.g. HopPanel) or an external system
+                // picker sitting on top of MainActivity (e.g. SAF OpenDocumentTree) where MainActivity is not RESUMED.
+                if (main.localDialogCount > 0 || main.lifecycle.currentState != Lifecycle.State.RESUMED) return
+            }
         }
         try {
             returnToSource(resting)

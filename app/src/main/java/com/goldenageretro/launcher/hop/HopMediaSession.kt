@@ -43,24 +43,17 @@ internal class HopMediaSession(
 
     private var lastTitle: String? = null
     private var lastArtist: String? = null
+    private var lastAlbum: String? = null
+    private var lastDurationMs: Long = -1L
     private var lastState: Int = PlaybackState.STATE_NONE
 
-    fun update(title: String, artist: String, album: String, playing: Boolean, positionMs: Long, durationMs: Long) {
-        if (title != lastTitle || artist != lastArtist) {
-            lastTitle = title
-            lastArtist = artist
-            session.setMetadata(
-                MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs.coerceAtLeast(0L))
-                    .build(),
-            )
-        }
-        val stateCode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-        if (stateCode != lastState) {
-            lastState = stateCode
+    fun setActive(active: Boolean) {
+        runCatching { session.isActive = active }
+    }
+
+    fun setStopped() {
+        lastState = PlaybackState.STATE_STOPPED
+        runCatching {
             session.setPlaybackState(
                 PlaybackState.Builder()
                     .setActions(
@@ -71,9 +64,48 @@ internal class HopMediaSession(
                             PlaybackState.ACTION_SKIP_TO_NEXT or
                             PlaybackState.ACTION_SKIP_TO_PREVIOUS,
                     )
-                    .setState(stateCode, positionMs.coerceAtLeast(0L), if (playing) 1f else 0f)
+                    .setState(PlaybackState.STATE_STOPPED, 0L, 0f)
                     .build(),
             )
+        }
+    }
+
+    fun update(title: String, artist: String, album: String, playing: Boolean, positionMs: Long, durationMs: Long) {
+        val safeDur = durationMs.coerceAtLeast(0L)
+        if (title != lastTitle || artist != lastArtist || album != lastAlbum || safeDur != lastDurationMs) {
+            lastTitle = title
+            lastArtist = artist
+            lastAlbum = album
+            lastDurationMs = safeDur
+            runCatching {
+                session.setMetadata(
+                    MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, safeDur)
+                        .build(),
+                )
+            }
+        }
+        val stateCode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        if (stateCode != lastState) {
+            lastState = stateCode
+            runCatching {
+                session.setPlaybackState(
+                    PlaybackState.Builder()
+                        .setActions(
+                            PlaybackState.ACTION_PLAY or
+                                PlaybackState.ACTION_PAUSE or
+                                PlaybackState.ACTION_PLAY_PAUSE or
+                                PlaybackState.ACTION_STOP or
+                                PlaybackState.ACTION_SKIP_TO_NEXT or
+                                PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+                        )
+                        .setState(stateCode, positionMs.coerceAtLeast(0L), if (playing) 1f else 0f)
+                        .build(),
+                )
+            }
         }
     }
 

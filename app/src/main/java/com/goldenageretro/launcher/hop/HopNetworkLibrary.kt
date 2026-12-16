@@ -28,10 +28,12 @@ import java.security.SecureRandom
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+private fun JSONObject.optStrictString(key: String): String =
+    (opt(key) as? String) ?: ""
+
+private fun JSONObject.optStrictBoolean(key: String, default: Boolean): Boolean =
+    (opt(key) as? Boolean) ?: default
+
+private fun Char.isUnsafePathChar(): Boolean =
+    isISOControl() || this == '\u0000' || Character.getType(this) == Character.FORMAT.toInt()
 
 /** Storage origin classification for unified local + SD card + network music library filtering. */
 internal enum class HopSourceKind {
@@ -125,14 +136,16 @@ internal data class HopNetworkProfile(
 
     companion object {
         fun fromJson(o: JSONObject): HopNetworkProfile? {
-            val id = (o.opt("id") as? String)?.trim().orEmpty()
-            val smbShareId = (o.opt("smbShareId") as? String)?.trim().orEmpty()
-            val host = (o.opt("host") as? String)?.trim().orEmpty()
+            val id = o.optStrictString("id").trim()
+            val smbShareId = o.optStrictString("smbShareId").trim()
+            val host = o.optStrictString("host").trim()
             if (id.isEmpty() || smbShareId.isEmpty() || host.isEmpty()) return null
+            if (id.any(Char::isUnsafePathChar) || smbShareId.any(Char::isUnsafePathChar)) return null
+            if (host.length > 255 || host.any { it.isUnsafePathChar() || it.isWhitespace() || it == '/' || it == '\\' }) return null
             val port = o.optInt("port", SmbClient.PORT).coerceIn(1, 65535)
-            val rawBound = o.optString("boundShare", o.optString("share", "")).trim()
+            val rawBound = o.optStrictString("boundShare").ifEmpty { o.optStrictString("share") }.trim()
             val boundShare = if (rawBound.isEmpty()) "" else (HopNetworkPaths.sanitizeShareName(rawBound) ?: return null)
-            val displayName = o.optString("displayName", "").trim().ifEmpty { host }
+            val displayName = o.optStrictString("displayName").trim().ifEmpty { host }
             return HopNetworkProfile(
                 id = id,
                 smbShareId = smbShareId,
@@ -140,10 +153,10 @@ internal data class HopNetworkProfile(
                 host = host,
                 port = port,
                 boundShare = boundShare,
-                domain = o.optString("domain", "").trim().take(256),
-                user = o.optString("user", "").trim().take(256),
-                sourceKind = HopSourceKind.parse(o.optString("sourceKind", "NAS")),
-                enabled = o.optBoolean("enabled", true),
+                domain = o.optStrictString("domain").trim().take(256),
+                user = o.optStrictString("user").trim().take(256),
+                sourceKind = HopSourceKind.parse(o.optStrictString("sourceKind").ifEmpty { "NAS" }),
+                enabled = o.optStrictBoolean("enabled", true),
             )
         }
     }
@@ -199,13 +212,14 @@ internal data class HopNetworkFolderRoot(
 
     companion object {
         fun fromJson(o: JSONObject): HopNetworkFolderRoot? {
-            val id = (o.opt("id") as? String)?.trim().orEmpty()
-            val profileId = (o.opt("profileId") as? String)?.trim().orEmpty()
+            val id = o.optStrictString("id").trim()
+            val profileId = o.optStrictString("profileId").trim()
             val rawShare = (o.opt("share") as? String) ?: return null
             val share = HopNetworkPaths.sanitizeShareName(rawShare) ?: return null
             if (id.isEmpty() || profileId.isEmpty()) return null
-            val subfolder = HopNetworkPaths.sanitizeSubfolder(o.optString("subfolder", "")) ?: return null
-            val displayName = o.optString("displayName", "").trim().ifEmpty {
+            if (id.any(Char::isUnsafePathChar) || profileId.any(Char::isUnsafePathChar)) return null
+            val subfolder = HopNetworkPaths.sanitizeSubfolder(o.optStrictString("subfolder")) ?: return null
+            val displayName = o.optStrictString("displayName").trim().ifEmpty {
                 if (subfolder.isNotEmpty()) "$share/$subfolder" else share
             }
             return HopNetworkFolderRoot(
@@ -214,8 +228,8 @@ internal data class HopNetworkFolderRoot(
                 displayName = displayName.take(120),
                 share = share,
                 subfolder = subfolder,
-                enabled = o.optBoolean("enabled", true),
-                recursive = o.optBoolean("recursive", true),
+                enabled = o.optStrictBoolean("enabled", true),
+                recursive = o.optStrictBoolean("recursive", true),
                 lastScanEpochMs = o.optLong("lastScanEpochMs", 0L).coerceAtLeast(0L),
                 trackCount = o.optInt("trackCount", 0).coerceAtLeast(0),
                 albumCount = o.optInt("albumCount", 0).coerceAtLeast(0),
@@ -239,13 +253,14 @@ internal object HopNetworkPaths {
      * host + share + optional subfolder inputs, strictly rejecting path traversal (`..`) and control chars.
      */
     fun parseInput(rawHost: String, rawShare: String = "", rawSubfolder: String = ""): ParsedTarget? {
-        if ((rawHost + rawShare + rawSubfolder).any { it.isISOControl() || it == '\u0000' }) return null
-        val hTrim = rawHost.trim()
+        if ((rawHost + rawShare + rawSubfolder).any(Char::isUnsafePathChar)) return null
+        val hRaw = rawHost.trim()
+        val hTrim = if (hRaw.startsWith("smb://", ignoreCase = true)) "//" + hRaw.substring("smb://".length) else hRaw
         val sTrim = rawShare.trim()
         val fTrim = rawSubfolder.trim()
 
         val uncNormalized = hTrim.replace('\\', '/')
-        val (host, extractedShare, extractedSub) = if (uncNormalized.startsWith("//")) {
+        val (rawHostPart, extractedShare, extractedSub) = if (uncNormalized.startsWith("//")) {
             val parts = uncNormalized.removePrefix("//").split('/').filter { it.isNotEmpty() }
             if (parts.isEmpty()) return null
             Triple(parts[0], parts.getOrNull(1).orEmpty(), if (parts.size > 2) parts.drop(2).joinToString("/") else "")
@@ -257,6 +272,11 @@ internal object HopNetworkPaths {
             Triple(hTrim.trim('/'), "", "")
         }
 
+        val host = if (rawHostPart.startsWith("[") && rawHostPart.endsWith("]")) {
+            rawHostPart.substring(1, rawHostPart.length - 1).trim()
+        } else {
+            rawHostPart
+        }
         if (host.isEmpty() || host.length > 255 || host.any { it.isWhitespace() || it == '/' || it == '\\' }) return null
 
         val combinedSharePath = listOf(extractedShare, sTrim.replace('\\', '/').trim('/'))
@@ -276,7 +296,7 @@ internal object HopNetworkPaths {
      * drive/colon chars, control chars, NUL, lengths > 255, and administrative `IPC$`.
      */
     fun sanitizeShareName(raw: String): String? {
-        if (raw.any { it.isISOControl() || it == '\u0000' || it == ':' || it == '/' || it == '\\' }) return null
+        if (raw.any { it.isUnsafePathChar() || it == ':' || it == '/' || it == '\\' }) return null
         val clean = raw.trim()
         if (clean.isEmpty() || clean.length > 255 || clean == "." || clean == "..") return null
         if (clean.equals("IPC$", ignoreCase = true)) return null
@@ -286,31 +306,30 @@ internal object HopNetworkPaths {
     /** Returns a normalized `/`-separated relative subfolder, or `null` if traversal (`..`) or illegal characters exist. */
     fun sanitizeSubfolder(raw: String): String? {
         if (raw.length > MAX_PATH_LEN) return null
-        if (raw.any { it.isISOControl() || it == '\u0000' || it == ':' }) return null
-        val norm = raw.replace('\\', '/').trim().trim('/')
-        if (norm.isEmpty()) return ""
+        if (raw.any { it.isUnsafePathChar() || it == ':' }) return null
+        val norm = raw.replace('\\', '/').trim('/')
+        if (norm.isBlank()) return ""
         val segments = norm.split('/')
         val clean = ArrayList<String>(segments.size)
         for (seg in segments) {
+            if (seg.isEmpty()) continue
             val trimmed = seg.trim()
             if (trimmed.isEmpty() || trimmed == ".") continue
-            if (trimmed == ".." || trimmed.length > 255) return null
-            clean.add(trimmed)
+            if (trimmed == ".." || seg.length > 255) return null
+            clean.add(seg)
         }
         return clean.joinToString("/")
     }
 
-    /** Joins a base relative subfolder and child name safely, returning null on any traversal attempt. */
+    /** Joins a base relative subfolder and child name safely, preserving legitimate boundary spaces while rejecting traversal. */
     fun joinRelative(base: String, child: String): String? {
-        if (child.any { it.isISOControl() || it == '\u0000' || it == ':' }) return null
-        val cleanChild = child.trim()
-        if (cleanChild.isEmpty() || cleanChild.length > 255 || cleanChild == "." || cleanChild == ".." ||
-            '/' in cleanChild || '\\' in cleanChild
-        ) {
+        if (child.any { it.isUnsafePathChar() || it == ':' || it == '/' || it == '\\' }) return null
+        val trimmed = child.trim()
+        if (trimmed.isEmpty() || child.length > 255 || trimmed == "." || trimmed == "..") {
             return null
         }
         val cleanBase = sanitizeSubfolder(base) ?: return null
-        return if (cleanBase.isEmpty()) cleanChild else "$cleanBase/$cleanChild"
+        return if (cleanBase.isEmpty()) child else "$cleanBase/$child"
     }
 
     /** True when [ancestorPath] is equal to or a parent folder of [candidatePath] on the same share. */
@@ -392,6 +411,7 @@ internal class HopNetworkProfileStore(
     @Synchronized
     fun readStrict(): HopStoreRead<HopNetworkProfile> {
         val bytes = try {
+            if (file.baseFile.exists() && file.baseFile.length() > MAX_STORE_BYTES) return HopStoreRead.Unreadable
             file.readFully()
         } catch (_: FileNotFoundException) {
             val absent = try {
@@ -401,20 +421,27 @@ internal class HopNetworkProfileStore(
                 false
             }
             return if (absent) HopStoreRead.Missing else HopStoreRead.Unreadable
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return HopStoreRead.Unreadable
         }
+        if (bytes.size > MAX_STORE_BYTES) return HopStoreRead.Unreadable
         return try {
             val arr = WholeJson.array(String(bytes, Charsets.UTF_8))
             if (arr.length() > MAX_PROFILES) return HopStoreRead.Unreadable
             val out = ArrayList<HopNetworkProfile>(arr.length())
+            val seenIds = HashSet<String>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: return HopStoreRead.Unreadable
                 val rec = HopNetworkProfile.fromJson(obj) ?: return HopStoreRead.Unreadable
+                if (!seenIds.add(rec.id)) return HopStoreRead.Unreadable
                 out.add(rec)
             }
             HopStoreRead.Ready(out)
         } catch (_: Exception) {
+            HopStoreRead.Unreadable
+        } catch (_: StackOverflowError) {
+            HopStoreRead.Unreadable
+        } catch (_: OutOfMemoryError) {
             HopStoreRead.Unreadable
         }
     }
@@ -442,6 +469,7 @@ internal class HopNetworkProfileStore(
     companion object {
         const val FILE_NAME = "hop-network-profiles.json"
         const val MAX_PROFILES = 32
+        private const val MAX_STORE_BYTES = 2 * 1024 * 1024
     }
 }
 
@@ -454,6 +482,7 @@ internal class HopNetworkRootStore(
     @Synchronized
     fun readStrict(): HopStoreRead<HopNetworkFolderRoot> {
         val bytes = try {
+            if (file.baseFile.exists() && file.baseFile.length() > MAX_STORE_BYTES) return HopStoreRead.Unreadable
             file.readFully()
         } catch (_: FileNotFoundException) {
             val absent = try {
@@ -463,20 +492,27 @@ internal class HopNetworkRootStore(
                 false
             }
             return if (absent) HopStoreRead.Missing else HopStoreRead.Unreadable
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             return HopStoreRead.Unreadable
         }
+        if (bytes.size > MAX_STORE_BYTES) return HopStoreRead.Unreadable
         return try {
             val arr = WholeJson.array(String(bytes, Charsets.UTF_8))
             if (arr.length() > MAX_ROOTS) return HopStoreRead.Unreadable
             val out = ArrayList<HopNetworkFolderRoot>(arr.length())
+            val seenIds = HashSet<String>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: return HopStoreRead.Unreadable
                 val rec = HopNetworkFolderRoot.fromJson(obj) ?: return HopStoreRead.Unreadable
+                if (!seenIds.add(rec.id)) return HopStoreRead.Unreadable
                 out.add(rec)
             }
             HopStoreRead.Ready(out)
         } catch (_: Exception) {
+            HopStoreRead.Unreadable
+        } catch (_: StackOverflowError) {
+            HopStoreRead.Unreadable
+        } catch (_: OutOfMemoryError) {
             HopStoreRead.Unreadable
         }
     }
@@ -504,13 +540,13 @@ internal class HopNetworkRootStore(
     companion object {
         const val FILE_NAME = "hop-network-roots.json"
         const val MAX_ROOTS = 128
+        private const val MAX_STORE_BYTES = 2 * 1024 * 1024
     }
 }
 
 /**
  * Persistent per-album physical medium preference (`VINYL`, `CD`, or `TAPE`).
- * Preserves the listener's chosen medium across local, NAS, and network share albums without
- * guessing solely from release year.
+ * Fail-closed on corrupt/unreadable JSON so existing preferences are never silently wiped.
  */
 internal class HopAlbumMediumStore(
     private val file: AtomicFile,
@@ -520,23 +556,57 @@ internal class HopAlbumMediumStore(
     @Volatile
     private var cached: Map<String, HopDeckMode>? = null
 
+    @Volatile
+    private var corruptOrUnreadable: Boolean = false
+
+    private val _version = MutableStateFlow(0L)
+    val versionFlow: StateFlow<Long> = _version.asStateFlow()
+
     @Synchronized
     fun all(): Map<String, HopDeckMode> {
         cached?.let { return it }
-        val bytes = try { file.readFully() } catch (_: Exception) {
+        val bytes = try {
+            if (file.baseFile.exists() && file.baseFile.length() > MAX_STORE_BYTES) {
+                corruptOrUnreadable = true
+                return emptyMap<String, HopDeckMode>().also { cached = it }
+            }
+            file.readFully()
+        } catch (_: FileNotFoundException) {
+            val absent = try {
+                listOf(file.baseFile, File(file.baseFile.path + ".bak"))
+                    .all { Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+            } catch (_: SecurityException) {
+                false
+            }
+            corruptOrUnreadable = !absent
+            return emptyMap<String, HopDeckMode>().also { cached = it }
+        } catch (_: Throwable) {
+            corruptOrUnreadable = true
+            return emptyMap<String, HopDeckMode>().also { cached = it }
+        }
+        if (bytes.size > MAX_STORE_BYTES) {
+            corruptOrUnreadable = true
             return emptyMap<String, HopDeckMode>().also { cached = it }
         }
         val loaded = try {
-            val obj = JSONObject(String(bytes, Charsets.UTF_8))
+            val obj = WholeJson.obj(String(bytes, Charsets.UTF_8))
             val out = LinkedHashMap<String, HopDeckMode>()
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
-                val v = obj.optString(k, "")
+                val v = obj.optStrictString(k)
                 HopDeckMode.entries.firstOrNull { it.name == v }?.let { out[k] = it }
             }
+            corruptOrUnreadable = false
             out
         } catch (_: Exception) {
+            corruptOrUnreadable = true
+            emptyMap()
+        } catch (_: StackOverflowError) {
+            corruptOrUnreadable = true
+            emptyMap()
+        } catch (_: OutOfMemoryError) {
+            corruptOrUnreadable = true
             emptyMap()
         }
         cached = loaded
@@ -550,15 +620,26 @@ internal class HopAlbumMediumStore(
     fun set(albumKey: String, mode: HopDeckMode?) {
         val key = normalizeKey(albumKey)
         if (key.isEmpty()) return
-        val current = all().toMutableMap()
-        if (mode == null) current.remove(key) else current[key] = mode
+        val current = LinkedHashMap(all())
+        if (corruptOrUnreadable) return
+        if (mode == null) {
+            current.remove(key)
+        } else {
+            current.remove(key)
+            current[key] = mode
+        }
+        while (current.size > MAX_ENTRIES) {
+            val oldest = current.keys.firstOrNull() ?: break
+            current.remove(oldest)
+        }
         val obj = JSONObject()
-        current.entries.take(MAX_ENTRIES).forEach { (k, v) -> obj.put(k, v.name) }
+        current.forEach { (k, v) -> obj.put(k, v.name) }
         val out = file.startWrite()
         try {
             out.write(obj.toString().toByteArray(Charsets.UTF_8))
             file.finishWrite(out)
             cached = LinkedHashMap(current)
+            _version.update { it + 1L }
         } catch (_: Exception) {
             file.failWrite(out)
         }
@@ -569,6 +650,7 @@ internal class HopAlbumMediumStore(
     companion object {
         const val FILE_NAME = "hop-album-mediums.json"
         private const val MAX_ENTRIES = 5000
+        private const val MAX_STORE_BYTES = 2 * 1024 * 1024
     }
 }
 
@@ -668,6 +750,9 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     ): HopNetworkOpResult<List<String>> = withContext(Dispatchers.IO) {
         val profile = findProfile(profileId)
             ?: return@withContext HopNetworkOpResult.Failed("not_found", "Connection profile not found.")
+        if (!profile.enabled) {
+            return@withContext HopNetworkOpResult.Failed("disconnected", "${profile.displayName} is disconnected. Reconnect it first.")
+        }
         val cleanShare = if (share.trim().isEmpty()) {
             ""
         } else {
@@ -722,7 +807,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             ?: return@withContext HopNetworkOpResult.Failed("entry", "Enter a valid server/IP or UNC path.")
         // Fail-closed pre-check BEFORE touching Vault so we never orphan credentials on full/unreadable store!
         val preCheck = writeMutex.withLock {
-            when (val r = profileStore.readStrict()) {
+            val pFail = when (val r = profileStore.readStrict()) {
                 HopStoreRead.Unreadable -> HopNetworkOpResult.Failed("store", "Could not read saved network profiles; nothing was changed.")
                 HopStoreRead.Missing -> null
                 is HopStoreRead.Ready -> {
@@ -733,6 +818,16 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                     } else null
                 }
             }
+            if (pFail != null) return@withLock pFail
+            if (addInitialRoot && parsed.share.isNotEmpty()) {
+                when (val rr = rootStore.readStrict()) {
+                    HopStoreRead.Unreadable -> HopNetworkOpResult.Failed("store", "Could not read saved folder roots; nothing was changed.")
+                    HopStoreRead.Missing -> null
+                    is HopStoreRead.Ready -> if (rr.items.size >= HopNetworkRootStore.MAX_ROOTS) {
+                        HopNetworkOpResult.Failed("full", "Maximum ${HopNetworkRootStore.MAX_ROOTS} folder roots reached.")
+                    } else null
+                }
+            } else null
         }
         if (preCheck != null) return@withContext preCheck
 
@@ -748,6 +843,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         }
         val wasBrandNewShare = added.share.id !in priorShareIds
         var retiredOldShareId: String? = null
+        var profileChangedTarget = false
         val profileResult: HopNetworkOpResult<HopNetworkProfile> = writeMutex.withLock {
             val current = when (val r = profileStore.readStrict()) {
                 HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
@@ -777,6 +873,12 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                 sourceKind = sourceKind,
                 enabled = true,
             )
+            profileChangedTarget = prev != null && (
+                prev.smbShareId != rec.smbShareId ||
+                    !prev.host.equals(rec.host, ignoreCase = true) ||
+                    prev.port != rec.port ||
+                    prev.sourceKind != rec.sourceKind
+                )
             current.removeAll { it.id == rec.id }
             current.add(rec)
             try {
@@ -804,6 +906,15 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         retiredOldShareId?.let { oldId ->
             if (!isShareUsedByGameLibrary(oldId)) runCatching { shares.forgetting(oldId) }
         }
+        if (profileChangedTarget) {
+            val childRoots = rootsForProfile(profile.id)
+            childRoots.forEach { child ->
+                cancelAndJoinScan(child.id)
+                scanner.deleteCache(child.id)
+                if (triggerScan && child.enabled) startRescanRoot(child.id, fresh = true)
+            }
+            bumpIndexVersion()
+        }
         setAvailability(profile.id, HopLibraryAvailability.ONLINE)
         val initialRoot = if (addInitialRoot && parsed.share.isNotEmpty()) {
             when (val rootRes = addFolderRoot(profile.id, parsed.share, parsed.subfolder, displayName = "", recursive = true, triggerScan = triggerScan)) {
@@ -821,14 +932,17 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         sourceKind: HopSourceKind? = null,
         enabled: Boolean? = null,
     ): HopNetworkOpResult<HopNetworkProfile> = withContext(Dispatchers.IO) {
-        writeMutex.withLock {
+        var shouldDisconnectShareId: String? = null
+        var wasDisabledNowEnabled = false
+        var sourceKindChanged = false
+        val updateResult = writeMutex.withLock {
             val current = when (val r = profileStore.readStrict()) {
-                HopStoreRead.Unreadable -> return@withContext HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
-                HopStoreRead.Missing -> return@withContext HopNetworkOpResult.Failed("not_found", "Profile not found.")
+                HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
+                HopStoreRead.Missing -> return@withLock HopNetworkOpResult.Failed("not_found", "Profile not found.")
                 is HopStoreRead.Ready -> r.items.toMutableList()
             }
             val idx = current.indexOfFirst { it.id == profileId }
-            if (idx < 0) return@withContext HopNetworkOpResult.Failed("not_found", "Profile not found.")
+            if (idx < 0) return@withLock HopNetworkOpResult.Failed("not_found", "Profile not found.")
             val old = current[idx]
             val updated = old.copy(
                 displayName = displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: old.displayName,
@@ -839,19 +953,36 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             try {
                 profileStore.writeAll(current)
             } catch (_: Exception) {
-                return@withContext HopNetworkOpResult.Failed("store", "Could not save profile changes.")
+                return@withLock HopNetworkOpResult.Failed("store", "Could not save profile changes.")
             }
             _profiles.value = current
-            if (!updated.enabled) {
-                rootsForProfile(profileId).forEach { cancelScan(it.id) }
-                SmbShares.get(app).disconnect(updated.smbShareId)
-                setAvailability(profileId, HopLibraryAvailability.DISCONNECTED)
-            } else if (!old.enabled) {
-                setAvailability(profileId, HopLibraryAvailability.UNKNOWN)
+            if (!updated.enabled && current.none { it.id != profileId && it.enabled && it.smbShareId == updated.smbShareId }) {
+                shouldDisconnectShareId = updated.smbShareId
             }
-            bumpIndexVersion()
+            wasDisabledNowEnabled = !old.enabled && updated.enabled
+            sourceKindChanged = old.sourceKind != updated.sourceKind
             HopNetworkOpResult.Ok(updated)
         }
+        val updated = when (updateResult) {
+            is HopNetworkOpResult.Ok -> updateResult.value
+            is HopNetworkOpResult.Failed -> return@withContext updateResult
+        }
+        if (sourceKindChanged) {
+            runCatching { scanner.db.updateProfileSourceKind(updated.id, updated.sourceKind) }
+        }
+        if (!updated.enabled) {
+            rootsForProfile(profileId).forEach { cancelScan(it.id) }
+            shouldDisconnectShareId?.let { shareId ->
+                if (!isShareUsedByGameLibrary(shareId)) {
+                    runCatching { SmbShares.get(app).disconnect(shareId) }
+                }
+            }
+            setAvailability(profileId, HopLibraryAvailability.DISCONNECTED)
+        } else if (wasDisabledNowEnabled) {
+            setAvailability(profileId, HopLibraryAvailability.UNKNOWN)
+        }
+        bumpIndexVersion()
+        HopNetworkOpResult.Ok(updated)
     }
 
     /** Disconnects a profile cleanly without deleting cached metadata or favorites (`INV-HOP-NET-004`). */
@@ -890,62 +1021,49 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
      */
     suspend fun removeProfile(profileId: String, forgetCredentials: Boolean = true): HopNetworkOpResult<Boolean> =
         withContext(Dispatchers.IO) {
-            val preCheck = writeMutex.withLock {
+            val removalOutcome = writeMutex.withLock {
                 val pRead = profileStore.readStrict()
                 val rRead = rootStore.readStrict()
                 if (pRead is HopStoreRead.Unreadable || rRead is HopStoreRead.Unreadable) {
                     return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network stores; nothing was changed.")
                 }
-                val profiles = (pRead as? HopStoreRead.Ready)?.items.orEmpty()
-                val target = profiles.firstOrNull { it.id == profileId }
+                val currentProfiles = (pRead as? HopStoreRead.Ready)?.items?.toMutableList()
                     ?: return@withLock HopNetworkOpResult.Failed("not_found", "Profile not found.")
-                val sharedByOtherHop = profiles.any { it.id != profileId && it.smbShareId == target.smbShareId }
-                val childRoots = (rRead as? HopStoreRead.Ready)?.items.orEmpty().filter { it.profileId == profileId }
-                HopNetworkOpResult.Ok(Triple(target, sharedByOtherHop, childRoots))
-            }
-            val (target, sharedByOtherHop, childRoots) = when (preCheck) {
-                is HopNetworkOpResult.Ok -> preCheck.value
-                is HopNetworkOpResult.Failed -> return@withContext preCheck
-            }
+                val target = currentProfiles.firstOrNull { it.id == profileId }
+                    ?: return@withLock HopNetworkOpResult.Failed("not_found", "Profile not found.")
+                val sharedByOtherHop = currentProfiles.any { it.id != profileId && it.smbShareId == target.smbShareId }
+                val currentRoots = (rRead as? HopStoreRead.Ready)?.items?.toMutableList() ?: mutableListOf()
+                val removedRoots = currentRoots.filter { it.profileId == profileId }
 
-            if (forgetCredentials && !sharedByOtherHop && !isShareUsedByGameLibrary(target.smbShareId)) {
-                val shares = SmbShares.get(app)
-                if (shares.all().any { it.id == target.smbShareId }) {
-                    when (shares.forgetting(target.smbShareId)) {
-                        SmbShares.Forgetting.FORGOTTEN -> Unit
-                        SmbShares.Forgetting.NOT_FORGOTTEN ->
-                            return@withContext HopNetworkOpResult.Failed("vault", "Could not clear server credentials from Vault; profile kept so you can retry.")
-                        SmbShares.Forgetting.UNCONFIRMED ->
-                            return@withContext HopNetworkOpResult.Failed("vault_unconfirmed", "Credential removal could not be confirmed; retry removal to verify.")
+                if (forgetCredentials && !sharedByOtherHop && !isShareUsedByGameLibrary(target.smbShareId)) {
+                    val shares = SmbShares.get(app)
+                    if (shares.all().any { it.id == target.smbShareId }) {
+                        when (shares.forgetting(target.smbShareId)) {
+                            SmbShares.Forgetting.FORGOTTEN -> Unit
+                            SmbShares.Forgetting.NOT_FORGOTTEN ->
+                                return@withLock HopNetworkOpResult.Failed("vault", "Could not clear server credentials from Vault; profile kept so you can retry.")
+                            SmbShares.Forgetting.UNCONFIRMED ->
+                                return@withLock HopNetworkOpResult.Failed("vault_unconfirmed", "Credential removal could not be confirmed; retry removal to verify.")
+                        }
                     }
                 }
-            }
-            val removed = writeMutex.withLock {
-                val currentProfiles = when (val r = profileStore.readStrict()) {
-                    HopStoreRead.Unreadable -> return@withContext HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
-                    HopStoreRead.Missing -> return@withContext HopNetworkOpResult.Failed("not_found", "Profile not found.")
-                    is HopStoreRead.Ready -> r.items.toMutableList()
-                }
-                val currentRoots = when (val r = rootStore.readStrict()) {
-                    HopStoreRead.Unreadable -> return@withContext HopNetworkOpResult.Failed("store", "Could not read saved folder roots.")
-                    HopStoreRead.Missing -> mutableListOf()
-                    is HopStoreRead.Ready -> r.items.toMutableList()
-                }
-                val found = currentProfiles.firstOrNull { it.id == profileId }
-                    ?: return@withContext HopNetworkOpResult.Failed("not_found", "Profile not found.")
-                currentProfiles.removeAll { it.id == profileId }
                 currentRoots.removeAll { it.profileId == profileId }
+                currentProfiles.removeAll { it.id == profileId }
                 try {
-                    profileStore.writeAll(currentProfiles)
                     rootStore.writeAll(currentRoots)
+                    profileStore.writeAll(currentProfiles)
                 } catch (_: Exception) {
-                    return@withContext HopNetworkOpResult.Failed("store", "Could not persist profile removal.")
+                    return@withLock HopNetworkOpResult.Failed("store", "Could not persist profile removal.")
                 }
-                _profiles.value = currentProfiles
                 _roots.value = currentRoots
-                found
+                _profiles.value = currentProfiles
+                HopNetworkOpResult.Ok(target to removedRoots)
             }
-            childRoots.forEach {
+            val (removed, removedRoots) = when (removalOutcome) {
+                is HopNetworkOpResult.Ok -> removalOutcome.value
+                is HopNetworkOpResult.Failed -> return@withContext removalOutcome
+            }
+            removedRoots.forEach {
                 cancelAndJoinScan(it.id)
                 scanner.deleteCache(it.id)
                 _scanProgress.update { m -> m - it.id }
@@ -1088,13 +1206,13 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         val profile = findProfile(profileId) ?: return@withContext false
         val prevState = _availability.value[profile.id]
         if (!profile.enabled) {
-            setAvailability(profile.id, HopLibraryAvailability.DISCONNECTED)
+            if (findProfile(profileId) != null) setAvailability(profile.id, HopLibraryAvailability.DISCONNECTED)
             if (prevState != HopLibraryAvailability.DISCONNECTED) bumpIndexVersion()
             return@withContext false
         }
         val shares = SmbShares.get(app)
         if (shares.all().none { it.id == profile.smbShareId }) {
-            setAvailability(profile.id, HopLibraryAvailability.UNAVAILABLE)
+            if (findProfile(profileId) != null) setAvailability(profile.id, HopLibraryAvailability.UNAVAILABLE)
             if (prevState != HopLibraryAvailability.UNAVAILABLE) bumpIndexVersion()
             return@withContext false
         }
@@ -1103,27 +1221,65 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             else r.subfolder
         }.orEmpty()
         val ok = runCatching { shares.answers(profile.smbShareId, probePath) }.getOrDefault(false)
+        if (findProfile(profileId) == null) return@withContext false
         val nextState = if (ok) HopLibraryAvailability.ONLINE else HopLibraryAvailability.UNAVAILABLE
         setAvailability(profile.id, nextState)
         if (prevState != nextState) bumpIndexVersion()
         ok
     }
 
+    /** Non-blocking reachability probe for ONE specific folder root (used by Discover handoff). */
+    suspend fun checkRootReachable(rootId: String): Boolean = withContext(Dispatchers.IO) {
+        val root = findRoot(rootId) ?: return@withContext false
+        val profile = findProfile(root.profileId) ?: return@withContext false
+        if (!profile.enabled || !root.enabled) return@withContext false
+        val shares = SmbShares.get(app)
+        if (shares.all().none { it.id == profile.smbShareId }) {
+            if (findProfile(profile.id) != null) setAvailability(profile.id, HopLibraryAvailability.UNAVAILABLE)
+            return@withContext false
+        }
+        val probePath = if (profile.boundShare.isEmpty()) {
+            listOf(root.share, root.subfolder).filter { it.isNotEmpty() }.joinToString("/")
+        } else {
+            root.subfolder
+        }
+        val ok = runCatching { shares.answers(profile.smbShareId, probePath) }.getOrDefault(false)
+        if (findProfile(profile.id) == null) return@withContext false
+        val nextState = if (ok) HopLibraryAvailability.ONLINE else HopLibraryAvailability.UNAVAILABLE
+        if (_availability.value[profile.id] != nextState) {
+            setAvailability(profile.id, nextState)
+            bumpIndexVersion()
+        }
+        ok
+    }
+
     /** Starts an incremental background scan for ONLY [rootId] (serialized per-root so concurrent rescans never race!). */
-    fun startRescanRoot(rootId: String) {
+    fun startRescanRoot(rootId: String, fresh: Boolean = false) {
         val root = findRoot(rootId) ?: return
         val profile = findProfile(root.profileId) ?: return
         if (!profile.enabled || !root.enabled) return
+        val jobToStart: Job
         synchronized(scanJobs) {
             val prev = scanJobs[rootId]
             prev?.cancel()
-            scanJobs[rootId] = bgScope.launch {
-                prev?.join()
-                if (findRoot(rootId)?.enabled == true) {
-                    rescanRootNow(rootId)
+            lateinit var created: Job
+            created = bgScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    prev?.join()
+                    ensureActive()
+                    if (findRoot(rootId)?.enabled == true) {
+                        rescanRootNow(rootId, ownerJob = created, fresh = fresh)
+                    }
+                } finally {
+                    synchronized(scanJobs) {
+                        if (scanJobs[rootId] === created) scanJobs.remove(rootId)
+                    }
                 }
             }
+            scanJobs[rootId] = created
+            jobToStart = created
         }
+        jobToStart.start()
     }
 
     /** Starts incremental scans for all enabled folder roots belonging to [profileId]. */
@@ -1136,7 +1292,11 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     }
 
     /** Runs an incremental progressive scan for ONLY [rootId] on `Dispatchers.IO`. */
-    suspend fun rescanRootNow(rootId: String): HopNetworkOpResult<Int> = withContext(Dispatchers.IO) {
+    suspend fun rescanRootNow(
+        rootId: String,
+        ownerJob: Job? = null,
+        fresh: Boolean = false,
+    ): HopNetworkOpResult<Int> = withContext(Dispatchers.IO) {
         val root = findRoot(rootId)
             ?: return@withContext HopNetworkOpResult.Failed("not_found", "Folder root not found.")
         val profile = findProfile(root.profileId)
@@ -1144,14 +1304,22 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         if (!profile.enabled || !root.enabled) {
             return@withContext HopNetworkOpResult.Failed("disconnected", "Folder or connection profile is disabled.")
         }
-        setProgress(HopNetworkScanProgress(root.id, profile.id, running = true, message = "Connecting to ${root.displayName}..."))
+        fun isCurrentOwner(): Boolean {
+            if (findRoot(root.id) == null) return false
+            if (ownerJob == null) return true
+            return synchronized(scanJobs) { scanJobs[root.id] === ownerJob }
+        }
+        fun publishProgress(progress: HopNetworkScanProgress) {
+            if (isCurrentOwner()) setProgress(progress)
+        }
+        publishProgress(HopNetworkScanProgress(root.id, profile.id, running = true, message = "Connecting to ${root.displayName}..."))
         try {
             val result = scanner.scanFolderRoot(
                 profile = profile,
                 root = root,
-                onBatchCommitted = { bumpIndexVersion() },
+                onBatchCommitted = { if (isCurrentOwner()) bumpIndexVersion() },
                 onProgress = { folders, tracks ->
-                    setProgress(
+                    publishProgress(
                         HopNetworkScanProgress(
                             rootId = root.id,
                             profileId = profile.id,
@@ -1162,10 +1330,11 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                         ),
                     )
                 },
+                fresh = fresh,
             )
             when (result) {
                 is HopNetworkScanResult.Success -> {
-                    setAvailability(profile.id, HopLibraryAvailability.ONLINE)
+                    if (findProfile(profile.id) != null) setAvailability(profile.id, HopLibraryAvailability.ONLINE)
                     writeMutex.withLock {
                         val current = when (val r = rootStore.readStrict()) {
                             is HopStoreRead.Ready -> r.items.toMutableList()
@@ -1178,11 +1347,11 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                                 trackCount = result.trackCount,
                                 albumCount = result.albumCount,
                             )
-                            rootStore.writeAll(current)
+                            runCatching { rootStore.writeAll(current) }
                             _roots.value = current
                         }
                     }
-                    setProgress(
+                    publishProgress(
                         HopNetworkScanProgress(
                             rootId = root.id,
                             profileId = profile.id,
@@ -1197,8 +1366,8 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                 }
                 is HopNetworkScanResult.Unavailable -> {
                     // INV-HOP-NET-004: NEVER delete cached albums/tracks when a source is unreachable!
-                    setAvailability(profile.id, HopLibraryAvailability.UNAVAILABLE)
-                    setProgress(
+                    if (findProfile(profile.id) != null) setAvailability(profile.id, HopLibraryAvailability.UNAVAILABLE)
+                    publishProgress(
                         HopNetworkScanProgress(
                             rootId = root.id,
                             profileId = profile.id,
@@ -1212,20 +1381,20 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                 }
             }
         } catch (cancelled: CancellationException) {
-            val isStillCurrent = synchronized(scanJobs) { scanJobs[root.id] == null || scanJobs[root.id] == kotlin.coroutines.coroutineContext[Job] }
-            if (isStillCurrent) {
-                setProgress(HopNetworkScanProgress(root.id, profile.id, running = false, message = "Scan paused (progress saved)"))
-            }
+            publishProgress(HopNetworkScanProgress(root.id, profile.id, running = false, message = "Scan paused (progress saved)"))
             throw cancelled
         } catch (_: Exception) {
-            setProgress(HopNetworkScanProgress(root.id, profile.id, running = false, tracksFound = root.trackCount, message = "Scan interrupted; cached library kept."))
+            publishProgress(HopNetworkScanProgress(root.id, profile.id, running = false, tracksFound = root.trackCount, message = "Scan interrupted; cached library kept."))
             HopNetworkOpResult.Failed("scan_error", "Scan interrupted; cached library kept.")
         }
     }
 
     private suspend fun cancelAndJoinScan(rootId: String) {
-        val job = synchronized(scanJobs) { scanJobs.remove(rootId) }
+        val job = synchronized(scanJobs) { scanJobs[rootId] }
         job?.cancelAndJoin()
+        synchronized(scanJobs) {
+            if (scanJobs[rootId] === job) scanJobs.remove(rootId)
+        }
         _scanProgress.update { m ->
             val prev = m[rootId]
             if (prev?.running == true) m + (rootId to prev.copy(running = false, message = "Cancelled")) else m
@@ -1233,7 +1402,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     }
 
     fun cancelScan(rootId: String) {
-        synchronized(scanJobs) { scanJobs.remove(rootId)?.cancel() }
+        synchronized(scanJobs) { scanJobs[rootId]?.cancel() }
         _scanProgress.update { m ->
             val prev = m[rootId]
             if (prev?.running == true) m + (rootId to prev.copy(running = false, message = "Cancelled")) else m
@@ -1244,7 +1413,6 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     fun cancelAllScans() {
         synchronized(scanJobs) {
             scanJobs.values.forEach { it.cancel() }
-            scanJobs.clear()
         }
         _scanProgress.update { m ->
             m.mapValues { (_, p) -> if (p.running) p.copy(running = false, message = "Paused") else p }
@@ -1260,18 +1428,22 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         val enabledRoots = _roots.value.filter { it.enabled }.map { it.id }.toSet()
         if (enabledRoots.isEmpty()) return emptyList()
         val availMap = availabilityBooleanMap()
-        return scanner.db.queryEnabledTracksBounded(enabledRoots, availMap, limit = limit, offset = offset)
+        return runCatching {
+            scanner.db.queryEnabledTracksBounded(enabledRoots, availMap, limit = limit, offset = offset)
+        }.getOrDefault(emptyList())
     }
 
     /** Loads all tracks for the album containing [track] directly from SQLite (`< 1 ms`), even beyond the 2,000-track UI window! */
     fun loadAlbumTracksForTrack(track: HopTrack): List<HopTrack> {
         val enabledRoots = _roots.value.filter { it.enabled }.map { it.id }.toSet()
         if (enabledRoots.isEmpty()) return emptyList()
-        return scanner.db.queryTracksForAlbum(
-            albumKey = HopNetworkIndexDb.canonicalAlbumKey(track),
-            enabledRootIds = enabledRoots,
-            availabilityByProfile = availabilityBooleanMap(),
-        )
+        return runCatching {
+            scanner.db.queryTracksForAlbum(
+                albumKey = HopNetworkIndexDb.canonicalAlbumKey(track),
+                enabledRootIds = enabledRoots,
+                availabilityByProfile = availabilityBooleanMap(),
+            )
+        }.getOrDefault(emptyList())
     }
 
     /** Sub-millisecond indexed SQLite lookup for Discover History matching across 75k+ network tracks! */
@@ -1280,7 +1452,9 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         if (enabledRoots.isEmpty()) return emptyList()
         val parts = songEntry.split("—", "–", " - ").map(String::trim).filter { it.length >= 3 }
         val tokens = if (creatorHint.isNotBlank()) parts + creatorHint.trim() else parts
-        return scanner.db.searchCandidatesForDiscover(tokens, enabledRoots, availabilityBooleanMap())
+        return runCatching {
+            scanner.db.searchCandidatesForDiscover(tokens, enabledRoots, availabilityBooleanMap())
+        }.getOrDefault(emptyList())
     }
 
     private fun availabilityBooleanMap(): Map<String, Boolean> {

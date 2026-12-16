@@ -166,7 +166,7 @@ internal object HopCdAnchors {
 internal fun HopCdPlayerStage(
     art: HopArt,
     table: HopTurntable,
-    vinylState: VinylState,
+    getVinylState: () -> VinylState,
     machine: HopCdMachine,
     activeTrackIndex: Int,
     trackCount: Int,
@@ -188,12 +188,12 @@ internal fun HopCdPlayerStage(
     val discCoverArt = resolvedDiscArt.cdDiscArt ?: resolvedDiscArt.cdFrontDetail ?: resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
-    val latestState = remember { arrayOf(vinylState) }
-    latestState[0] = vinylState
+    val currentGetVinylState by androidx.compose.runtime.rememberUpdatedState(getVinylState)
+    val currentOnPrevTrack by androidx.compose.runtime.rememberUpdatedState(onPrevTrack)
+    val currentOnNextTrack by androidx.compose.runtime.rememberUpdatedState(onNextTrack)
+    val currentActiveAlbum by androidx.compose.runtime.rememberUpdatedState(activeAlbum)
 
-    val enginePlaying = table.motor && vinylState.rate > 0.05 && table.armMode == ArmMode.DOWN
-    val enginePaused = !enginePlaying && machine.pausedLatched
-    val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f
+    val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f || abs(table.nominalRate - 1.0) > 0.01
 
     LaunchedEffect(table.record?.track?.uri, activeAlbum?.key) {
         val rec = table.record
@@ -205,17 +205,19 @@ internal fun HopCdPlayerStage(
 
     // Monotonic physics stepper synchronized to authoritative engine playback state (`HOP-CD-AUD-001`).
     LaunchedEffect(machine, table) {
-        runCdStepperLoop(machine, table, latestState, onUiChange = { uiRev++ }, onFrameTick = { frameTick = it })
+        runCdStepperLoop(machine, table, { currentGetVinylState() }, onUiChange = { uiRev++ }, onFrameTick = { frameTick = it })
     }
 
     val handleButton: (HopCdButton) -> Unit = { btn ->
+        val stNow = currentGetVinylState()
+        val livePlaying = table.motor && stNow.rate > 0.05 && table.armMode == ArmMode.DOWN
         when (btn) {
             HopCdButton.HOLD -> {
                 machine.toggleHold()
                 HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
             }
             HopCdButton.EJECT -> {
-                val mustStop = machine.requestEjectOrToggleLid(enginePlaying)
+                val mustStop = machine.requestEjectOrToggleLid(livePlaying)
                 if (mustStop) {
                     table.stop()
                 }
@@ -241,13 +243,13 @@ internal fun HopCdPlayerStage(
             }
             HopCdButton.PREV -> {
                 if (machine.onTransportButton(HopCdButton.PREV)) {
-                    onPrevTrack()
+                    currentOnPrevTrack()
                     HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
                 }
             }
             HopCdButton.NEXT -> {
                 if (machine.onTransportButton(HopCdButton.NEXT)) {
-                    onNextTrack()
+                    currentOnNextTrack()
                     HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
                 }
             }
@@ -256,17 +258,18 @@ internal fun HopCdPlayerStage(
         uiRev++
         frameTick++
     }
+    val currentHandleButton by androidx.compose.runtime.rememberUpdatedState(handleButton)
 
     Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(CdDeskTop, CdDeskEdge)))) {
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(machine, table, enginePlaying) {
+                .pointerInput(machine, table) {
                     detectTapGestures(
                         onTap = { pos ->
                             val body = HopCdAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.lidAngleDeg)
                             val hit = HopCdAnchors.hitButton(body, pos)
-                            if (hit != null) handleButton(hit)
+                            if (hit != null) currentHandleButton(hit)
                         },
                         onDoubleTap = { pos ->
                             val body = HopCdAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.lidAngleDeg)
@@ -274,10 +277,12 @@ internal fun HopCdPlayerStage(
                                 (machine.lidState == HopCdLidState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.04f).contains(pos))
                             if (onLid) {
                                 if (machine.lidState == HopCdLidState.OPEN && machine.discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) {
-                                    val rec = table.record
-                                    machine.seatDiscInPlayer(rec?.info?.album ?: rec?.track?.title.orEmpty())
+                                    val key = currentActiveAlbum?.key
+                                    if (key != null && table.record != null) {
+                                        machine.seatDiscInPlayer(key)
+                                    }
                                 } else {
-                                    handleButton(HopCdButton.EJECT)
+                                    currentHandleButton(HopCdButton.EJECT)
                                 }
                                 uiRev++
                                 frameTick++
@@ -291,7 +296,7 @@ internal fun HopCdPlayerStage(
             @Suppress("UNUSED_EXPRESSION")
             uiRev
             val body = HopCdAnchors.bodyRect(size, machine.lidAngleDeg)
-            val st = latestState[0]
+            val st = currentGetVinylState()
             val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
             val livePaused = !livePlaying && machine.pausedLatched
             val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
@@ -334,6 +339,7 @@ internal fun HopCdPlayerStage(
             onReturnToDigital = {
                 table.chooseReverse(false)
                 table.resetPitch()
+                table.choosePlatterRpm(if (table.format == HopFormat.SINGLE) com.goldenageretro.vinyl.Rpm.RPM_45 else com.goldenageretro.vinyl.Rpm.RPM_33)
                 uiRev++
             },
         )
@@ -343,7 +349,7 @@ internal fun HopCdPlayerStage(
 private suspend fun runCdStepperLoop(
     machine: HopCdMachine,
     table: HopTurntable,
-    latestState: Array<VinylState>,
+    getVinylState: () -> VinylState,
     onUiChange: () -> Unit,
     onFrameTick: (Long) -> Unit,
 ) {
@@ -354,7 +360,7 @@ private suspend fun runCdStepperLoop(
         withFrameNanos { now ->
             val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
             lastNs = now
-            val st = latestState[0]
+            val st = getVinylState()
             val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
             val paused = !playing && machine.pausedLatched
             val progress = if (table.totalFrames > 0) (st.position / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f

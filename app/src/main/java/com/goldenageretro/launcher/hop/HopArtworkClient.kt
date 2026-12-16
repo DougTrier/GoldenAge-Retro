@@ -23,6 +23,8 @@ import java.io.File
 import java.net.URI
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,8 +60,8 @@ internal class HopArtworkClient(
         https = BoundedHttps(pauses = ProviderPauses.shared(File(context.applicationContext.filesDir, "provider-pauses"))),
     )
 
-    private var consecutiveFailures = 0
-    private var circuitOpenUntilMs = 0L
+    private val consecutiveFailures = AtomicInteger(0)
+    private val circuitOpenUntilMs = AtomicLong(0L)
 
     /** Searches MusicBrainz releases using an escaped, URL-encoded Lucene query. */
     suspend fun searchReleases(query: HopAlbumQuery): Pair<List<MbReleaseCandidate>, HopHttpOutcome> {
@@ -111,7 +113,8 @@ internal class HopArtworkClient(
         expectImage: Boolean,
     ): HopHttpOutcome {
         val now = monoClockMs()
-        if (now < circuitOpenUntilMs) return HopHttpOutcome.Throttled(circuitOpenUntilMs - now)
+        val openUntil = circuitOpenUntilMs.get()
+        if (now < openUntil) return HopHttpOutcome.Throttled(openUntil - now)
 
         var currentUrl = initialUrl
         for (hop in 0..MAX_REDIRECTS) {
@@ -132,7 +135,7 @@ internal class HopArtworkClient(
                     currentUrl = resolveRedirect(currentUrl, loc) ?: return HopHttpOutcome.Rejected("unsafe-redirect")
                 }
                 is HttpsResult.Answered -> {
-                    consecutiveFailures = 0
+                    consecutiveFailures.set(0)
                     if (result.status == 404 || result.status == 410) return HopHttpOutcome.NotFound
                     if (result.status !in 200..299) return HopHttpOutcome.Failed("http-${result.status}")
                     val rawBytes = sink.toByteArray()
@@ -143,9 +146,9 @@ internal class HopArtworkClient(
                         if (headerMime.isNotEmpty() && headerMime !in ALLOWED_IMAGE_MIMES && headerMime != "binary/octet-stream") {
                             return HopHttpOutcome.Rejected("spoofed-mime")
                         }
-                        if (HopMediaMetadata.decodeSafeBitmap(rawBytes, HopMediaMetadata.DETAIL_500) == null) {
-                            return HopHttpOutcome.Rejected("unsafe-image-dimensions")
-                        }
+                        val checkBmp = HopMediaMetadata.decodeSafeBitmap(rawBytes, HopMediaMetadata.DETAIL_500)
+                            ?: return HopHttpOutcome.Rejected("unsafe-image-dimensions")
+                        checkBmp.recycle()
                         return HopHttpOutcome.Ok(rawBytes, detected, currentUrl)
                     }
                     return HopHttpOutcome.Ok(rawBytes, headerMime.ifBlank { "application/json" }, currentUrl)
@@ -175,10 +178,10 @@ internal class HopArtworkClient(
     }
 
     private fun recordTransientFailure() {
-        consecutiveFailures++
-        if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
-            circuitOpenUntilMs = monoClockMs() + CIRCUIT_COOLDOWN_MS
-            consecutiveFailures = 0
+        val count = consecutiveFailures.incrementAndGet()
+        if (count >= CIRCUIT_FAILURE_THRESHOLD) {
+            circuitOpenUntilMs.set(monoClockMs() + CIRCUIT_COOLDOWN_MS)
+            consecutiveFailures.set(0)
         }
     }
 
@@ -202,9 +205,10 @@ internal class HopArtworkClient(
         fun isAllowedUrl(rawUrl: String): Boolean {
             val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
             if (!uri.scheme.equals("https", ignoreCase = true)) return false
+            if (uri.port != -1 && uri.port != 443) return false
             if (!uri.userInfo.isNullOrEmpty()) return false
             val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
-            if (host.isEmpty() || host.contains("..")) return false
+            if (host.isEmpty() || host.startsWith(".") || host.contains("..")) return false
             return host == "musicbrainz.org" ||
                 host == "coverartarchive.org" ||
                 host == "archive.org" ||

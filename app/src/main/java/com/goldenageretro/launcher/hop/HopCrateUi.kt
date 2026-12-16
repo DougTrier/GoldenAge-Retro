@@ -99,10 +99,34 @@ private val CrateAmber = Color(0xFFFF8A2B)
 internal enum class CrateViewMode { CRATE, JEWEL, TAPE_CASES, ALBUMS, RECORDS, LIST }
 
 /** Bounded LRU cover-art cache so flipping through album/record sleeves stays silky 60 fps. */
-private object CrateArtCache {
+internal object CrateArtCache {
     private val cache = LruCache<String, ImageBitmap>(48)
-    fun get(key: String): ImageBitmap? = synchronized(cache) { cache.get(key) }
-    fun put(key: String, bmp: ImageBitmap) { synchronized(cache) { cache.put(key, bmp) } }
+    private var lastArtVer: Long = -1L
+
+    fun get(key: String, artVer: Long): ImageBitmap? = synchronized(cache) {
+        if (lastArtVer != artVer) {
+            cache.evictAll()
+            lastArtVer = artVer
+        }
+        cache.get(key)
+    }
+
+    fun put(key: String, artVer: Long, bmp: ImageBitmap) {
+        synchronized(cache) {
+            if (lastArtVer != artVer) {
+                cache.evictAll()
+                lastArtVer = artVer
+            }
+            cache.put(key, bmp)
+        }
+    }
+
+    fun clear() {
+        synchronized(cache) {
+            cache.evictAll()
+            lastArtVer = -1L
+        }
+    }
 }
 
 /**
@@ -183,8 +207,10 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                     }
                 }
                 val st = vuLiveState.value
+                val armSettled = (state.table.armMode == ArmMode.REST && state.table.lift <= 0f) ||
+                    (state.table.armMode == ArmMode.CUED && state.table.lift >= 1f)
                 val still = !state.table.motor && st.rate == 0.0 && !st.touching &&
-                    state.table.lift == 0f && state.table.armMode == ArmMode.REST && state.table.arrival >= 1f
+                    armSettled && state.table.arrival >= 1f && state.table.flipProgress >= 1f && !state.table.unloading
                 if (still) {
                     lastVuNs = 0L
                     delay(120L)
@@ -202,17 +228,17 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                 activeIndex = state.crateIndex,
                 folderLabel = state.folderLabel,
                 scanning = state.scanning,
-                onSelectTrack = { idx -> bus.hopSlot.act { state.onSelectTrack(idx) } },
-                onPlayTrack = { tr, play -> bus.hopSlot.act { state.onPlayTrack(tr, play) } },
-                onChooseFolder = { bus.hopSlot.act { state.onChooseFolder() } },
-                onOpenNetwork = { bus.hopSlot.act { state.onOpenNetwork() } },
-                onClose = { bus.hopSlot.act { state.onClose() } },
-                onSwapScreens = { bus.hopSlot.act { state.onSwapScreens() } },
-                onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
-                onNextTrack = { bus.hopSlot.act { state.onNextTrack() } },
-                onDeckControl = { ctrl -> bus.hopSlot.act { currentOnControl(ctrl) } },
-                onFlipTapeSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
-                onFlipVinylSide = { bus.hopSlot.act { state.onFlipVinylSide() } },
+                onSelectTrack = { idx -> bus.hopSlot.act { it.onSelectTrack(idx) } },
+                onPlayTrack = { tr, play -> bus.hopSlot.act { it.onPlayTrack(tr, play) } },
+                onChooseFolder = { bus.hopSlot.act { it.onChooseFolder() } },
+                onOpenNetwork = { bus.hopSlot.act { it.onOpenNetwork() } },
+                onClose = { bus.hopSlot.act { it.onClose() } },
+                onSwapScreens = { bus.hopSlot.act { it.onSwapScreens() } },
+                onPrevTrack = { bus.hopSlot.act { it.onPrevTrack() } },
+                onNextTrack = { bus.hopSlot.act { it.onNextTrack() } },
+                onDeckControl = { ctrl -> bus.hopSlot.act { it.onDeckControl(ctrl) } },
+                onFlipTapeSide = { bus.hopSlot.act { it.onFlipTapeSide() } },
+                onFlipVinylSide = { bus.hopSlot.act { it.onFlipVinylSide() } },
             )
         }
         return
@@ -233,8 +259,10 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                 tickState.longValue = now
             }
             val st = liveVinylState.value
+            val armSettled = (state.table.armMode == ArmMode.REST && state.table.lift <= 0f) ||
+                (state.table.armMode == ArmMode.CUED && state.table.lift >= 1f)
             val still = !state.table.motor && st.rate == 0.0 && !st.touching &&
-                state.table.lift == 0f && state.table.armMode == ArmMode.REST && state.table.arrival >= 1f
+                armSettled && state.table.arrival >= 1f && state.table.flipProgress >= 1f && !state.table.unloading
             if (still) {
                 lastNs = 0L
                 delay(120L)
@@ -252,12 +280,12 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
         crateIndex = state.crateIndex,
         activeAlbum = state.activeAlbum,
         focus = state.focus,
-        onDeckControl = { ctrl -> bus.hopSlot.act { currentOnControl(ctrl) } },
-        onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
-        onNextTrack = { bus.hopSlot.act { state.onNextTrack() } },
-        onFlipTapeSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
-        onFlipVinylSide = { bus.hopSlot.act { state.onFlipVinylSide() } },
-        onCommitTapeWindSeek = { prog -> bus.hopSlot.act { state.onCommitTapeWindSeek(prog) } },
+        onDeckControl = { ctrl -> bus.hopSlot.act { it.onDeckControl(ctrl) } },
+        onPrevTrack = { bus.hopSlot.act { it.onPrevTrack() } },
+        onNextTrack = { bus.hopSlot.act { it.onNextTrack() } },
+        onFlipTapeSide = { bus.hopSlot.act { it.onFlipTapeSide() } },
+        onFlipVinylSide = { bus.hopSlot.act { it.onFlipVinylSide() } },
+        onCommitTapeWindSeek = { prog -> bus.hopSlot.act { it.onCommitTapeWindSeek(prog) } },
     )
 }
 
@@ -291,7 +319,7 @@ internal fun HopDeckPlayerSurface(
             HopTapePlayerStage(
                 art = art,
                 table = table,
-                vinylState = getVinylState(),
+                getVinylState = getVinylState,
                 machine = table.tapeMachine,
                 onFlipSide = onFlipTapeSide,
                 onCommitWindSeek = onCommitTapeWindSeek,
@@ -300,7 +328,7 @@ internal fun HopDeckPlayerSurface(
             HopCdPlayerStage(
                 art = art,
                 table = table,
-                vinylState = getVinylState(),
+                getVinylState = getVinylState,
                 machine = table.cdMachine,
                 activeTrackIndex = crateIndex,
                 trackCount = crateCount,
@@ -1392,12 +1420,11 @@ private fun CrateBrowserBody(
                 onQuickLoadTape = { album ->
                     val firstTrack = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
                     if (firstTrack != null && !(firstTrack.isNetwork && !firstTrack.sourceAvailable)) {
-                        tapeMachine.startCassetteLoadAnimation(album.key, HopTapeSide.SIDE_A)
                         onPlayTrack(firstTrack, true)
                     }
                 },
                 onQuickUnloadTape = {
-                    table?.stop()
+                    table?.clearRecord()
                     tapeMachine.unloadCassetteToCase()
                     table?.let { t -> for (sfx in tapeMachine.drainSfx()) HopSounds.play(t.engine, sfx) }
                 },
@@ -1421,12 +1448,11 @@ private fun CrateBrowserBody(
                 onQuickLoadCd = { album ->
                     val firstTrack = album.tracks.firstOrNull() ?: album.sideA.firstOrNull()
                     if (firstTrack != null && !(firstTrack.isNetwork && !firstTrack.sourceAvailable)) {
-                        cdMachine.startDiscLoadAnimation(album.key)
                         onPlayTrack(firstTrack, true)
                     }
                 },
                 onQuickUnloadCd = {
-                    table?.stop()
+                    table?.clearRecord()
                     cdMachine.unloadDiscToCase()
                     table?.let { t -> for (sfx in cdMachine.drainSfx()) HopSounds.play(t.engine, sfx) }
                 },
@@ -1812,8 +1838,7 @@ private fun HopFullscreenAlbumHost(
         if (first != null && !(first.isNetwork && !first.sourceAvailable)) {
             when (table.settings.deckMode) {
                 HopDeckMode.VINYL -> onPlayTrack(first, false)
-                HopDeckMode.CD -> { table.cdMachine.startDiscLoadAnimation(album.key); onPlayTrack(first, true) }
-                HopDeckMode.TAPE -> { table.tapeMachine.startCassetteLoadAnimation(album.key, HopTapeSide.SIDE_A); onPlayTrack(first, true) }
+                HopDeckMode.CD, HopDeckMode.TAPE -> onPlayTrack(first, true)
             }
         }
     }
@@ -1863,11 +1888,11 @@ private fun HopFullscreenAlbumHost(
             when (table.settings.deckMode) {
                 HopDeckMode.VINYL -> table.unloadToSleeve()
                 HopDeckMode.CD -> {
-                    table.stop(); table.cdMachine.unloadDiscToCase()
+                    table.clearRecord(); table.cdMachine.unloadDiscToCase()
                     for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                 }
                 HopDeckMode.TAPE -> {
-                    table.stop(); table.tapeMachine.unloadCassetteToCase()
+                    table.clearRecord(); table.tapeMachine.unloadCassetteToCase()
                     for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                 }
             }
@@ -1959,15 +1984,15 @@ private fun VinylSleeveCard(
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
     val artVer by repo.version.collectAsState()
-    val key = "${album?.key ?: coverTrack.uri}:$artVer"
-    val cover by produceState(initialValue = CrateArtCache.get(key), key1 = key) {
+    val key = album?.key ?: coverTrack.uri.toString()
+    val cover by produceState(initialValue = CrateArtCache.get(key, artVer), key1 = key, key2 = artVer) {
         val loaded = if (album != null) {
             repo.resolveLocalFirst(context, album, detail = false).frontThumb
         } else {
             HopCrate.describe(context, coverTrack).art
         }
         if (loaded != null) {
-            CrateArtCache.put(key, loaded)
+            CrateArtCache.put(key, artVer, loaded)
             value = loaded
         }
     }

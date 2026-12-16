@@ -15,13 +15,19 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
+import androidx.core.net.toUri
+import com.goldenageretro.launcher.storage.WholeJson
 import com.goldenageretro.persistence.KeptAtomicFile
 import java.io.File
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -223,8 +229,17 @@ internal object HopCrate {
     private const val MAX_ART_PIXELS = 512
     private const val MAX_SCAN_DEPTH = 4
     private const val MAX_SCAN_FILES = 2000
+    private const val MAX_CACHE_BYTES = 8 * 1024 * 1024
     private val EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav")
-    private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "pls", "cue", "xspf", "asx", "wpl")
+    private val PLAYLIST_EXTENSIONS = setOf(
+        "m3u", "m3u8", "pls", "cue", "xspf", "asx", "wpl",
+        "wax", "ram", "b4s", "fpl", "zpl", "kpl", "mpcpl",
+    )
+    private val ALLOWED_AUDIO_MIMES = setOf(
+        "audio/mpeg", "audio/mp3", "audio/flac", "audio/x-flac",
+        "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/aacp",
+        "audio/ogg", "audio/opus", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+    )
     private val COVER_NAMES = setOf("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.jpeg",
         "folder.png", "front.jpg", "front.png", "album.jpg", "album.png")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
@@ -307,35 +322,38 @@ internal object HopCrate {
     private fun loadCachedIndexLocked(context: Context, folder: Uri): List<HopTrack>? {
         val file = KeptAtomicFile(File(context.applicationContext.cacheDir, INDEX_FILE))
         if (!file.baseFile.isFile && !File(file.baseFile.path + ".bak").isFile) return null
-        return runCatching {
-            val root = JSONObject(String(file.readFully(), Charsets.UTF_8))
-            if (root.optString("folder") != folder.toString()) return null
+        if (file.baseFile.isFile && file.baseFile.length() > MAX_CACHE_BYTES) return null
+        fun JSONObject.str(k: String): String = (opt(k) as? String) ?: ""
+        return try {
+            val bytes = file.readFully()
+            if (bytes.size > MAX_CACHE_BYTES) return null
+            val root = WholeJson.obj(String(bytes, Charsets.UTF_8))
+            if (root.str("folder") != folder.toString()) return null
             val localKind = detectLocalSourceKind(folder)
             val arr = root.optJSONArray("tracks") ?: return null
-            val out = ArrayList<HopTrack>(arr.length())
-            for (i in 0 until arr.length()) {
+            val out = ArrayList<HopTrack>(arr.length().coerceAtMost(MAX_SCAN_FILES))
+            for (i in 0 until arr.length().coerceAtMost(MAX_SCAN_FILES)) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val uriStr = obj.optString("uri")
-                val name = obj.optString("name")
+                val uriStr = obj.str("uri")
+                val name = obj.str("name")
                 if (uriStr.isBlank() || name.isBlank()) continue
-                if (name.startsWith(".") || name.endsWith(".hoppart", ignoreCase = true)) continue
-                if (name.substringAfterLast('.', "").lowercase(Locale.US) in PLAYLIST_EXTENSIONS) continue
-                val artStr = obj.optString("artUri").takeIf { it.isNotBlank() }
+                if (!isAudio(name, null)) continue
+                val artStr = obj.str("artUri").takeIf { it.isNotBlank() }
                 out.add(
                     HopTrack(
-                        uri = Uri.parse(uriStr),
+                        uri = uriStr.toUri(),
                         fileName = name,
-                        title = obj.optString("title").ifBlank { name.substringBeforeLast('.') },
-                        artist = obj.optString("artist"),
-                        album = obj.optString("album"),
+                        title = obj.str("title").ifBlank { name.substringBeforeLast('.') },
+                        artist = obj.str("artist"),
+                        album = obj.str("album"),
                         trackNumber = obj.optInt("track", 0),
                         discNumber = obj.optInt("disc", 1),
                         folderArtUri = artStr?.let(Uri::parse),
-                        albumArtist = obj.optString("albumArtist"),
-                        year = obj.optString("year"),
-                        backArtUri = obj.optString("backArtUri").takeIf { it.isNotBlank() }?.let(Uri::parse),
-                        mbReleaseId = HopMediaMetadata.validMbid(obj.optString("mbReleaseId")),
-                        mbReleaseGroupId = HopMediaMetadata.validMbid(obj.optString("mbReleaseGroupId")),
+                        albumArtist = obj.str("albumArtist"),
+                        year = obj.str("year"),
+                        backArtUri = obj.str("backArtUri").takeIf { it.isNotBlank() }?.let(Uri::parse),
+                        mbReleaseId = HopMediaMetadata.validMbid(obj.str("mbReleaseId")),
+                        mbReleaseGroupId = HopMediaMetadata.validMbid(obj.str("mbReleaseGroupId")),
                         durationSeconds = obj.optDouble("dur", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
                         sidecars = readSidecarsFromJson(obj),
                         sourceKind = localKind,
@@ -344,11 +362,17 @@ internal object HopCrate {
                 )
             }
             out
-        }.getOrNull()
+        } catch (_: Exception) {
+            null
+        } catch (_: StackOverflowError) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
     }
 
     private fun readSidecarsFromJson(obj: JSONObject): HopSidecarUris {
-        fun u(k: String): Uri? = obj.optString(k).takeIf { it.isNotBlank() }?.let(Uri::parse)
+        fun u(k: String): Uri? = (obj.opt(k) as? String)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         return HopSidecarUris(
             labelA = u("labelAUri"),
             labelB = u("labelBUri"),
@@ -412,19 +436,35 @@ internal object HopCrate {
 
     /** Recursively lists supported audio files inside [folder], capturing folder cover art and album hints. */
     suspend fun list(context: Context, folder: Uri): List<HopTrack>? = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val rootId = DocumentsContract.getTreeDocumentId(folder)
             val found = ArrayList<HopTrack>()
-            scanDir(context, folder, rootId, depth = 0, parentLabel = "", found = found)
+            val rootOk = scanDir(
+                context = context,
+                treeUri = folder,
+                docId = rootId,
+                depth = 0,
+                parentLabel = "",
+                found = found,
+                checkActive = { coroutineContext.ensureActive() },
+            )
+            if (!rootOk) return@withContext null
+            coroutineContext.ensureActive()
             val sorted = found.sortedWith(
                 compareBy<HopTrack, String>(String.CASE_INSENSITIVE_ORDER) { it.album }
                     .thenBy { it.discNumber }
                     .thenBy { it.trackNumber }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.fileName },
             )
-            saveCachedIndex(context, folder, sorted)
+            if (savedFolder(context) == folder) {
+                saveCachedIndex(context, folder, sorted)
+            }
             sorted
-        }.getOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun scanDir(
@@ -434,12 +474,14 @@ internal object HopCrate {
         depth: Int,
         parentLabel: String,
         found: MutableList<HopTrack>,
+        checkActive: () -> Unit,
         parentFront: Uri? = null,
         parentBack: Uri? = null,
         parentSidecars: HopSidecarUris = HopSidecarUris(),
         inheritParentArt: Boolean = false,
-    ) {
-        if (depth > MAX_SCAN_DEPTH || found.size >= MAX_SCAN_FILES) return
+    ): Boolean {
+        checkActive()
+        if (depth > MAX_SCAN_DEPTH || found.size >= MAX_SCAN_FILES) return true
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
         val columns = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -459,11 +501,19 @@ internal object HopCrate {
         var cassCaseBack: Uri? = null
         var cassA: Uri? = null
         var cassB: Uri? = null
-        context.contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getString(0) ?: continue
-                val name = cursor.getString(1).orEmpty()
-                val mime = cursor.getString(2)
+        val cursor = try {
+            context.contentResolver.query(childrenUri, columns, null, null, null)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return depth > 0
+        } ?: return depth > 0
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                checkActive()
+                val id = c.getString(0) ?: continue
+                val name = c.getString(1).orEmpty()
+                val mime = c.getString(2)
                 val lower = name.lowercase(Locale.US)
                 fun docUri() = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
                 when {
@@ -521,31 +571,46 @@ internal object HopCrate {
             )
         }
         for ((subId, subName) in subdirs) {
+            checkActive()
             if (found.size >= MAX_SCAN_FILES) break
             val isDiscChild = DISC_SUBDIR_REGEX.matches(subName.trim())
             val nextLabel = if (isDiscChild && parentLabel.isNotBlank()) parentLabel else subName
-            scanDir(context, treeUri, subId, depth + 1, nextLabel, found, effectiveFront, effectiveBack, effectiveSidecars, inheritParentArt = isDiscChild)
+            scanDir(
+                context = context,
+                treeUri = treeUri,
+                docId = subId,
+                depth = depth + 1,
+                parentLabel = nextLabel,
+                found = found,
+                checkActive = checkActive,
+                parentFront = effectiveFront,
+                parentBack = effectiveBack,
+                parentSidecars = effectiveSidecars,
+                inheritParentArt = isDiscChild,
+            )
         }
+        return true
     }
 
     private val DISC_SUBDIR_REGEX = Regex("^(?:cd|disc|disk)\\s*\\d+$", RegexOption.IGNORE_CASE)
 
-    /** Reads real durations for an album's tracks via [MediaMetadataRetriever] on IO (cached in memory per URI). */
-    private val durationCache = java.util.concurrent.ConcurrentHashMap<String, Double>()
+    /** Reads real durations for an album's tracks via [MediaMetadataRetriever] on IO (bounded LRU per URI). */
+    private val durationCache = LruCache<String, Double>(1024)
 
-    fun cachedDuration(uri: Uri): Double = durationCache[uri.toString()] ?: 0.0
+    fun cachedDuration(uri: Uri): Double = synchronized(durationCache) { durationCache.get(uri.toString()) } ?: 0.0
 
     suspend fun resolveSideDurations(context: Context, sideTracks: List<HopTrack>): List<Double> = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         sideTracks.map { tr ->
+            coroutineContext.ensureActive()
             val key = tr.uri.toString()
-            val existing = tr.durationSeconds.takeIf { it > 1.0 } ?: durationCache[key]
+            val existing = tr.durationSeconds.takeIf { it > 1.0 } ?: synchronized(durationCache) { durationCache.get(key) }
             if (existing != null && existing > 1.0) {
                 existing
             } else {
                 val snap = HopMediaMetadata.readEmbeddedTags(app, tr.uri, decodeArtMaxPx = 0)
                 val sec = if (snap.durationMs > 1000L) snap.durationMs / 1000.0 else 0.0
-                if (sec > 1.0) durationCache[key] = sec
+                if (sec > 1.0) synchronized(durationCache) { durationCache.put(key, sec) }
                 sec
             }
         }
@@ -805,7 +870,27 @@ internal object HopCrate {
         return if (bestScore >= 55) best else null
     }
 
-    private fun scoreDiscoverMatch(
+    internal fun scoreDiscoverCandidate(
+        songEntry: String,
+        title: String,
+        artist: String,
+        album: String,
+        fileName: String,
+        creatorHint: String = "",
+    ): Int {
+        val rawParts = songEntry.split("—", "–", " - ").map(String::trim).filter(String::isNotBlank)
+        val parts = if (creatorHint.isNotBlank() && rawParts.size == 1) rawParts + creatorHint.trim() else rawParts
+        val queryParts = parts.map(::normalizeToken).filter { it.length >= 3 }
+        if (queryParts.isEmpty()) return 0
+        val titleNorm = normalizeToken(title)
+        val artistNorm = normalizeToken(artist)
+        val albumNorm = normalizeToken(album)
+        val fileNorm = normalizeToken(fileName.substringBeforeLast('.'))
+        if (titleNorm.length < 3 && fileNorm.length < 3) return 0
+        return scoreDiscoverMatch(queryParts, normalizeToken(songEntry), titleNorm, artistNorm, albumNorm, fileNorm)
+    }
+
+    internal fun scoreDiscoverMatch(
         queryParts: List<String>,
         fullNorm: String,
         titleNorm: String,
@@ -813,36 +898,47 @@ internal object HopCrate {
         albumNorm: String,
         fileNorm: String,
     ): Int {
-        fun matchesTitle(q: String): Int = when {
+        fun matchesTitle(q: String, allowAlbumExact: Boolean): Int = when {
             titleNorm == q || fileNorm == q -> 65
-            titleNorm.length >= 5 && (titleNorm.contains(q) || q.contains(titleNorm)) -> 42
-            fileNorm.length >= 5 && fileNorm.contains(q) -> 36
-            albumNorm.length >= 5 && albumNorm == q -> 58
+            titleNorm.length >= 5 && q.length >= 4 && titleNorm.contains(q) -> 42
+            fileNorm.length >= 5 && q.length >= 4 && fileNorm.contains(q) -> 36
+            allowAlbumExact && albumNorm.length >= 5 && albumNorm == q -> 58
             else -> 0
         }
         fun matchesArtist(q: String): Boolean =
-            artistNorm.isNotEmpty() && (artistNorm == q || artistNorm.contains(q) || q.contains(artistNorm))
+            artistNorm.length >= 3 && q.length >= 3 &&
+                (artistNorm == q || artistNorm.contains(q) || q.contains(artistNorm))
 
         var best = 0
         if (queryParts.size >= 2) {
-            // Try both (Title, Artist) and (Artist, Title) pairings so artist-only hits never false-match another song!
+            // Try both (Title, Artist) and (Artist, Title) pairings so artist-only or self-titled album hits never false-match!
             val a = queryParts[0]
             val b = queryParts[1]
-            val tA = matchesTitle(a)
+            val tA = matchesTitle(a, allowAlbumExact = false)
             if (tA > 0) {
-                val bonus = if (matchesArtist(b)) 30 else if (artistNorm.isEmpty() || fileNorm.contains(b)) 15 else -25
+                val bonus = when {
+                    matchesArtist(b) -> 30
+                    artistNorm.isEmpty() && b.length >= 4 && fileNorm.contains(b) -> 15
+                    artistNorm.isEmpty() -> 0
+                    else -> -25
+                }
                 best = maxOf(best, tA + bonus)
             }
-            val tB = matchesTitle(b)
+            val tB = matchesTitle(b, allowAlbumExact = false)
             if (tB > 0) {
-                val bonus = if (matchesArtist(a)) 30 else if (artistNorm.isEmpty() || fileNorm.contains(a)) 15 else -25
+                val bonus = when {
+                    matchesArtist(a) -> 30
+                    artistNorm.isEmpty() && a.length >= 4 && fileNorm.contains(a) -> 15
+                    artistNorm.isEmpty() -> 0
+                    else -> -25
+                }
                 best = maxOf(best, tB + bonus)
             }
         } else {
             val q = queryParts[0]
-            best = matchesTitle(q)
+            best = matchesTitle(q, allowAlbumExact = true)
         }
-        if (fullNorm.isNotEmpty() && fileNorm.contains(fullNorm)) best = maxOf(best, 70)
+        if (fullNorm.length >= 6 && fileNorm.contains(fullNorm)) best = maxOf(best, 70)
         return best
     }
 
@@ -852,14 +948,18 @@ internal object HopCrate {
 
     /**
      * Permanent audio-track eligibility filter (`HOP-PERF-003`, `HOP-PERF-007`):
-     * Playlist and CUE files (`.m3u`, `.m3u8`, `.pls`, `.cue`, `.xspf`, `.asx`, `.wpl` or playlist MIMEs)
-     * must NEVER be presented as playable audio tracks or passed to the audio decoder.
+     * Playlist and CUE files (`.m3u`, `.m3u8`, `.pls`, `.cue`, `.xspf`, `.asx`, `.wpl`, `.wax`, `.ram`, etc.)
+     * and non-decodable audio formats (e.g. MIDI) must NEVER be presented as playable audio tracks.
      */
     fun isAudio(fileName: String, mime: String?): Boolean {
-        if (fileName.startsWith(".") || fileName.endsWith(".hoppart", ignoreCase = true)) return false
-        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+        val trimmed = fileName.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith(".") || trimmed.endsWith(".hoppart", ignoreCase = true)) return false
+        val dot = trimmed.lastIndexOf('.')
+        val ext = if (dot > 0 && dot < trimmed.lastIndex) trimmed.substring(dot + 1).lowercase(Locale.US) else ""
         if (ext in PLAYLIST_EXTENSIONS) return false
-        return ext in EXTENSIONS || (mime?.startsWith("audio/") == true && !mime.contains("mpegurl", ignoreCase = true) && !mime.contains("scpls", ignoreCase = true))
+        if (ext.isNotEmpty()) return ext in EXTENSIONS
+        val cleanMime = mime?.substringBefore(';')?.trim()?.lowercase(Locale.US) ?: return false
+        return cleanMime in ALLOWED_AUDIO_MIMES
     }
 
     /** Resolves tags + local-first/cached artwork cleanly via [HopArtworkRepository] without blocking audio. */

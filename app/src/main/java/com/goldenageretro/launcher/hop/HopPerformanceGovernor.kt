@@ -84,8 +84,10 @@ internal class HopPerformanceGovernor(
 
     /** Feeds one measured frame render/interval sample (`frameMs`) and elapsed wall time (`dtSec`). */
     fun recordFrameSample(frameMs: Float, dtSec: Float): HopQualityProfile {
+        if (!frameMs.isFinite() || !dtSec.isFinite()) return activeProfile
         val clampedMs = frameMs.coerceIn(1f, 250f)
         val dt = dtSec.coerceIn(0f, 0.5f)
+        if (!emaFrameMs.isFinite()) emaFrameMs = 10f
         emaFrameMs = emaFrameMs * 0.85f + clampedMs * 0.15f
         if (mode != HopQualityMode.AUTO) return activeProfile
 

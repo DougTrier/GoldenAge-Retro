@@ -70,7 +70,12 @@ class VinylAudioSession(context: Context, private val engine: VinylEngine, priva
             }
             listening = true
         }
-        return engine.startStream()
+        val rate = engine.startStream()
+        if (rate <= 0) {
+            stop()
+            return rate
+        }
+        return rate
     }
 
     /** Reopens the output on whatever device is current after the old one went away. True when it did. */

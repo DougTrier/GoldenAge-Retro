@@ -236,7 +236,7 @@ internal class SmbShares private constructor(context: Context,
 
     /** [action] on the share's connection; a dropped connection is made again once, then the failure stands. */
     private fun <T> withClient(id: String, shareName: String? = null, listing: Boolean = false,
-        files: HashMap<String, SmbClient>? = null, action: (SmbClient) -> T): T {
+        files: HashMap<String, SmbClient>? = null, isCancelled: () -> Boolean = { false }, action: (SmbClient) -> T): T {
         val shareConnections = connections(id)
         val clients = if (listing) shareConnections.listingLane() else files ?: shareConnections.fileLane()
         synchronized(clients) {
@@ -254,7 +254,7 @@ internal class SmbShares private constructor(context: Context,
                     if (failure.problem in setOf(SmbProblem.NotFound, SmbProblem.NotAFolder, SmbProblem.AccessDenied)) throw failure
                     val dropped = failure.problem in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut, SmbProblem.Closed)
                     client.close(); clients.remove(name)
-                    if (!dropped || attempt == 1) throw failure
+                    if (!dropped || attempt == 1 || Thread.currentThread().isInterrupted || isCancelled()) throw failure
                 }
             }
             throw SmbFailure(SmbProblem.Closed)
@@ -270,14 +270,14 @@ internal class SmbShares private constructor(context: Context,
      */
     fun answers(share: String, path: String): Boolean = try {
         val name = resolve(entry(share), path)?.first ?: IPC
-        withClient(share, name) { c -> c.stat(""); true }
+        withClient(share, name, listing = true) { c -> c.stat(""); true }
     } catch (failure: SmbFailure) {
         failure.problem in setOf(SmbProblem.NotFound, SmbProblem.NotAFolder, SmbProblem.AccessDenied)
     } catch (_: java.io.IOException) { false }
 
     override fun stat(share: String, path: String): NetworkShareBackend.Entry {
         val (name, inner) = resolve(entry(share), path) ?: return NetworkShareBackend.Entry("", true, 0, 0)
-        return withClient(share, name) { c ->
+        return withClient(share, name, listing = true) { c ->
             val s = c.stat(inner)
             NetworkShareBackend.Entry(path.substringAfterLast('/'), s.directory, s.size, s.modifiedMillis)
         }
@@ -286,15 +286,20 @@ internal class SmbShares private constructor(context: Context,
     override fun list(share: String, path: String, signal: CancellationSignal?): List<NetworkShareBackend.Entry> {
         signal?.throwIfCanceled()
         val target = resolve(entry(share), path)
-        return withClient(share, target?.first ?: IPC, listing = true) { client ->
+        return withClient(share, target?.first ?: IPC, listing = true, isCancelled = { signal?.isCanceled == true }) { client ->
             signal?.throwIfCanceled()
-            val entries = if (target == null) {
-                client.listShares().map { NetworkShareBackend.Entry(it, true, 0, 0) }
-            } else {
-                client.list(target.second).map { NetworkShareBackend.Entry(it.name, it.directory, it.size, it.modifiedMillis) }
+            signal?.setOnCancelListener { runCatching { client.close() } }
+            try {
+                val entries = if (target == null) {
+                    client.listShares().map { NetworkShareBackend.Entry(it, true, 0, 0) }
+                } else {
+                    client.list(target.second).map { NetworkShareBackend.Entry(it.name, it.directory, it.size, it.modifiedMillis) }
+                }
+                signal?.throwIfCanceled()
+                entries
+            } finally {
+                signal?.setOnCancelListener(null)
             }
-            signal?.throwIfCanceled()
-            entries
         }
     }
 
@@ -308,7 +313,13 @@ internal class SmbShares private constructor(context: Context,
         val files = connections(share).fileLane()
         var file = withClient(share, name, files = files) { it.openFile(inner) }
         val size = file.size
-        val thread = HandlerThread("smb-file").apply { start() }
+        val modified = file.modifiedMillis
+        val thread = try {
+            HandlerThread("smb-file").apply { start() }
+        } catch (err: Throwable) {
+            runCatching { synchronized(files) { file.close() } }
+            throw err
+        }
         val cache = SmbReadAheadCache(size) { off, target, len ->
             synchronized(files) {
                 try { file.read(off, target, 0, len) }
@@ -317,7 +328,12 @@ internal class SmbShares private constructor(context: Context,
                         throw failure
                     }
                     try { file.close() } catch (_: java.io.IOException) { }
-                    file = withClient(share, name, files = files) { it.openFile(inner) }
+                    val reopened = withClient(share, name, files = files) { it.openFile(inner) }
+                    if (reopened.size != size || (modified > 0L && reopened.modifiedMillis > 0L && reopened.modifiedMillis != modified)) {
+                        runCatching { reopened.close() }
+                        throw SmbFailure(SmbProblem.Closed, "remote file changed during streaming")
+                    }
+                    file = reopened
                     file.read(off, target, 0, len)
                 }
             }
@@ -326,11 +342,18 @@ internal class SmbShares private constructor(context: Context,
             override fun onGetSize(): Long = size
             override fun onRead(offset: Long, length: Int, data: ByteArray): Int =
                 try { cache.read(offset, length, data) }
-                catch (_: java.io.IOException) { throw ErrnoException("read", OsConstants.EIO) }
+                catch (_: java.io.IOException) {
+                    cache.clear()
+                    throw ErrnoException("read", OsConstants.EIO)
+                }
             override fun onRelease() {
-                cache.clear()
-                try { synchronized(files) { file.close() } } catch (_: java.io.IOException) { }
-                thread.quitSafely()
+                try {
+                    cache.clear()
+                    synchronized(files) { file.close() }
+                } catch (_: Throwable) {
+                } finally {
+                    thread.quitSafely()
+                }
             }
         }
         return try { storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, Handler(thread.looper)) }
@@ -528,8 +551,10 @@ internal class SmbShares private constructor(context: Context,
     /** Closes any pooled SMB connections for [id] without removing its kept share or vault sign-in. */
     fun disconnect(id: String) = dropClients(id)
 
-    private fun dropClients(id: String) {
-        val shareConnections = connections(id)
+    private fun dropClients(id: String, prune: Boolean = false) {
+        val shareConnections = synchronized(connections) {
+            if (prune) connections.remove(id) else connections[id]
+        } ?: return
         for (clients in shareConnections.files + shareConnections.listings) {
             synchronized(clients) {
                 clients.values.forEach(SmbClient::close)
@@ -561,7 +586,7 @@ internal class SmbShares private constructor(context: Context,
                 val share = synchronized(this@SmbShares) {
                     changeable().singleOrNull { it.id == id }?.also { retiring.add(id) }
                 } ?: return@withLock Forgetting.NOT_FORGOTTEN
-                dropClients(id)
+                dropClients(id, prune = true)
                 if (!(forgetFixture?.invoke(share) ?: forgetLogin(share))) return@withLock Forgetting.NOT_FORGOTTEN
                 val rows = synchronized(this@SmbShares) { changeable() }
                 try {

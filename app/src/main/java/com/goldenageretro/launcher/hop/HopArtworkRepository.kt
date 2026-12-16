@@ -18,11 +18,13 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,13 +72,23 @@ internal class HopArtworkRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = ConcurrentHashMap<String, Job>()
-    private val memCache = LruCache<String, ImageBitmap>(64)
+    private val memCache = object : LruCache<String, ImageBitmap>(20 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width.toLong() * value.height.toLong() * 4L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+    }
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version
     private val _scrapeStatus = MutableStateFlow(HopScrapeStatus())
     val scrapeStatus: StateFlow<HopScrapeStatus> = _scrapeStatus
+    private val batchScrapeLock = Any()
     @Volatile private var batchScrapeJob: Job? = null
     private val ambiguousByAlbum = ConcurrentHashMap<String, List<ScoredMbCandidate>>()
+
+    /** Releases transient decoded artwork bitmaps & candidate lists when leaving The Hop. */
+    fun clearMemoryCaches() {
+        synchronized(memCache) { memCache.evictAll() }
+        ambiguousByAlbum.clear()
+    }
 
     /** Immediately returns cached/local artwork without blocking audio or UI; optionally triggers online lookup. */
     suspend fun resolveLocalFirst(context: Context, album: HopAlbum, detail: Boolean = false): HopResolvedArt = withContext(Dispatchers.IO) {
@@ -201,23 +213,33 @@ internal class HopArtworkRepository(
         val settings = HopSettingsStore.load(app)
         if (!settings.onlineArtEnabled) return
         if (inFlight[album.key]?.isActive == true) return
-        // Never overwrite a user override or query already-fresh cache unless explicitly forced.
-        if (!force) {
-            val existing = store.readProvenance(album.key)
-            if (existing != null && existing.expiresAt > System.currentTimeMillis()) return
-            if (store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true) return
-        }
-        val gen = store.getGeneration()
-        val job = scope.launch {
+        lateinit var created: Job
+        created = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                // Never overwrite a user override or query already-fresh cache unless explicitly forced.
+                if (!force) {
+                    val existing = store.readProvenance(album.key)
+                    if (existing != null && existing.expiresAt > System.currentTimeMillis()) return@launch
+                    if (store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true) return@launch
+                }
+                val gen = store.getGeneration()
                 enrichAlbumOnline(app, album, gen, settings.artCacheCapBytes)
             } catch (_: CancellationException) {
                 // Respect cancellation immediately without writing stale state.
             } finally {
-                inFlight.remove(album.key)
+                inFlight.remove(album.key, created)
             }
         }
-        inFlight[album.key] = job
+        val prev = inFlight.putIfAbsent(album.key, created)
+        if (prev != null && prev.isActive) {
+            created.cancel()
+            return
+        }
+        if (prev != null && !inFlight.replace(album.key, prev, created)) {
+            created.cancel()
+            return
+        }
+        created.start()
     }
 
     /** Saves a user-chosen image URI as a permanent manual override (protected from cache eviction & auto-replace). */
@@ -225,7 +247,8 @@ internal class HopArtworkRepository(
         val app = context.applicationContext
         val bytes = HopMediaMetadata.readBoundedUriBytes(app, uri) ?: return@withContext false
         val mime = HopMediaMetadata.detectImageMime(bytes) ?: return@withContext false
-        if (HopMediaMetadata.decodeSafeBitmap(bytes, HopMediaMetadata.DETAIL_500) == null) return@withContext false
+        val checkBmp = HopMediaMetadata.decodeSafeBitmap(bytes, HopMediaMetadata.DETAIL_500) ?: return@withContext false
+        checkBmp.recycle()
         val saved = store.storeAsset(
             albumKey = albumKey, provider = "user", releaseId = albumKey,
             artType = HopArtworkStore.ART_TYPE_FRONT, rendition = "LOCAL",
@@ -243,16 +266,20 @@ internal class HopArtworkRepository(
         val settings = HopSettingsStore.load(context.applicationContext)
         if (!settings.onlineArtEnabled) return
         val gen = store.getGeneration()
-        inFlight[album.key]?.cancel()
-        inFlight[album.key] = scope.launch {
+        lateinit var created: Job
+        created = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 ambiguousByAlbum.remove(album.key)
                 persistAndDownloadCaa(album.key, chosen, matchKind = "MANUAL", gen = gen, capBytes = settings.artCacheCapBytes)
                 notifyChanged()
+            } catch (_: CancellationException) {
+                // Respect cancellation immediately.
             } finally {
-                inFlight.remove(album.key)
+                inFlight.remove(album.key, created)
             }
         }
+        inFlight.put(album.key, created)?.cancel()
+        created.start()
     }
 
     /** Cancels all in-flight enrichment jobs and clears provider cache while preserving user overrides & music files. */
@@ -284,39 +311,54 @@ internal class HopArtworkRepository(
         val settings = if (currentSettings.onlineArtEnabled) currentSettings else {
             currentSettings.copy(onlineArtEnabled = true).also { HopSettingsStore.save(app, it) }
         }
-        batchScrapeJob?.cancel()
-        val gen = store.getGeneration()
-        val targets = albums.filter { album ->
-            val isOverride = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true
-            if (isOverride) return@filter false
-            if (force) return@filter true
-            val existing = store.readProvenance(album.key)
-            existing == null || existing.expiresAt <= System.currentTimeMillis()
-        }
-        if (targets.isEmpty()) {
-            _scrapeStatus.value = HopScrapeStatus(active = false, done = albums.size, total = albums.size)
-            return
-        }
-        _scrapeStatus.value = HopScrapeStatus(active = true, done = 0, total = targets.size)
-        batchScrapeJob = scope.launch {
+        lateinit var created: Job
+        created = scope.launch(start = CoroutineStart.LAZY) {
+            fun isCurrentBatch(): Boolean = synchronized(batchScrapeLock) { batchScrapeJob === created }
             var completed = 0
+            var total = 0
             try {
+                val gen = store.getGeneration()
+                val targets = albums.filter { album ->
+                    val isOverride = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true
+                    if (isOverride) return@filter false
+                    if (force) return@filter true
+                    val existing = store.readProvenance(album.key)
+                    existing == null || existing.expiresAt <= System.currentTimeMillis()
+                }
+                total = targets.size
+                if (targets.isEmpty()) {
+                    if (isCurrentBatch()) _scrapeStatus.value = HopScrapeStatus(active = false, done = albums.size, total = albums.size)
+                    return@launch
+                }
+                if (isCurrentBatch()) _scrapeStatus.value = HopScrapeStatus(active = true, done = 0, total = total)
                 for (album in targets) {
                     enrichAlbumOnline(app, album, gen, settings.artCacheCapBytes)
                     completed++
-                    _scrapeStatus.value = HopScrapeStatus(active = true, done = completed, total = targets.size)
+                    if (isCurrentBatch()) _scrapeStatus.value = HopScrapeStatus(active = true, done = completed, total = total)
                 }
             } catch (_: CancellationException) {
                 // Respect cancellation immediately.
             } finally {
-                _scrapeStatus.value = HopScrapeStatus(active = false, done = completed, total = targets.size)
+                synchronized(batchScrapeLock) {
+                    if (batchScrapeJob === created) {
+                        batchScrapeJob = null
+                        _scrapeStatus.value = HopScrapeStatus(active = false, done = completed, total = total)
+                    }
+                }
             }
         }
+        val prev = synchronized(batchScrapeLock) {
+            batchScrapeJob.also { batchScrapeJob = created }
+        }
+        prev?.cancel()
+        created.start()
     }
 
     fun cancelAllInFlight() {
-        batchScrapeJob?.cancel()
-        batchScrapeJob = null
+        val prevBatch = synchronized(batchScrapeLock) {
+            batchScrapeJob.also { batchScrapeJob = null }
+        }
+        prevBatch?.cancel()
         _scrapeStatus.value = HopScrapeStatus()
         for ((_, job) in inFlight) job.cancel()
         inFlight.clear()
@@ -355,6 +397,9 @@ internal class HopArtworkRepository(
                 persistAndDownloadCaa(album.key, decision.match, "RELEASE_GROUP", gen, capBytes)
             }
             is MbMatchDecision.Ambiguous -> {
+                if (ambiguousByAlbum.size >= MAX_AMBIGUOUS_ENTRIES) {
+                    ambiguousByAlbum.keys().asSequence().firstOrNull()?.let { ambiguousByAlbum.remove(it) }
+                }
                 ambiguousByAlbum[album.key] = decision.candidates
                 saveNegativeStatus(album.key, "AMBIGUOUS", gen, NEGATIVE_TTL_MS)
             }
@@ -486,9 +531,10 @@ internal class HopArtworkRepository(
         return bmp
     }
 
-    private fun notifyChanged() { _version.value = _version.value + 1L }
+    private fun notifyChanged() { _version.update { it + 1L } }
 
     companion object {
+        private const val MAX_AMBIGUOUS_ENTRIES = 128
         private const val POSITIVE_TTL_MS = 30L * 24 * 60 * 60 * 1000 // 30 days
         private const val NEGATIVE_TTL_MS = 7L * 24 * 60 * 60 * 1000  // 7 days for 404/no-art
         private const val ERROR_RETRY_TTL_MS = 15L * 60 * 1000        // 15 minutes for transient failure

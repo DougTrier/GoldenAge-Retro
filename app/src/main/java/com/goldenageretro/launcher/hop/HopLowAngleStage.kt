@@ -446,7 +446,7 @@ internal object HopLowAngleStage {
                         IntOffset(-r, -r), IntSize(r * 2, r * 2),
                     )
                 }
-                if (useProportional) {
+                if (scene.table.grooveBand.dividers.isNotEmpty() && !scene.table.grooveBand.usesBakedRings) {
                     for (divR in scene.table.grooveBand.dividers) {
                         val rPx = divR * ratio
                         drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, Offset.Zero, style = Stroke(8.5f * s))

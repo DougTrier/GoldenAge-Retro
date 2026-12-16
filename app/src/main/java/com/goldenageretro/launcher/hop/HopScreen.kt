@@ -88,7 +88,9 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -146,6 +148,11 @@ private fun HopMissing() {
 /** The listener's crate and which record of it is out. */
 private class CrateState {
     val publishMutex = Mutex()
+    var openFolderJob: Job? = null
+    var describeJob: Job? = null
+    var sideDurationJob: Job? = null
+    var targetApplied: Boolean = false
+    var userSelectedTrack: Boolean = false
     var localTracks: List<HopTrack> = emptyList()
     var pinnedTrack: HopTrack? = null
     var tracks by mutableStateOf<List<HopTrack>>(emptyList())
@@ -183,6 +190,22 @@ private fun rememberWords(): HopWords = HopWords(
     strobeSync = stringResource(R.string.hop_strobe_sync),
 )
 
+private fun launchTrackDescribe(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    crate: CrateState,
+    table: HopTurntable,
+    track: HopTrack,
+    album: HopAlbum?,
+    isSideB: Boolean,
+) {
+    crate.describeJob?.cancel()
+    val gen = table.nextDescribeGeneration()
+    crate.describeJob = scope.launch {
+        table.describe(track, HopCrate.describe(context, track, album = album, isSideB = isSideB), gen)
+    }
+}
+
 private fun loadTrackIntoTurntable(
     context: android.content.Context,
     scope: kotlinx.coroutines.CoroutineScope,
@@ -190,9 +213,10 @@ private fun loadTrackIntoTurntable(
     table: HopTurntable,
     index: Int,
     play: Boolean,
+    fromUser: Boolean = true,
 ) {
     val track = crate.tracks.getOrNull(index) ?: return
-    loadTrackIntoTurntable(context, scope, crate, table, track, play, knownIndex = index)
+    loadTrackIntoTurntable(context, scope, crate, table, track, play, knownIndex = index, fromUser = fromUser)
 }
 
 private fun loadTrackIntoTurntable(
@@ -203,9 +227,12 @@ private fun loadTrackIntoTurntable(
     track: HopTrack,
     play: Boolean,
     knownIndex: Int = -1,
+    fromUser: Boolean = true,
 ) {
     // INV-HOP-NET-006: Never corrupt playback or mechanical state by attempting to load an offline network track.
     if (track.isNetwork && !track.sourceAvailable) return
+    if (table.settings.deckMode == HopDeckMode.CD && table.cdMachine.holdLocked) return
+    if (fromUser) crate.userSelectedTrack = true
     val prevTrack = table.record?.track
     val prevAlbum = prevTrack?.let { pt -> crate.albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(pt) } } }
     val prevIsSideB = table.record?.isSideB == true
@@ -229,7 +256,12 @@ private fun loadTrackIntoTurntable(
     }
     val effectivePlay = play && !doorBlocked
 
-    val sameAlbum = album != null && prevAlbum != null && album.key == prevAlbum.key
+    val mediaSeatedOnDeck = when (table.settings.deckMode) {
+        HopDeckMode.CD -> table.cdMachine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER
+        HopDeckMode.TAPE -> table.tapeMachine.tapeOwner == HopTapeOwner.SEATED
+        HopDeckMode.VINYL -> table.record != null && !table.unloading
+    }
+    val sameAlbum = mediaSeatedOnDeck && album != null && prevAlbum != null && album.key == prevAlbum.key
     when {
         sameAlbum && isSideB != prevIsSideB -> {
             val tapeAlreadyOnTargetSide = (table.tapeMachine.activeSide == HopTapeSide.SIDE_B) == isSideB
@@ -242,6 +274,9 @@ private fun loadTrackIntoTurntable(
                 }
                 table.settings.deckMode == HopDeckMode.TAPE -> {
                     table.load(track, play = false, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+                }
+                table.settings.deckMode == HopDeckMode.CD -> {
+                    table.load(track, play = effectivePlay, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
                 }
                 else -> table.flipToSide(track, isSideB, sideIdx, sideCount, effectivePlay)
             }
@@ -264,8 +299,9 @@ private fun loadTrackIntoTurntable(
         else -> table.load(track, effectivePlay, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
     }
     val sideList = if (album != null) (if (isSideB) album.sideB else album.sideA) else emptyList()
-    if (sideList.size >= 2) {
-        scope.launch {
+    if (sideList.size >= 2 && table.record?.sideDurations?.size != sideList.size) {
+        crate.sideDurationJob?.cancel()
+        crate.sideDurationJob = scope.launch {
             val durations = HopCrate.resolveSideDurations(context, sideList)
             val activeNow = table.record?.track
             if (activeNow != null && (activeNow.matchesTrack(track) || sideList.any { it.matchesTrack(activeNow) })) {
@@ -273,7 +309,7 @@ private fun loadTrackIntoTurntable(
             }
         }
     }
-    scope.launch { table.describe(track, HopCrate.describe(context, track, album = album, isSideB = isSideB)) }
+    launchTrackDescribe(context, scope, crate, table, track, album, isSideB)
 }
 
 private fun dropNeedleIntoSideTrack(
@@ -289,6 +325,7 @@ private fun dropNeedleIntoSideTrack(
     val isSideB = table.record?.isSideB == true
     val sideList = if (isSideB) album.sideB else album.sideA
     val targetTrack = sideList.getOrNull(targetSideIdx) ?: return false
+    if (targetTrack.isNetwork && !targetTrack.sourceAvailable) return false
     val globalIdx = crate.tracks.indexOfFirst { it.matchesTrack(targetTrack) }
     if (globalIdx >= 0) crate.index = globalIdx
     table.dropIntoTrackOnSameSide(
@@ -298,7 +335,7 @@ private fun dropNeedleIntoSideTrack(
         isSideB = isSideB,
         seekProgress = seekProgress,
     )
-    scope.launch { table.describe(targetTrack, HopCrate.describe(context, targetTrack, album = album, isSideB = isSideB)) }
+    launchTrackDescribe(context, scope, crate, table, targetTrack, album, isSideB)
     return true
 }
 
@@ -315,10 +352,11 @@ private fun advanceWithinCurrentSide(
         val curIdx = album.tracks.indexOfFirst { it.matchesTrack(current) }
         if (curIdx < 0 || curIdx + 1 >= album.tracks.size) return false
         val nextTrack = album.tracks[curIdx + 1]
+        if (nextTrack.isNetwork && !nextTrack.sourceAvailable) return false
         val nextGlobalIdx = crate.tracks.indexOfFirst { it.matchesTrack(nextTrack) }
         if (nextGlobalIdx >= 0) crate.index = nextGlobalIdx
         table.advanceInSide(nextTrack, sideTrackIndex = curIdx + 1, sideTrackCount = album.tracks.size, isSideB = false)
-        scope.launch { table.describe(nextTrack, HopCrate.describe(context, nextTrack, album = album, isSideB = false)) }
+        launchTrackDescribe(context, scope, crate, table, nextTrack, album, isSideB = false)
         return true
     }
     val isSideB = table.record?.isSideB == true
@@ -326,10 +364,11 @@ private fun advanceWithinCurrentSide(
     val curInSide = sideList.indexOfFirst { it.matchesTrack(current) }
     if (curInSide < 0 || curInSide + 1 >= sideList.size) return false
     val nextTrack = sideList[curInSide + 1]
+    if (nextTrack.isNetwork && !nextTrack.sourceAvailable) return false
     val nextGlobalIdx = crate.tracks.indexOfFirst { it.matchesTrack(nextTrack) }
     if (nextGlobalIdx >= 0) crate.index = nextGlobalIdx
     table.advanceInSide(nextTrack, sideTrackIndex = curInSide + 1, sideTrackCount = sideList.size, isSideB = isSideB)
-    scope.launch { table.describe(nextTrack, HopCrate.describe(context, nextTrack, album = album, isSideB = isSideB)) }
+    launchTrackDescribe(context, scope, crate, table, nextTrack, album, isSideB)
     return true
 }
 
@@ -372,11 +411,15 @@ private suspend fun publishUnifiedCrate(
         val (merged, grouped) = withContext(Dispatchers.IO) {
             val mgr = HopNetworkLibraryManager.shared(context)
             val dl = HopNetworkDownloader.shared(context)
-            val net = mgr.loadAllCachedNetworkTracks()
+            val net = runCatching { mgr.loadAllCachedNetworkTracks() }.getOrDefault(emptyList())
             val copyLinks = dl.registry.all()
             val base = HopUnifiedLibraryMerger.mergeTracks(effectiveLocal, net, copyLinks, preferLocalInUnified = true)
-            val all = if (pinned != null && base.none { it.matchesTrack(pinned) }) {
-                val albumExtra = if (pinned.isNetwork) mgr.loadAlbumTracksForTrack(pinned) else emptyList()
+            val all = if (
+                pinned != null &&
+                (!pinned.isNetwork || mgr.profilesFlow.value.any { it.id == pinned.profileId && it.enabled }) &&
+                base.none { it.matchesTrack(pinned) }
+            ) {
+                val albumExtra = if (pinned.isNetwork) runCatching { mgr.loadAlbumTracksForTrack(pinned) }.getOrDefault(emptyList()) else emptyList()
                 val extra = if (albumExtra.any { it.matchesTrack(pinned) }) albumExtra else listOf(pinned) + albumExtra
                 val seen = base.mapTo(HashSet(base.size)) { it.uri }
                 extra.filter { seen.add(it.uri) } + base
@@ -403,33 +446,59 @@ private fun openCrateFolder(
     folder: Uri,
     play: Boolean,
     target: HopTrack?,
-    onPut: (Int, Boolean) -> Unit,
+    onPut: (Int, Boolean, Boolean) -> Unit,
 ) {
     crate.folderLabel = HopCrate.savedFolderLabel(context)
-    scope.launch {
-        val cached = withContext(Dispatchers.IO) { HopCrate.loadCachedIndex(context, folder) }
-        publishUnifiedCrate(context, crate, local = cached.orEmpty(), currentTrackProvider = { table.record?.track })
-        if (crate.tracks.isNotEmpty()) {
-            val targetIdx = target?.let { t -> crate.tracks.indexOfFirst { it.matchesTrack(t) } }?.takeIf { it >= 0 } ?: 0
-            if (table.record == null || target != null) onPut(targetIdx, play || target != null)
-        }
-        crate.scanning = true
-        val found = HopCrate.list(context, folder).orEmpty()
-        publishUnifiedCrate(context, crate, local = found, currentTrackProvider = { table.record?.track })
-        crate.scanning = false
-        if (table.settings.onlineArtEnabled) {
-            // Retrieve & cache network album artwork strictly ON DEMAND as cards appear or load — never auto-scrape 5,700+ NAS folders!
-            val localAlbums = crate.albums.filter { !it.coverTrack.isNetwork }
-            if (localAlbums.isNotEmpty()) {
-                HopArtworkRepository.shared(context).scrapeCrateArt(context, localAlbums, force = false)
+    crate.openFolderJob?.cancel()
+    lateinit var job: Job
+    job = scope.launch {
+        try {
+            val cached = withContext(Dispatchers.IO) { HopCrate.loadCachedIndex(context, folder) }
+            publishUnifiedCrate(context, crate, local = cached.orEmpty(), currentTrackProvider = { table.record?.track })
+            if (crate.tracks.isNotEmpty() && !crate.userSelectedTrack) {
+                val targetIdx = target?.let { t -> crate.tracks.indexOfFirst { it.matchesTrack(t) } }?.takeIf { it >= 0 } ?: 0
+                if (table.record == null || (target != null && !crate.targetApplied)) {
+                    if (target != null) {
+                        crate.targetApplied = true
+                        crate.pinnedTrack = null
+                    }
+                    onPut(targetIdx, play || target != null, false)
+                }
             }
-        }
-        val alreadyOnTarget = target != null && table.record?.track?.matchesTrack(target) == true
-        if (crate.tracks.isNotEmpty() && (table.record == null || (target != null && !alreadyOnTarget))) {
-            val idx = target?.let { t -> crate.tracks.indexOfFirst { it.matchesTrack(t) } }?.takeIf { it >= 0 } ?: 0
-            onPut(idx, play || target != null)
+            crate.scanning = true
+            val found = HopCrate.list(context, folder)
+            if (found != null) {
+                // Merge any tracks downloaded while the SAF scan was running so downloads are never clobbered.
+                val recent = HopNetworkDownloader.shared(context).snapshotRecentDownloads(folder)
+                val mergedFound = if (recent.isEmpty()) found else {
+                    val map = LinkedHashMap<Uri, HopTrack>(found.size + recent.size)
+                    found.forEach { map[it.uri] = it }
+                    recent.forEach { map.putIfAbsent(it.uri, it) }
+                    map.values.toList()
+                }
+                publishUnifiedCrate(context, crate, local = mergedFound, currentTrackProvider = { table.record?.track })
+            }
+            if (table.settings.onlineArtEnabled) {
+                // Retrieve & cache network album artwork strictly ON DEMAND as cards appear or load — never auto-scrape 5,700+ NAS folders!
+                val localAlbums = crate.albums.filter { !it.coverTrack.isNetwork }
+                if (localAlbums.isNotEmpty()) {
+                    HopArtworkRepository.shared(context).scrapeCrateArt(context, localAlbums, force = false)
+                }
+            }
+            val shouldApplyTarget = target != null && !crate.targetApplied && !crate.userSelectedTrack
+            if (crate.tracks.isNotEmpty() && !crate.userSelectedTrack && (table.record == null || shouldApplyTarget)) {
+                val idx = target?.let { t -> crate.tracks.indexOfFirst { it.matchesTrack(t) } }?.takeIf { it >= 0 } ?: 0
+                if (shouldApplyTarget) {
+                    crate.targetApplied = true
+                    crate.pinnedTrack = null
+                }
+                onPut(idx, play || shouldApplyTarget, false)
+            }
+        } finally {
+            if (crate.openFolderJob === job) crate.scanning = false
         }
     }
+    crate.openFolderJob = job
 }
 
 private fun bindTableSideCallbacks(
@@ -485,14 +554,15 @@ private fun HopStage(
     val latest = remember { arrayOfNulls<VinylState>(1) }
     val focusRequester = remember { FocusRequester() }
 
-    fun put(index: Int, play: Boolean) = loadTrackIntoTurntable(context, scope, crate, table, index, play)
-    fun putTrack(track: HopTrack, play: Boolean) = loadTrackIntoTurntable(context, scope, crate, table, track, play)
+    fun put(index: Int, play: Boolean, fromUser: Boolean = true) = loadTrackIntoTurntable(context, scope, crate, table, index, play, fromUser = fromUser)
+    fun putTrack(track: HopTrack, play: Boolean) = loadTrackIntoTurntable(context, scope, crate, table, track, play, fromUser = true)
     LaunchedEffect(table) {
-        HopArtworkRepository.shared(context).version.collect {
-            val current = table.record?.track ?: return@collect
+        HopArtworkRepository.shared(context).version.collectLatest {
+            val current = table.record?.track ?: return@collectLatest
             val album = crate.albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(current) } }
             val isSideB = album?.sideB?.any { it.matchesTrack(current) } == true
-            table.describe(current, HopCrate.describe(context, current, album = album, isSideB = isSideB))
+            val gen = table.nextDescribeGeneration()
+            table.describe(current, HopCrate.describe(context, current, album = album, isSideB = isSideB), gen)
         }
     }
     fun open(folder: Uri, play: Boolean, target: HopTrack? = null) =
@@ -500,12 +570,19 @@ private fun HopStage(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) {
             HopCrate.remember(context, folder)
+            crate.userSelectedTrack = false
             open(folder, play = true)
         }
     }
     fun step(by: Int) {
         if (crate.tracks.isEmpty()) picker.launch(HopCrate.pickerStart(context)) else {
-            put(Math.floorMod(crate.index + by, crate.tracks.size), play = true)
+            if (table.settings.deckMode == HopDeckMode.CD) {
+                val pos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
+                val nextIdx = HopDiscQueue.stepGlobalIndexWithinAlbum(pos.album, crate.tracks, table.record?.track, by)
+                if (nextIdx >= 0) put(nextIdx, play = true) else if (by > 0) table.stopAndResetDigital()
+            } else {
+                put(Math.floorMod(crate.index + by, crate.tracks.size), play = true)
+            }
         }
     }
     val press: (HopControl) -> Unit = { control ->
@@ -521,43 +598,23 @@ private fun HopStage(
 
     val mediaSession = rememberHopMediaSession(context, table) { step(it) }
     BindHopNetworkAndDownloadEffects(context, table, crate, netManager, downloader)
-    LaunchedEffect(table, initialTrack, initialDeckMode) {
-        crate.pinnedTrack = initialTrack
-        if (initialTrack != null) {
-            val savedPref = withContext(Dispatchers.IO) {
-                HopCrate.resolveSavedMediumPref(initialTrack, netManager.mediumStore.all())
-            }
-            val targetDeck = initialDeckMode ?: HopCrate.resolveDeckModeForTrack(initialTrack, explicitPreference = savedPref)
-            if (table.settings.deckMode != targetDeck) {
-                table.updateSettings(table.settings.copy(deckMode = targetDeck))
-            }
-        }
-        bindTableSideCallbacks(context, scope, crate, table, ::put)
-        val saved = HopCrate.savedFolder(context)
-        if (saved != null) {
-            open(saved, play = initialTrack != null, target = initialTrack)
-        } else {
-            publishUnifiedCrate(context, crate, local = emptyList(), currentTrackProvider = { table.record?.track })
-            if (initialTrack != null) {
-                val idx = crate.tracks.indexOfFirst { it.matchesTrack(initialTrack) }
-                if (idx >= 0) put(idx, play = true) else {
-                    val prepended = listOf(initialTrack) + crate.tracks
-                    val grouped = withContext(Dispatchers.IO) { HopCrate.groupAlbums(prepended) }
-                    crate.tracks = prepended
-                    crate.albums = grouped
-                    put(0, play = true)
-                }
-            } else if (crate.tracks.isNotEmpty() && table.record == null) {
-                put(0, play = false)
-            }
-        }
-        runCatching { focusRequester.requestFocus() }
-    }
-    HopLifecycle(table, stick, view)
+    BindHopInitialCrateEffect(
+        context = context,
+        scope = scope,
+        table = table,
+        crate = crate,
+        netManager = netManager,
+        initialTrack = initialTrack,
+        initialDeckMode = initialDeckMode,
+        focusRequester = focusRequester,
+        onPut = { idx, play, fromUser -> put(idx, play, fromUser) },
+        onOpenFolder = { folder, play, target -> open(folder, play, target) },
+    )
+    HopLifecycle(context, table, mediaSession, stick, view)
     val dualScreen = rememberDualScreenHopActive(deckBus)
     var playerOnTopScreen by remember { mutableStateOf(true) }
     BindHopDualDeck(
-        deckBus = deckBus.takeIf { dualScreen },
+        deckBus = deckBus.takeIf { dualScreen && !networkDialogOpen },
         art = art,
         table = table,
         words = words,
@@ -645,6 +702,57 @@ private fun HopStage(
 }
 
 @Composable
+private fun BindHopInitialCrateEffect(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    table: HopTurntable,
+    crate: CrateState,
+    netManager: HopNetworkLibraryManager,
+    initialTrack: HopTrack?,
+    initialDeckMode: HopDeckMode?,
+    focusRequester: FocusRequester,
+    onPut: (Int, Boolean, Boolean) -> Unit,
+    onOpenFolder: (Uri, Boolean, HopTrack?) -> Unit,
+) {
+    LaunchedEffect(table, initialTrack, initialDeckMode) {
+        crate.pinnedTrack = initialTrack
+        crate.targetApplied = false
+        crate.userSelectedTrack = false
+        if (initialTrack != null) {
+            val savedPref = withContext(Dispatchers.IO) {
+                HopCrate.resolveSavedMediumPref(initialTrack, netManager.mediumStore.all())
+            }
+            val targetDeck = initialDeckMode ?: HopCrate.resolveDeckModeForTrack(initialTrack, explicitPreference = savedPref)
+            if (table.settings.deckMode != targetDeck) {
+                table.updateSettings(table.settings.copy(deckMode = targetDeck))
+            }
+        }
+        bindTableSideCallbacks(context, scope, crate, table) { idx, p -> onPut(idx, p, false) }
+        val saved = HopCrate.savedFolder(context)
+        if (saved != null) {
+            onOpenFolder(saved, initialTrack != null, initialTrack)
+        } else {
+            publishUnifiedCrate(context, crate, local = emptyList(), currentTrackProvider = { table.record?.track })
+            if (initialTrack != null) {
+                val idx = crate.tracks.indexOfFirst { it.matchesTrack(initialTrack) }
+                crate.targetApplied = true
+                crate.pinnedTrack = null
+                if (idx >= 0) onPut(idx, true, false) else {
+                    val prepended = listOf(initialTrack) + crate.tracks
+                    val grouped = withContext(Dispatchers.IO) { HopCrate.groupAlbums(prepended) }
+                    crate.tracks = prepended
+                    crate.albums = grouped
+                    onPut(0, true, false)
+                }
+            } else if (crate.tracks.isNotEmpty() && table.record == null) {
+                onPut(0, false, false)
+            }
+        }
+        runCatching { focusRequester.requestFocus() }
+    }
+}
+
+@Composable
 private fun BindHopNetworkAndDownloadEffects(
     context: android.content.Context,
     table: HopTurntable,
@@ -663,8 +771,9 @@ private fun BindHopNetworkAndDownloadEffects(
             }
         }
         launch {
+            val initialLocalVer = downloader.localChangeVersionFlow.value
             downloader.localChangeVersionFlow.collect { ver ->
-                if (ver > 0L) {
+                if (ver > initialLocalVer) {
                     val savedFolder = HopCrate.savedFolder(context)
                     val refreshed = withContext(Dispatchers.IO) {
                         savedFolder?.let { HopCrate.loadCachedIndex(context, it) }
@@ -693,10 +802,14 @@ private fun BindHopNetworkAndDownloadEffects(
     }
     DisposableEffect(netManager, downloader) {
         onDispose {
+            crate.openFolderJob?.cancel()
+            crate.describeJob?.cancel()
+            crate.sideDurationJob?.cancel()
             netManager.setPlaybackPriority(false)
             downloader.playbackPriorityActive = false
             netManager.cancelAllScans()
             downloader.cancelDownloads()
+            HopArtworkRepository.shared(context).cancelAllInFlight()
         }
     }
 }
@@ -711,11 +824,65 @@ private fun rememberHopMediaSession(
     val mediaSession = remember(table) {
         HopMediaSession(
             context = context,
-            onPlay = { table.start() },
-            onPause = { if (table.armMode == ArmMode.DOWN) table.cue() },
-            onStop = { table.stop() },
-            onNext = { currentStep(1) },
-            onPrevious = { currentStep(-1) },
+            onPlay = {
+                when (table.settings.deckMode) {
+                    HopDeckMode.VINYL -> if (table.record != null) table.start()
+                    HopDeckMode.CD -> {
+                        if (table.record != null && table.cdMachine.onTransportButton(HopCdButton.PLAY)) {
+                            table.startCleanDigitalPlayback()
+                        }
+                        for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                    HopDeckMode.TAPE -> {
+                        if (table.record != null && table.tapeMachine.pressTransport(HopTapeButton.PLAY)) {
+                            table.startCleanDigitalPlayback()
+                        }
+                        for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                }
+            },
+            onPause = {
+                when (table.settings.deckMode) {
+                    HopDeckMode.VINYL -> if (table.armMode == ArmMode.DOWN) table.cue()
+                    HopDeckMode.CD -> {
+                        if (table.cdMachine.onTransportButton(HopCdButton.PAUSE)) table.toggleDigitalPause()
+                        for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                    HopDeckMode.TAPE -> {
+                        if (table.tapeMachine.pressTransport(HopTapeButton.PAUSE)) table.toggleDigitalPause()
+                        for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                }
+            },
+            onStop = {
+                when (table.settings.deckMode) {
+                    HopDeckMode.VINYL -> table.stop()
+                    HopDeckMode.CD -> {
+                        if (table.cdMachine.onTransportButton(HopCdButton.STOP)) table.stopAndResetDigital()
+                        for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                    HopDeckMode.TAPE -> {
+                        if (table.tapeMachine.pressTransport(HopTapeButton.STOP)) table.stop()
+                        for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                    }
+                }
+            },
+            onNext = {
+                if (table.settings.deckMode == HopDeckMode.CD) {
+                    if (table.cdMachine.onTransportButton(HopCdButton.NEXT)) currentStep(1)
+                    for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                } else {
+                    currentStep(1)
+                }
+            },
+            onPrevious = {
+                if (table.settings.deckMode == HopDeckMode.CD) {
+                    if (table.cdMachine.onTransportButton(HopCdButton.PREV)) currentStep(-1)
+                    for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+                } else {
+                    currentStep(-1)
+                }
+            },
         )
     }
     DisposableEffect(mediaSession) { onDispose { mediaSession.close() } }
@@ -752,8 +919,10 @@ private fun flipActiveSideInPlace(crate: CrateState, table: HopTurntable, onLoad
     val gIdx = crate.tracks.indexOfFirst { it.uri == first.uri }
     if (gIdx < 0) return
     if (table.settings.deckMode == HopDeckMode.TAPE) {
+        // Let HopTapePlayerStage.consumeFlipCompleted() cue the flipped side once at animation end (no double-flip!).
         if (table.tapeMachine.startCassetteFlipAnimation(table.motor)) table.stop()
         for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+        return
     }
     onLoadStopped(gIdx)
 }
@@ -1050,7 +1219,9 @@ private fun HopFrameLoop(
                 val workStartNs = System.nanoTime()
                 val dtSec = if (lastRendered == 0L) 1f / 60f else (elapsedNs / 1e9f).coerceIn(0f, 0.1f)
                 val state = table.frame(now, reduced)
-                jog(table, stick, state, dtSec.coerceIn(0f, 0.05f))
+                if (table.settings.deckMode == HopDeckMode.VINYL) {
+                    jog(table, stick, state, dtSec.coerceIn(0f, 0.05f))
+                }
                 val wasFirst = lastRendered == 0L
                 lastRendered = now
                 latest[0] = state
@@ -1073,11 +1244,15 @@ private fun HopFrameLoop(
                         positionMs = posMs,
                         durationMs = durMs,
                     )
+                } else if (rec == null) {
+                    mediaSession.setStopped()
                 }
             }
             val state = latest[0]
-            val still = !table.motor && state != null && state.rate == 0.0 && !state.touching && table.lift == 0f &&
-                table.armMode == ArmMode.REST && table.arrival >= 1f && stick.x == 0f
+            val armSettled = (table.armMode == ArmMode.REST && table.lift <= 0f) ||
+                (table.armMode == ArmMode.CUED && table.lift >= 1f)
+            val still = !table.motor && state != null && state.rate == 0.0 && !state.touching &&
+                armSettled && table.arrival >= 1f && table.flipProgress >= 1f && !table.unloading && stick.x == 0f
             if (still) {
                 lastRendered = 0L
                 delay(IDLE_POLL_MILLIS)
@@ -1137,7 +1312,7 @@ private fun HopSingleScreenStage(
                     HopTapePlayerStage(
                         art = art,
                         table = table,
-                        vinylState = getVinylState(),
+                        getVinylState = getVinylState,
                         machine = table.tapeMachine,
                         onFlipSide = {
                             val alb = discPos.album ?: return@HopTapePlayerStage
@@ -1193,7 +1368,7 @@ private fun HopSingleScreenStage(
                     HopCdPlayerStage(
                         art = art,
                         table = table,
-                        vinylState = getVinylState(),
+                        getVinylState = getVinylState,
                         machine = table.cdMachine,
                         activeTrackIndex = discPos.trackIndexInAlbum,
                         trackCount = discPos.albumTrackCount,
@@ -1432,10 +1607,26 @@ private fun BindHopDualDeck(
 }
 
 @Composable
-private fun HopLifecycle(table: HopTurntable, stick: StickState, view: View) {
+private fun HopLifecycle(
+    context: android.content.Context,
+    table: HopTurntable,
+    mediaSession: HopMediaSession,
+    stick: StickState,
+    view: View,
+) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(table, owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) table.standDown() }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    table.standDown()
+                    mediaSession.setStopped()
+                    mediaSession.setActive(false)
+                }
+                Lifecycle.Event.ON_START -> mediaSession.setActive(true)
+                else -> Unit
+            }
+        }
         owner.lifecycle.addObserver(observer)
         view.setOnGenericMotionListener { _, event ->
             val pad = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
@@ -1452,6 +1643,10 @@ private fun HopLifecycle(table: HopTurntable, stick: StickState, view: View) {
             HopLowAngleStage.clearCaches()
             HopVuPlateCache.clear()
             HopOverheadDeckCache.clear()
+            CrateArtCache.clear()
+            HopButtonSprites.clear()
+            HopSprites.evictAll()
+            HopArtworkRepository.shared(context).clearMemoryCaches()
             table.close()
         }
     }

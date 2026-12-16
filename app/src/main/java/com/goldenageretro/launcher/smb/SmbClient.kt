@@ -194,7 +194,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
             STATUS_NOT_FOUND, STATUS_PATH_NOT_FOUND, STATUS_NO_SUCH_FILE -> throw SmbFailure(SmbProblem.NotFound)
             STATUS_ACCESS_DENIED -> throw SmbFailure(SmbProblem.AccessDenied)
             STATUS_NOT_A_DIRECTORY, STATUS_FILE_IS_A_DIRECTORY -> throw SmbFailure(SmbProblem.NotAFolder)
-            else -> throw SmbFailure(SmbProblem.NotFound, "status ${java.lang.Long.toHexString(status)}")
+            else -> throw mapUnexpectedStatus("open", status)
         }
         val b = reply.sub(HEADER, reply.size - HEADER)
         if (b.u16(0) != 89) throw SmbMalformed("create size")
@@ -229,7 +229,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
                 val reply = call(header(CMD_QUERY_DIRECTORY, 1, sessionId).bytes(body.done()).done(), CMD_QUERY_DIRECTORY)
                 val status = reply.u32(8)
                 if (status == STATUS_NO_MORE_FILES) break
-                if (status != STATUS_SUCCESS) throw SmbFailure(SmbProblem.NotFound, "list ${java.lang.Long.toHexString(status)}")
+                if (status != STATUS_SUCCESS) throw mapUnexpectedStatus("list", status)
                 flags = 0
                 val data = reply.sub(reply.u16(HEADER + 2), reply.bounded(reply.u32(HEADER + 4), LIST_BUFFER, "listing"))
                 var at = 0
@@ -258,6 +258,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
     /** A read-only open file: [read] fills from any offset, so it can back a seekable descriptor. */
     inner class OpenFile internal constructor(private val handle: Handle) : Closeable {
         val size: Long get() = handle.stat.size
+        val modifiedMillis: Long get() = handle.stat.modifiedMillis
 
         /** Reads up to [length] bytes at [offset] into [target]; returns the count, 0 at the end of the file. */
         fun read(offset: Long, target: ByteArray, targetOffset: Int, length: Int): Int {
@@ -269,7 +270,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
             val reply = call(header(CMD_READ, charge, sessionId).bytes(body.done()).done(), CMD_READ)
             val status = reply.u32(8)
             if (status == STATUS_END_OF_FILE) return 0
-            if (status != STATUS_SUCCESS) throw SmbFailure(SmbProblem.NotFound, "read ${java.lang.Long.toHexString(status)}")
+            if (status != STATUS_SUCCESS) throw mapUnexpectedStatus("read", status)
             val count = reply.bounded(reply.u32(HEADER + 4), want, "read length")
             reply.copy(reply.u8(HEADER + 2), count).copyInto(target, targetOffset)
             return count
@@ -537,6 +538,7 @@ internal class SmbClient private constructor(private val socket: Socket, private
         private const val STATUS_NO_MORE_FILES = 0x80000006L
         private const val STATUS_MORE_PROCESSING = 0xC0000016L
         private const val STATUS_END_OF_FILE = 0xC0000011L
+        private const val STATUS_INVALID_HANDLE = 0xC0000008L
         private const val STATUS_NO_SUCH_FILE = 0xC000000FL
         private const val STATUS_ACCESS_DENIED = 0xC0000022L
         private const val STATUS_NOT_FOUND = 0xC0000034L
@@ -544,8 +546,24 @@ internal class SmbClient private constructor(private val socket: Socket, private
         private const val STATUS_LOGON_FAILURE = 0xC000006DL
         private const val STATUS_ACCOUNT_RESTRICTION = 0xC000006EL
         private const val STATUS_FILE_IS_A_DIRECTORY = 0xC00000BAL
+        private const val STATUS_NETWORK_NAME_DELETED = 0xC00000C9L
         private const val STATUS_BAD_NETWORK_NAME = 0xC00000CCL
         private const val STATUS_NOT_A_DIRECTORY = 0xC0000103L
+        private const val STATUS_FILE_CLOSED = 0xC0000128L
+        private const val STATUS_USER_SESSION_DELETED = 0xC0000203L
+        private const val STATUS_NETWORK_SESSION_EXPIRED = 0xC000035CL
+
+        /** Maps SMB session/tree invalidations to `Closed` (reconnect once) and unknown errors to `Unreachable` (never `NotFound`). */
+        internal fun mapUnexpectedStatus(op: String, status: Long): SmbFailure = when (status) {
+            STATUS_INVALID_HANDLE,
+            STATUS_NETWORK_NAME_DELETED,
+            STATUS_FILE_CLOSED,
+            STATUS_USER_SESSION_DELETED,
+            STATUS_NETWORK_SESSION_EXPIRED,
+            -> SmbFailure(SmbProblem.Closed, "$op ${java.lang.Long.toHexString(status)}")
+            STATUS_ACCESS_DENIED -> SmbFailure(SmbProblem.AccessDenied, "$op ${java.lang.Long.toHexString(status)}")
+            else -> SmbFailure(SmbProblem.Unreachable, "$op ${java.lang.Long.toHexString(status)}")
+        }
         private const val READ_DATA = 0x1L
         private const val READ_EA = 0x8L
         private const val READ_ATTRIBUTES = 0x80L

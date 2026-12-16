@@ -10,6 +10,7 @@
 package com.goldenageretro.vinyl
 
 import java.io.IOException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -40,28 +41,62 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
         private set
     /** Called on the decoder thread when a file cannot be decoded (missing, unsupported or corrupt). */
     @Volatile var onError: ((IOException) -> Unit)? = null
-    private var worker: Worker? = null
+    private val generation = AtomicLong(0L)
+    private val engineLock = Any()
+    @Volatile private var closed = false
+    @Volatile private var worker: Worker? = null
+    private val retireExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "gave-decoder-retire").apply { isDaemon = true }
+    }
 
     /** Stops the current record and loads another. [open] runs on the decoder thread. */
     @Synchronized fun load(open: () -> PcmDecoder) {
+        if (closed) return
         unload()
-        worker = Worker(open).also { it.start() }
+        val gen = generation.incrementAndGet()
+        worker = Worker(gen, open).also { it.start() }
     }
 
     @Synchronized fun unload() {
-        worker?.shutdown()
+        generation.incrementAndGet()
+        val old = worker
         worker = null
         track = null
+        if (old != null) {
+            old.signalStop()
+            retireExecutor.execute { runCatching { old.join(RETIRE_JOIN_MS) } }
+        }
     }
 
     fun cacheStats(): VinylCacheStats? = worker?.stats()
 
     @Synchronized override fun close() {
-        unload()
-        engine.close()
+        if (closed) return
+        closed = true
+        generation.incrementAndGet()
+        val old = worker
+        worker = null
+        track = null
+        if (old != null) {
+            old.signalStop()
+            runCatching { old.join(CLOSE_FAST_JOIN_MS) }
+            if (old.isAlive) {
+                Thread(
+                    {
+                        runCatching { old.join(RETIRE_JOIN_MS) }
+                        synchronized(engineLock) { engine.close() }
+                    },
+                    "gave-decoder-close",
+                ).apply { isDaemon = true }.start()
+                retireExecutor.shutdown()
+                return
+            }
+        }
+        synchronized(engineLock) { engine.close() }
+        retireExecutor.shutdown()
     }
 
-    private inner class Worker(private val open: () -> PcmDecoder) : Thread("gave-decoder") {
+    private inner class Worker(private val gen: Long, private val open: () -> PcmDecoder) : Thread("gave-decoder") {
         private val running = AtomicBoolean(true)
         private val decoded = AtomicLong()
         private val evicted = AtomicLong()
@@ -82,11 +117,12 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
         // Record frame = decoder frame - labelSlide, after a seek whose landing had to be corrected.
         private var labelSlide = 0
 
-        fun shutdown() {
+        fun signalStop() {
             running.set(false)
             interrupt()
-            join()
         }
+
+        private fun isActiveGeneration(): Boolean = running.get() && !closed && generation.get() == gen
 
         fun stats(): VinylCacheStats? = planner?.let {
             synchronized(it) { VinylCacheStats(it.cachedCount, it.slotCount, it.chunkCount, decoded.get(), evicted.get(), seeks.get(),
@@ -97,33 +133,43 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
             try {
                 open().use { decoder -> feed(decoder) }
             } catch (error: IOException) {
-                if (running.get()) onError?.invoke(error)
+                if (isActiveGeneration()) onError?.invoke(error)
             } catch (error: IllegalStateException) {
                 // MediaCodec reports a codec that died mid-stream this way.
-                if (running.get()) onError?.invoke(IOException("The audio decoder failed", error))
+                if (isActiveGeneration()) onError?.invoke(IOException("The audio decoder failed", error))
             } catch (error: IllegalArgumentException) {
-                if (running.get()) onError?.invoke(IOException("The audio document is unavailable", error))
+                if (isActiveGeneration()) onError?.invoke(IOException("The audio document is unavailable", error))
             } catch (error: SecurityException) {
-                if (running.get()) onError?.invoke(IOException("The audio document cannot be read", error))
+                if (isActiveGeneration()) onError?.invoke(IOException("The audio document cannot be read", error))
             } catch (_: InterruptedException) {
                 // unload() asked the thread to stop.
             }
         }
 
         private fun feed(decoder: PcmDecoder) {
+            if (!isActiveGeneration()) return
             val stated = decoder.durationFrames
             if (stated <= 0) throw IOException("The file does not state its length")
             // The container's length is an estimate (rounded to a millisecond on some devices, guessed for some
             // formats): leave room past it, keep those chunks in the plan, and correct it at the real end.
             val capacity = stated + decoder.sampleRate * SLACK_SECONDS
-            if (!engine.openTrack(decoder.sampleRate, capacity)) throw IOException("The engine refused the track")
-            engine.setTotalFrames(stated)
+            val opened = synchronized(engineLock) {
+                if (!isActiveGeneration()) return
+                val ok = engine.openTrack(decoder.sampleRate, capacity)
+                if (ok) engine.setTotalFrames(stated)
+                ok
+            }
+            if (!opened) throw IOException("The engine refused the track")
             val plan = CacheWindowPlanner(VinylMath.chunkCount(capacity), engine.slotCount)
             planner = plan
             var total = stated
+            if (!isActiveGeneration()) return
             track = VinylTrackInfo(decoder.mime, decoder.sampleRate, decoder.sourceChannels, total)
-            while (running.get()) {
-                val state = engine.state()
+            while (isActiveGeneration()) {
+                val state = synchronized(engineLock) {
+                    if (!isActiveGeneration()) return
+                    engine.state()
+                }
                 if (state.rate > 0) direction = 1 else if (state.rate < 0) direction = -1
                 val cursor = VinylMath.chunkOf(state.position.toLong())
                 val wanted = synchronized(plan) { plan.nextWanted(cursor, direction) }
@@ -140,12 +186,15 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
                     while (first > range.first && wanted - first < REVERSE_RUN - 1 && !synchronized(plan) { plan.isCached(first - 1) }) first--
                 }
                 val end = decodeRun(decoder, plan, first, last, cursor)
-                if (end < 0) continue
+                if (end < 0 || !isActiveGeneration()) continue
                 // The stream ended. Shorter than stated always counts; longer only when frames were decoded up to it.
                 if (end != total && (end < total || endDecoded)) {
                     if (end == 0L) throw IOException("The file has no decodable audio")
                     total = end
-                    engine.setTotalFrames(total)
+                    synchronized(engineLock) {
+                        if (!isActiveGeneration()) return
+                        engine.setTotalFrames(total)
+                    }
                     track = VinylTrackInfo(decoder.mime, decoder.sampleRate, decoder.sourceChannels, total)
                 }
                 synchronized(plan) { plan.trim(VinylMath.chunkCount(total)) }
@@ -212,7 +261,10 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
             synchronized(plan) {
                 var chunk = last + 1
                 while (plan.isCached(chunk)) {
-                    engine.evictChunk(chunk)
+                    synchronized(engineLock) {
+                        if (!isActiveGeneration()) return
+                        engine.evictChunk(chunk)
+                    }
                     plan.markEvicted(chunk)
                     heads.remove(chunk)
                     tails.remove(chunk)
@@ -317,9 +369,13 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
 
         private fun store(plan: CacheWindowPlanner, chunk: Int, frames: Int, cursor: Int) {
             synchronized(plan) {
-                if (plan.isCached(chunk) || chunk >= plan.chunkCount) return
+                if (!isActiveGeneration() || plan.isCached(chunk) || chunk >= plan.chunkCount) return
                 val victim = plan.victim(cursor, direction, chunk)
-                if (engine.writeChunk(chunk, staging, frames, victim)) {
+                val wrote = synchronized(engineLock) {
+                    if (!isActiveGeneration()) return
+                    engine.writeChunk(chunk, staging, frames, victim)
+                }
+                if (wrote) {
                     if (victim >= 0) {
                         plan.markEvicted(victim)
                         heads.remove(victim)
@@ -337,6 +393,8 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
 
     private companion object {
         const val IDLE_MILLIS = 15L
+        const val CLOSE_FAST_JOIN_MS = 120L
+        const val RETIRE_JOIN_MS = 30_000L
         const val FORWARD_RUN = 8
         const val REVERSE_RUN = 4
         const val PREROLL_MILLIS = 200

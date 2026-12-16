@@ -260,9 +260,19 @@ el('sendAccount').onclick = function () {
     .finally(function () { el('sendAccount').disabled = false; });
 };
 // The Hop Network Music Libraries (INV-HOP-NET-001, INV-HOP-NET-008, INV-HOP-NET-011): paired + CSRF only, zero credential echo.
-var hopBrowsePath = [], hopBrowseProfileId = '', hopBrowseMinDepth = 0;
+var hopBrowsePath = [], hopBrowseProfileId = '', hopBrowseMinDepth = 0, hopBusy = false;
 function hopMsg(t, cls) { var e = el('hopStatus'); if (e) { e.textContent = t; e.className = cls || ''; } }
-function hopClearSecret() { if (el('hopSecret')) el('hopSecret').value = ''; }
+function hopClearForm() {
+  ['hopSecret', 'hopHost', 'hopShare', 'hopSubfolder', 'hopUser', 'hopDomain', 'hopName'].forEach(function (id) {
+    if (el(id)) el(id).value = '';
+  });
+}
+function hopSetBusy(v) {
+  hopBusy = v;
+  ['hopTest', 'hopBrowse', 'hopSave', 'hopUseFolder'].forEach(function (id) {
+    if (el(id)) el(id).disabled = v;
+  });
+}
 function hopParseJson(r) {
   return r.json().catch(function () { return {}; }).then(function (o) {
     if (!r.ok && !o.message) o.message = 'Request failed (HTTP ' + r.status + ').';
@@ -270,10 +280,13 @@ function hopParseJson(r) {
   });
 }
 function hopPost(payload, onDone) {
+  if (hopBusy) return Promise.resolve({});
+  hopSetBusy(true);
   return json('POST', '/hop-library', payload)
     .then(hopParseJson)
     .then(function (o) { if (onDone) onDone(o); return o; })
-    .catch(function () { hopMsg('Could not reach handheld. Check that Local Hub is open.', 'bad'); });
+    .catch(function () { hopMsg('Could not reach handheld. Check that Local Hub is open.', 'bad'); })
+    .finally(function () { hopSetBusy(false); });
 }
 function hopShowDirs(path, folders) {
   hopBrowsePath = path;
@@ -370,7 +383,7 @@ if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
 if (el('hopSave')) el('hopSave').onclick = function () {
   hopMsg('Authenticating & saving to Vault...');
   hopPost({ action: 'save_profile', displayName: el('hopName').value, host: el('hopHost').value, share: el('hopShare').value, subfolder: el('hopSubfolder').value, user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value, sourceKind: el('hopKind').value }, function (o) {
-    if (o.ok) { hopClearSecret(); el('hopBrowser').hidden = true; hopMsg('Saved! Scanning network music folder...', 'ok'); loadHopLibraries(); }
+    if (o.ok) { hopClearForm(); el('hopBrowser').hidden = true; hopMsg('Saved! Scanning network music folder...', 'ok'); loadHopLibraries(); }
     else hopMsg(o.message || 'Could not save.', 'bad');
   });
 };

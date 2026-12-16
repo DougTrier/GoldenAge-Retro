@@ -118,7 +118,9 @@ internal object HopJson {
                             't' -> sb.append('\t')
                             'u' -> {
                                 if (pos + 4 > s.length) error("hex")
-                                sb.append(s.substring(pos, pos + 4).toInt(16).toChar())
+                                val hex = s.substring(pos, pos + 4)
+                                if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) error("hex")
+                                sb.append(hex.toInt(16).toChar())
                                 pos += 4
                             }
                             else -> error("esc")
@@ -135,7 +137,12 @@ internal object HopJson {
             if (s[pos] == '-') pos++
             while (pos < s.length && s[pos] in "0123456789.eE+-") pos++
             val token = s.substring(start, pos)
-            return if (token.contains('.') || token.contains('e', true)) token.toDouble() else token.toLong()
+            if (!token.contains('.') && !token.contains('e', true)) {
+                token.toLongOrNull()?.let { return it }
+            }
+            val d = token.toDouble()
+            if (!d.isFinite()) error("non-finite")
+            return d
         }
 
         private fun expect(lit: String) {

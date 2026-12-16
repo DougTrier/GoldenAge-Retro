@@ -127,10 +127,15 @@ internal fun HopPhysicalCrateView(
     LaunchedEffect(inspecting) { onInspectingChanged(inspecting) }
     DisposableEffect(Unit) { onDispose { onInspectingChanged(false) } }
 
-    // Bounded window prefetch: only resolve covers for the active album + 6 visible neighbors (`HOP-DATA-003`).
+    // Bounded window prefetch + eviction: keep at most active album + visible neighbors in memory (`HOP-DATA-003`).
     LaunchedEffect(albums, controller.selectedIndex, artVer) {
         val start = (controller.selectedIndex - 1).coerceAtLeast(0)
         val end = (controller.selectedIndex + HopPhysicalGeometry.MAX_VISIBLE_SLEEVES).coerceAtMost(albums.size)
+        val keepStart = (controller.selectedIndex - 4).coerceAtLeast(0)
+        val keepEnd = (controller.selectedIndex + HopPhysicalGeometry.MAX_VISIBLE_SLEEVES + 4).coerceAtMost(albums.size)
+        val keepKeys = HashSet<String>((keepEnd - keepStart).coerceAtLeast(0))
+        for (i in keepStart until keepEnd) keepKeys.add(albums[i].key)
+        resolvedMap.keys.toList().forEach { k -> if (k !in keepKeys) resolvedMap.remove(k) }
         for (i in start until end) {
             val album = albums[i]
             resolvedMap[album.key] = repo.resolveLocalFirst(context, album, detail = i == controller.selectedIndex)

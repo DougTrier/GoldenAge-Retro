@@ -770,8 +770,15 @@ private val DiscoverPlayGreenBorder = Color(0x88167A3A)
 internal fun rememberCachedHopCrateTracks(): List<com.goldenageretro.launcher.hop.HopTrack> {
     val ctx = LocalContext.current.applicationContext
     val netMgr = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(ctx) }
+    val downloader = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkDownloader.shared(ctx) }
     val netVersion by netMgr.indexVersionFlow.collectAsState()
-    val tracks by produceState<List<com.goldenageretro.launcher.hop.HopTrack>>(initialValue = emptyList(), key1 = ctx, key2 = netVersion) {
+    val localVersion by downloader.localChangeVersionFlow.collectAsState()
+    val folderKey = com.goldenageretro.launcher.hop.HopCrate.savedFolder(ctx)?.toString().orEmpty()
+    val tracks by produceState<List<com.goldenageretro.launcher.hop.HopTrack>>(
+        initialValue = emptyList(),
+        key1 = ctx,
+        key2 = "$netVersion|$localVersion|$folderKey",
+    ) {
         value = withContext(Dispatchers.IO) {
             com.goldenageretro.launcher.hop.HopCrate.loadCachedIndexSnapshot(ctx)
         }
@@ -781,7 +788,7 @@ internal fun rememberCachedHopCrateTracks(): List<com.goldenageretro.launcher.ho
 
 /**
  * Matches a Discover historical song against BOTH cached local tracks AND the full indexed WAL SQLite
- * network music database (75,552+ tracks searched in `< 2 ms`), respecting saved per-album Vinyl/CD/Cassette preferences!
+ * network music database (75,552+ tracks searched in `< 2 ms`), respecting local-first copies and saved medium prefs!
  */
 @Composable
 internal fun rememberDiscoverSongMatch(
@@ -792,16 +799,32 @@ internal fun rememberDiscoverSongMatch(
 ): com.goldenageretro.launcher.hop.HopDiscoverMatch? {
     val ctx = LocalContext.current.applicationContext
     val netMgr = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(ctx) }
+    val downloader = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkDownloader.shared(ctx) }
     val netVersion by netMgr.indexVersionFlow.collectAsState()
+    val localVersion by downloader.localChangeVersionFlow.collectAsState()
+    val mediumVersion by netMgr.mediumStore.versionFlow.collectAsState()
     val match by produceState<com.goldenageretro.launcher.hop.HopDiscoverMatch?>(
         initialValue = null,
         key1 = crateTracks,
-        key2 = "$netVersion|$songEntry|$historicalYear|$creatorHint",
+        key2 = "$netVersion|$localVersion|$mediumVersion|$songEntry|$historicalYear|$creatorHint",
     ) {
         value = withContext(Dispatchers.IO) {
             val prefs = netMgr.mediumStore.all()
             val netCandidates = netMgr.searchNetworkCandidatesForDiscover(songEntry, creatorHint)
-            val combined = if (netCandidates.isEmpty()) crateTracks else crateTracks + netCandidates
+            val combined = if (netCandidates.isEmpty()) {
+                crateTracks
+            } else {
+                val localOnly = crateTracks.filter { !it.isNetwork }
+                val existingNet = crateTracks.filter { it.isNetwork }
+                val copyLinks = runCatching { downloader.registry.all() }.getOrDefault(emptyMap())
+                val mergedNet = (existingNet + netCandidates).distinctBy { it.uri }
+                com.goldenageretro.launcher.hop.HopUnifiedLibraryMerger.mergeTracks(
+                    localTracks = localOnly,
+                    networkTracks = mergedNet,
+                    copyLinks = copyLinks,
+                    preferLocalInUnified = true,
+                )
+            }
             com.goldenageretro.launcher.hop.HopCrate.matchDiscoverSong(
                 tracks = combined,
                 songEntry = songEntry,
@@ -827,9 +850,14 @@ internal fun DiscoverInlinePlayTag(
     val ctx = LocalContext.current.applicationContext
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var focused by remember { mutableStateOf(false) }
-    var unavailableNotice by remember { mutableStateOf(false) }
+    var unavailableNotice by remember(match.track.uri) { mutableStateOf(false) }
+    var probing by remember(match.track.uri) { mutableStateOf(false) }
     val desc = "Play ${match.track.title} on ${match.deckLabel} in The Hop"
-    val label = if (unavailableNotice || !match.track.sourceAvailable) "Offline" else "▶ Play"
+    val label = when {
+        probing -> "…"
+        unavailableNotice || !match.track.sourceAvailable -> "Offline"
+        else -> "▶ Play"
+    }
     val fg = if (unavailableNotice || !match.track.sourceAvailable) NewsprintPalette.StampCrimson else DiscoverPlayGreen
     Box(
         Modifier
@@ -841,19 +869,23 @@ internal fun DiscoverInlinePlayTag(
                 role = Role.Button
                 contentDescription = desc
             }
-            .clickable(role = Role.Button) {
+            .clickable(enabled = !probing, role = Role.Button) {
                 if (!match.track.isNetwork) {
                     onPlay(match.track)
                 } else {
+                    probing = true
                     scope.launch {
-                        val reachable = com.goldenageretro.launcher.hop.HopNetworkLibraryManager
-                            .shared(ctx)
-                            .checkProfileReachable(match.track.profileId)
-                        if (reachable) {
-                            unavailableNotice = false
-                            onPlay(match.track.copy(sourceAvailable = true))
-                        } else {
-                            unavailableNotice = true
+                        try {
+                            val mgr = com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(ctx)
+                            val reachable = mgr.checkRootReachable(match.track.sourceId)
+                            if (reachable) {
+                                unavailableNotice = false
+                                onPlay(match.track.copy(sourceAvailable = true))
+                            } else {
+                                unavailableNotice = true
+                            }
+                        } finally {
+                            probing = false
                         }
                     }
                 }

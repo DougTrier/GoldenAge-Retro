@@ -172,7 +172,9 @@ internal class HopTurntable(
     private var syncedTrack: com.goldenageretro.vinyl.VinylTrackInfo? = null
     private var streamOpen = false
     private var lastNanos = 0L
+    private var lastReviveCheckNanos = 0L
     private var lastGroove = 0
+    private var describeGeneration = 0L
 
     init {
         deck.onError = { decodeFailed = true }
@@ -211,13 +213,18 @@ internal class HopTurntable(
         val state = engine.state()
         if (interrupted) {
             interrupted = false
-            halt(state)
+            halt(state, releaseFocus = true)
+        }
+        if (streamOpen && (nowNanos - lastReviveCheckNanos) >= 250_000_000L) {
+            lastReviveCheckNanos = nowNanos
+            session.reviveIfDisconnected()
         }
         if (decodeFailed) {
             decodeFailed = false
             failed = true
             playWhenReady = false
             pendingContinuousPlay = false
+            pendingDropSeekProgress = null
         }
         val raise = if (reducedMotion) 1f else elapsed / if (armLifted) LIFT_SECONDS else LOWER_SECONDS
         lift = if (armLifted) (lift + raise).coerceAtMost(1f) else (lift - raise).coerceAtLeast(0f)
@@ -244,6 +251,8 @@ internal class HopTurntable(
                 armRadius = grooveBand.radiusAt(targetProgress)
                 armMode = ArmMode.DOWN
                 landedAtNanos = nowNanos
+            } else {
+                halt(state)
             }
         }
         when (armMode) {
@@ -411,9 +420,21 @@ internal class HopTurntable(
         sideEnding = false
         playWhenReady = false
         pendingContinuousPlay = false
+        pendingDropSeekProgress = null
         raiseStylus()
         if (armMode != ArmMode.REST && armMode != ArmMode.HELD) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
+    }
+
+    /** Completely clears the seated record (used when physically unloading a CD or Cassette back to its case). */
+    fun clearRecord() {
+        stop()
+        unloading = false
+        arrival = 1f
+        flipProgress = 1f
+        record = null
+        syncedTrack = null
+        deck.unload()
     }
 
     /** CUE: raises the stylus while keeping the platter spinning, or lowers it back to the groove it left. */
@@ -514,7 +535,13 @@ internal class HopTurntable(
     fun toggleDigitalPause() {
         if (record == null) return
         if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
-            raiseStylus()
+            if (armMode == ArmMode.TRAVEL || armMode == ArmMode.LANDING) {
+                armRadius = grooveBand.outerRadius
+                heldFrame = 0.0
+                armMoved = false
+            } else {
+                raiseStylus()
+            }
             armMode = ArmMode.CUED
             runMotor(false)
         } else {
@@ -659,9 +686,11 @@ internal class HopTurntable(
         isSideB: Boolean,
         seekProgress: Double,
     ) {
+        if (track.isNetwork && !track.sourceAvailable) return
         val current = record
         sideEnding = false
         playWhenReady = false
+        unloading = false
         failed = false
         decodeFailed = false
         record = HopNowPlaying(
@@ -707,9 +736,11 @@ internal class HopTurntable(
 
     /** Takes whatever is on the platter off and puts [track] on. [play] starts it once it has arrived. */
     fun load(track: HopTrack, play: Boolean, sideTrackIndex: Int = 0, sideTrackCount: Int = 1, isSideB: Boolean = false) {
+        if (track.isNetwork && !track.sourceAvailable) return
         raiseStylus()
         sideEnding = false
         pendingContinuousPlay = false
+        pendingDropSeekProgress = null
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
         unloading = false
@@ -739,6 +770,7 @@ internal class HopTurntable(
         playWhenReady = false
         sideEnding = false
         pendingContinuousPlay = false
+        pendingDropSeekProgress = null
         raiseStylus()
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
@@ -761,11 +793,14 @@ internal class HopTurntable(
         isSideB: Boolean,
         play: Boolean = true,
     ) {
+        if (track.isNetwork && !track.sourceAvailable) return
         val current = record
         engine.setStylusDown(false)
         sideEnding = false
         playWhenReady = false
         pendingContinuousPlay = false
+        pendingDropSeekProgress = null
+        unloading = false
         failed = false
         decodeFailed = false
         record = HopNowPlaying(
@@ -795,9 +830,12 @@ internal class HopTurntable(
      * waiting cleanly for [VinylDeck.load] to finish attaching the PCM track before engaging the stylus.
      */
     fun advanceInSide(track: HopTrack, sideTrackIndex: Int, sideTrackCount: Int, isSideB: Boolean) {
+        if (track.isNetwork && !track.sourceAvailable) return
         val current = record
         sideEnding = false
         playWhenReady = false
+        pendingDropSeekProgress = null
+        unloading = false
         failed = false
         decodeFailed = false
         record = HopNowPlaying(
@@ -826,10 +864,12 @@ internal class HopTurntable(
      * lifting the arm cleanly, animating the 3D flip over the spindle, and dropping the needle onto track 1.
      */
     fun flipToSide(track: HopTrack, isSideB: Boolean, sideTrackIndex: Int, sideTrackCount: Int, play: Boolean = true) {
+        if (track.isNetwork && !track.sourceAvailable) return
         val current = record
         raiseStylus()
         sideEnding = false
         pendingContinuousPlay = false
+        pendingDropSeekProgress = null
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
         unloading = false
@@ -855,8 +895,11 @@ internal class HopTurntable(
         feel(HopFeel.ARM_REST)
     }
 
-    fun describe(track: HopTrack, info: HopRecordInfo) {
-        record?.takeIf { it.track === track }?.let { record = it.described(info) }
+    fun nextDescribeGeneration(): Long = ++describeGeneration
+
+    fun describe(track: HopTrack, info: HopRecordInfo, generation: Long = describeGeneration) {
+        if (generation < describeGeneration) return
+        record?.takeIf { it.track.matchesTrack(track) }?.let { record = it.described(info) }
     }
 
     fun scratchTracker(): ScratchTracker? {
@@ -891,7 +934,7 @@ internal class HopTurntable(
     }
 
     /** Another app took the audio, or the headphones came out: the stylus goes up and the platter stops. */
-    private fun halt(state: VinylState) {
+    private fun halt(state: VinylState, releaseFocus: Boolean = false) {
         if (armMode == ArmMode.DOWN) {
             heldFrame = state.position
             armMoved = false
@@ -900,18 +943,20 @@ internal class HopTurntable(
         }
         playWhenReady = false
         runMotor(false)
+        if (releaseFocus && streamOpen) {
+            session.stop()
+            streamOpen = false
+        }
     }
 
     /** The app is leaving the screen: stop cleanly and give the output back. The record and arm stay as they are. */
     fun standDown() {
-        halt(engine.state())
-        if (streamOpen) session.stop()
-        streamOpen = false
+        halt(engine.state(), releaseFocus = true)
         lastNanos = 0L
     }
 
     override fun close() {
-        if (streamOpen) session.stop()
+        session.stop()
         streamOpen = false
         deck.close()
     }
