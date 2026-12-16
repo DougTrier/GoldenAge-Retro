@@ -35,6 +35,11 @@ internal data class HopTrack(
     val trackNumber: Int = 0,
     val discNumber: Int = 1,
     val folderArtUri: Uri? = null,
+    val albumArtist: String = "",
+    val year: String = "",
+    val backArtUri: Uri? = null,
+    val mbReleaseId: String? = null,
+    val mbReleaseGroupId: String? = null,
 )
 
 /** One grouped album in the Record Crate, split into virtual Side A / Side B when 4+ tracks are present. */
@@ -48,8 +53,17 @@ internal data class HopAlbum(
     val coverTrack: HopTrack,
 )
 
-/** What the file says about itself. [art] is embedded cover art or folder artwork, when present. */
-internal class HopRecordInfo(val title: String, val artist: String, val art: ImageBitmap?, val album: String = "")
+/** What the file & artwork pipeline resolved for this record, including optional verified vinyl center label. */
+internal class HopRecordInfo(
+    val title: String,
+    val artist: String,
+    val art: ImageBitmap?,
+    val album: String = "",
+    val backArt: ImageBitmap? = null,
+    val labelArt: ImageBitmap? = null,
+    val artSourceLabel: String = "GoldenAge Records",
+    val isVerifiedVinylLabel: Boolean = false,
+)
 
 /**
  * The Record Crate: recursively discovers supported audio files under one SAF music folder, persists a fast
@@ -117,6 +131,11 @@ internal object HopCrate {
                         trackNumber = obj.optInt("track", 0),
                         discNumber = obj.optInt("disc", 1),
                         folderArtUri = artStr?.let(Uri::parse),
+                        albumArtist = obj.optString("albumArtist"),
+                        year = obj.optString("year"),
+                        backArtUri = obj.optString("backArtUri").takeIf { it.isNotBlank() }?.let(Uri::parse),
+                        mbReleaseId = HopMediaMetadata.validMbid(obj.optString("mbReleaseId")),
+                        mbReleaseGroupId = HopMediaMetadata.validMbid(obj.optString("mbReleaseGroupId")),
                     ),
                 )
             }
@@ -137,7 +156,12 @@ internal object HopCrate {
                         .put("album", t.album)
                         .put("track", t.trackNumber)
                         .put("disc", t.discNumber)
-                        .put("artUri", t.folderArtUri?.toString().orEmpty()),
+                        .put("artUri", t.folderArtUri?.toString().orEmpty())
+                        .put("albumArtist", t.albumArtist)
+                        .put("year", t.year)
+                        .put("backArtUri", t.backArtUri?.toString().orEmpty())
+                        .put("mbReleaseId", t.mbReleaseId.orEmpty())
+                        .put("mbReleaseGroupId", t.mbReleaseGroupId.orEmpty()),
                 )
             }
             val payload = JSONObject().put("folder", folder.toString()).put("tracks", arr)
@@ -183,26 +207,36 @@ internal object HopCrate {
         val subdirs = ArrayList<Pair<String, String>>()
         val localAudio = ArrayList<Pair<String, String>>()
         var folderArt: Uri? = null
+        var backArt: Uri? = null
         context.contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getString(0) ?: continue
                 val name = cursor.getString(1).orEmpty()
                 val mime = cursor.getString(2)
+                val lower = name.lowercase(Locale.US)
                 when {
                     mime == DocumentsContract.Document.MIME_TYPE_DIR -> {
                         if (!name.startsWith(".")) subdirs.add(id to name)
                     }
-                    folderArt == null && name.lowercase(Locale.US) in COVER_NAMES -> {
+                    folderArt == null && lower in HopMediaMetadata.FRONT_SIDECARS -> {
                         folderArt = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                    }
+                    backArt == null && lower in HopMediaMetadata.BACK_SIDECARS -> {
+                        backArt = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
                     }
                     isAudio(name, mime) -> localAudio.add(id to name)
                 }
             }
         }
-        for ((id, name) in localAudio) {
+        val parsedLocal = localAudio.map { (id, name) -> Triple(id, name, parseFileName(name, parentLabel)) }
+        // Mixed-album folder guard: only attach folder sidecars when the folder does not mix unrelated albums/artists.
+        val sidecarSafe = HopMediaMetadata.folderSidecarIsUnambiguous(
+            albumHintsInFolder = parsedLocal.map { it.third.album },
+            artistHintsInFolder = parsedLocal.map { it.third.artist },
+        )
+        for ((id, name, parsed) in parsedLocal) {
             if (found.size >= MAX_SCAN_FILES) break
             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-            val parsed = parseFileName(name, parentLabel)
             found.add(
                 HopTrack(
                     uri = docUri,
@@ -211,7 +245,8 @@ internal object HopCrate {
                     artist = parsed.artist,
                     album = parsed.album,
                     trackNumber = parsed.trackNumber,
-                    folderArtUri = folderArt,
+                    folderArtUri = folderArt.takeIf { sidecarSafe },
+                    backArtUri = backArt.takeIf { sidecarSafe },
                 ),
             )
         }
@@ -241,25 +276,46 @@ internal object HopCrate {
         return ParsedName(title = title.ifBlank { stem }, artist = artist, album = folderName, trackNumber = trackNum)
     }
 
-    /** Groups a flat track list into virtual LP albums with Side A / Side B splits. */
+    /** Groups a flat track list into virtual LP albums by (albumArtist/artist + album) with Side A / Side B splits. */
     fun groupAlbums(tracks: List<HopTrack>): List<HopAlbum> {
         if (tracks.isEmpty()) return emptyList()
         val buckets = LinkedHashMap<String, MutableList<HopTrack>>()
+        val displayTitleByKey = HashMap<String, String>()
         for (track in tracks) {
-            val key = track.album.ifBlank { track.artist.ifBlank { "Singles & Loose Records" } }
+            val albumName = track.album.trim()
+            val primaryArtist = track.albumArtist.ifBlank { track.artist }.trim()
+            val key = if (albumName.isNotEmpty()) {
+                val normAlbum = HopMediaMetadata.normalizeForMatch(albumName)
+                val normArtist = HopMediaMetadata.normalizeForMatch(primaryArtist)
+                // Keep same-title albums by different artists separate unless tracks share a folder/compilation album.
+                if (normArtist.isNotEmpty() && !isCompilationArtist(normArtist) && tracks.count {
+                        HopMediaMetadata.normalizeForMatch(it.album) == normAlbum &&
+                            HopMediaMetadata.normalizeForMatch(it.albumArtist.ifBlank { it.artist }) == normArtist
+                    } == tracks.count { HopMediaMetadata.normalizeForMatch(it.album) == normAlbum }
+                ) "$normArtist::$normAlbum" else normAlbum
+            } else {
+                "loose::${HopMediaMetadata.normalizeForMatch(primaryArtist).ifBlank { "singles" }}"
+            }
             buckets.getOrPut(key) { ArrayList() }.add(track)
+            displayTitleByKey.putIfAbsent(key, albumName.ifBlank { primaryArtist.ifBlank { "Singles & Loose Records" } })
         }
-        return buckets.entries.map { (title, list) ->
+        return buckets.entries.map { (key, list) ->
             val sorted = list.sortedWith(
                 compareBy<HopTrack> { it.discNumber }
                     .thenBy { it.trackNumber }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.fileName },
             )
             val splitAt = if (sorted.size >= 4) (sorted.size + 1) / 2 else sorted.size
-            val artist = sorted.firstNotNullOfOrNull { it.artist.takeIf(String::isNotBlank) }.orEmpty()
+            val distinctArtists = sorted.map { it.albumArtist.ifBlank { it.artist }.trim() }
+                .filter(String::isNotBlank).distinctBy(HopMediaMetadata::normalizeStripArticle)
+            val artist = when {
+                distinctArtists.isEmpty() -> ""
+                distinctArtists.size == 1 -> distinctArtists.first()
+                else -> "Various Artists"
+            }
             HopAlbum(
-                key = title.lowercase(Locale.US),
-                title = title,
+                key = key,
+                title = displayTitleByKey[key] ?: "Singles & Loose Records",
                 artist = artist,
                 tracks = sorted,
                 sideA = sorted.subList(0, splitAt),
@@ -268,6 +324,9 @@ internal object HopCrate {
             )
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
+
+    private fun isCompilationArtist(norm: String): Boolean =
+        norm == "various artists" || norm == "various" || norm == "va"
 
     /**
      * Checks the user's cached Record Crate index for an accurate match against a Time Machine song label
@@ -314,41 +373,27 @@ internal object HopCrate {
     fun isAudio(fileName: String, mime: String?): Boolean =
         mime?.startsWith("audio/") == true || fileName.substringAfterLast('.', "").lowercase(Locale.US) in EXTENSIONS
 
-    /** The file's own title, artist, album and picture (embedded art or folder art fallback). */
-    suspend fun describe(context: Context, track: HopTrack): HopRecordInfo = withContext(Dispatchers.IO) {
-        val fallback = track.title.ifBlank { track.fileName.substringBeforeLast('.') }
-        val reader = MediaMetadataRetriever()
-        try {
-            reader.setDataSource(context, track.uri)
-            val title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim().orEmpty()
-            val artist = (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                ?: reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))?.trim().orEmpty()
-            val album = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim().orEmpty()
-            val art = reader.embeddedPicture?.let(::decodeArt) ?: track.folderArtUri?.let { decodeArtUri(context, it) }
+    /** Resolves tags + local-first/cached artwork cleanly via [HopArtworkRepository] without blocking audio. */
+    suspend fun describe(context: Context, track: HopTrack, album: HopAlbum? = null, isSideB: Boolean = false): HopRecordInfo =
+        withContext(Dispatchers.IO) {
+            val fallback = track.title.ifBlank { track.fileName.substringBeforeLast('.') }
+            val tags = HopMediaMetadata.readEmbeddedTags(context, track.uri, decodeArtMaxPx = HopMediaMetadata.DETAIL_500)
+            val targetAlbum = album ?: groupAlbums(listOf(track)).firstOrNull()
+            val resolved = targetAlbum?.let { HopArtworkRepository.shared(context).resolveLocalFirst(context, it, detail = true) }
+            val frontArt = resolved?.frontDetail ?: tags.embeddedArt
+                ?: track.folderArtUri?.let { HopMediaMetadata.decodeSafeUri(context, it, HopMediaMetadata.DETAIL_500) }
+            val verifiedLabel = if (resolved?.isVerifiedVinylLabel == true) {
+                if (isSideB) resolved.labelSideB ?: resolved.labelSideA else resolved.labelSideA
+            } else null
             HopRecordInfo(
-                title = title.ifEmpty { fallback },
-                artist = artist.ifEmpty { track.artist },
-                art = art,
-                album = album.ifEmpty { track.album },
+                title = tags.title.ifEmpty { fallback },
+                artist = tags.artist.ifEmpty { tags.albumArtist.ifEmpty { track.artist } },
+                art = frontArt,
+                album = tags.album.ifEmpty { track.album },
+                backArt = resolved?.backDetail,
+                labelArt = verifiedLabel,
+                artSourceLabel = resolved?.sourceLabel ?: if (tags.hasEmbeddedArt) "Embedded Tag Art" else "GoldenAge Records",
+                isVerifiedVinylLabel = verifiedLabel != null,
             )
-        } catch (_: RuntimeException) {
-            val art = track.folderArtUri?.let { decodeArtUri(context, it) }
-            HopRecordInfo(fallback, track.artist, art, track.album)
-        } finally {
-            runCatching { reader.release() }
         }
-    }
-
-    private fun decodeArtUri(context: Context, uri: Uri): ImageBitmap? = runCatching {
-        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let(::decodeArt)
-    }.getOrNull()
-
-    private fun decodeArt(bytes: ByteArray): ImageBitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_ART_PIXELS * 2) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-    }
 }

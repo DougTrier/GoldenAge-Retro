@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ internal fun HopSettingsPanel(theme: Theme) {
     val openHop = LocalOpenHopForTrack.current
     var settings by remember { mutableStateOf(HopSettingsStore.load(context)) }
     var folderLabel by remember { mutableStateOf(HopCrate.savedFolderLabel(context)) }
+    var cacheBytes by remember { mutableLongStateOf(HopArtworkRepository.shared(context).store.providerCacheBytes()) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) {
             HopCrate.remember(context, folder)
@@ -45,8 +47,10 @@ internal fun HopSettingsPanel(theme: Theme) {
         }
     }
     fun update(next: HopSettings) {
+        val disabledOnline = settings.onlineArtEnabled && !next.onlineArtEnabled
         settings = next
         HopSettingsStore.save(context, next)
+        if (disabledOnline) HopArtworkRepository.shared(context).onOnlineArtDisabled()
     }
 
     AppearancePanel872(theme) {
@@ -105,6 +109,25 @@ internal fun HopSettingsPanel(theme: Theme) {
                 theme,
                 compact = true,
             ) { update(settings.copy(autoReturnTonearm = !settings.autoReturnTonearm)) }
+        }
+        Copy(stringResource(R.string.hop_settings_online_art_disclosure), theme, MetricRole.CAPTION, ColorRole.MUTED)
+        AppearanceButtons872(theme) {
+            Action(
+                "${stringResource(R.string.hop_settings_online_art)}: ${if (settings.onlineArtEnabled) "On" else "Off"}",
+                theme,
+                compact = true,
+            ) { update(settings.copy(onlineArtEnabled = !settings.onlineArtEnabled)) }
+            val capMb = (settings.artCacheCapBytes / (1024L * 1024L)).toInt()
+            val usedMb = "%.1f".format(cacheBytes / (1024.0 * 1024.0))
+            Action("${stringResource(R.string.hop_settings_art_cache_cap)}: ${capMb} MB ($usedMb MB used)", theme, compact = true) {
+                val choices = HopSettingsStore.ART_CACHE_CAP_CHOICES
+                val nextIdx = (choices.indexOf(settings.artCacheCapBytes) + 1) % choices.size
+                update(settings.copy(artCacheCapBytes = choices[nextIdx]))
+            }
+            Action(stringResource(R.string.hop_settings_art_cache_clear), theme, compact = true) {
+                HopArtworkRepository.shared(context).clearProviderCache()
+                cacheBytes = HopArtworkRepository.shared(context).store.providerCacheBytes()
+            }
         }
     }
 }

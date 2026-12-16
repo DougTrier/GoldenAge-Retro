@@ -43,6 +43,96 @@ internal class RecordShape(
 }
 
 /**
+ * Physically scaled RIAA groove-band geometry for one track on a 12-inch LP (22 min / 3.375 in radial travel)
+ * or a 7-inch 45 RPM single (4.5 min / 1.25 in radial travel).
+ *
+ * Scales each track's radial travel proportionally to the album side's track count and duration so the tonearm
+ * creeps inward at authentic real-world turntable speed, with subtle glossy inter-track rills between album tracks.
+ */
+internal data class GrooveBand(
+    val outerRadius: Float,
+    val innerRadius: Float,
+    val dividers: List<Float> = emptyList(),
+    val usesBakedRings: Boolean = false,
+) {
+    fun radiusAt(progress: Double): Float {
+        val t = progress.coerceIn(0.0, 1.0).toFloat()
+        return outerRadius - t * (outerRadius - innerRadius)
+    }
+
+    fun progressAt(radius: Float): Double {
+        val span = (outerRadius - innerRadius).coerceAtLeast(1f)
+        return ((outerRadius - radius) / span).coerceIn(0f, 1f).toDouble()
+    }
+
+    companion object {
+        private const val LP_FULL_SIDE_SECONDS = 22.0 * 60.0
+        private const val SINGLE_FULL_SIDE_SECONDS = 4.5 * 60.0
+
+        // Exact normalized separator-ring radii measured directly from vinyl-rings-2/3/4/5.webp (outer -> inner).
+        private val BAKED_RINGS_2 = listOf(0.718f, 0.498f) // 3 tracks -> 2 rings
+        private val BAKED_RINGS_3 = listOf(0.774f, 0.602f, 0.430f) // 4 tracks -> 3 rings
+        private val BAKED_RINGS_4 = listOf(0.810f, 0.666f, 0.530f, 0.398f) // 5 tracks -> 4 rings
+        private val BAKED_RINGS_5 = listOf(0.834f, 0.706f, 0.574f, 0.450f, 0.342f) // 6+ tracks -> 5 rings
+
+        fun compute(
+            shape: RecordShape,
+            isSingle: Boolean,
+            trackDurationSeconds: Double,
+            sideTrackIndex: Int = 0,
+            sideTrackCount: Int = 1,
+        ): GrooveBand {
+            val totalSpan = (shape.leadIn - shape.leadOut).coerceAtLeast(1f)
+            val count = sideTrackCount.coerceAtLeast(1)
+            val idx = sideTrackIndex.coerceIn(0, count - 1)
+            val refSideSeconds = if (isSingle) SINGLE_FULL_SIDE_SECONDS else LP_FULL_SIDE_SECONDS
+            val durSec = trackDurationSeconds.takeIf { it > 10.0 } ?: (if (isSingle) 180.0 else 210.0)
+
+            if (!isSingle && count >= 3) {
+                val normRings = when (count) {
+                    3 -> BAKED_RINGS_2
+                    4 -> BAKED_RINGS_3
+                    5 -> BAKED_RINGS_4
+                    else -> BAKED_RINGS_5
+                }
+                val divs = normRings.map { it * shape.radius }
+                val bandSlot = if (count <= normRings.size + 1) idx else ((idx * (normRings.size + 1)) / count).coerceIn(0, normRings.size)
+                val outer = if (bandSlot == 0) {
+                    shape.leadIn - 1.5f
+                } else {
+                    (divs[bandSlot - 1] - 2.8f).coerceAtLeast(shape.leadOut + 1.5f)
+                }
+                val inner = if (bandSlot < divs.size) {
+                    (divs[bandSlot] + 2.0f).coerceAtLeast(shape.leadOut).coerceAtMost(outer - 0.8f)
+                } else {
+                    (shape.labelRadius + 3.5f).coerceAtLeast(shape.leadOut * 0.88f).coerceAtMost(outer - 0.8f)
+                }
+                return GrooveBand(outerRadius = outer, innerRadius = inner, dividers = divs, usesBakedRings = true)
+            }
+
+            if (!isSingle && count == 2) {
+                val usedSpan = totalSpan * 0.90f
+                val bandSpan = usedSpan / 2f
+                val divR = shape.leadIn - bandSpan
+                val outer = if (idx == 0) shape.leadIn - 1.5f else (divR - 2.8f).coerceAtLeast(shape.leadOut + 1f)
+                val inner = if (idx == 0) (divR + 1.8f) else shape.leadOut
+                return GrooveBand(outerRadius = outer, innerRadius = inner, dividers = listOf(divR), usesBakedRings = false)
+            }
+
+            val minFraction = if (isSingle) 0.55f else 0.24f
+            val fraction = (durSec / refSideSeconds).toFloat().coerceIn(minFraction, 1.0f)
+            val usedSpan = totalSpan * fraction
+            return GrooveBand(
+                outerRadius = shape.leadIn,
+                innerRadius = (shape.leadIn - usedSpan).coerceAtLeast(shape.leadOut),
+                dividers = emptyList(),
+                usesBakedRings = false,
+            )
+        }
+    }
+}
+
+/**
  * The tonearm as a rigid bar swinging about its bearing.
  *
  * Everything the screen needs comes from one triangle: bearing, spindle, stylus. A stylus radius fixes the arm's

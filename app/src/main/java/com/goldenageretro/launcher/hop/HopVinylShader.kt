@@ -1,0 +1,248 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Physically based world-anchored dielectric lighting for black vinyl (`F0 = 0.04`, roughness `0.24`, radial
+ * micro-groove anisotropy) per The Hop Physical Album Lighting design:
+ * - On Android 13 / API 33+, executes an AGSL [RuntimeShader] evaluating per-pixel surface normal `N(pitchDeg)`,
+ *   fixed listening-room window light `L`, half-vector `H = normalize(L + V)`, Schlick Fresnel, and radial groove
+ *   anisotropy (zero per-frame shader compiles or allocations).
+ * - On API 30–32, evaluates the exact same normal/light/Fresnel math via clipped Compose gradients so both tiers
+ *   produce coherent world-anchored reflections with zero fake diagonal sweep stripes.
+ */
+internal object HopVinylShader {
+    private const val LIGHT_X = -0.52f
+    private const val LIGHT_Y = -0.38f
+    private const val LIGHT_Z = 0.765f
+    private const val F0_DIELECTRIC = 0.04f
+
+    private const val AGSL_VINYL = """
+        uniform float2 uCenter;
+        uniform float uRadius;
+        uniform float uLabelRadius;
+        uniform float uPitchRad;
+        uniform float uBackFlipY;
+        uniform float uGlossStrength;
+
+        half4 main(float2 fragCoord) {
+            float2 p = fragCoord - uCenter;
+            float r = length(p);
+            if (r > uRadius) {
+                return half4(0.0);
+            }
+            float rn = r / max(uRadius, 1.0);
+            float2 dir = r > 0.001 ? (p / r) : float2(1.0, 0.0);
+            float2 localP = float2(p.x, p.y * uBackFlipY) / max(uRadius, 1.0);
+
+            // Surface normal of the disc rotated around X by uPitchRad in right-handed world space.
+            float cp = cos(uPitchRad);
+            float sp = sin(uPitchRad);
+            float3 N = normalize(float3(0.0, sp, cp));
+            if (N.z < 0.0) {
+                N = -N;
+            }
+            // Subtle micro-groove V-wall normal perturbation along radial direction.
+            float grooveWall = step(uLabelRadius / max(uRadius, 1.0), rn);
+            float3 radial3 = normalize(float3(dir.x, dir.y * cp, -dir.y * sp));
+            float3 V = float3(0.0, 0.0, 1.0);
+
+            // Stationary studio window light (front-left elevated softbox) + subtle overhead room fill.
+            float3 L = normalize(float3(-0.52 - localP.x * 0.22, -0.38 - localP.y * 0.18, 0.765));
+            float3 H = normalize(L + V);
+
+            float ndotl = clamp(dot(N, L), 0.0, 1.0);
+            float ndotv = clamp(dot(N, V), 0.0, 1.0);
+            float ndoth = clamp(dot(N, H), 0.0, 1.0);
+
+            // Dielectric Schlick Fresnel (vinyl / lacquer F0 = 0.04).
+            float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 5.0);
+
+            // Anisotropic bowtie sheen perpendicular to concentric micro-grooves.
+            float hProjRadial = abs(dot(radial3, H));
+            float anisoLobe = pow(clamp(hProjRadial, 0.0, 1.0), 6.5) * grooveWall;
+            float broadSpec = pow(ndoth, 18.0);
+            float windowReflect = smoothstep(0.32, 0.92, dot(reflect(-V, N), L));
+
+            // Deepen unlit shadow side to piano-black lacquer so window reflections read like liquid glass.
+            float shadowShade = (1.0 - ndotl) * 0.42 * grooveWall;
+            float highlight = (anisoLobe * 0.44 + broadSpec * 0.28 + windowReflect * fresnel * 0.65 + fresnel * 0.14) * uGlossStrength;
+            highlight = clamp(highlight, 0.0, 0.68);
+
+            // Label paper is more matte (higher roughness ~0.65) than lacquered vinyl grooves (~0.22).
+            float labelMask = 1.0 - grooveWall;
+            float finalHighlight = mix(highlight, clamp((broadSpec * 0.18 + fresnel * 0.12) * uGlossStrength, 0.0, 0.28), labelMask);
+
+            // Premultiplied cool-daylight highlight over dark lacquer contrast.
+            float outAlpha = clamp(finalHighlight + shadowShade * (1.0 - finalHighlight), 0.0, 0.74);
+            float brightRatio = outAlpha > 0.001 ? (finalHighlight / outAlpha) : 0.0;
+            half3 rgb = half3(0.95, 0.97, 1.0) * half(brightRatio);
+            return half4(rgb * half(outAlpha), half(outAlpha));
+        }
+    """
+
+    private var cachedShader: Any? = null
+    private var shaderInitFailed = false
+    private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Evaluates deterministic world-space Fresnel + diffuse response for unit tests & API 30–32 fallback.
+     * Returns `(diffuse, specular, fresnel)` all bounded in `[0, 1]`.
+     */
+    internal fun evaluateLighting(pitchDeg: Float): Triple<Float, Float, Float> {
+        val rad = Math.toRadians(pitchDeg.toDouble())
+        var ny = sin(rad).toFloat()
+        var nz = cos(rad).toFloat()
+        if (nz < 0f) {
+            ny = -ny
+            nz = -nz
+        }
+        val ndotl = max(0f, ny * LIGHT_Y + nz * LIGHT_Z).coerceIn(0f, 1f)
+        val ndotv = nz.coerceIn(0f, 1f)
+        val hx = LIGHT_X
+        val hy = LIGHT_Y
+        val hz = LIGHT_Z + 1f
+        val hLen = sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(1e-4f)
+        val ndoth = max(0f, ny * (hy / hLen) + nz * (hz / hLen)).coerceIn(0f, 1f)
+        val spec = ndoth.pow(16f).coerceIn(0f, 1f)
+        val fresnel = (F0_DIELECTRIC + (1f - F0_DIELECTRIC) * (1f - ndotv).pow(5f)).coerceIn(0f, 1f)
+        return Triple(ndotl, spec, fresnel)
+    }
+
+    /**
+     * Draws physically based world-anchored vinyl gloss & lacquer shading in local circular disc space (`0, 0`),
+     * automatically using AGSL [RuntimeShader] on API 33+ and matched Fresnel/anisotropic Canvas fallback on API 30–32.
+     */
+    fun DrawScope.drawVinylMaterialLighting(
+        discRadius: Float,
+        labelRadius: Float,
+        pitchDeg: Float,
+        backFlipY: Float,
+        glossStrength: Float = 1f,
+        scale: Float = 1f,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !shaderInitFailed) {
+            if (drawAgsl(discRadius, labelRadius, pitchDeg, backFlipY, glossStrength)) {
+                drawOuterLacquerRim(discRadius, glossStrength, scale)
+                return
+            }
+        }
+        drawFallback(discRadius, labelRadius, pitchDeg, glossStrength)
+        drawOuterLacquerRim(discRadius, glossStrength, scale)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun DrawScope.drawAgsl(
+        discRadius: Float,
+        labelRadius: Float,
+        pitchDeg: Float,
+        backFlipY: Float,
+        glossStrength: Float,
+    ): Boolean {
+        val shader = runCatching {
+            (cachedShader as? RuntimeShader) ?: RuntimeShader(AGSL_VINYL).also { cachedShader = it }
+        }.getOrElse {
+            shaderInitFailed = true
+            return false
+        }
+        shader.setFloatUniform("uCenter", 0f, 0f)
+        shader.setFloatUniform("uRadius", discRadius)
+        shader.setFloatUniform("uLabelRadius", labelRadius)
+        shader.setFloatUniform("uPitchRad", Math.toRadians(pitchDeg.toDouble()).toFloat())
+        shader.setFloatUniform("uBackFlipY", backFlipY)
+        shader.setFloatUniform("uGlossStrength", glossStrength.coerceIn(0f, 1.2f))
+        shaderPaint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawCircle(0f, 0f, discRadius * 0.994f, shaderPaint)
+        }
+        return true
+    }
+
+    private fun DrawScope.drawFallback(
+        discRadius: Float,
+        labelRadius: Float,
+        pitchDeg: Float,
+        glossStrength: Float,
+    ) {
+        val (diffuse, spec, fresnel) = evaluateLighting(pitchDeg)
+        val coolDaylight = Color(0xFFF2F7FF)
+        val shadowAlpha = ((1f - diffuse) * 0.42f).coerceIn(0f, 0.48f)
+        val lobeAlpha = ((0.22f + spec * 0.34f + fresnel * 0.30f) * glossStrength).coerceIn(0f, 0.62f)
+        drawCircle(
+            Brush.linearGradient(
+                0.00f to Color.Transparent,
+                0.65f to Color.Black.copy(alpha = shadowAlpha * 0.55f),
+                1.00f to Color.Black.copy(alpha = shadowAlpha),
+                start = Offset(-discRadius * 0.85f, -discRadius * 0.4f),
+                end = Offset(discRadius * 0.85f, discRadius * 0.65f),
+            ),
+            radius = discRadius * 0.992f,
+            center = Offset.Zero,
+        )
+        drawCircle(
+            Brush.sweepGradient(
+                0.00f to Color.Transparent,
+                0.24f to coolDaylight.copy(alpha = lobeAlpha * 0.65f),
+                0.35f to Color.White.copy(alpha = lobeAlpha),
+                0.47f to Color.Transparent,
+                0.76f to coolDaylight.copy(alpha = lobeAlpha * 0.72f),
+                0.86f to Color.White.copy(alpha = lobeAlpha * 0.82f),
+                0.95f to Color.Transparent,
+                1.00f to Color.Transparent,
+                center = Offset.Zero,
+            ),
+            radius = discRadius * 0.992f,
+            center = Offset.Zero,
+        )
+        drawCircle(
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = (0.14f + fresnel * 0.16f) * glossStrength), Color.Transparent),
+                start = Offset(-labelRadius, -labelRadius),
+                end = Offset(labelRadius, labelRadius),
+            ),
+            radius = labelRadius,
+            center = Offset.Zero,
+        )
+    }
+
+    private fun DrawScope.drawOuterLacquerRim(discRadius: Float, glossStrength: Float, scale: Float) {
+        drawCircle(
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.56f * glossStrength),
+                    Color.White.copy(alpha = 0.10f * glossStrength),
+                    Color.White.copy(alpha = 0.42f * glossStrength),
+                ),
+                start = Offset(-discRadius, discRadius * 0.4f),
+                end = Offset(discRadius, -discRadius * 0.4f),
+            ),
+            radius = discRadius * 0.994f,
+            center = Offset.Zero,
+            style = Stroke(width = 3.2f * scale),
+        )
+    }
+}

@@ -159,6 +159,55 @@ private fun rememberWords(): HopWords = HopWords(
     strobeSync = stringResource(R.string.hop_strobe_sync),
 )
 
+private fun loadTrackIntoTurntable(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    crate: CrateState,
+    table: HopTurntable,
+    index: Int,
+    play: Boolean,
+) {
+    val track = crate.tracks.getOrNull(index) ?: return
+    val prevTrack = table.record?.track
+    val prevAlbum = prevTrack?.let { pt -> crate.albums.firstOrNull { a -> a.tracks.any { it.uri == pt.uri } } }
+    val prevIsSideB = table.record?.isSideB == true
+    crate.index = index
+    val album = crate.albums.firstOrNull { a -> a.tracks.any { it.uri == track.uri } }
+    val sideAIdx = album?.sideA?.indexOfFirst { it.uri == track.uri } ?: -1
+    val sideBIdx = album?.sideB?.indexOfFirst { it.uri == track.uri } ?: -1
+    val isSideB = sideBIdx >= 0
+    val sideIdx = if (isSideB) sideBIdx else sideAIdx.coerceAtLeast(0)
+    val sideCount = if (isSideB) album?.sideB?.size ?: 1 else album?.sideA?.size ?: 1
+
+    val sameAlbum = album != null && prevAlbum != null && album.key == prevAlbum.key
+    when {
+        sameAlbum && isSideB != prevIsSideB -> table.flipToSide(track, isSideB, sideIdx, sideCount, play)
+        sameAlbum && isSideB == prevIsSideB -> table.cueToTrackOnSameSide(track, sideIdx, sideCount, isSideB, play)
+        else -> table.load(track, play, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+    }
+    scope.launch { table.describe(track, HopCrate.describe(context, track, album = album, isSideB = isSideB)) }
+}
+
+private fun advanceWithinCurrentSide(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    crate: CrateState,
+    table: HopTurntable,
+): Boolean {
+    val current = table.record?.track ?: return false
+    val album = crate.albums.firstOrNull { a -> a.tracks.any { it.uri == current.uri } } ?: return false
+    val isSideB = table.record?.isSideB == true
+    val sideList = if (isSideB) album.sideB else album.sideA
+    val curInSide = sideList.indexOfFirst { it.uri == current.uri }
+    if (curInSide < 0 || curInSide + 1 >= sideList.size) return false
+    val nextTrack = sideList[curInSide + 1]
+    val nextGlobalIdx = crate.tracks.indexOfFirst { it.uri == nextTrack.uri }
+    if (nextGlobalIdx >= 0) crate.index = nextGlobalIdx
+    table.advanceInSide(nextTrack, sideTrackIndex = curInSide + 1, sideTrackCount = sideList.size, isSideB = isSideB)
+    scope.launch { table.describe(nextTrack, HopCrate.describe(context, nextTrack, album = album, isSideB = isSideB)) }
+    return true
+}
+
 @Composable
 private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -179,11 +228,14 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
     val latest = remember { arrayOfNulls<VinylState>(1) }
     val focusRequester = remember { FocusRequester() }
 
-    fun put(index: Int, play: Boolean) {
-        val track = crate.tracks.getOrNull(index) ?: return
-        crate.index = index
-        table.load(track, play)
-        scope.launch { table.describe(track, HopCrate.describe(context, track)) }
+    fun put(index: Int, play: Boolean) = loadTrackIntoTurntable(context, scope, crate, table, index, play)
+    LaunchedEffect(table) {
+        HopArtworkRepository.shared(context).version.collect {
+            val current = table.record?.track ?: return@collect
+            val album = crate.albums.firstOrNull { a -> a.tracks.any { it.uri == current.uri } }
+            val isSideB = album?.sideB?.any { it.uri == current.uri } == true
+            table.describe(current, HopCrate.describe(context, current, album = album, isSideB = isSideB))
+        }
     }
     fun open(folder: Uri, play: Boolean, target: HopTrack? = null) {
         crate.folderLabel = HopCrate.savedFolderLabel(context)
@@ -247,7 +299,14 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
     DisposableEffect(mediaSession) { onDispose { mediaSession.close() } }
 
     LaunchedEffect(table, initialTrack) {
-        table.onSideEnded = { if (crate.index + 1 < crate.tracks.size) put(crate.index + 1, play = true) }
+        table.onNextTrackInSide = { advanceWithinCurrentSide(context, scope, crate, table) }
+        table.onSideEnded = {
+            // Stop cleanly at end of Side A if Side B exists so the user can flip the LP to Side B!
+            val cur = table.record?.track
+            val album = cur?.let { t -> crate.albums.firstOrNull { a -> a.tracks.any { it.uri == t.uri } } }
+            val hasFlipToSideB = album != null && album.sideB.isNotEmpty() && table.record?.isSideB == false
+            if (!hasFlipToSideB && crate.index + 1 < crate.tracks.size) put(crate.index + 1, play = true)
+        }
         val saved = HopCrate.savedFolder(context)
         if (saved != null) {
             open(saved, play = initialTrack != null, target = initialTrack)

@@ -111,12 +111,18 @@ internal class HopArt(val manifest: HopManifest, private val sprites: Map<String
 /** Loads and keeps the asset pack. The cache is dropped when the app is hidden and memory is wanted. */
 internal object HopSprites {
     private const val FOLDER = "the-hop"
-    private const val MAX_BYTES = 24 * 1024 * 1024
+    private const val MAX_BYTES = 32 * 1024 * 1024
     val NAMES: List<String> = listOf(
         "deck.webp", "tonearm.webp", "record-lp.webp", "record-single.webp", "adapter-45.webp", "vu-housing.webp",
+        "vinyl-rings-2.webp", "vinyl-rings-3.webp", "vinyl-rings-4.webp", "vinyl-rings-5.webp",
         "panel-speed.webp", "panel-lift.webp", "panel-anti-skate.webp", "lens-start.webp", "lens-stop.webp",
         "lens-cue.webp", "lamp-amber.webp", "lamp-off.webp", "lamp-red.webp", "sleeve-kraft.webp", "sleeve-black.webp",
         "crate.webp", "sleeve-goldenage-1.webp", "sleeve-goldenage-2.webp", "sleeve-goldenage-3.webp",
+        "low-angle/chassis.webp", "low-angle/dustcover.webp", "low-angle/platter.webp", "low-angle/lp.webp",
+        "low-angle/single.webp", "low-angle/spindle.webp", "low-angle/adapter45.webp", "low-angle/arm.webp",
+        "low-angle/gimbal.webp", "low-angle/cue-lever.webp", "low-angle/reflection.webp", "low-angle/label-blank.webp",
+        "low-angle/power-off.webp", "low-angle/power-on.webp", "low-angle/btn-sub.webp",
+        "low-angle/btn-speed-33.webp", "low-angle/btn-speed-45.webp", "low-angle/nameplate.webp",
     )
 
     private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {
@@ -137,6 +143,15 @@ internal object HopSprites {
         return runCatching {
             context.assets.open("$FOLDER/$name").use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
         }.getOrNull()?.also { cache.put(name, it) }
+    }
+
+    /** Selects the exact studio-gloss LP vinyl sprite matching this side's track count (N tracks -> N-1 separator rings). */
+    fun lpSpriteForTrackCount(sideTrackCount: Int): String = when {
+        sideTrackCount <= 2 -> "record-lp.webp"
+        sideTrackCount == 3 -> "vinyl-rings-2.webp"
+        sideTrackCount == 4 -> "vinyl-rings-3.webp"
+        sideTrackCount == 5 -> "vinyl-rings-4.webp"
+        else -> "vinyl-rings-5.webp"
     }
 
     fun evictAll() {

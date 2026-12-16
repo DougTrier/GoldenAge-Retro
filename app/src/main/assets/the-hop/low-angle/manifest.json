@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "referenceSize": [
+    1240,
+    1080
+  ],
+  "sprites": {
+    "chassis.webp": {
+      "src": [
+        5,
+        19,
+        773,
+        336
+      ],
+      "size": [
+        773,
+        336
+      ],
+      "bytes": 42766
+    },
+    "dustcover.webp": {
+      "src": [
+        730,
+        40,
+        799,
+        295
+      ],
+      "size": [
+        799,
+        295
+      ],
+      "bytes": 37744
+    },
+    "platter.webp": {
+      "src": [
+        14,
+        383,
+        558,
+        276
+      ],
+      "size": [
+        558,
+        276
+      ],
+      "bytes": 32864
+    },
+    "spindle.webp": {
+      "src": [
+        1417,
+        380,
+        26,
+        56
+      ],
+      "size": [
+        26,
+        56
+      ],
+      "bytes": 1018
+    },
+    "lp.webp": {
+      "src": [
+        582,
+        391,
+        491,
+        246
+      ],
+      "size": [
+        491,
+        246
+      ],
+      "bytes": 23712
+    },
+    "single.webp": {
+      "src": [
+        1086,
+        430,
+        249,
+        147
+      ],
+      "size": [
+        249,
+        147
+      ],
+      "bytes": 8702
+    },
+    "label-blank.webp": {
+      "src": [
+        1344,
+        447,
+        178,
+        89
+      ],
+      "size": [
+        178,
+        89
+      ],
+      "bytes": 4000
+    },
+    "arm.webp": {
+      "src": [
+        11,
+        645,
+        546,
+        343
+      ],
+      "size": [
+        546,
+        343
+      ],
+      "bytes": 23056
+    },
+    "adapter45.webp": {
+      "src": [
+        1392,
+        550,
+        89,
+        72
+      ],
+      "size": [
+        89,
+        72
+      ],
+      "bytes": 3864
+    },
+    "gimbal.webp": {
+      "src": [
+        541,
+        657,
+        267,
+        223
+      ],
+      "size": [
+        267,
+        223
+      ],
+      "bytes": 17460
+    },
+    "headshell.webp": {
+      "src": [
+        834,
+        698,
+        223,
+        144
+      ],
+      "size": [
+        223,
+        144
+      ],
+      "bytes": 8734
+    },
+    "cue-lever.webp": {
+      "src": [
+        1091,
+        722,
+        123,
+        97
+      ],
+      "size": [
+        123,
+        97
+      ],
+      "bytes": 3336
+    },
+    "hinge-left.webp": {
+      "src": [
+        1249,
+        719,
+        126,
+        94
+      ],
+      "size": [
+        126,
+        94
+      ],
+      "bytes": 3418
+    },
+    "hinge-right.webp": {
+      "src": [
+        1396,
+        719,
+        126,
+        94
+      ],
+      "size": [
+        126,
+        94
+      ],
+      "bytes": 2978
+    },
+    "power-off.webp": {
+      "src": [
+        288,
+        909,
+        96,
+        96
+      ],
+      "size": [
+        96,
+        96
+      ],
+      "bytes": 3772
+    },
+    "reflection.webp": {
+      "src": [
+        856,
+        875,
+        392,
+        136
+      ],
+      "size": [
+        392,
+        136
+      ],
+      "bytes": 12394
+    },
+    "power-on.webp": {
+      "src": [
+        401,
+        910,
+        96,
+        94
+      ],
+      "size": [
+        96,
+        94
+      ],
+      "bytes": 4092
+    },
+    "btn-sub.webp": {
+      "src": [
+        529,
+        937,
+        78,
+        54
+      ],
+      "size": [
+        78,
+        54
+      ],
+      "bytes": 2704
+    },
+    "btn-speed-33.webp": {
+      "src": [
+        635,
+        926,
+        90,
+        68
+      ],
+      "size": [
+        90,
+        68
+      ],
+      "bytes": 3148
+    },
+    "btn-speed-45.webp": {
+      "src": [
+        738,
+        927,
+        90,
+        67
+      ],
+      "size": [
+        90,
+        67
+      ],
+      "bytes": 3162
+    },
+    "nameplate.webp": {
+      "src": [
+        1272,
+        912,
+        250,
+        71
+      ],
+      "size": [
+        250,
+        71
+      ],
+      "bytes": 6686
+    }
+  },
+  "calibratedComposition": {
+    "referenceAspect": [
+      1240,
+      1080
+    ],
+    "spindleNormalized": [
+      0.247,
+      0.448
+    ],
+    "chassisSpindlePx": [
+      322.6,
+      158.7
+    ],
+    "chassisGimbalPx": [
+      606.1,
+      84.7
+    ],
+    "chassisKnobPx": [
+      613.0,
+      244.0
+    ],
+    "chassisScaleX": 2.76,
+    "chassisScaleY": 3.45,
+    "platterSpindleAnchor": [
+      0.4987,
+      0.4282
+    ],
+    "recordPerspectiveSquashY": 0.502,
+    "armPivotAnchor": [
+      0.885,
+      0.165
+    ],
+    "dustCoverAlphaOpen": 0.54,
+    "dustCoverAlphaClosed": 0.78,
+    "reflectionAlpha": 0.44,
+    "renderOrder": [
+      "studio-backdrop",
+      "dustcover-rear",
+      "chassis",
+      "platter",
+      "record-rotated-in-plane-projected",
+      "label-rotated-in-plane-projected",
+      "reflection-stationary",
+      "spindle-and-adapter45",
+      "gimbal-stationary",
+      "tonearm-shadow",
+      "tonearm-pivoted",
+      "power-knob-ring",
+      "dustcover-closed-sheen"
+    ]
+  }
+}

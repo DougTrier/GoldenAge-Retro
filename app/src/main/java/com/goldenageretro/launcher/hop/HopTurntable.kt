@@ -50,9 +50,17 @@ internal enum class HopFormat { LP, SINGLE }
 /** A moment the hand should feel. The screen turns these into haptics. */
 internal enum class HopFeel { SWITCH, NEEDLE_DROP, ARM_LIFT, GROOVE, ARM_REST }
 
-/** The record on the platter. [info] arrives a moment after the record does, once its tags have been read. */
-internal class HopNowPlaying(val track: HopTrack, val info: HopRecordInfo?, val labelColour: Int, val sleeve: Int) {
-    fun described(by: HopRecordInfo) = HopNowPlaying(track, by, labelColour, sleeve)
+/** The record on the platter. [info] arrives a moment after the record does, once its tags/art have been resolved. */
+internal class HopNowPlaying(
+    val track: HopTrack,
+    val info: HopRecordInfo?,
+    val labelColour: Int,
+    val sleeve: Int,
+    val sideTrackIndex: Int = 0,
+    val sideTrackCount: Int = 1,
+    val isSideB: Boolean = false,
+) {
+    fun described(by: HopRecordInfo) = HopNowPlaying(track, by, labelColour, sleeve, sideTrackIndex, sideTrackCount, isSideB)
 }
 
 /**
@@ -115,6 +123,8 @@ internal class HopTurntable(
         private set
     /** Called when a side has played out and the arm is back on its rest. */
     var onSideEnded: (() -> Unit)? = null
+    /** Called when a non-final track on Side A/B finishes: returns true if the next track on the SAME side was loaded seamlessly. */
+    var onNextTrackInSide: (() -> Boolean)? = null
 
     var armMode by mutableStateOf(ArmMode.REST)
         private set
@@ -126,6 +136,12 @@ internal class HopTurntable(
     /** 0 while a record is still in its sleeve, 1 once it lies on the platter. */
     var arrival = 1f
         private set
+    /** 0..1 animation progress while flipping the vinyl disc over from Side A to Side B (1 = flat on platter). */
+    var flipProgress by mutableFloatStateOf(1f)
+        private set
+    /** Track count of the side we are flipping FROM so the disc visibly swaps ring counts right at 90 degrees! */
+    var flipFromSideTrackCount: Int = 1
+        private set
 
     private var travelTarget = armRadius
     private var afterTravel = ArmMode.REST
@@ -136,6 +152,8 @@ internal class HopTurntable(
     private var runoutTicks = 0
     private var sideEnding = false
     private var playWhenReady = false
+    private var pendingContinuousPlay = false
+    private var syncedTrack: com.goldenageretro.vinyl.VinylTrackInfo? = null
     private var streamOpen = false
     private var lastNanos = 0L
     private var lastGroove = 0
@@ -148,6 +166,19 @@ internal class HopTurntable(
     }
 
     val shape: RecordShape get() = if (format == HopFormat.SINGLE) manifest.single else manifest.lp
+    /** Physically scaled RIAA groove band for the current track/side so radial tonearm travel matches real vinyl. */
+    val grooveBand: GrooveBand
+        get() {
+            val durSec = if (sampleRate > 0 && totalFrames > 0) totalFrames.toDouble() / sampleRate else 0.0
+            val rec = record
+            return GrooveBand.compute(
+                shape = shape,
+                isSingle = format == HopFormat.SINGLE,
+                trackDurationSeconds = durSec,
+                sideTrackIndex = rec?.sideTrackIndex ?: 0,
+                sideTrackCount = rec?.sideTrackCount ?: 1,
+            )
+        }
     private val recordRpm: Rpm get() = if (format == HopFormat.SINGLE) Rpm.RPM_45 else Rpm.RPM_33
     val nominalRate: Double get() = VinylMath.authenticRate(recordRpm, platterRpm)
     val totalFrames: Long get() = deck.track?.totalFrames ?: 0L
@@ -169,12 +200,35 @@ internal class HopTurntable(
             decodeFailed = false
             failed = true
             playWhenReady = false
+            pendingContinuousPlay = false
         }
         val raise = if (reducedMotion) 1f else elapsed / if (armLifted) LIFT_SECONDS else LOWER_SECONDS
         lift = if (armLifted) (lift + raise).coerceAtMost(1f) else (lift - raise).coerceAtLeast(0f)
+        // VinylDeck.openTrack posts kCmdReset to C++ (which clears motor_ = false and rate_ = 0).
+        // The instant the new VinylTrackInfo attaches, re-sync motor & playback mode into C++ so the platter
+        // keeps spinning uninterrupted and never goes silent after a same-side track cue or auto-advance!
+        val activeTrack = deck.track
+        if (activeTrack != null && activeTrack !== syncedTrack) {
+            syncedTrack = activeTrack
+            applyMode()
+            if (motor && openOutput()) engine.setMotor(true)
+        }
+        if (pendingContinuousPlay && totalFrames > 0) {
+            pendingContinuousPlay = false
+            if (openOutput()) {
+                motor = true
+                engine.setMotor(true)
+                applyMode()
+                engine.seekTo(0.0)
+                engine.setStylusDown(true)
+                armRadius = grooveBand.outerRadius
+                armMode = ArmMode.DOWN
+                landedAtNanos = nowNanos
+            }
+        }
         when (armMode) {
             ArmMode.TRAVEL -> travel(elapsed, reducedMotion)
-            ArmMode.LANDING -> if (lift <= 0f) land(nowNanos)
+            ArmMode.LANDING -> if (lift <= 0f && (totalFrames > 0 || failed)) land(nowNanos)
             ArmMode.DOWN -> follow(state, nowNanos)
             ArmMode.RUNOUT -> circle(state)
             ArmMode.REST, ArmMode.HELD, ArmMode.CUED -> Unit
@@ -183,7 +237,9 @@ internal class HopTurntable(
         if (armMode != ArmMode.DOWN && motor && (state.atEnd || state.atStart)) engine.seekTo(totalFrames / 2.0)
         if (arrival < 1f) arrival = (arrival + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else ARRIVAL_SECONDS)
             .coerceAtMost(1f)
-        if (playWhenReady && arrival >= 1f && totalFrames > 0) {
+        if (flipProgress < 1f) flipProgress = (flipProgress + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else FLIP_SECONDS)
+            .coerceAtMost(1f)
+        if (playWhenReady && arrival >= 1f && flipProgress >= 1f && totalFrames > 0) {
             playWhenReady = false
             start()
         }
@@ -232,12 +288,17 @@ internal class HopTurntable(
             send(manifest.arm.restRadius, ArmMode.REST)
             return
         }
-        val frame = if (armMoved) shape.progressAt(armRadius) * (total - 1) else heldFrame
+        val band = grooveBand
+        val frame = if (armMoved) band.progressAt(armRadius) * (total - 1) else heldFrame
+        if (motor && openOutput()) {
+            engine.setMotor(true)
+            applyMode()
+        }
         engine.seekTo(frame.coerceIn(0.0, (total - 1).toDouble()))
         engine.setStylusDown(true)
         playSfx(HopSound.NEEDLE_DROP)
         feel(HopFeel.NEEDLE_DROP)
-        armRadius = shape.radiusAt(frame / total)
+        armRadius = band.radiusAt(frame / total)
         armMode = ArmMode.DOWN
         landedAtNanos = nowNanos
     }
@@ -247,12 +308,14 @@ internal class HopTurntable(
         if (total <= 0) return
         // The seek that put the stylus here is still on its way to the audio thread for a few milliseconds.
         if (nowNanos - landedAtNanos < SETTLE_NANOS) return
-        armRadius = shape.radiusAt(state.position / total)
+        armRadius = grooveBand.radiusAt(state.position / total)
         if (state.touching) return
         val margin = sampleRate * END_MARGIN_SECONDS
         val ranOut = state.atEnd || (state.rate > 0 && state.position >= total - margin)
         val ranBack = state.atStart || (state.rate < 0 && state.position <= margin)
         if (ranOut) {
+            // If more tracks remain on THIS album side (e.g. Side A Track 1 -> Track 2), stay in the groove seamlessly!
+            if (onNextTrackInSide?.invoke() == true) return
             engine.setStylusDown(false)
             engine.seekTo(total / 2.0)
             armMode = ArmMode.RUNOUT
@@ -286,14 +349,14 @@ internal class HopTurntable(
 
     // ---- The deck's controls. ----
 
-    /** START: the platter turns and, from rest or from the cue lever, the stylus goes to the record. */
+    /** START: the platter turns and, from rest, travel-to-rest, or the cue lever, the stylus goes to the record. */
     fun start() {
         if (record == null || failed || !openOutput()) return
         runMotor(true)
         when (armMode) {
-            ArmMode.REST -> {
+            ArmMode.REST, ArmMode.TRAVEL -> {
                 armMoved = true
-                send(shape.leadIn, ArmMode.LANDING)
+                send(grooveBand.outerRadius, ArmMode.LANDING)
             }
             ArmMode.CUED -> armMode = ArmMode.LANDING
             else -> Unit
@@ -304,22 +367,27 @@ internal class HopTurntable(
     fun stop() {
         sideEnding = false
         playWhenReady = false
+        pendingContinuousPlay = false
         raiseStylus()
         if (armMode != ArmMode.REST && armMode != ArmMode.HELD) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
     }
 
-    /** CUE: raises the stylus where it is, or lowers it back to the groove it left. From rest it goes to the first groove. */
+    /** CUE: raises the stylus while keeping the platter spinning, or lowers it back to the groove it left. */
     fun cue() {
         when (armMode) {
             ArmMode.DOWN -> {
                 raiseStylus()
                 armMode = ArmMode.CUED
             }
-            ArmMode.CUED -> armMode = ArmMode.LANDING
+            ArmMode.CUED -> {
+                if (record != null && !failed && openOutput()) runMotor(true)
+                armMode = ArmMode.LANDING
+            }
             ArmMode.REST -> if (record != null && !failed) {
+                if (openOutput()) runMotor(true)
                 armMoved = true
-                send(shape.leadIn, ArmMode.CUED)
+                send(grooveBand.outerRadius, ArmMode.CUED)
             }
             ArmMode.RUNOUT -> send(manifest.arm.restRadius, ArmMode.REST)
             ArmMode.TRAVEL, ArmMode.HELD, ArmMode.LANDING -> return
@@ -462,7 +530,7 @@ internal class HopTurntable(
     fun previewFrame(): Double? {
         val total = totalFrames
         if (!armLifted || total <= 0 || record == null || !shape.covers(armRadius)) return null
-        return if (armMoved) shape.progressAt(armRadius) * (total - 1) else heldFrame
+        return if (armMoved) grooveBand.progressAt(armRadius) * (total - 1) else heldFrame
     }
 
     private fun raiseStylus() {
@@ -485,20 +553,132 @@ internal class HopTurntable(
     // ---- Records. ----
 
     /** Takes whatever is on the platter off and puts [track] on. [play] starts it once it has arrived. */
-    fun load(track: HopTrack, play: Boolean) {
+    fun load(track: HopTrack, play: Boolean, sideTrackIndex: Int = 0, sideTrackCount: Int = 1, isSideB: Boolean = false) {
         raiseStylus()
         sideEnding = false
+        pendingContinuousPlay = false
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
         failed = false
         decodeFailed = false
         val name = track.fileName.hashCode()
-        record = HopNowPlaying(track, null, Math.floorMod(name, manifest.labelColours.size), Math.floorMod(name / 7, SLEEVES))
+        record = HopNowPlaying(
+            track = track,
+            info = null,
+            labelColour = Math.floorMod(name, manifest.labelColours.size),
+            sleeve = Math.floorMod(name / 7, SLEEVES),
+            sideTrackIndex = sideTrackIndex,
+            sideTrackCount = sideTrackCount,
+            isSideB = isSideB,
+        )
         arrival = 0f
+        flipProgress = 1f
         playWhenReady = play && settings.autoDropOnLoad
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
+    }
+
+    /**
+     * Manually cues to another track on the SAME album side already on the platter:
+     * keeps the turntable & album spinning continuously while the tonearm lifts smoothly, glides just past the
+     * target track's separator stripe, and drops cleanly back down into the groove to play!
+     */
+    fun cueToTrackOnSameSide(
+        track: HopTrack,
+        sideTrackIndex: Int,
+        sideTrackCount: Int,
+        isSideB: Boolean,
+        play: Boolean = true,
+    ) {
+        val current = record
+        engine.setStylusDown(false)
+        sideEnding = false
+        playWhenReady = false
+        pendingContinuousPlay = false
+        failed = false
+        decodeFailed = false
+        record = HopNowPlaying(
+            track = track,
+            info = null,
+            labelColour = current?.labelColour ?: Math.floorMod(track.fileName.hashCode(), manifest.labelColours.size),
+            sleeve = current?.sleeve ?: 0,
+            sideTrackIndex = sideTrackIndex,
+            sideTrackCount = sideTrackCount,
+            isSideB = isSideB,
+        )
+        arrival = 1f
+        flipProgress = 1f
+        deck.load { PcmDecoder.open(app, track.uri) }
+        applyMode()
+        if (play && openOutput()) runMotor(true) else if (motor) runMotor(true)
+        armMoved = true
+        heldFrame = 0.0
+        playSfx(HopSound.NEEDLE_LIFT)
+        send(grooveBand.outerRadius, if (play) ArmMode.LANDING else ArmMode.CUED)
+    }
+
+    /**
+     * Continues seamlessly into the next track on the SAME side when Track N finishes playing naturally:
+     * keeps the platter spinning and the stylus riding continuously across the inter-track rill (no arm return!),
+     * waiting cleanly for [VinylDeck.load] to finish attaching the PCM track before engaging the stylus.
+     */
+    fun advanceInSide(track: HopTrack, sideTrackIndex: Int, sideTrackCount: Int, isSideB: Boolean) {
+        val current = record
+        sideEnding = false
+        playWhenReady = false
+        failed = false
+        decodeFailed = false
+        record = HopNowPlaying(
+            track = track,
+            info = null,
+            labelColour = current?.labelColour ?: Math.floorMod(track.fileName.hashCode(), manifest.labelColours.size),
+            sleeve = current?.sleeve ?: 0,
+            sideTrackIndex = sideTrackIndex,
+            sideTrackCount = sideTrackCount,
+            isSideB = isSideB,
+        )
+        arrival = 1f
+        flipProgress = 1f
+        pendingContinuousPlay = true
+        deck.load { PcmDecoder.open(app, track.uri) }
+        runMotor(true)
+        applyMode()
+        armRadius = grooveBand.outerRadius
+        armMode = ArmMode.DOWN
+        landedAtNanos = lastNanos
+    }
+
+    /**
+     * Physically flips the record currently on the platter over to the opposite side (Side A <-> Side B),
+     * lifting the arm cleanly, animating the 3D flip over the spindle, and dropping the needle onto track 1.
+     */
+    fun flipToSide(track: HopTrack, isSideB: Boolean, sideTrackIndex: Int, sideTrackCount: Int, play: Boolean = true) {
+        val current = record
+        raiseStylus()
+        sideEnding = false
+        pendingContinuousPlay = false
+        if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
+        runMotor(false)
+        failed = false
+        decodeFailed = false
+        record = HopNowPlaying(
+            track = track,
+            info = null,
+            labelColour = current?.labelColour ?: Math.floorMod(track.fileName.hashCode(), manifest.labelColours.size),
+            sleeve = current?.sleeve ?: 0,
+            sideTrackIndex = sideTrackIndex,
+            sideTrackCount = sideTrackCount,
+            isSideB = isSideB,
+        )
+        arrival = 1f
+        flipFromSideTrackCount = current?.sideTrackCount ?: sideTrackCount
+        flipProgress = 0f
+        playWhenReady = play
+        deck.load { PcmDecoder.open(app, track.uri) }
+        engine.setStylusDown(false)
+        applyMode()
+        feel(HopFeel.ARM_REST)
     }
 
     fun describe(track: HopTrack, info: HopRecordInfo) {
@@ -569,6 +749,7 @@ internal class HopTurntable(
         const val TRAVEL_CLEARANCE = 0.85f
         const val TRAVEL_UNITS_PER_SECOND = 210f
         const val ARRIVAL_SECONDS = 1.6f
+        const val FLIP_SECONDS = 2.0f
         const val REDUCED_ARRIVAL_SECONDS = 0.12f
         const val SETTLE_NANOS = 150_000_000L
         const val END_MARGIN_SECONDS = 0.06

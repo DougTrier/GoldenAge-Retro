@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:7af4be7b-1e67-56b7-999a-9313cde853bf",
+  "serialNumber": "urn:uuid:02da8769-142f-56bf-9a90-b65979e723c9",
   "version": 1,
   "metadata": {
     "component": {
@@ -205,7 +205,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c3764bd9863d3e9b6ca149d926412f23352216aec9a4812daafd53fd17de5ba6"
+          "content": "e068e7acb320cc3a6b8b8270aa10e77179592df7b22f7ee04786bd1c773abe40"
         }
       ],
       "properties": [
@@ -219,7 +219,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "22936"
+          "value": "23176"
         },
         {
           "name": "goldenage:artifact-role",
@@ -247,7 +247,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+          "value": "c2eed109055dd500dfa3c6e21ce7751e6622abbf632405d53389b7d50de063b4"
         },
         {
           "name": "goldenage:compile-flags",
@@ -420,7 +420,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b39a3042d9f205f040c8a26c60cb0d23372905ea76f58eb168f244753e96e419"
+          "content": "3dee611a770607da676e5e7c58592d69bb0db98b47cdb454f5a56617043d7ac0"
         }
       ],
       "properties": [
@@ -434,7 +434,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "21104"
+          "value": "21312"
         },
         {
           "name": "goldenage:artifact-role",
@@ -462,7 +462,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+          "value": "c2eed109055dd500dfa3c6e21ce7751e6622abbf632405d53389b7d50de063b4"
         },
         {
           "name": "goldenage:compile-flags",
@@ -635,7 +635,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "127b70242205721b8a2243f839a97369b422d99365b2891d4221c75c271ada43"
+          "content": "dc81300203c7f72f8386affbf9465bb532b7954b4e5fb3fd9a2af7b1ce4c212d"
         }
       ],
       "properties": [
@@ -649,7 +649,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "22168"
+          "value": "22296"
         },
         {
           "name": "goldenage:artifact-role",
@@ -677,7 +677,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+          "value": "c2eed109055dd500dfa3c6e21ce7751e6622abbf632405d53389b7d50de063b4"
         },
         {
           "name": "goldenage:compile-flags",
@@ -850,7 +850,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c343c68773e9d5ad6252bcb2d93bb46103183ae3323ba2c8046eba39dc674226"
+          "content": "2661e3050546fe15a5a07da746ed7adec9dc0f942b2d724ad3f507ac158c8fa4"
         }
       ],
       "properties": [
@@ -864,7 +864,7 @@
         },
         {
           "name": "goldenage:bytes",
-          "value": "22176"
+          "value": "22192"
         },
         {
           "name": "goldenage:artifact-role",
@@ -892,7 +892,7 @@
         },
         {
           "name": "goldenage:resolved-source-archive-sha256",
-          "value": "4f38e6ee7e63c1113e609dad8113401e070a44ee2d4d49a78882a6c314f9d655"
+          "value": "c2eed109055dd500dfa3c6e21ce7751e6622abbf632405d53389b7d50de063b4"
         },
         {
           "name": "goldenage:compile-flags",

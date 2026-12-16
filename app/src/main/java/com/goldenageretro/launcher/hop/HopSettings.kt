@@ -26,6 +26,14 @@ internal data class HopSettings(
     val autoDropOnLoad: Boolean = true,
     val autoReturnTonearm: Boolean = true,
     val backgroundPlayback: Boolean = false,
+    /** Explicit opt-in for MusicBrainz + Cover Art Archive lookups (OFF by default; offline local art always works). */
+    val onlineArtEnabled: Boolean = false,
+    /** Configurable byte cap for persistent online-derived artwork cache (default 100 MB; never caps user overrides). */
+    val artCacheCapBytes: Long = HopArtworkStore.DEFAULT_BYTE_CAP,
+    /** Optional low-angle brushed-silver close-up listening view (false = classic walnut overhead default). */
+    val lowAngleView: Boolean = false,
+    /** Acrylic dust cover closed over the low-angle turntable chassis (true = closed, false = lifted open). */
+    val dustCoverClosed: Boolean = false,
 )
 
 internal object HopSettingsStore {
@@ -37,9 +45,16 @@ internal object HopSettingsStore {
     private const val KEY_AUTO_DROP = "auto-drop-on-load"
     private const val KEY_AUTO_RETURN = "auto-return-tonearm"
     private const val KEY_BACKGROUND = "background-playback"
+    private const val KEY_ONLINE_ART = "online-art-enabled"
+    private const val KEY_ART_CACHE_CAP = "art-cache-cap-bytes"
+    private const val KEY_LOW_ANGLE = "low-angle-view"
+    private const val KEY_DUST_COVER = "dust-cover-closed"
+    val ART_CACHE_CAP_CHOICES = listOf(50L * 1024 * 1024, 100L * 1024 * 1024, 250L * 1024 * 1024)
 
     fun load(context: Context): HopSettings {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val cap = prefs.getLong(KEY_ART_CACHE_CAP, HopArtworkStore.DEFAULT_BYTE_CAP)
+            .takeIf { it in ART_CACHE_CAP_CHOICES } ?: HopArtworkStore.DEFAULT_BYTE_CAP
         return HopSettings(
             crackleEnabled = prefs.getBoolean(KEY_CRACKLE_ON, true),
             crackleIntensity = prefs.getFloat(KEY_CRACKLE_LEVEL, 0.30f).coerceIn(0f, 1f),
@@ -48,6 +63,10 @@ internal object HopSettingsStore {
             autoDropOnLoad = prefs.getBoolean(KEY_AUTO_DROP, true),
             autoReturnTonearm = prefs.getBoolean(KEY_AUTO_RETURN, true),
             backgroundPlayback = prefs.getBoolean(KEY_BACKGROUND, false),
+            onlineArtEnabled = prefs.getBoolean(KEY_ONLINE_ART, false),
+            artCacheCapBytes = cap,
+            lowAngleView = prefs.getBoolean(KEY_LOW_ANGLE, false),
+            dustCoverClosed = prefs.getBoolean(KEY_DUST_COVER, false),
         )
     }
 
@@ -61,6 +80,10 @@ internal object HopSettingsStore {
             putBoolean(KEY_AUTO_DROP, settings.autoDropOnLoad)
             putBoolean(KEY_AUTO_RETURN, settings.autoReturnTonearm)
             putBoolean(KEY_BACKGROUND, settings.backgroundPlayback)
+            putBoolean(KEY_ONLINE_ART, settings.onlineArtEnabled)
+            putLong(KEY_ART_CACHE_CAP, settings.artCacheCapBytes)
+            putBoolean(KEY_LOW_ANGLE, settings.lowAngleView)
+            putBoolean(KEY_DUST_COVER, settings.dustCoverClosed)
         }
     }
 }

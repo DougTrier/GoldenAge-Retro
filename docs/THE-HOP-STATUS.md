@@ -238,3 +238,116 @@ lifecycle), `HopAssets`, `HopCrate`, `HopSounds`, `HopGeometry`. It opens from *
 - **A record is one file.** There are no albums or sides, so L1 and R1 step through files of the one folder, in
   name order. The Anti-Skate panel is decoration.
 - The Anbernic RG DS is still unqualified, and the Phase 1 open items (Ogg Vorbis, latency on the Thor) stand.
+
+---
+
+## Phase 3: Turntable Authenticity, Dual-Screen Deck, Strobe Sync & Time Machine Bridge
+
+Completed on `feat/the-hop-vinyl-engine` (local commits `1f6db433` and `f2244086`):
+
+- **`:core:vinyl` Engine Audit Hardening:**
+  - Eliminated closed-stream `openTrack()` spin deadlock via atomic `resetPending_` fallback in `vinyl_engine.cpp`.
+  - Unconditional output clamping and clip counting after Catmull-Rom resampling/mixing.
+  - Froze `turns_` at track boundary latches; removed non-real-time `AAudioStream_setBufferSizeInFrames()` from the
+    audio callback (`vinyl_jni.cpp`) so xrun buffer growth happens safely on the control thread.
+  - Replaced coarse `synchronized(lock)` in `VinylEngine.kt` with `ReentrantReadWriteLock` + `postLock` + `streamLock`
+    so UI `state()` polls never block on decoder `writeChunk()`.
+  - Synchronized `VinylAudioSession.focusChanged()` and preserved ducking state across `setGains()` calls.
+  - Qualified on **AYN Thor**, **Retroid Pocket Flip 2** (`lowLatency=true`, 4 ms burst, 34.5 ms latency, 43 µs max
+    callback, 0 misses/clips), and **Anbernic RG DS** (48 kHz, 960 burst, 124.7 ms latency, 0 underruns/misses/clips).
+- **Zero-Wobble Precision Platter, Raised Strobe Tower & 4-Row Opposing Optical Strobe Physics:**
+  - Replaced rotating `deck.webp` with a mathematically concentric (`0.00 px` runout) cast-aluminum beveled platter,
+    anodized dot channel, and anti-static rubber mat around the exact spindle axis.
+  - Added raised 3D angled brushed-chrome/gunmetal strobe illuminator tower at 7:30 o'clock casting a directional
+    orange-red neon beam across **4 calibrated Technics SL-1200 beveled dot bands** (`+6%`, `+3.3%`, `0%` bold center,
+    `-3.3%`): at locked `0.0%` pitch, `+6%` and `+3.3%` drift counter-clockwise, `0%` stands razor-still, and `-3.3%`
+    drifts clockwise in the opposite direction.
+  - Added manual **Pitch ±8% fader** (recessed flush on the aluminum control plate in dual-screen mode, side panel in
+    single-screen mode, plus `L2`/`R2` controller pitch nudge and center `0%` green Quartz-Lock `SYNC` LED).
+- **RIAA Scaled Groove-Band Geometry (`GrooveBand`):**
+  - Scales radial stylus travel proportionally to physical 12-inch LP (~22 min / 3.375 in) and 7-inch 45 RPM (~4.5 min /
+    1.25 in) geometry, rendering glossy inter-track rill dividers across multi-track album sides and realistic inner
+    dead-wax run-out areas.
+- **Dual-Screen Flip & Close-Up Low-Angle Listening View:**
+  - On dual-screen handhelds (AYN Thor, Anbernic RG DS), **Top Screen** hosts live analog stereo VU meters, Now Spinning,
+    Pitch Strobe Sync console, and the **Albums / Records / List** peeking-vinyl sleeve crate; **Bottom Screen** hosts the
+    edge-to-edge interactive turntable (`586×506` ≈ `1240×1080`).
+  - Added a one-tap **Overhead ↔ Close-Up** viewing angle toggle (`HopLowAngleStage.kt`, 16 first-party brushed-silver
+    WebP sprites in `assets/the-hop/low-angle/`, 227 KB total) with 2.5D perspective-foreshortened vinyl & center-label
+    rotation (`scaleY = 0.488`), 4-row cobalt-blue side-wall strobe dots, perspective S-shaped chrome tonearm, and
+    toggleable semi-transparent acrylic dust cover.
+- **Platform Plumbing & Time Machine Bridge:**
+  - Zero-dependency platform `HopMediaSession` (`android.media.session.MediaSession`), dedicated **The Hop** settings
+    panel inside Motion & Sound (`HopSettingsUi.kt`), recursive SAF crate index (`HopCrate.kt`), and Time Machine
+    Newspaper clipping **"Play in The Hop"** local match handoff.
+
+---
+
+## Phase 4: Album Cover, Vinyl Label & Music Metadata Integration
+
+Implemented with a strict local-first, offline-capable, security-hardened architecture reusing `:core:security:http`
+(`BoundedHttps`, `ProviderPauses`, `HttpsTarget`, `ProviderNetworkScope.PublicInternet`) and an isolated SQLite
+provenance database (`filesDir/hop_artwork.db`, WAL + `synchronous=FULL` + `foreign_keys=ON`).
+
+### Provider & Rights Matrix (Reviewed December 15, 2026)
+
+| Priority | Source | Endpoints / Access | Terms, Limits & Rights Review | Status |
+| --- | --- | --- | --- | --- |
+| 0A | User Manual Override | SAF `GetContent("image/*")` → `filesDir/hop-art/overrides/` | User-supplied image; never overwritten automatically and never evicted by cache clear. | **Enabled (Default)** |
+| 0B | Local Embedded Tags | `MediaMetadataRetriever` (ID3 APIC / FLAC PICTURE / MP4 `covr`) | Read-only via existing SAF permissions; never mutates audio files or uploads paths. | **Enabled (Default)** |
+| 0C | Local Sidecar Art | `cover.*`, `folder.*`, `front.*`, `back.*` in SAF folder | Mixed-album folder guard blocks cross-contamination across unrelated albums/artists. | **Enabled (Default)** |
+| 1 | MusicBrainz WS v2 | `https://musicbrainz.org/ws/2/release/` (`?fmt=json`) | Free noncommercial public API, CC0 core metadata; descriptive `User-Agent`; central process-wide `<= 1 req/sec` rate limiter (`1,050 ms` spacing) + `ProviderPauses` on `503`/`429`. | **Opt-In (OFF by default)** |
+| 1 | Cover Art Archive | `https://coverartarchive.org/release/{mbid}` + `/release-group/{mbid}` (`250`/`500` thumbs via `archive.org` / `*.archive.org` HTTPS redirects) | Public API, no key; artwork remains copyrighted by respective owners. Strictly bounded on-device personal cache (`100 MB` default, configurable 50/100/250 MB, Clear Cache button); never bundled in APK, themes, backups, or BBS shares. | **Opt-In (OFF by default)** |
+| 2 | Fanart.tv | `https://api.fanart.tv/` | Requires API key & attribution verification; never substitute CD disc art as vinyl label. | **Disabled** |
+| 3 | Wikimedia Commons | Commons free-license assets | Requires per-file license/author/share-alike verification. | **Disabled** |
+| Optional | Discogs | Discogs API | Restricted content & 6-hour freshness limits require separate maintainer legal sign-off. | **Disabled pending approval** |
+| Excluded | iTunes Search / TheAudioDB / scrapers | — | Promotional store restrictions / free-tier app-store limits / scraping prohibited. | **Excluded by policy** |
+
+### Deterministic Matching & Vinyl Label Safety (`HopMusicBrainzMatcher.kt`)
+
+- Pure-Kotlin RFC 8259 JSON parser (`HopJson.kt`, nesting depth capped at 32 to block stack-overflow JSON bombs).
+- Contradictory artist or title evidence vetoes automatic association (`NoMatch`).
+- `EXACT_EDITION_THRESHOLD = 85` requires artist + title match plus edition proof (MBID, barcode, catalog number,
+  track count, or matching edition year); reissue edition year drift (`>= 5` years) is penalized cleanly while storing
+  `originalReleaseDate` and `editionDate` separately without ever inventing dates.
+- `RELEASE_GROUP_THRESHOLD = 72` permits explicitly labeled canonical album fallback (`MusicBrainz · Album Fallback`).
+- Competing candidates within `AMBIGUITY_MARGIN = 8` remain `Ambiguous` and surface a nonblocking **Choose Matching
+  Edition** picker in `AlbumDetailView` rather than guessing.
+- **Verified Vinyl Center Labels:** CAA `Medium` scans are rendered on the spinning vinyl label ONLY when the matched
+  MusicBrainz release format is explicitly Vinyl AND the approved scan explicitly identifies Side A / Side B vinyl
+  label (never crops CD faces or generic logos); otherwise the original GoldenAge Records label template is used.
+- **Audio Independence Invariant:** Artwork arrival updates `HopRecordInfo` asynchronously and never resets `VinylEngine`,
+  never changes RPM/speed (even for 7-inch labels), and never disturbs queue order or audio focus.
+
+---
+
+## Phase 4B Polish & Multi-Ring Studio Vinyl Sprites
+
+- **Multi-Ring Studio-Lit Vinyl Discs (`vinyl-rings-2/3/4/5.webp`):** Extracted 4 normalized `512×512` studio-lit LP
+  surfaces with authentic baked-in room gloss and exact track-separator rings per side (`3` tracks → `2` rings,
+  `4` tracks → `3` rings, `5` tracks → `4` rings, `6+` tracks → `5` rings), matched independently for Side A and
+  Side B. Studio reflections stay stationary in room space while the center label rotates at exact `33⅓` / `45` RPM.
+- **Exact Track-Separator Landing & Continuous Platter Spin:** `GrooveBand` maps each track strictly inward past the
+  measured pixel radius of its leading separator ring; same-side track selection (`cueToTrackOnSameSide`) keeps the
+  platter spinning while lifting, gliding past the stripe, re-syncing C++ motor state across `kCmdReset`, and dropping
+  directly into the groove.
+- **2.0s True 3D `android.graphics.Camera` 180° Coin Flip + AGSL PBR Lighting (`HopVinylShader.kt`):** Smooth 3-phase
+  quintic flip (unwarped straight lift off spindle → gentle telephoto 180° horizontal-axis coin turn swapping Side A/B
+  label AND ring count at 90° with symmetric perspective orientation & world-anchored Schlick Fresnel shading on API 33+
+  with matched API 30–32 fallback → zero-warp cushioned drop straight back onto the center spindle).
+- **Quick Actions 2-Column Polish (`QuickActions.kt`):** Balanced 2-column uniform icon-tile deck with clean header,
+  golden hairline divider, and zero overflow/clipping.
+
+### Phase 5 Roadmap (Planned)
+
+- **Duration-Proportional Dynamic Groove Bands:** Generate visual track-separation rills dynamically from each track's
+  actual duration on that side (e.g., a 7-minute song occupying proportionally more vinyl surface than a 2-minute song)
+  so listeners can visually identify songs on the platter, lift the tonearm, and manually drop the needle into any
+  desired track band.
+- **Physical Album Crate & Sleeve Interaction:** Full 3D tipping record crate, front/spine/back sleeve inspection,
+  sleeve-mouth disc extraction occlusion, and material roughness profiles per the Physical Album Interaction spec.
+
+### Remaining Manual Verification
+
+- Live by-ear listening check by Doug on AYN Thor & Retroid Pocket Flip 2 (scratch feel, mechanical SFX balance, pitch
+  strobe sync at `±3.3%` / `0%`, and optional live MusicBrainz/CAA opt-in fetch against personal tagged albums).

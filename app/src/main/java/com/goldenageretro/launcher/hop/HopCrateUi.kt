@@ -10,6 +10,8 @@
 package com.goldenageretro.launcher.hop
 
 import android.util.LruCache
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,14 +39,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,6 +141,12 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
             .pointerInput(state.art, state.table) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    if (state.table.settings.lowAngleView) {
+                        val hit = HopLowAngleStage.hitControl(size.toSize(), down.position)
+                        if (hit != null) bus.hopSlot.act { currentOnControl(hit) }
+                        else scratch(state.table, HopLayout(state.art.manifest, size.toSize(), deckOnly = true), down)
+                        return@awaitEachGesture
+                    }
                     val layout = HopLayout(state.art.manifest, size.toSize(), deckOnly = true)
                     val point = layout.deck(down.position)
                     val control = layout.controlAt(point)
@@ -150,26 +162,32 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
         val now = frameTick
         val vinylState = latest[0] ?: state.table.engine.state()
         val layout = HopLayout(state.art.manifest, size, deckOnly = true)
-        drawHopDeckOnly(
-            HopScene(
-                art = state.art,
-                layout = layout,
-                table = state.table,
-                state = vinylState,
-                nowNanos = now,
-                words = state.words,
-                text = measurer,
-                focus = state.focus?.takeIf { it in HopLayout.DECK_ONLY_CONTROLS },
-                crateCount = state.crateCount,
-                crateIndex = state.crateIndex,
-            ),
+        val scene = HopScene(
+            art = state.art,
+            layout = layout,
+            table = state.table,
+            state = vinylState,
+            nowNanos = now,
+            words = state.words,
+            text = measurer,
+            focus = state.focus?.takeIf { it in HopLayout.DECK_ONLY_CONTROLS },
+            crateCount = state.crateCount,
+            crateIndex = state.crateIndex,
         )
+        if (state.table.settings.lowAngleView) {
+            with(HopLowAngleStage) { draw(scene, dustCoverClosed = state.table.settings.dustCoverClosed) }
+        } else {
+            drawHopDeckOnly(scene)
+        }
     }
 }
 
 /**
  * Dual-screen Upper Display Showcase (AYN Thor / RG DS top screen):
- * Live Analog Stereo VU Meters + Now Spinning + Pitch ±8% Strobe Sync Console + Full 16:9 Album Sleeve Crate.
+ * - When an album is open, its square LP cover fills the ENTIRE left height of the top screen while the right
+ *   column hosts the live analog VU meters, deck/strobe controls, and Side A / Side B track list.
+ * - When browsing the crate shelf, the top bar holds the hi-fi console and the full width shows the peeking-vinyl
+ *   Albums / Records / List browser.
  */
 @Composable
 internal fun HopUpperDualScreen(
@@ -185,7 +203,6 @@ internal fun HopUpperDualScreen(
     onChooseFolder: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 32)
     var viewMode by remember { mutableStateOf(CrateViewMode.ALBUMS) }
     var userPickedTab by remember { mutableStateOf(false) }
     var openAlbumKey by remember { mutableStateOf<String?>(null) }
@@ -195,10 +212,22 @@ internal fun HopUpperDualScreen(
         }
     }
     val selectedAlbum = remember(albums, openAlbumKey) { albums.firstOrNull { it.key == openAlbumKey } }
-    val playingRecord = table.record
-    val nowTitle = playingRecord?.info?.title ?: playingRecord?.track?.title.orEmpty()
-    val nowArtist = playingRecord?.info?.artist ?: playingRecord?.track?.artist.orEmpty()
-    val synced = table.strobeLocked && table.pitchPercent == 0f
+
+    if (viewMode == CrateViewMode.ALBUMS && selectedAlbum != null) {
+        HopUpperAlbumHeroLayout(
+            art = art,
+            table = table,
+            state = state,
+            album = selectedAlbum,
+            tracks = tracks,
+            activeIndex = activeIndex,
+            onSelectTrack = onSelectTrack,
+            onBackToCrate = { openAlbumKey = null },
+            onChooseFolder = onChooseFolder,
+            onClose = onClose,
+        )
+        return
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -206,78 +235,7 @@ internal fun HopUpperDualScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Top Vintage Hi-Fi Instrument Console: Live VU Meters + Now Spinning + Pitch ±8% Strobe Sync
-        Row(
-            Modifier.fillMaxWidth().height(98.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(CrateCard)
-                .border(1.dp, CrateBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Canvas(Modifier.width(235.dp).fillMaxHeight()) {
-                drawHopVuMetersBox(art, state, measurer)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BasicText(
-                    nowTitle.ifBlank { stringResource(R.string.hop_deck_idle) },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = CrateGold, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-                )
-                val timeStr = if (table.sampleRate > 0 && table.totalFrames > 0) {
-                    val posSec = (state.position / table.sampleRate).toInt().coerceAtLeast(0)
-                    val totSec = (table.totalFrames / table.sampleRate).toInt().coerceAtLeast(0)
-                    "${posSec / 60}:${(posSec % 60).toString().padStart(2, '0')} / ${totSec / 60}:${(totSec % 60).toString().padStart(2, '0')}"
-                } else ""
-                val subtitle = listOf(nowArtist, timeStr, if (tracks.isNotEmpty()) "${activeIndex + 1} / ${tracks.size}" else "")
-                    .filter(String::isNotBlank).joinToString("  ·  ")
-                BasicText(
-                    subtitle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = CrateCream, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
-                    CratePill(stringResource(R.string.hop_reverse), active = table.reverse) { table.chooseReverse(!table.reverse) }
-                    CratePill(stringResource(R.string.hop_single), active = table.format == HopFormat.SINGLE) {
-                        table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
-                    }
-                    CratePill(
-                        stringResource(if (table.settings.crackleEnabled) R.string.hop_deck_crackle_on else R.string.hop_deck_crackle_off),
-                        active = table.settings.crackleEnabled,
-                    ) { table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled)) }
-                }
-            }
-            // Strobe Pitch Sync trim block (adjusts bottom turntable's illuminated rim strobe dots in real time!)
-            Column(
-                Modifier.clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF19130E))
-                    .border(1.dp, if (synced) CrateGreen.copy(alpha = 0.7f) else CrateBorder, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                BasicText(
-                    if (synced) "● STROBE SYNC" else "PITCH ${"%+.1f".format(table.pitchPercent)}%",
-                    style = TextStyle(
-                        color = if (synced) CrateGreen else if (table.motor) CrateAmber else CrateGoldDim,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    CratePill("-0.5%", active = false) { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT) }
-                    CratePill("0%", active = table.pitchPercent == 0f) { table.resetPitch() }
-                    CratePill("+0.5%", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
-                }
-            }
-        }
-
-        // Crate Header Bar
+        // Crate Header Bar on top
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BasicText(
                 stringResource(R.string.hop_crate_title),
@@ -316,13 +274,310 @@ internal fun HopUpperDualScreen(
                 albums = albums,
                 activeIndex = activeIndex,
                 viewMode = viewMode,
-                selectedAlbum = selectedAlbum,
+                selectedAlbum = null,
                 scanning = scanning,
                 art = art,
                 largeSleeves = true,
                 onOpenAlbum = { openAlbumKey = it },
                 onPickTrack = onSelectTrack,
             )
+        }
+
+        // Hi-Fi Control Panel & Analog Stereo VU Meters anchored at the bottom edge closest to the turntable!
+        HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = activeIndex, trackCount = tracks.size, compact = false)
+    }
+}
+
+/**
+ * Full-height Album Art Hero layout for the upper display: the square LP jacket dominates the left side of the
+ * screen while the right column cleanly stacks the live VU meters, deck/strobe controls, and Side A / B tracks.
+ */
+@Composable
+private fun HopUpperAlbumHeroLayout(
+    art: HopArt,
+    table: HopTurntable,
+    state: VinylState,
+    album: HopAlbum,
+    tracks: List<HopTrack>,
+    activeIndex: Int,
+    onSelectTrack: (Int) -> Unit,
+    onBackToCrate: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer by repo.version.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showBack by remember(album.key) { mutableStateOf(false) }
+    val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
+        value = repo.resolveLocalFirst(context, album, detail = true)
+    }
+    LaunchedEffect(album.key) { repo.requestOnlineEnrichment(context, album) }
+    val pickOverride = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch { repo.setUserOverride(context, album.key, uri) }
+    }
+    val onlineEnabled = remember(artVer) { HopSettingsStore.load(context).onlineArtEnabled }
+    val shownCover = if (showBack && resolved.backDetail != null) resolved.backDetail
+    else resolved.frontDetail ?: art.sprite("sleeve-goldenage-1.webp")
+
+    Row(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF231A13), CrateBg)))
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // LEFT: Full-height square LP Album Cover Art dominating the upper screen!
+        Box(
+            Modifier.fillMaxHeight().aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0E0A07))
+                .border(1.5.dp, CrateGold.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
+        ) {
+            if (shownCover != null) {
+                Image(shownCover, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            // Subtle bottom frosted sleeve bar with source provenance & quick cover actions
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color(0xCC130E0A))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        resolved.sourceLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = CrateGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    val prov = resolved.provenance
+                    val meta = listOfNotNull(
+                        prov?.originalDate?.takeIf(String::isNotBlank)?.let { "Orig $it" },
+                        prov?.format?.takeIf(String::isNotBlank),
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        BasicText(meta, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = CrateCream, fontSize = 10.sp))
+                    }
+                }
+                if (resolved.backDetail != null) {
+                    CratePill(stringResource(if (showBack) R.string.hop_art_flip_front else R.string.hop_art_flip_back), active = showBack) {
+                        showBack = !showBack
+                    }
+                }
+                CratePill(stringResource(R.string.hop_art_pick_override), active = false) { pickOverride.launch("image/*") }
+                if (resolved.isUserOverride) {
+                    CratePill(stringResource(R.string.hop_art_reset_override), active = false) {
+                        scope.launch { repo.store.clearUserOverride(album.key); repo.onOnlineArtDisabled() }
+                    }
+                } else if (onlineEnabled) {
+                    CratePill(stringResource(R.string.hop_art_lookup_now), active = false) {
+                        repo.requestOnlineEnrichment(context, album, force = true)
+                    }
+                }
+            }
+        }
+
+        // RIGHT: Scrollable Side A / Side B Tracklist on TOP -> Control Panel & Full-Width VU Meters at BOTTOM closest to turntable!
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CratePill("← Albums", active = false, onClick = onBackToCrate)
+                BasicText(
+                    album.title,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+                )
+                if (album.sideB.isNotEmpty()) {
+                    val onSideB = table.record?.isSideB == true
+                    val targetTrack = if (onSideB) album.sideA.firstOrNull() else album.sideB.firstOrNull()
+                    val targetIdx = targetTrack?.let { tt -> tracks.indexOfFirst { it.uri == tt.uri } } ?: -1
+                    if (targetIdx >= 0) {
+                        CratePill(if (onSideB) "↻ Flip Side A" else "↻ Flip Side B", active = true) {
+                            onSelectTrack(targetIdx)
+                        }
+                    }
+                }
+                CratePill("Folder", active = false, onClick = onChooseFolder)
+                CratePill(stringResource(R.string.hop_crate_close), active = true, onClick = onClose)
+            }
+
+            if (resolved.ambiguousCandidates.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(resolved.ambiguousCandidates, key = { _, c -> c.candidate.releaseMbid }) { _, sc ->
+                        val c = sc.candidate
+                        val tag = listOf(c.title, c.editionDate.take(4), c.country).filter(String::isNotBlank).joinToString(" · ")
+                        CratePill(tag, active = false) { repo.confirmManualCandidate(context, album, sc) }
+                    }
+                }
+            }
+
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item(key = "hero-side-a") { SideHeader(stringResource(R.string.hop_crate_side_a)) }
+                itemsIndexed(album.sideA, key = { i, t -> "ha-$i-${t.uri}" }) { _, tr ->
+                    val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
+                    TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onSelectTrack(globalIdx) }
+                }
+                if (album.sideB.isNotEmpty()) {
+                    item(key = "hero-side-b") { SideHeader(stringResource(R.string.hop_crate_side_b)) }
+                    itemsIndexed(album.sideB, key = { i, t -> "hb-$i-${t.uri}" }) { _, tr ->
+                        val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
+                        TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onSelectTrack(globalIdx) }
+                    }
+                }
+            }
+
+            // Control Panel + Full-Width Analog Stereo VU Meters anchored right along the bottom edge closest to the record player!
+            HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = activeIndex, trackCount = tracks.size, compact = true)
+        }
+    }
+}
+
+/** Shared vintage hi-fi console bar with live analog stereo VU meters, unclipped deck controls, and strobe pitch sync. */
+@Composable
+private fun HopHiFiConsoleBar(
+    art: HopArt,
+    table: HopTurntable,
+    state: VinylState,
+    activeIndex: Int,
+    trackCount: Int,
+    compact: Boolean,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 32)
+    val playingRecord = table.record
+    val nowTitle = playingRecord?.info?.title ?: playingRecord?.track?.title.orEmpty()
+    val nowArtist = playingRecord?.info?.artist ?: playingRecord?.track?.artist.orEmpty()
+    val synced = table.strobeLocked && table.pitchPercent == 0f
+    val timeStr = if (table.sampleRate > 0 && table.totalFrames > 0) {
+        val posSec = (state.position / table.sampleRate).toInt().coerceAtLeast(0)
+        val totSec = (table.totalFrames / table.sampleRate).toInt().coerceAtLeast(0)
+        "${posSec / 60}:${(posSec % 60).toString().padStart(2, '0')} / ${totSec / 60}:${(totSec % 60).toString().padStart(2, '0')}"
+    } else ""
+    val subtitle = listOf(nowArtist, timeStr, if (trackCount > 0) "${activeIndex + 1} / $trackCount" else "")
+        .filter(String::isNotBlank).joinToString(" · ")
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CrateCard)
+            .border(1.dp, CrateBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (compact) {
+            // Compact right-column hi-fi stack: Controls on top -> HUGE full-width Stereo VU Meters at the bottom edge closest to the turntable!
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(
+                        nowTitle.ifBlank { stringResource(R.string.hop_deck_idle) },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = CrateGold, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+                    )
+                    BasicText(
+                        subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = CrateCream, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace),
+                    )
+                }
+                BasicText(
+                    if (synced) "● SYNC" else "${"%+.1f".format(table.pitchPercent)}%",
+                    style = TextStyle(
+                        color = if (synced) CrateGreen else if (table.motor) CrateAmber else CrateGoldDim,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                )
+                CratePill("−", active = false) { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT) }
+                CratePill("0%", active = table.pitchPercent == 0f) { table.resetPitch() }
+                CratePill("+", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
+                CratePill("REV", active = table.reverse) { table.chooseReverse(!table.reverse) }
+                CratePill("7\"", active = table.format == HopFormat.SINGLE) {
+                    table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
+                }
+                CratePill(if (table.settings.crackleEnabled) "Crackle" else "Clean", active = table.settings.crackleEnabled) {
+                    table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled))
+                }
+                CratePill(if (table.settings.lowAngleView) "Close-Up" else "Overhead", active = table.settings.lowAngleView) {
+                    table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView))
+                }
+                if (table.settings.lowAngleView) {
+                    CratePill(if (table.settings.dustCoverClosed) "Lid" else "Open", active = table.settings.dustCoverClosed) {
+                        table.updateSettings(table.settings.copy(dustCoverClosed = !table.settings.dustCoverClosed))
+                    }
+                }
+            }
+            // Full-width Live Analog Stereo VU Meters spanning the remaining horizontal area right above the turntable!
+            Canvas(Modifier.fillMaxWidth().height(108.dp)) {
+                drawHopVuMetersBox(art, state, measurer)
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().height(84.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Canvas(Modifier.width(230.dp).fillMaxHeight()) {
+                    drawHopVuMetersBox(art, state, measurer)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BasicText(
+                            nowTitle.ifBlank { stringResource(R.string.hop_deck_idle) },
+                            Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+                        )
+                        BasicText(
+                            if (synced) "● SYNC" else "${"%+.1f".format(table.pitchPercent)}%",
+                            style = TextStyle(
+                                color = if (synced) CrateGreen else if (table.motor) CrateAmber else CrateGoldDim,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        )
+                        CratePill("-0.5%", active = false) { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT) }
+                        CratePill("0%", active = table.pitchPercent == 0f) { table.resetPitch() }
+                        CratePill("+0.5%", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
+                    }
+                    BasicText(
+                        subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = CrateCream, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
+                        CratePill(stringResource(R.string.hop_reverse), active = table.reverse) { table.chooseReverse(!table.reverse) }
+                        CratePill(stringResource(R.string.hop_single), active = table.format == HopFormat.SINGLE) {
+                            table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
+                        }
+                        CratePill(
+                            stringResource(if (table.settings.crackleEnabled) R.string.hop_deck_crackle_on else R.string.hop_deck_crackle_off),
+                            active = table.settings.crackleEnabled,
+                        ) { table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled)) }
+                        CratePill(
+                            if (table.settings.lowAngleView) "Close-Up" else "Overhead",
+                            active = table.settings.lowAngleView,
+                        ) { table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView)) }
+                        if (table.settings.lowAngleView) {
+                            CratePill(
+                                if (table.settings.dustCoverClosed) "Lid Closed" else "Lid Open",
+                                active = table.settings.dustCoverClosed,
+                            ) { table.updateSettings(table.settings.copy(dustCoverClosed = !table.settings.dustCoverClosed)) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -439,6 +694,7 @@ private fun CrateBrowserBody(
                     val activeInAlbum = tracks.getOrNull(activeIndex)?.let { cur -> album.tracks.any { it.uri == cur.uri } } == true
                     VinylSleeveCard(
                         coverTrack = album.coverTrack,
+                        album = album,
                         title = album.title,
                         subtitle = "${album.tracks.size} records" + if (album.sideB.isNotEmpty()) " · Side A / B" else "",
                         sleeveIndex = idx,
@@ -451,32 +707,14 @@ private fun CrateBrowserBody(
             }
         }
         viewMode == CrateViewMode.ALBUMS && selectedAlbum != null -> {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CratePill("← Albums", active = false) { onOpenAlbum(null) }
-                    BasicText(
-                        selectedAlbum.title,
-                        Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(color = CrateGold, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-                    )
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    item(key = "side-a-header") { SideHeader(stringResource(R.string.hop_crate_side_a)) }
-                    itemsIndexed(selectedAlbum.sideA, key = { i, t -> "a-$i-${t.uri}" }) { _, tr ->
-                        val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                        TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
-                    }
-                    if (selectedAlbum.sideB.isNotEmpty()) {
-                        item(key = "side-b-header") { SideHeader(stringResource(R.string.hop_crate_side_b)) }
-                        itemsIndexed(selectedAlbum.sideB, key = { i, t -> "b-$i-${t.uri}" }) { _, tr ->
-                            val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                            TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
-                        }
-                    }
-                }
-            }
+            AlbumDetailView(
+                album = selectedAlbum,
+                tracks = tracks,
+                activeIndex = activeIndex,
+                art = art,
+                onBack = { onOpenAlbum(null) },
+                onPickTrack = onPickTrack,
+            )
         }
         viewMode == CrateViewMode.RECORDS -> {
             LazyRow(
@@ -488,6 +726,7 @@ private fun CrateBrowserBody(
                     val sub = listOf(tr.artist, tr.album).filter(String::isNotBlank).joinToString(" · ")
                     VinylSleeveCard(
                         coverTrack = tr,
+                        album = albums.firstOrNull { a -> a.tracks.any { it.uri == tr.uri } },
                         title = tr.title,
                         subtitle = sub.ifBlank { "33⅓ RPM · Vinyl" },
                         sleeveIndex = idx,
@@ -509,10 +748,126 @@ private fun CrateBrowserBody(
     }
 }
 
-/** Tactile physical record sleeve card with real embedded/folder cover art and a peeking black vinyl LP edge. */
+/** Open album view with Front/Back sleeve flip, provenance disclosure, custom cover override, and Side A/B tracks. */
+@Composable
+private fun AlbumDetailView(
+    album: HopAlbum,
+    tracks: List<HopTrack>,
+    activeIndex: Int,
+    art: HopArt?,
+    onBack: () -> Unit,
+    onPickTrack: (Int) -> Unit,
+) {
+    val context = LocalContext.current
+    val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer by repo.version.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showBack by remember(album.key) { mutableStateOf(false) }
+    val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
+        value = repo.resolveLocalFirst(context, album, detail = true)
+    }
+    LaunchedEffect(album.key) { repo.requestOnlineEnrichment(context, album) }
+    val pickOverride = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch { repo.setUserOverride(context, album.key, uri) }
+    }
+    val onlineEnabled = remember(artVer) { HopSettingsStore.load(context).onlineArtEnabled }
+    val shownCover = if (showBack && resolved.backDetail != null) resolved.backDetail
+    else resolved.frontDetail ?: art?.sprite("sleeve-goldenage-1.webp")
+
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Left jacket column: 500px Front/Back cover + provenance + override controls
+        Column(Modifier.width(172.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CratePill("← Albums", active = false, onClick = onBack)
+            Box(
+                Modifier.size(164.dp).clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF100C09))
+                    .border(1.dp, CrateBorder, RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (shownCover != null) {
+                    Image(shownCover, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            }
+            BasicText(
+                resolved.sourceLabel,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = CrateGoldDim, fontSize = 10.sp),
+            )
+            val prov = resolved.provenance
+            val metaLine = listOfNotNull(
+                prov?.originalDate?.takeIf(String::isNotBlank)?.let { "Orig $it" },
+                prov?.editionDate?.takeIf { it.isNotBlank() && it != prov.originalDate }?.let { "Ed $it" },
+                prov?.format?.takeIf(String::isNotBlank),
+            ).joinToString(" · ")
+            if (metaLine.isNotBlank()) {
+                BasicText(metaLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = CrateCream, fontSize = 9.5.sp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (resolved.backDetail != null) {
+                    CratePill(stringResource(if (showBack) R.string.hop_art_flip_front else R.string.hop_art_flip_back), active = showBack) {
+                        showBack = !showBack
+                    }
+                }
+                CratePill(stringResource(R.string.hop_art_pick_override), active = false) { pickOverride.launch("image/*") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (resolved.isUserOverride) {
+                    CratePill(stringResource(R.string.hop_art_reset_override), active = false) {
+                        scope.launch { repo.store.clearUserOverride(album.key); repo.onOnlineArtDisabled() }
+                    }
+                } else if (onlineEnabled) {
+                    CratePill(stringResource(R.string.hop_art_lookup_now), active = false) {
+                        repo.requestOnlineEnrichment(context, album, force = true)
+                    }
+                }
+            }
+        }
+        // Right tracklist column: Album title + optional Ambiguous edition picker + Side A / Side B
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicText(
+                album.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+            )
+            if (resolved.ambiguousCandidates.isNotEmpty()) {
+                BasicText(
+                    stringResource(R.string.hop_art_choose_edition),
+                    style = TextStyle(color = CrateAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemsIndexed(resolved.ambiguousCandidates, key = { _, c -> c.candidate.releaseMbid }) { _, sc ->
+                        val c = sc.candidate
+                        val tag = listOf(c.title, c.editionDate.take(4), c.country, c.mediaFormats.firstOrNull().orEmpty())
+                            .filter(String::isNotBlank).joinToString(" · ")
+                        CratePill(tag, active = false) { repo.confirmManualCandidate(context, album, sc) }
+                    }
+                }
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item(key = "side-a-header") { SideHeader(stringResource(R.string.hop_crate_side_a)) }
+                itemsIndexed(album.sideA, key = { i, t -> "a-$i-${t.uri}" }) { _, tr ->
+                    val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
+                    TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
+                }
+                if (album.sideB.isNotEmpty()) {
+                    item(key = "side-b-header") { SideHeader(stringResource(R.string.hop_crate_side_b)) }
+                    itemsIndexed(album.sideB, key = { i, t -> "b-$i-${t.uri}" }) { _, tr ->
+                        val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
+                        TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Tactile physical record sleeve card with local-first / cached cover art and a peeking black vinyl LP edge. */
 @Composable
 private fun VinylSleeveCard(
     coverTrack: HopTrack,
+    album: HopAlbum?,
     title: String,
     subtitle: String,
     sleeveIndex: Int,
@@ -522,16 +877,21 @@ private fun VinylSleeveCard(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val key = coverTrack.uri.toString()
+    val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer by repo.version.collectAsState()
+    val key = "${album?.key ?: coverTrack.uri}:$artVer"
     val cover by produceState(initialValue = CrateArtCache.get(key), key1 = key) {
-        if (value == null) {
-            val loaded = HopCrate.describe(context, coverTrack).art
-            if (loaded != null) {
-                CrateArtCache.put(key, loaded)
-                value = loaded
-            }
+        val loaded = if (album != null) {
+            repo.resolveLocalFirst(context, album, detail = false).frontThumb
+        } else {
+            HopCrate.describe(context, coverTrack).art
+        }
+        if (loaded != null) {
+            CrateArtCache.put(key, loaded)
+            value = loaded
         }
     }
+    LaunchedEffect(album?.key) { if (album != null) repo.requestOnlineEnrichment(context, album) }
     val cardW = if (large) 206.dp else 160.dp
     val artSize = if (large) 168.dp else 124.dp
     val sleeveImg = cover ?: art?.sprite("sleeve-goldenage-${(sleeveIndex % 3) + 1}.webp")

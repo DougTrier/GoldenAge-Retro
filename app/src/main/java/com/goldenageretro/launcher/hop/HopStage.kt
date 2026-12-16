@@ -9,6 +9,9 @@
 
 package com.goldenageretro.launcher.hop
 
+import android.graphics.Camera
+import android.graphics.Matrix
+import androidx.core.graphics.withSave
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -24,8 +27,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -188,6 +194,8 @@ private val NeedleRed = Color(0xFFC8321E)
 private val StrobeOrange = Color(0xFFFF6D1C)
 private val StrobeCore = Color(0xFFFFF0C4)
 private val SyncGreen = Color(0xFF42E87F)
+private val OverheadFlipCamera = Camera()
+private val OverheadFlipMatrix = Matrix()
 
 internal fun DrawScope.drawHop(scene: HopScene) {
     drawRect(Brush.radialGradient(listOf(Color(0xFF2A2019), Color(0xFF0C0A08)), radius = size.maxDimension * 0.75f))
@@ -618,34 +626,62 @@ private fun DrawScope.drawRecord(scene: HopScene) {
     val sleeveX = away + (sleeveHold.x - away) * sleeveIn + (away - sleeveHold.x) * sleeveOut
     val centre = DeckPoint(sleeveX + (spindle.x - sleeveX) * slide, spindle.y)
     val rawAt = layout.px(centre)
-    val at = Offset(rawAt.x.roundToInt().toFloat(), rawAt.y.roundToInt().toFloat())
-    val angle = if (arrival >= 1f) table.platterDegrees(scene.state, scene.nowNanos) else 0f
+    val fp = table.flipProgress
     val halfPx = (shape.radius * layout.scale).roundToInt().toFloat()
     val radius = halfPx
-    rotate(angle, at) {
-        scene.art.sprite(shape.sprite)?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+    val angle = if (arrival >= 1f && fp >= 1f) table.platterDegrees(scene.state, scene.nowNanos) else 0f
+
+    if (fp < 1f) {
+        drawOverheadCoinFlip(scene, playing, shape, rawAt, halfPx, fp)
+        return
     }
-    // Authentic anisotropic hourglass light sheen on micro-grooves + subtle studio rim glint.
+
+    val at = Offset(rawAt.x.roundToInt().toFloat(), rawAt.y.roundToInt().toFloat())
+    val isSingle = table.format == HopFormat.SINGLE
+    val band = table.grooveBand
+    val usesBakedRings = !isSingle && band.usesBakedRings
+    val discSprite = if (isSingle) shape.sprite else HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+    val discImg = scene.art.sprite(discSprite) ?: scene.art.sprite(shape.sprite)
+    if (usesBakedRings) {
+        // Keep studio-lit multi-ring vinyl reflections stationary in the room while the center label spins smoothly!
+        discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+    } else {
+        rotate(angle, at) {
+            discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+        }
+        for (divR in band.dividers) {
+            drawCircle(
+                Color.White.copy(alpha = 0.085f),
+                radius = divR * layout.scale,
+                center = at,
+                style = Stroke(width = 1.6f * layout.scale),
+            )
+        }
+    }
+    rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = true) }
+    // Subtle micro-shimmer & warm lamp rim catchlight (restraint-tuned when real studio-gloss vinyl sprites are active).
     val sheen = Color.White
-    val shimmer = 0.015f * sin((scene.nowNanos / 1e9) * 14.0).toFloat() * if (table.motor) 1f else 0f
-    drawCircle(
-        Brush.sweepGradient(
-            listOf(
-                sheen.copy(alpha = 0f),
-                sheen.copy(alpha = 0.16f + shimmer),
-                sheen.copy(alpha = 0.04f),
-                sheen.copy(alpha = 0f),
-                sheen.copy(alpha = 0f),
-                sheen.copy(alpha = 0.12f - shimmer),
-                sheen.copy(alpha = 0.03f),
-                sheen.copy(alpha = 0f),
-                sheen.copy(alpha = 0f),
+    if (!usesBakedRings) {
+        val shimmer = 0.015f * sin((scene.nowNanos / 1e9) * 14.0).toFloat() * if (table.motor) 1f else 0f
+        drawCircle(
+            Brush.sweepGradient(
+                listOf(
+                    sheen.copy(alpha = 0f),
+                    sheen.copy(alpha = 0.16f + shimmer),
+                    sheen.copy(alpha = 0.04f),
+                    sheen.copy(alpha = 0f),
+                    sheen.copy(alpha = 0f),
+                    sheen.copy(alpha = 0.12f - shimmer),
+                    sheen.copy(alpha = 0.03f),
+                    sheen.copy(alpha = 0f),
+                    sheen.copy(alpha = 0f),
+                ),
+                at,
             ),
+            radius * 0.985f,
             at,
-        ),
-        radius * 0.985f,
-        at,
-    )
+        )
+    }
     // Subtle outer lead-in rim specular highlight catching the overhead warm lamp.
     drawCircle(
         Brush.linearGradient(
@@ -657,39 +693,179 @@ private fun DrawScope.drawRecord(scene: HopScene) {
         center = at,
         style = Stroke(width = 1.4f * layout.scale),
     )
-    rotate(angle, at) { drawLabel(scene, playing, shape, at) }
     if (arrival < 1f) drawSleeve(scene, playing, DeckPoint(sleeveX, spindle.y), shape.radius * 1.04f, 1f - sleeveOut * 0.6f)
 }
 
-private fun DrawScope.drawLabel(scene: HopScene, playing: HopNowPlaying, shape: RecordShape, at: Offset) {
+/**
+ * Hardware-accelerated true 3D perspective 180-degree coin flip for the Overhead Walnut deck:
+ * lifts cleanly off the spindle, rotates smoothly 0° -> 180° around the horizontal X-axis with real perspective
+ * keystone, curved glossy vinyl rim edge at 90°, un-mirrored Side B label, studio specular sheen, and soft shadow.
+ */
+private fun DrawScope.drawOverheadCoinFlip(
+    scene: HopScene,
+    playing: HopNowPlaying,
+    shape: RecordShape,
+    center: Offset,
+    halfPx: Float,
+    fp: Float,
+) {
+    val sc = scene.layout.scale
+    fun smoother(x: Float): Float {
+        val c = x.coerceIn(0f, 1f)
+        return c * c * c * (c * (c * 6f - 15f) + 10f)
+    }
+    val liftNorm: Float
+    val flipDeg: Float
+    val airArc: Float
+    when {
+        fp < 0.18f -> {
+            liftNorm = smoother(fp / 0.18f)
+            flipDeg = 0f
+            airArc = 0f
+        }
+        fp < 0.82f -> {
+            val t = smoother((fp - 0.18f) / 0.64f)
+            airArc = sin(t * Math.PI).toFloat()
+            liftNorm = 1f + 0.25f * airArc
+            flipDeg = t * 180f
+        }
+        else -> {
+            liftNorm = 1f - smoother((fp - 0.82f) / 0.18f)
+            flipDeg = 180f
+            airArc = 0f
+        }
+    }
+    val absCos = kotlin.math.abs(cos(Math.toRadians(flipDeg.toDouble()))).toFloat()
+    val edgeReveal = ((0.16f - absCos) / 0.16f).coerceIn(0f, 1f)
+    val showingNewSide = flipDeg >= 90f
+    val displaySideB = if (showingNewSide) playing.isSideB else !playing.isSideB
+
+    // Feathered soft shadow on the rubber platter mat beneath the floating vinyl.
+    if (liftNorm > 0.01f) {
+        val sr = halfPx * (1.02f + liftNorm * 0.04f)
+        withTransform({
+            translate(center.x + liftNorm * 6f * sc, center.y + liftNorm * 8f * sc)
+            scale(scaleX = 1f, scaleY = 0.28f + 0.72f * absCos, pivot = Offset.Zero)
+        }) {
+            drawCircle(
+                Brush.radialGradient(
+                    0.00f to Color.Black.copy(alpha = 0.44f * liftNorm),
+                    0.70f to Color.Black.copy(alpha = 0.22f * liftNorm),
+                    1.00f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = sr,
+                ),
+                radius = sr,
+                center = Offset.Zero,
+            )
+        }
+    }
+
+    val drawCx = center.x
+    val drawCy = center.y - liftNorm * 22f * sc
+    val zoom = 1f + 0.05f * liftNorm
+    drawIntoCanvas { canvas ->
+        canvas.nativeCanvas.withSave {
+            OverheadFlipCamera.save()
+            OverheadFlipCamera.setLocation(0f, 0f, -22f)
+            OverheadFlipCamera.rotateX(flipDeg)
+            OverheadFlipCamera.getMatrix(OverheadFlipMatrix)
+            OverheadFlipCamera.restore()
+            OverheadFlipMatrix.postTranslate(drawCx, drawCy)
+
+            if (edgeReveal > 0.02f) {
+                val edgeW = halfPx * 2f * zoom * 0.99f
+                val edgeH = (4f + 8f * edgeReveal) * sc
+                drawOval(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF0A0A0C), Color(0xFF424752), Color(0xFF0E0F12), Color(0xFF666E7C), Color(0xFF09090B)),
+                        startX = drawCx - edgeW * 0.5f,
+                        endX = drawCx + edgeW * 0.5f,
+                    ),
+                    topLeft = Offset(drawCx - edgeW * 0.5f, drawCy - edgeH * 0.5f),
+                    size = Size(edgeW, edgeH),
+                )
+            }
+
+            concat(OverheadFlipMatrix)
+            val backFlipY = if (showingNewSide) -1f else 1f
+            val isSingle = scene.table.format == HopFormat.SINGLE
+            val flipTrackCount = if (showingNewSide) playing.sideTrackCount else scene.table.flipFromSideTrackCount
+            val flipSpriteName = if (isSingle) shape.sprite else HopSprites.lpSpriteForTrackCount(flipTrackCount)
+            val flipBmp = scene.art.sprite(flipSpriteName) ?: scene.art.sprite(shape.sprite)
+            withTransform({ scale(scaleX = zoom, scaleY = zoom * backFlipY, pivot = Offset.Zero) }) {
+                flipBmp?.let { sprite(it, Rect(-halfPx, -halfPx, halfPx, halfPx)) }
+                if (isSingle || flipTrackCount < 3) {
+                    for (divR in scene.table.grooveBand.dividers) {
+                        drawCircle(Color.White.copy(alpha = 0.09f), divR * sc, Offset.Zero, style = Stroke(1.6f * sc))
+                    }
+                }
+                drawLabel(scene, playing, shape, Offset.Zero, displaySideB, showSpindle = fp < 0.08f || fp > 0.92f)
+                with(HopVinylShader) {
+                    drawVinylMaterialLighting(
+                        discRadius = halfPx,
+                        labelRadius = shape.labelRadius * sc,
+                        pitchDeg = flipDeg,
+                        backFlipY = backFlipY,
+                        glossStrength = 0.34f + 0.14f * airArc,
+                        scale = sc,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawLabel(
+    scene: HopScene,
+    playing: HopNowPlaying,
+    shape: RecordShape,
+    at: Offset,
+    displaySideB: Boolean = playing.isSideB,
+    showSpindle: Boolean = true,
+) {
     val scale = scene.layout.scale
-    val paper = Color(0xFF000000 or scene.layout.manifest.labelColours[playing.labelColour])
     val radius = (shape.labelRadius + 0.6f) * scale
-    drawCircle(paper, radius, at)
-    val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Ink else Color(0xFFF4EBD6)
-    drawCircle(ink.copy(alpha = 0.45f), radius * 0.93f, at, style = Stroke(0.7f * scale))
-    drawCircle(ink.copy(alpha = 0.24f), radius * 0.87f, at, style = Stroke(0.45f * scale))
-    val wide = shape.labelRadius * 1.66f
-    label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.54f * scale), shape.labelRadius * 0.122f, ink,
-        wide, FontWeight.Bold, italic = true, family = FontFamily.Serif)
     val info = playing.info
-    label(scene, info?.title ?: playing.track.fileName.substringBeforeLast('.'),
-        Offset(at.x, at.y + shape.labelRadius * 0.43f * scale), shape.labelRadius * 0.118f, ink, wide * 0.78f, lines = 2)
-    label(scene, info?.artist.orEmpty(), Offset(at.x, at.y + shape.labelRadius * 0.72f * scale),
-        shape.labelRadius * 0.095f, ink.copy(alpha = 0.85f), wide * 0.54f, FontWeight.Normal)
-    val rpm = if (scene.table.format == HopFormat.SINGLE) scene.words.speed45 else scene.words.speed33
-    label(scene, rpm, Offset(at.x - shape.labelRadius * 0.62f * scale, at.y), shape.labelRadius * 0.092f, ink,
-        shape.labelRadius * 0.46f, FontWeight.Bold)
-    label(scene, "STEREO", Offset(at.x + shape.labelRadius * 0.58f * scale, at.y), shape.labelRadius * 0.072f,
-        ink.copy(alpha = 0.78f), shape.labelRadius * 0.52f, FontWeight.SemiBold)
-    if (scene.table.format == HopFormat.SINGLE) {
+    val verifiedLabel = if (info?.isVerifiedVinylLabel == true) info.labelArt else null
+    if (verifiedLabel != null) {
+        // Verified exact-release vinyl Side A/B center label scan (clipped concentrically around spindle).
+        val labelClip = Path().apply {
+            addOval(Rect(at.x - radius, at.y - radius, at.x + radius, at.y + radius))
+        }
+        clipPath(labelClip) {
+            sprite(verifiedLabel, Rect(at.x - radius, at.y - radius, at.x + radius, at.y + radius))
+        }
+        drawCircle(Color.Black.copy(alpha = 0.28f), radius, at, style = Stroke(0.9f * scale))
+    } else {
+        val paper = Color(0xFF000000 or scene.layout.manifest.labelColours[playing.labelColour])
+        drawCircle(paper, radius, at)
+        val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Ink else Color(0xFFF4EBD6)
+        drawCircle(ink.copy(alpha = 0.45f), radius * 0.93f, at, style = Stroke(0.7f * scale))
+        drawCircle(ink.copy(alpha = 0.24f), radius * 0.87f, at, style = Stroke(0.45f * scale))
+        val wide = shape.labelRadius * 1.66f
+        label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.54f * scale), shape.labelRadius * 0.122f, ink,
+            wide, FontWeight.Bold, italic = true, family = FontFamily.Serif)
+        label(scene, info?.title ?: playing.track.fileName.substringBeforeLast('.'),
+            Offset(at.x, at.y + shape.labelRadius * 0.43f * scale), shape.labelRadius * 0.118f, ink, wide * 0.78f, lines = 2)
+        label(scene, info?.artist.orEmpty(), Offset(at.x, at.y + shape.labelRadius * 0.72f * scale),
+            shape.labelRadius * 0.095f, ink.copy(alpha = 0.85f), wide * 0.54f, FontWeight.Normal)
+        val rpm = if (scene.table.format == HopFormat.SINGLE) scene.words.speed45 else scene.words.speed33
+        label(scene, rpm, Offset(at.x - shape.labelRadius * 0.62f * scale, at.y), shape.labelRadius * 0.092f, ink,
+            shape.labelRadius * 0.46f, FontWeight.Bold)
+        label(scene, if (displaySideB) "SIDE B" else "SIDE A", Offset(at.x + shape.labelRadius * 0.58f * scale, at.y), shape.labelRadius * 0.078f,
+            ink.copy(alpha = 0.85f), shape.labelRadius * 0.52f, FontWeight.Bold)
+    }
+    if (scene.table.format == HopFormat.SINGLE && showSpindle) {
         val hole = shape.holeRadius * scale
         drawCircle(Color(0xFF0B0A09), hole, at)
         scene.art.sprite("adapter-45.webp")?.let { sprite(it, Rect(at.x - hole, at.y - hole, at.x + hole, at.y + hole)) }
     }
-    // The spindle shows through the centre hole.
+    // The spindle shows through the centre hole only when the vinyl is seated on the platter.
     drawCircle(Color(0xFF0B0A09), shape.holeRadius.coerceAtMost(3.2f) * scale, at)
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFF2E9D8), Color(0xFF8C8273)), at, 2.4f * scale), 2.2f * scale, at)
+    if (showSpindle) {
+        drawCircle(Brush.radialGradient(listOf(Color(0xFFF2E9D8), Color(0xFF8C8273)), at, 2.4f * scale), 2.2f * scale, at)
+    }
 }
 
 private fun DrawScope.drawSleeve(scene: HopScene, playing: HopNowPlaying, centre: DeckPoint, half: Float, alpha: Float) {
