@@ -87,12 +87,18 @@ internal class HopArtworkRepository(
         if (embedded.embeddedArt != null) {
             val back = album.coverTrack.backArtUri?.let { HopMediaMetadata.decodeSafeUri(app, it, HopMediaMetadata.DETAIL_500) }
                 ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500)
+            val labelA = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_A, HopMediaMetadata.DETAIL_500)
+            val labelB = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_B, HopMediaMetadata.DETAIL_500)
             return@withContext HopResolvedArt(
                 frontThumb = embedded.embeddedArt,
                 frontDetail = embedded.embeddedArt,
                 backDetail = back,
+                labelSideA = labelA,
+                labelSideB = labelB,
                 sourceLabel = "Embedded Tag Art",
                 provenance = store.readProvenance(album.key),
+                ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
+                isVerifiedVinylLabel = labelA != null || labelB != null,
             )
         }
 

@@ -26,8 +26,8 @@ internal data class HopSettings(
     val autoDropOnLoad: Boolean = true,
     val autoReturnTonearm: Boolean = true,
     val backgroundPlayback: Boolean = false,
-    /** Explicit opt-in for MusicBrainz + Cover Art Archive lookups (OFF by default; offline local art always works). */
-    val onlineArtEnabled: Boolean = false,
+    /** MusicBrainz + Cover Art Archive lookup (ON by default with off-switch; offline local art always works). */
+    val onlineArtEnabled: Boolean = true,
     /** Configurable byte cap for persistent online-derived artwork cache (default 100 MB; never caps user overrides). */
     val artCacheCapBytes: Long = HopArtworkStore.DEFAULT_BYTE_CAP,
     /** Optional low-angle brushed-silver close-up listening view (false = classic walnut overhead default). */
@@ -63,7 +63,7 @@ internal object HopSettingsStore {
             autoDropOnLoad = prefs.getBoolean(KEY_AUTO_DROP, true),
             autoReturnTonearm = prefs.getBoolean(KEY_AUTO_RETURN, true),
             backgroundPlayback = prefs.getBoolean(KEY_BACKGROUND, false),
-            onlineArtEnabled = prefs.getBoolean(KEY_ONLINE_ART, false),
+            onlineArtEnabled = prefs.getBoolean(KEY_ONLINE_ART, true),
             artCacheCapBytes = cap,
             lowAngleView = prefs.getBoolean(KEY_LOW_ANGLE, false),
             dustCoverClosed = prefs.getBoolean(KEY_DUST_COVER, false),

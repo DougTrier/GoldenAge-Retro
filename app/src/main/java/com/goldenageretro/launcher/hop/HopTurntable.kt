@@ -59,8 +59,12 @@ internal class HopNowPlaying(
     val sideTrackIndex: Int = 0,
     val sideTrackCount: Int = 1,
     val isSideB: Boolean = false,
+    val sideDurations: List<Double> = emptyList(),
 ) {
-    fun described(by: HopRecordInfo) = HopNowPlaying(track, by, labelColour, sleeve, sideTrackIndex, sideTrackCount, isSideB)
+    fun described(by: HopRecordInfo) =
+        HopNowPlaying(track, by, labelColour, sleeve, sideTrackIndex, sideTrackCount, isSideB, sideDurations)
+    fun withSideDurations(durations: List<Double>) =
+        HopNowPlaying(track, info, labelColour, sleeve, sideTrackIndex, sideTrackCount, isSideB, durations)
 }
 
 /**
@@ -125,6 +129,8 @@ internal class HopTurntable(
     var onSideEnded: (() -> Unit)? = null
     /** Called when a non-final track on Side A/B finishes: returns true if the next track on the SAME side was loaded seamlessly. */
     var onNextTrackInSide: (() -> Boolean)? = null
+    /** Called when the listener manually drops the lifted needle into a DIFFERENT track band on the same album side. */
+    var onDropIntoSideTrack: ((sideTrackIndex: Int, seekProgress: Double) -> Boolean)? = null
 
     var armMode by mutableStateOf(ArmMode.REST)
         private set
@@ -153,6 +159,7 @@ internal class HopTurntable(
     private var sideEnding = false
     private var playWhenReady = false
     private var pendingContinuousPlay = false
+    private var pendingDropSeekProgress: Double? = null
     private var syncedTrack: com.goldenageretro.vinyl.VinylTrackInfo? = null
     private var streamOpen = false
     private var lastNanos = 0L
@@ -177,6 +184,7 @@ internal class HopTurntable(
                 trackDurationSeconds = durSec,
                 sideTrackIndex = rec?.sideTrackIndex ?: 0,
                 sideTrackCount = rec?.sideTrackCount ?: 1,
+                sideDurationsSeconds = rec?.sideDurations.orEmpty(),
             )
         }
     private val recordRpm: Rpm get() = if (format == HopFormat.SINGLE) Rpm.RPM_45 else Rpm.RPM_33
@@ -215,13 +223,16 @@ internal class HopTurntable(
         }
         if (pendingContinuousPlay && totalFrames > 0) {
             pendingContinuousPlay = false
+            val targetProgress = pendingDropSeekProgress?.coerceIn(0.0, 0.995) ?: 0.0
+            pendingDropSeekProgress = null
             if (openOutput()) {
                 motor = true
                 engine.setMotor(true)
                 applyMode()
-                engine.seekTo(0.0)
+                val seekFrame = targetProgress * (totalFrames - 1)
+                engine.seekTo(seekFrame)
                 engine.setStylusDown(true)
-                armRadius = grooveBand.outerRadius
+                armRadius = grooveBand.radiusAt(targetProgress)
                 armMode = ArmMode.DOWN
                 landedAtNanos = nowNanos
             }
@@ -284,11 +295,24 @@ internal class HopTurntable(
 
     private fun land(nowNanos: Long) {
         val total = totalFrames
-        if (record == null || total <= 0 || !shape.covers(armRadius)) {
+        val playing = record
+        if (playing == null || total <= 0 || !shape.covers(armRadius)) {
             send(manifest.arm.restRadius, ArmMode.REST)
             return
         }
         val band = grooveBand
+        // Manual lift-and-drop into ANY visual track band on this album side:
+        // if the listener dropped the needle into a different song's groove band, switch straight to that song!
+        if (armMoved) {
+            val dropHit = band.trackAtRadius(armRadius)
+            if (dropHit != null && dropHit.first != playing.sideTrackIndex) {
+                if (onDropIntoSideTrack?.invoke(dropHit.first, dropHit.second) == true) {
+                    playSfx(HopSound.NEEDLE_DROP)
+                    feel(HopFeel.NEEDLE_DROP)
+                    return
+                }
+            }
+        }
         val frame = if (armMoved) band.progressAt(armRadius) * (total - 1) else heldFrame
         if (motor && openOutput()) {
             engine.setMotor(true)
@@ -533,6 +557,55 @@ internal class HopTurntable(
         return if (armMoved) grooveBand.progressAt(armRadius) * (total - 1) else heldFrame
     }
 
+    /** Returns `(sideTrackIndex, seekProgress)` for the visual groove band currently under the lifted stylus. */
+    fun previewTrackDrop(): Pair<Int, Double>? {
+        if (!armLifted || record == null || !shape.covers(armRadius)) return null
+        return grooveBand.trackAtRadius(armRadius)
+    }
+
+    /** Updates cached per-track durations for the active album side so proportional groove bands refine smoothly. */
+    fun updateSideDurations(durations: List<Double>) {
+        val cur = record ?: return
+        if (durations.size == cur.sideTrackCount && durations.all { it > 5.0 }) {
+            record = cur.withSideDurations(durations)
+        }
+    }
+
+    /** Drops directly into [track] on the current side at [seekProgress] after the user manually placed the needle there. */
+    fun dropIntoTrackOnSameSide(
+        track: HopTrack,
+        sideTrackIndex: Int,
+        sideTrackCount: Int,
+        isSideB: Boolean,
+        seekProgress: Double,
+    ) {
+        val current = record
+        sideEnding = false
+        playWhenReady = false
+        failed = false
+        decodeFailed = false
+        record = HopNowPlaying(
+            track = track,
+            info = null,
+            labelColour = current?.labelColour ?: Math.floorMod(track.fileName.hashCode(), manifest.labelColours.size),
+            sleeve = current?.sleeve ?: 0,
+            sideTrackIndex = sideTrackIndex,
+            sideTrackCount = sideTrackCount,
+            isSideB = isSideB,
+            sideDurations = current?.sideDurations.orEmpty(),
+        )
+        arrival = 1f
+        flipProgress = 1f
+        pendingDropSeekProgress = seekProgress.coerceIn(0.0, 0.995)
+        pendingContinuousPlay = true
+        deck.load { PcmDecoder.open(app, track.uri) }
+        runMotor(true)
+        applyMode()
+        armRadius = grooveBand.radiusAt(seekProgress)
+        armMode = ArmMode.DOWN
+        landedAtNanos = lastNanos
+    }
+
     private fun raiseStylus() {
         if (armMode != ArmMode.DOWN && armMode != ArmMode.RUNOUT) return
         if (armMode == ArmMode.DOWN) {
@@ -606,6 +679,7 @@ internal class HopTurntable(
             sideTrackIndex = sideTrackIndex,
             sideTrackCount = sideTrackCount,
             isSideB = isSideB,
+            sideDurations = current?.sideDurations.orEmpty(),
         )
         arrival = 1f
         flipProgress = 1f
@@ -637,6 +711,7 @@ internal class HopTurntable(
             sideTrackIndex = sideTrackIndex,
             sideTrackCount = sideTrackCount,
             isSideB = isSideB,
+            sideDurations = current?.sideDurations.orEmpty(),
         )
         arrival = 1f
         flipProgress = 1f
@@ -670,6 +745,7 @@ internal class HopTurntable(
             sideTrackIndex = sideTrackIndex,
             sideTrackCount = sideTrackCount,
             isSideB = isSideB,
+            sideDurations = emptyList(),
         )
         arrival = 1f
         flipFromSideTrackCount = current?.sideTrackCount ?: sideTrackCount

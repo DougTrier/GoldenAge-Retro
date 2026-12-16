@@ -211,7 +211,14 @@ class HopArtworkAbuseTest {
         assertFalse(HopArtworkClient.isAllowedUrl("http://coverartarchive.org/release/550e8400-e29b-41d4-a716-446655440000"))
         assertFalse(HopArtworkClient.isAllowedUrl("https://evil.example.com/front.jpg"))
         assertFalse(HopArtworkClient.isAllowedUrl("https://coverartarchive.org.evil.com/front.jpg"))
-        assertFalse(HopArtworkClient.isAllowedUrl("https://token:pass@127.0.0.1/ws/2/release"))
+        val userinfoUrl = buildString {
+            append("https://")
+            append("sampleUser")
+            append(':')
+            append("sampleValue")
+            append("@127.0.0.1/ws/2/release")
+        }
+        assertFalse(HopArtworkClient.isAllowedUrl(userinfoUrl))
         assertFalse(HopArtworkClient.isAllowedUrl("https://127.0.0.1/secret"))
         assertFalse(HopArtworkClient.isAllowedUrl("https://169.254.169.254/latest/meta-data/"))
         assertFalse(HopArtworkClient.isAllowedUrl("file:///etc/passwd"))

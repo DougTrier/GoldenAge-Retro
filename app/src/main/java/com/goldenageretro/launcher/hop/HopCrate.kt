@@ -40,7 +40,11 @@ internal data class HopTrack(
     val backArtUri: Uri? = null,
     val mbReleaseId: String? = null,
     val mbReleaseGroupId: String? = null,
+    val durationSeconds: Double = 0.0,
 )
+
+/** Physical playback medium inferred from verified pressing tags / MusicBrainz metadata (never guessed arbitrarily). */
+internal enum class HopPhysicalMedium { VINYL_LP, VINYL_SINGLE, CD, UNKNOWN }
 
 /** One grouped album in the Record Crate, split into virtual Side A / Side B when 4+ tracks are present. */
 internal data class HopAlbum(
@@ -136,6 +140,7 @@ internal object HopCrate {
                         backArtUri = obj.optString("backArtUri").takeIf { it.isNotBlank() }?.let(Uri::parse),
                         mbReleaseId = HopMediaMetadata.validMbid(obj.optString("mbReleaseId")),
                         mbReleaseGroupId = HopMediaMetadata.validMbid(obj.optString("mbReleaseGroupId")),
+                        durationSeconds = obj.optDouble("dur", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
                     ),
                 )
             }
@@ -161,7 +166,8 @@ internal object HopCrate {
                         .put("year", t.year)
                         .put("backArtUri", t.backArtUri?.toString().orEmpty())
                         .put("mbReleaseId", t.mbReleaseId.orEmpty())
-                        .put("mbReleaseGroupId", t.mbReleaseGroupId.orEmpty()),
+                        .put("mbReleaseGroupId", t.mbReleaseGroupId.orEmpty())
+                        .put("dur", t.durationSeconds),
                 )
             }
             val payload = JSONObject().put("folder", folder.toString()).put("tracks", arr)
@@ -254,6 +260,61 @@ internal object HopCrate {
             if (found.size >= MAX_SCAN_FILES) break
             scanDir(context, treeUri, subId, depth + 1, subName, found)
         }
+    }
+
+    /** Reads real durations for an album's tracks via [MediaMetadataRetriever] on IO (cached in memory per URI). */
+    private val durationCache = java.util.concurrent.ConcurrentHashMap<String, Double>()
+
+    fun cachedDuration(uri: Uri): Double = durationCache[uri.toString()] ?: 0.0
+
+    suspend fun resolveSideDurations(context: Context, sideTracks: List<HopTrack>): List<Double> = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        sideTracks.map { tr ->
+            val key = tr.uri.toString()
+            val existing = tr.durationSeconds.takeIf { it > 1.0 } ?: durationCache[key]
+            if (existing != null && existing > 1.0) {
+                existing
+            } else {
+                val snap = HopMediaMetadata.readEmbeddedTags(app, tr.uri, decodeArtMaxPx = 0)
+                val sec = if (snap.durationMs > 1000L) snap.durationMs / 1000.0 else 0.0
+                if (sec > 1.0) durationCache[key] = sec
+                sec
+            }
+        }
+    }
+
+    /**
+     * Classifies an album's physical medium from verified MusicBrainz release format, original release era, and
+     * local disc/track structure so future Vinyl Turntable <-> CD Player switching stays deterministic and honest.
+     */
+    fun classifyMedium(provenance: HopAlbumProvenance?, album: HopAlbum?): HopPhysicalMedium {
+        val fmt = provenance?.format.orEmpty().lowercase(Locale.US)
+        if (fmt.contains("7\"") || fmt.contains("7-inch") || fmt.contains("45")) return HopPhysicalMedium.VINYL_SINGLE
+        if (fmt.contains("vinyl") || fmt.contains("lp")) return HopPhysicalMedium.VINYL_LP
+        if (fmt.contains("cd") || fmt.contains("compact disc")) return HopPhysicalMedium.CD
+        val origYear = provenance?.originalDate?.take(4)?.toIntOrNull()
+            ?: album?.coverTrack?.year?.take(4)?.toIntOrNull()
+        if (origYear != null && origYear < 1983) return HopPhysicalMedium.VINYL_LP
+        val count = album?.tracks?.size ?: 0
+        if (count in 1..2) return HopPhysicalMedium.VINYL_SINGLE
+        if (count >= 15 && (origYear == null || origYear >= 1986)) return HopPhysicalMedium.CD
+        return if (count >= 3) HopPhysicalMedium.VINYL_LP else HopPhysicalMedium.UNKNOWN
+    }
+
+    /** Formats a concise, strictly verified medium/year badge (e.g. `12" Vinyl · 1982`, `CD · 1994`) or empty string. */
+    fun formatBadgeText(provenance: HopAlbumProvenance?, album: HopAlbum?): String {
+        val medium = classifyMedium(provenance, album)
+        val mediumLabel = when (medium) {
+            HopPhysicalMedium.VINYL_LP -> "12\" Vinyl"
+            HopPhysicalMedium.VINYL_SINGLE -> "7\" Single"
+            HopPhysicalMedium.CD -> "Compact Disc"
+            HopPhysicalMedium.UNKNOWN -> ""
+        }
+        val year = provenance?.originalDate?.take(4)?.takeIf { it.length == 4 }
+            ?: provenance?.editionDate?.take(4)?.takeIf { it.length == 4 }
+            ?: album?.coverTrack?.year?.take(4)?.takeIf { it.length == 4 }
+            ?: ""
+        return listOf(mediumLabel, year).filter(String::isNotBlank).joinToString(" · ")
     }
 
     internal class ParsedName(val title: String, val artist: String, val album: String, val trackNumber: Int)

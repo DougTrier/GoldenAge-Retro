@@ -4,8 +4,9 @@
 The overhead walnut turntable, tonearm, meter housing, control panels, lamps, button lenses, 45 adapter, paper sleeves,
 record crate, and the low-angle brushed-silver turntable sprite components (`low-angle/*.webp`: silver chassis, acrylic
 dust cover, direct-drive platter, vinyl discs, spindle, 45 adapter, S-shaped tonearm, gimbal, cue lever, power/strobe
-dial, buttons, and GoldenAge Records nameplate) plus the multi-ring studio vinyl LP surfaces (`vinyl-rings-2.webp`,
-`vinyl-rings-3.webp`, `vinyl-rings-4.webp`, `vinyl-rings-5.webp`) are original first-party GoldenAge Retro artwork.
+dial, buttons, and GoldenAge Records nameplate) plus the studio-lit vinyl LP surfaces (`vinyl-gloss-blank.webp`,
+`vinyl-rings-2.webp`, `vinyl-rings-3.webp`, `vinyl-rings-4.webp`, `vinyl-rings-5.webp`) are original first-party
+GoldenAge Retro artwork.
 The fallback record surfaces (`record-lp.webp`, `record-single.webp`) and the three `sleeve-goldenage-*.webp`
 fallback sleeves are drawn from arithmetic and contain no photograph.
 

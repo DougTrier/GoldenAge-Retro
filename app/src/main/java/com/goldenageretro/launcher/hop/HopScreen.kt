@@ -185,7 +185,42 @@ private fun loadTrackIntoTurntable(
         sameAlbum && isSideB == prevIsSideB -> table.cueToTrackOnSameSide(track, sideIdx, sideCount, isSideB, play)
         else -> table.load(track, play, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
     }
+    val sideList = if (album != null) (if (isSideB) album.sideB else album.sideA) else emptyList()
+    if (sideList.size >= 2) {
+        scope.launch {
+            val durations = HopCrate.resolveSideDurations(context, sideList)
+            if (table.record?.track?.uri == track.uri || sideList.any { it.uri == table.record?.track?.uri }) {
+                table.updateSideDurations(durations)
+            }
+        }
+    }
     scope.launch { table.describe(track, HopCrate.describe(context, track, album = album, isSideB = isSideB)) }
+}
+
+private fun dropNeedleIntoSideTrack(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    crate: CrateState,
+    table: HopTurntable,
+    targetSideIdx: Int,
+    seekProgress: Double,
+): Boolean {
+    val current = table.record?.track ?: return false
+    val album = crate.albums.firstOrNull { a -> a.tracks.any { it.uri == current.uri } } ?: return false
+    val isSideB = table.record?.isSideB == true
+    val sideList = if (isSideB) album.sideB else album.sideA
+    val targetTrack = sideList.getOrNull(targetSideIdx) ?: return false
+    val globalIdx = crate.tracks.indexOfFirst { it.uri == targetTrack.uri }
+    if (globalIdx >= 0) crate.index = globalIdx
+    table.dropIntoTrackOnSameSide(
+        track = targetTrack,
+        sideTrackIndex = targetSideIdx,
+        sideTrackCount = sideList.size,
+        isSideB = isSideB,
+        seekProgress = seekProgress,
+    )
+    scope.launch { table.describe(targetTrack, HopCrate.describe(context, targetTrack, album = album, isSideB = isSideB)) }
+    return true
 }
 
 private fun advanceWithinCurrentSide(
@@ -300,6 +335,9 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
 
     LaunchedEffect(table, initialTrack) {
         table.onNextTrackInSide = { advanceWithinCurrentSide(context, scope, crate, table) }
+        table.onDropIntoSideTrack = { sideIdx, progress ->
+            dropNeedleIntoSideTrack(context, scope, crate, table, sideIdx, progress)
+        }
         table.onSideEnded = {
             // Stop cleanly at end of Side A if Side B exists so the user can flip the LP to Side B!
             val cur = table.record?.track

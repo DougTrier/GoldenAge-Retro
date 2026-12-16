@@ -105,9 +105,63 @@ internal object HopVinylShader {
         }
     """
 
+    private const val AGSL_JACKET = """
+        uniform float2 uSize;
+        uniform float uPitchRad;
+        uniform float uYawRad;
+        uniform float uRoughness;
+        uniform float uSpecStrength;
+        uniform float uGrain;
+
+        half4 main(float2 fragCoord) {
+            float2 uv = fragCoord / max(uSize, float2(1.0, 1.0));
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+                return half4(0.0);
+            }
+            // Planar cardboard normal rotated by pitch (X) and yaw (Y) in right-handed world space.
+            float ny0 = sin(uPitchRad);
+            float nz0 = cos(uPitchRad);
+            float3 N = normalize(float3(nz0 * sin(uYawRad), ny0, nz0 * cos(uYawRad)));
+            if (N.z < 0.0) {
+                N = -N;
+            }
+            // Spatially varying warm listening-room lamp direction (stationary in room, never glued to cover!).
+            float2 centered = uv - float2(0.5, 0.5);
+            float3 L = normalize(float3(-0.46 - centered.x * 0.52, -0.40 - centered.y * 0.48, 0.793));
+            float3 V = float3(0.0, 0.0, 1.0);
+            float3 H = normalize(L + V);
+
+            float ndotl = clamp(dot(N, L), 0.0, 1.0);
+            float ndotv = clamp(dot(N, V), 0.0, 1.0);
+            float ndoth = clamp(dot(N, H), 0.0, 1.0);
+
+            // Dielectric Schlick Fresnel (cardboard / semi-gloss laminate F0 = 0.04).
+            float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 5.0);
+            float rough = clamp(uRoughness, 0.12, 0.95);
+            float power = clamp((2.0 / (rough * rough)) - 2.0, 4.0, 88.0);
+            float spec = pow(ndoth, power) * uSpecStrength;
+
+            // Subtle deterministic fibrous paper grain anchored to sleeve coordinates.
+            float g = fract(sin(dot(floor(fragCoord * 0.5), float2(12.9898, 78.233))) * 43758.5453);
+            float grainMod = (g - 0.5) * uGrain;
+
+            float highlight = clamp(spec + fresnel * (0.26 * (1.0 - rough * 0.6)) + grainMod, 0.0, 0.44);
+            float shade = clamp((1.0 - ndotl) * 0.28, 0.0, 0.34);
+
+            float outAlpha = clamp(highlight + shade * (1.0 - highlight), 0.0, 0.52);
+            float brightRatio = outAlpha > 0.001 ? (highlight / outAlpha) : 0.0;
+            // Warm 3200K listening-room tungsten lamp tint.
+            half3 warmLamp = half3(1.0, 0.95, 0.87) * half(brightRatio);
+            return half4(warmLamp * half(outAlpha), half(outAlpha));
+        }
+    """
+
     private var cachedShader: Any? = null
+    private var cachedJacketShader: Any? = null
     private var shaderInitFailed = false
+    private var jacketShaderInitFailed = false
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val jacketPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /**
      * Evaluates deterministic world-space Fresnel + diffuse response for unit tests & API 30–32 fallback.
@@ -227,6 +281,71 @@ internal object HopVinylShader {
             radius = labelRadius,
             center = Offset.Zero,
         )
+    }
+
+    /**
+     * Draws physically based world-anchored listening-room lamp reflection & cardboard shading over a sleeve quad
+     * (`0..width`, `0..height`), using AGSL [RuntimeShader] on API 33+ and matched Fresnel fallback on API 30–32.
+     */
+    fun DrawScope.drawJacketMaterialLighting(
+        width: Float,
+        height: Float,
+        pitchDeg: Float,
+        yawDeg: Float,
+        profile: HopMaterialProfile = HopMaterialProfile.SEMI_GLOSS_JACKET,
+    ) {
+        if (width <= 1f || height <= 1f) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !jacketShaderInitFailed) {
+            if (drawJacketAgsl(width, height, pitchDeg, yawDeg, profile)) return
+        }
+        val sample = HopPhysicalGeometry.evaluateJacketLighting(pitchDeg, yawDeg, profile)
+        val warmLamp = Color(0xFFFFF3DE)
+        val hlCenter = Offset(width * sample.highlightCenterX, height * sample.highlightCenterY)
+        val hlRadius = maxOf(width, height) * (0.45f + profile.roughness * 0.45f)
+        val specAlpha = (sample.specular + sample.fresnel * 0.22f).coerceIn(0f, 0.42f)
+        val shadeAlpha = ((1f - sample.diffuse) * 0.26f).coerceIn(0f, 0.30f)
+        if (shadeAlpha > 0.01f) {
+            drawRect(Color.Black.copy(alpha = shadeAlpha), size = androidx.compose.ui.geometry.Size(width, height))
+        }
+        if (specAlpha > 0.01f) {
+            drawRect(
+                Brush.radialGradient(
+                    0.00f to warmLamp.copy(alpha = specAlpha),
+                    0.55f to warmLamp.copy(alpha = specAlpha * 0.35f),
+                    1.00f to Color.Transparent,
+                    center = hlCenter,
+                    radius = hlRadius,
+                ),
+                size = androidx.compose.ui.geometry.Size(width, height),
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun DrawScope.drawJacketAgsl(
+        width: Float,
+        height: Float,
+        pitchDeg: Float,
+        yawDeg: Float,
+        profile: HopMaterialProfile,
+    ): Boolean {
+        val shader = runCatching {
+            (cachedJacketShader as? RuntimeShader) ?: RuntimeShader(AGSL_JACKET).also { cachedJacketShader = it }
+        }.getOrElse {
+            jacketShaderInitFailed = true
+            return false
+        }
+        shader.setFloatUniform("uSize", width, height)
+        shader.setFloatUniform("uPitchRad", Math.toRadians(pitchDeg.toDouble()).toFloat())
+        shader.setFloatUniform("uYawRad", Math.toRadians(yawDeg.toDouble()).toFloat())
+        shader.setFloatUniform("uRoughness", profile.roughness)
+        shader.setFloatUniform("uSpecStrength", profile.specIntensity)
+        shader.setFloatUniform("uGrain", profile.grainAmount)
+        jacketPaint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, width, height, jacketPaint)
+        }
+        return true
     }
 
     private fun DrawScope.drawOuterLacquerRim(discRadius: Float, glossStrength: Float, scale: Float) {

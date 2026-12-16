@@ -321,7 +321,7 @@ internal object HopLowAngleStage {
         val discRadius = (if (isSingle) SINGLE_DISC_RX else LP_DISC_RX) * scale
         val labelRadius = discRadius * (table.shape.labelRadius / table.shape.radius)
         val a = alphaScale.coerceIn(0f, 1f)
-        val hasBakedGloss = !isSingle && table.grooveBand.usesBakedRings
+        val hasBakedGloss = !isSingle && (table.grooveBand.usesBakedRings || table.grooveBand.hasProportionalBands)
         withTransform({
             translate(centerPx.x, centerPx.y)
             scale(scaleX = 1f, scaleY = SQUASH_Y, pivot = Offset.Zero)
@@ -400,7 +400,13 @@ internal object HopLowAngleStage {
         // Seated fast path (p >= 1f): stationary studio-lit multi-ring vinyl disc (baked studio reflections never spin!)
         // with ONLY the center label rotating smoothly around the spindle at exact 33⅓ / 45 RPM!
         if (p >= 1f) {
-            val spriteName = if (isSingle) "record-single.webp" else HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+            val band = table.grooveBand
+            val useProportional = !isSingle && band.hasProportionalBands
+            val spriteName = when {
+                isSingle -> "record-single.webp"
+                useProportional -> "vinyl-gloss-blank.webp"
+                else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+            }
             val discBmp = scene.art.sprite(spriteName) ?: scene.art.sprite("record-lp.webp")
             withTransform({
                 translate(centerPx.x, centerPx.y)
@@ -416,7 +422,8 @@ internal object HopLowAngleStage {
                     scale = scale,
                     displaySideB = playing.isSideB,
                     labelAngleDeg = angle,
-                    isBakedRingSprite = !isSingle && playing.sideTrackCount >= 3,
+                    isBakedRingSprite = !isSingle && (band.usesBakedRings || useProportional),
+                    drawProportionalRills = useProportional,
                 )
             }
             return
@@ -555,6 +562,7 @@ internal object HopLowAngleStage {
         displaySideB: Boolean,
         labelAngleDeg: Float = 0f,
         isBakedRingSprite: Boolean = false,
+        drawProportionalRills: Boolean = false,
     ) {
         if (discBmp != null) {
             val r = discRadius.roundToInt()
@@ -573,9 +581,17 @@ internal object HopLowAngleStage {
                 }
             }
         }
-        if (!isBakedRingSprite) {
-            val band = scene.table.grooveBand
-            val ratio = discRadius / scene.table.shape.radius
+        val band = scene.table.grooveBand
+        val ratio = discRadius / scene.table.shape.radius
+        if (drawProportionalRills) {
+            // Crisp recessed dark-lacquer duration-proportional separator rings matching photographed studio rills!
+            for (divR in band.dividers) {
+                val rPx = divR * ratio
+                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, Offset.Zero, style = Stroke(8.5f * scale))
+                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 4.4f * scale, Offset.Zero, style = Stroke(1.3f * scale))
+                drawCircle(Color.White.copy(alpha = 0.16f), rPx - 4.4f * scale, Offset.Zero, style = Stroke(1.1f * scale))
+            }
+        } else if (!isBakedRingSprite) {
             for (divR in band.dividers) {
                 drawCircle(Color.White.copy(alpha = 0.14f), divR * ratio, Offset.Zero, style = Stroke(3.2f * scale))
             }

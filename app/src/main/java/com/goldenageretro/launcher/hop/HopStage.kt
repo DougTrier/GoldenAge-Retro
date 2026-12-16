@@ -639,12 +639,25 @@ private fun DrawScope.drawRecord(scene: HopScene) {
     val at = Offset(rawAt.x.roundToInt().toFloat(), rawAt.y.roundToInt().toFloat())
     val isSingle = table.format == HopFormat.SINGLE
     val band = table.grooveBand
-    val usesBakedRings = !isSingle && band.usesBakedRings
-    val discSprite = if (isSingle) shape.sprite else HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+    val useProportional = !isSingle && band.hasProportionalBands
+    val usesBakedRings = !isSingle && (band.usesBakedRings || useProportional)
+    val discSprite = when {
+        isSingle -> shape.sprite
+        useProportional -> "vinyl-gloss-blank.webp"
+        else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+    }
     val discImg = scene.art.sprite(discSprite) ?: scene.art.sprite(shape.sprite)
     if (usesBakedRings) {
-        // Keep studio-lit multi-ring vinyl reflections stationary in the room while the center label spins smoothly!
+        // Keep studio-lit vinyl reflections stationary in the room while the center label spins smoothly!
         discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+        if (useProportional) {
+            for (divR in band.dividers) {
+                val rPx = divR * layout.scale
+                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, at, style = Stroke(width = 3.0f * layout.scale))
+                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 1.6f * layout.scale, at, style = Stroke(width = 0.7f * layout.scale))
+                drawCircle(Color.White.copy(alpha = 0.14f), rPx - 1.6f * layout.scale, at, style = Stroke(width = 0.6f * layout.scale))
+            }
+        }
     } else {
         rotate(angle, at) {
             discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }

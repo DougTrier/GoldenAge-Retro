@@ -114,7 +114,7 @@ internal object HopSprites {
     private const val MAX_BYTES = 32 * 1024 * 1024
     val NAMES: List<String> = listOf(
         "deck.webp", "tonearm.webp", "record-lp.webp", "record-single.webp", "adapter-45.webp", "vu-housing.webp",
-        "vinyl-rings-2.webp", "vinyl-rings-3.webp", "vinyl-rings-4.webp", "vinyl-rings-5.webp",
+        "vinyl-gloss-blank.webp", "vinyl-rings-2.webp", "vinyl-rings-3.webp", "vinyl-rings-4.webp", "vinyl-rings-5.webp",
         "panel-speed.webp", "panel-lift.webp", "panel-anti-skate.webp", "lens-start.webp", "lens-stop.webp",
         "lens-cue.webp", "lamp-amber.webp", "lamp-off.webp", "lamp-red.webp", "sleeve-kraft.webp", "sleeve-black.webp",
         "crate.webp", "sleeve-goldenage-1.webp", "sleeve-goldenage-2.webp", "sleeve-goldenage-3.webp",

@@ -49,11 +49,26 @@ internal class RecordShape(
  * Scales each track's radial travel proportionally to the album side's track count and duration so the tonearm
  * creeps inward at authentic real-world turntable speed, with subtle glossy inter-track rills between album tracks.
  */
+/** One song's physical radial band on an album side (outerRadius > innerRadius in deck units). */
+internal data class SideTrackBand(
+    val trackIndex: Int,
+    val outerRadius: Float,
+    val innerRadius: Float,
+    val durationSeconds: Double,
+) {
+    fun progressAt(radius: Float): Double {
+        val span = (outerRadius - innerRadius).coerceAtLeast(1f)
+        return ((outerRadius - radius) / span).coerceIn(0f, 1f).toDouble()
+    }
+}
+
 internal data class GrooveBand(
     val outerRadius: Float,
     val innerRadius: Float,
     val dividers: List<Float> = emptyList(),
     val usesBakedRings: Boolean = false,
+    val hasProportionalBands: Boolean = false,
+    val allTrackBands: List<SideTrackBand> = emptyList(),
 ) {
     fun radiusAt(progress: Double): Float {
         val t = progress.coerceIn(0.0, 1.0).toFloat()
@@ -63,6 +78,26 @@ internal data class GrooveBand(
     fun progressAt(radius: Float): Double {
         val span = (outerRadius - innerRadius).coerceAtLeast(1f)
         return ((outerRadius - radius) / span).coerceIn(0f, 1f).toDouble()
+    }
+
+    /**
+     * Resolves which song band on this album side a manually dropped needle at [radius] landed inside,
+     * returning `(sideTrackIndex, seekProgressIn0to1)` so lifting the arm and dropping it into any visual band
+     * cues directly into that song at the exact physical groove position!
+     */
+    fun trackAtRadius(radius: Float): Pair<Int, Double>? {
+        if (allTrackBands.isEmpty()) return null
+        // Exact hit inside a track band (including its leading separator margin).
+        for (i in allTrackBands.indices) {
+            val band = allTrackBands[i]
+            val upperEdge = if (i == 0) band.outerRadius + 6f else (allTrackBands[i - 1].innerRadius + band.outerRadius) * 0.5f
+            val lowerEdge = if (i == allTrackBands.lastIndex) band.innerRadius - 4f else (band.innerRadius + allTrackBands[i + 1].outerRadius) * 0.5f
+            if (radius <= upperEdge && radius >= lowerEdge) {
+                return band.trackIndex to band.progressAt(radius)
+            }
+        }
+        val nearest = allTrackBands.minByOrNull { kotlin.math.abs((it.outerRadius + it.innerRadius) * 0.5f - radius) } ?: return null
+        return nearest.trackIndex to nearest.progressAt(radius)
     }
 
     companion object {
@@ -81,12 +116,49 @@ internal data class GrooveBand(
             trackDurationSeconds: Double,
             sideTrackIndex: Int = 0,
             sideTrackCount: Int = 1,
+            sideDurationsSeconds: List<Double> = emptyList(),
         ): GrooveBand {
             val totalSpan = (shape.leadIn - shape.leadOut).coerceAtLeast(1f)
             val count = sideTrackCount.coerceAtLeast(1)
             val idx = sideTrackIndex.coerceIn(0, count - 1)
             val refSideSeconds = if (isSingle) SINGLE_FULL_SIDE_SECONDS else LP_FULL_SIDE_SECONDS
             val durSec = trackDurationSeconds.takeIf { it > 10.0 } ?: (if (isSingle) 180.0 else 210.0)
+
+            // Dynamic duration-proportional groove bands: a 7-minute track visibly spans 3.5x a 2-minute track!
+            if (!isSingle && count >= 2 && sideDurationsSeconds.size == count && sideDurationsSeconds.all { it > 5.0 }) {
+                val totalSideSec = sideDurationsSeconds.sum()
+                // Fill 58%..94% of playable LP surface proportionally to side duration (leaving authentic dead-wax).
+                val usedFraction = (totalSideSec / LP_FULL_SIDE_SECONDS).toFloat().coerceIn(0.58f, 0.94f)
+                val usedSpan = totalSpan * usedFraction
+                val rillGap = (2.8f).coerceAtMost(usedSpan / (count * 5f))
+                val playableSpan = (usedSpan - rillGap * (count - 1)).coerceAtLeast(count * 3f)
+                // Slight minimum weight floor (6%) ensures short interludes remain visually distinct & droppable.
+                val rawWeights = sideDurationsSeconds.map { (it / totalSideSec).coerceAtLeast(0.06) }
+                val weightSum = rawWeights.sum()
+                val bands = ArrayList<SideTrackBand>(count)
+                val divs = ArrayList<Float>(count - 1)
+                var cursor = shape.leadIn - 1.5f
+                for (i in 0 until count) {
+                    val span = (playableSpan * (rawWeights[i] / weightSum)).toFloat().coerceAtLeast(2.5f)
+                    val outer = cursor
+                    val inner = (outer - span).coerceAtLeast(shape.leadOut)
+                    bands.add(SideTrackBand(i, outer, inner, sideDurationsSeconds[i]))
+                    if (i < count - 1) {
+                        val divR = (inner - rillGap * 0.5f).coerceAtLeast(shape.leadOut + 0.5f)
+                        divs.add(divR)
+                        cursor = (inner - rillGap).coerceAtLeast(shape.leadOut + 1.5f)
+                    }
+                }
+                val active = bands[idx]
+                return GrooveBand(
+                    outerRadius = active.outerRadius,
+                    innerRadius = active.innerRadius,
+                    dividers = divs,
+                    usesBakedRings = false,
+                    hasProportionalBands = true,
+                    allTrackBands = bands,
+                )
+            }
 
             if (!isSingle && count >= 3) {
                 val normRings = when (count) {
@@ -96,37 +168,57 @@ internal data class GrooveBand(
                     else -> BAKED_RINGS_5
                 }
                 val divs = normRings.map { it * shape.radius }
-                val bandSlot = if (count <= normRings.size + 1) idx else ((idx * (normRings.size + 1)) / count).coerceIn(0, normRings.size)
-                val outer = if (bandSlot == 0) {
-                    shape.leadIn - 1.5f
-                } else {
-                    (divs[bandSlot - 1] - 2.8f).coerceAtLeast(shape.leadOut + 1.5f)
+                val slotCount = normRings.size + 1
+                val bands = ArrayList<SideTrackBand>(count)
+                for (i in 0 until count) {
+                    val slot = if (count <= slotCount) i else ((i * slotCount) / count).coerceIn(0, normRings.size)
+                    val o = if (slot == 0) shape.leadIn - 1.5f else (divs[slot - 1] - 2.8f).coerceAtLeast(shape.leadOut + 1.5f)
+                    val inn = if (slot < divs.size) {
+                        (divs[slot] + 2.0f).coerceAtLeast(shape.leadOut).coerceAtMost(o - 0.8f)
+                    } else {
+                        (shape.labelRadius + 3.5f).coerceAtLeast(shape.leadOut * 0.88f).coerceAtMost(o - 0.8f)
+                    }
+                    bands.add(SideTrackBand(i, o, inn, durSec))
                 }
-                val inner = if (bandSlot < divs.size) {
-                    (divs[bandSlot] + 2.0f).coerceAtLeast(shape.leadOut).coerceAtMost(outer - 0.8f)
-                } else {
-                    (shape.labelRadius + 3.5f).coerceAtLeast(shape.leadOut * 0.88f).coerceAtMost(outer - 0.8f)
-                }
-                return GrooveBand(outerRadius = outer, innerRadius = inner, dividers = divs, usesBakedRings = true)
+                val active = bands[idx]
+                return GrooveBand(
+                    outerRadius = active.outerRadius,
+                    innerRadius = active.innerRadius,
+                    dividers = divs,
+                    usesBakedRings = true,
+                    hasProportionalBands = false,
+                    allTrackBands = bands,
+                )
             }
 
             if (!isSingle && count == 2) {
                 val usedSpan = totalSpan * 0.90f
                 val bandSpan = usedSpan / 2f
                 val divR = shape.leadIn - bandSpan
-                val outer = if (idx == 0) shape.leadIn - 1.5f else (divR - 2.8f).coerceAtLeast(shape.leadOut + 1f)
-                val inner = if (idx == 0) (divR + 1.8f) else shape.leadOut
-                return GrooveBand(outerRadius = outer, innerRadius = inner, dividers = listOf(divR), usesBakedRings = false)
+                val b0 = SideTrackBand(0, shape.leadIn - 1.5f, divR + 1.8f, durSec)
+                val b1 = SideTrackBand(1, (divR - 2.8f).coerceAtLeast(shape.leadOut + 1f), shape.leadOut, durSec)
+                val active = if (idx == 0) b0 else b1
+                return GrooveBand(
+                    outerRadius = active.outerRadius,
+                    innerRadius = active.innerRadius,
+                    dividers = listOf(divR),
+                    usesBakedRings = false,
+                    hasProportionalBands = false,
+                    allTrackBands = listOf(b0, b1),
+                )
             }
 
             val minFraction = if (isSingle) 0.55f else 0.24f
             val fraction = (durSec / refSideSeconds).toFloat().coerceIn(minFraction, 1.0f)
             val usedSpan = totalSpan * fraction
+            val inn = (shape.leadIn - usedSpan).coerceAtLeast(shape.leadOut)
             return GrooveBand(
                 outerRadius = shape.leadIn,
-                innerRadius = (shape.leadIn - usedSpan).coerceAtLeast(shape.leadOut),
+                innerRadius = inn,
                 dividers = emptyList(),
                 usesBakedRings = false,
+                hasProportionalBands = false,
+                allTrackBands = listOf(SideTrackBand(0, shape.leadIn, inn, durSec)),
             )
         }
     }

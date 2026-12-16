@@ -83,7 +83,7 @@ private val CrateBorder = Color(0xFF5C462A)
 private val CrateGreen = Color(0xFF42E87F)
 private val CrateAmber = Color(0xFFFF8A2B)
 
-internal enum class CrateViewMode { ALBUMS, RECORDS, LIST }
+internal enum class CrateViewMode { CRATE, ALBUMS, RECORDS, LIST }
 
 /** Bounded LRU cover-art cache so flipping through album/record sleeves stays silky 60 fps. */
 private object CrateArtCache {
@@ -206,6 +206,7 @@ internal fun HopUpperDualScreen(
     var viewMode by remember { mutableStateOf(CrateViewMode.ALBUMS) }
     var userPickedTab by remember { mutableStateOf(false) }
     var openAlbumKey by remember { mutableStateOf<String?>(null) }
+    var crateInspecting by remember { mutableStateOf(false) }
     LaunchedEffect(albums.size) {
         if (!userPickedTab && albums.isNotEmpty()) {
             viewMode = if (albums.size > 1) CrateViewMode.ALBUMS else CrateViewMode.RECORDS
@@ -248,6 +249,11 @@ internal fun HopUpperDualScreen(
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(color = CrateGoldDim, fontSize = 12.sp),
             )
+            CratePill("3D Crate", active = viewMode == CrateViewMode.CRATE) {
+                userPickedTab = true
+                viewMode = CrateViewMode.CRATE
+                openAlbumKey = null
+            }
             CratePill(stringResource(R.string.hop_crate_albums), active = viewMode == CrateViewMode.ALBUMS) {
                 userPickedTab = true
                 viewMode = CrateViewMode.ALBUMS
@@ -280,11 +286,15 @@ internal fun HopUpperDualScreen(
                 largeSleeves = true,
                 onOpenAlbum = { openAlbumKey = it },
                 onPickTrack = onSelectTrack,
+                onCrateInspectingChanged = { crateInspecting = it },
             )
         }
 
         // Hi-Fi Control Panel & Analog Stereo VU Meters anchored at the bottom edge closest to the turntable!
-        HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = activeIndex, trackCount = tracks.size, compact = false)
+        // Collapses automatically while inspecting a pulled-out 3D album sleeve so the cover fills the screen.
+        if (!(viewMode == CrateViewMode.CRATE && crateInspecting)) {
+            HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = activeIndex, trackCount = tracks.size, compact = false)
+        }
     }
 }
 
@@ -353,10 +363,7 @@ private fun HopUpperAlbumHeroLayout(
                         style = TextStyle(color = CrateGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                     )
                     val prov = resolved.provenance
-                    val meta = listOfNotNull(
-                        prov?.originalDate?.takeIf(String::isNotBlank)?.let { "Orig $it" },
-                        prov?.format?.takeIf(String::isNotBlank),
-                    ).joinToString(" · ")
+                    val meta = HopCrate.formatBadgeText(prov, album)
                     if (meta.isNotBlank()) {
                         BasicText(meta, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = CrateCream, fontSize = 10.sp))
                     }
@@ -624,6 +631,10 @@ internal fun HopCrateDrawer(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGoldDim, fontSize = 12.sp),
                 )
+                CratePill("3D Crate", active = viewMode == CrateViewMode.CRATE) {
+                    viewMode = CrateViewMode.CRATE
+                    openAlbumKey = null
+                }
                 CratePill(stringResource(R.string.hop_crate_albums), active = viewMode == CrateViewMode.ALBUMS) {
                     viewMode = CrateViewMode.ALBUMS
                     openAlbumKey = null
@@ -672,6 +683,7 @@ private fun CrateBrowserBody(
     largeSleeves: Boolean,
     onOpenAlbum: (String?) -> Unit,
     onPickTrack: (Int) -> Unit,
+    onCrateInspectingChanged: (Boolean) -> Unit = {},
 ) {
     when {
         scanning && tracks.isEmpty() -> {
@@ -683,6 +695,19 @@ private fun CrateBrowserBody(
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 BasicText(stringResource(R.string.hop_crate_empty), style = TextStyle(color = CrateCream, fontSize = 13.sp))
             }
+        }
+        viewMode == CrateViewMode.CRATE -> {
+            HopPhysicalCrateView(
+                albums = albums,
+                art = art,
+                onOpenAlbumDetail = { key -> onOpenAlbum(key) },
+                onLoadAlbumToTurntable = { album ->
+                    val firstTrack = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
+                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
+                    if (globalIdx >= 0) onPickTrack(globalIdx)
+                },
+                onInspectingChanged = onCrateInspectingChanged,
+            )
         }
         viewMode == CrateViewMode.ALBUMS && selectedAlbum == null -> {
             LazyRow(
@@ -1001,7 +1026,7 @@ private fun TrackRow(track: HopTrack, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CratePill(text: String, active: Boolean, onClick: () -> Unit) {
+internal fun CratePill(text: String, active: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(6.dp))
             .background(if (active) CrateGold else CrateCard)
