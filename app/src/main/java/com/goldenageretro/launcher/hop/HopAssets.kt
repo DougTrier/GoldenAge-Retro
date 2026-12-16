@@ -111,7 +111,7 @@ internal class HopArt(val manifest: HopManifest, private val sprites: Map<String
 /** Loads and keeps the asset pack. The cache is dropped when the app is hidden and memory is wanted. */
 internal object HopSprites {
     private const val FOLDER = "the-hop"
-    private const val MAX_BYTES = 48 * 1024 * 1024
+    private const val MAX_BYTES = 64 * 1024 * 1024
     val NAMES: List<String> = listOf(
         "deck.webp", "tonearm.webp", "record-lp.webp", "record-single.webp", "adapter-45.webp", "vu-housing.webp",
         "vinyl-gloss-blank.webp", "vinyl-rings-2.webp", "vinyl-rings-3.webp", "vinyl-rings-4.webp", "vinyl-rings-5.webp",
@@ -132,6 +132,15 @@ internal object HopSprites {
         "cd-player/cd-btn-pause.webp", "cd-player/cd-btn-stop.webp", "cd-player/cd-btn-prev.webp",
         "cd-player/cd-btn-next.webp", "cd-player/cd-btn-eject.webp", "cd-player/cd-hold-slider.webp",
         "cd-player/cd-led-off.webp", "cd-player/cd-led-on.webp", "cd-player/cd-headphone-jack.webp",
+        "tape-player/tape-player-closed.webp", "tape-player/tape-player-ajar.webp", "tape-player/tape-player-mid.webp",
+        "tape-player/tape-player-open.webp", "tape-player/tape-body-empty.webp", "tape-player/tape-door-outer.webp",
+        "tape-player/tape-door-inner.webp", "tape-player/tape-spindle-l.webp", "tape-player/tape-spindle-r.webp",
+        "tape-player/tape-head.webp", "tape-player/tape-capstan-roller.webp", "tape-player/tape-led-off.webp",
+        "tape-player/tape-led-on.webp", "tape-player/tape-counter-blank.webp", "tape-player/cassette-cream.webp",
+        "tape-player/cassette-clear.webp", "tape-player/cassette-charcoal.webp", "tape-player/cassette-hub.webp",
+        "tape-player/cassette-pack-small.webp", "tape-player/cassette-pack-med.webp", "tape-player/cassette-pack-large.webp",
+        "tape-player/cassette-case-closed.webp", "tape-player/cassette-case-open.webp", "tape-player/cassette-jcard.webp",
+        "tape-player/tape-volume-wheel.webp", "tape-player/tape-headphone-jack.webp",
     )
 
     private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {

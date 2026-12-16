@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "atlasName": "GoldenAge Portable Cassette Sprite Atlas.png",
+  "atlasSize": [
+    1536,
+    1024
+  ],
+  "sourceSha256": "5621e5a694c29b0be099a1152e1885cc2db38d6b0e2da1147730c01862269cb8",
+  "license": "Original GoldenAge Retro artwork (Apache-2.0)",
+  "bodyReference": "tape-body-empty.webp",
+  "anchors": {
+    "spindleLeft": [0.318, 0.285],
+    "spindleRight": [0.704, 0.285],
+    "wellRect": [0.068, 0.085, 0.932, 0.560],
+    "hingeAxisY": 0.045,
+    "headCenter": [0.510, 0.445],
+    "capstanCenter": [0.680, 0.460],
+    "ledCenter": [0.728, 0.680],
+    "counterRect": [0.822, 0.662, 0.938, 0.742],
+    "volumeRect": [0.808, 0.790, 0.942, 0.925],
+    "buttonsRowY": [0.785, 0.928],
+    "buttonsX": {
+      "play": [0.195, 0.286],
+      "pause": [0.290, 0.382],
+      "stop": [0.386, 0.478],
+      "rw": [0.482, 0.576],
+      "ff": [0.580, 0.672],
+      "eject": [0.676, 0.768]
+    }
+  },
+  "sprites": {
+    "tape-player-closed.webp": {
+      "srcRect": [
+        25,
+        114,
+        388,
+        338
+      ],
+      "width": 363,
+      "height": 224,
+      "bytes": 19224
+    },
+    "tape-player-ajar.webp": {
+      "srcRect": [
+        404,
+        114,
+        767,
+        338
+      ],
+      "width": 363,
+      "height": 224,
+      "bytes": 19866
+    },
+    "tape-player-mid.webp": {
+      "srcRect": [
+        783,
+        90,
+        1145,
+        338
+      ],
+      "width": 362,
+      "height": 248,
+      "bytes": 24324
+    },
+    "tape-player-open.webp": {
+      "srcRect": [
+        1159,
+        21,
+        1521,
+        338
+      ],
+      "width": 362,
+      "height": 317,
+      "bytes": 29572
+    },
+    "tape-body-empty.webp": {
+      "srcRect": [
+        26,
+        383,
+        384,
+        581
+      ],
+      "width": 358,
+      "height": 198,
+      "bytes": 20604
+    },
+    "tape-door-outer.webp": {
+      "srcRect": [
+        400,
+        405,
+        726,
+        561
+      ],
+      "width": 326,
+      "height": 156,
+      "bytes": 11016
+    },
+    "tape-door-inner.webp": {
+      "srcRect": [
+        746,
+        403,
+        1072,
+        560
+      ],
+      "width": 326,
+      "height": 157,
+      "bytes": 12904
+    },
+    "tape-spindle-l.webp": {
+      "srcRect": [
+        1120,
+        394,
+        1184,
+        465
+      ],
+      "width": 64,
+      "height": 71,
+      "bytes": 2648
+    },
+    "tape-spindle-r.webp": {
+      "srcRect": [
+        1228,
+        394,
+        1292,
+        465
+      ],
+      "width": 64,
+      "height": 71,
+      "bytes": 2724
+    },
+    "tape-head.webp": {
+      "srcRect": [
+        1094,
+        496,
+        1203,
+        548
+      ],
+      "width": 109,
+      "height": 52,
+      "bytes": 2856
+    },
+    "tape-capstan-roller.webp": {
+      "srcRect": [
+        1222,
+        494,
+        1342,
+        559
+      ],
+      "width": 120,
+      "height": 65,
+      "bytes": 4304
+    },
+    "tape-led-off.webp": {
+      "srcRect": [
+        1353,
+        425,
+        1414,
+        461
+      ],
+      "width": 61,
+      "height": 36,
+      "bytes": 1214
+    },
+    "tape-led-on.webp": {
+      "srcRect": [
+        1433,
+        425,
+        1494,
+        461
+      ],
+      "width": 61,
+      "height": 36,
+      "bytes": 1398
+    },
+    "tape-counter-blank.webp": {
+      "srcRect": [
+        1371,
+        490,
+        1493,
+        544
+      ],
+      "width": 122,
+      "height": 54,
+      "bytes": 1594
+    },
+    "cassette-cream.webp": {
+      "srcRect": [
+        26,
+        615,
+        320,
+        795
+      ],
+      "width": 294,
+      "height": 180,
+      "bytes": 15014
+    },
+    "cassette-clear.webp": {
+      "srcRect": [
+        339,
+        613,
+        633,
+        794
+      ],
+      "width": 294,
+      "height": 181,
+      "bytes": 19652
+    },
+    "cassette-charcoal.webp": {
+      "srcRect": [
+        653,
+        616,
+        941,
+        794
+      ],
+      "width": 288,
+      "height": 178,
+      "bytes": 15276
+    },
+    "cassette-hub.webp": {
+      "srcRect": [
+        959,
+        669,
+        1031,
+        740
+      ],
+      "width": 72,
+      "height": 71,
+      "bytes": 3834
+    },
+    "cassette-pack-small.webp": {
+      "srcRect": [
+        1154,
+        651,
+        1265,
+        761
+      ],
+      "width": 111,
+      "height": 110,
+      "bytes": 5866
+    },
+    "cassette-pack-med.webp": {
+      "srcRect": [
+        1272,
+        648,
+        1388,
+        762
+      ],
+      "width": 116,
+      "height": 114,
+      "bytes": 5984
+    },
+    "cassette-pack-large.webp": {
+      "srcRect": [
+        1390,
+        637,
+        1517,
+        766
+      ],
+      "width": 127,
+      "height": 129,
+      "bytes": 6752
+    },
+    "cassette-case-closed.webp": {
+      "srcRect": [
+        22,
+        863,
+        301,
+        1008
+      ],
+      "width": 279,
+      "height": 145,
+      "bytes": 9306
+    },
+    "cassette-case-open.webp": {
+      "srcRect": [
+        314,
+        824,
+        572,
+        1012
+      ],
+      "width": 258,
+      "height": 188,
+      "bytes": 12818
+    },
+    "cassette-jcard.webp": {
+      "srcRect": [
+        585,
+        860,
+        847,
+        1002
+      ],
+      "width": 262,
+      "height": 142,
+      "bytes": 5094
+    },
+    "tape-volume-wheel.webp": {
+      "srcRect": [
+        1257,
+        900,
+        1326,
+        951
+      ],
+      "width": 69,
+      "height": 51,
+      "bytes": 2152
+    },
+    "tape-headphone-jack.webp": {
+      "srcRect": [
+        1339,
+        898,
+        1385,
+        951
+      ],
+      "width": 46,
+      "height": 53,
+      "bytes": 1632
+    }
+  }
+}

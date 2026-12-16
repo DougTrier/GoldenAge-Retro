@@ -83,7 +83,7 @@ private val CrateBorder = Color(0xFF5C462A)
 private val CrateGreen = Color(0xFF42E87F)
 private val CrateAmber = Color(0xFFFF8A2B)
 
-internal enum class CrateViewMode { CRATE, JEWEL, ALBUMS, RECORDS, LIST }
+internal enum class CrateViewMode { CRATE, JEWEL, TAPE_CASES, ALBUMS, RECORDS, LIST }
 
 /** Bounded LRU cover-art cache so flipping through album/record sleeves stays silky 60 fps. */
 private object CrateArtCache {
@@ -107,6 +107,8 @@ internal data class ThorHopDeckState(
     val onDeckControl: (HopControl) -> Unit,
     val onPrevTrack: () -> Unit = {},
     val onNextTrack: () -> Unit = {},
+    val onFlipTapeSide: () -> Unit = {},
+    val onCommitTapeWindSeek: (Float) -> Unit = {},
 ) {
     fun sameData(other: ThorHopDeckState): Boolean =
         art === other.art && table === other.table &&
@@ -136,6 +138,21 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                 state.table.lift == 0f && state.table.armMode == ArmMode.REST && state.table.arrival >= 1f
             if (still) delay(120L)
         }
+    }
+
+    if (state.table.settings.deckMode == HopDeckMode.TAPE) {
+        @Suppress("UNUSED_EXPRESSION")
+        frameTick
+        val vinylState = latest[0] ?: state.table.engine.state()
+        HopTapePlayerStage(
+            art = state.art,
+            table = state.table,
+            vinylState = vinylState,
+            machine = state.table.tapeMachine,
+            onFlipSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
+            onCommitWindSeek = { prog -> bus.hopSlot.act { state.onCommitTapeWindSeek(prog) } },
+        )
+        return
     }
 
     if (state.table.settings.deckMode == HopDeckMode.CD) {
@@ -230,6 +247,7 @@ internal fun HopUpperDualScreen(
         if (!userPickedTab && albums.isNotEmpty()) {
             viewMode = when {
                 table.settings.deckMode == HopDeckMode.CD -> CrateViewMode.JEWEL
+                table.settings.deckMode == HopDeckMode.TAPE -> CrateViewMode.TAPE_CASES
                 albums.size > 1 -> CrateViewMode.ALBUMS
                 else -> CrateViewMode.RECORDS
             }
@@ -237,7 +255,7 @@ internal fun HopUpperDualScreen(
     }
     val selectedAlbum = remember(albums, openAlbumKey) { albums.firstOrNull { it.key == openAlbumKey } }
 
-    if ((viewMode == CrateViewMode.ALBUMS || viewMode == CrateViewMode.JEWEL) && selectedAlbum != null) {
+    if ((viewMode == CrateViewMode.ALBUMS || viewMode == CrateViewMode.JEWEL || viewMode == CrateViewMode.TAPE_CASES) && selectedAlbum != null) {
         HopUpperAlbumHeroLayout(
             art = art,
             table = table,
@@ -274,7 +292,7 @@ internal fun HopUpperDualScreen(
             )
             CratePill("Vinyl", active = table.settings.deckMode == HopDeckMode.VINYL) {
                 table.updateSettings(table.settings.copy(deckMode = HopDeckMode.VINYL))
-                if (viewMode == CrateViewMode.JEWEL) viewMode = CrateViewMode.ALBUMS
+                if (viewMode == CrateViewMode.JEWEL || viewMode == CrateViewMode.TAPE_CASES) viewMode = CrateViewMode.ALBUMS
             }
             CratePill("CD", active = table.settings.deckMode == HopDeckMode.CD) {
                 table.updateSettings(table.settings.copy(deckMode = HopDeckMode.CD))
@@ -282,14 +300,24 @@ internal fun HopUpperDualScreen(
                 viewMode = CrateViewMode.JEWEL
                 openAlbumKey = null
             }
-            if (table.settings.deckMode == HopDeckMode.CD) {
-                CratePill("CD Cases", active = viewMode == CrateViewMode.JEWEL) {
+            CratePill("Tape", active = table.settings.deckMode == HopDeckMode.TAPE) {
+                table.updateSettings(table.settings.copy(deckMode = HopDeckMode.TAPE))
+                userPickedTab = true
+                viewMode = CrateViewMode.TAPE_CASES
+                openAlbumKey = null
+            }
+            when (table.settings.deckMode) {
+                HopDeckMode.CD -> CratePill("CD Cases", active = viewMode == CrateViewMode.JEWEL) {
                     userPickedTab = true
                     viewMode = CrateViewMode.JEWEL
                     openAlbumKey = null
                 }
-            } else {
-                CratePill("3D Crate", active = viewMode == CrateViewMode.CRATE) {
+                HopDeckMode.TAPE -> CratePill("Tapes", active = viewMode == CrateViewMode.TAPE_CASES) {
+                    userPickedTab = true
+                    viewMode = CrateViewMode.TAPE_CASES
+                    openAlbumKey = null
+                }
+                HopDeckMode.VINYL -> CratePill("3D Crate", active = viewMode == CrateViewMode.CRATE) {
                     userPickedTab = true
                     viewMode = CrateViewMode.CRATE
                     openAlbumKey = null
@@ -326,6 +354,7 @@ internal fun HopUpperDualScreen(
                 art = art,
                 largeSleeves = true,
                 cdMachine = table.cdMachine,
+                tapeMachine = table.tapeMachine,
                 onOpenAlbum = { openAlbumKey = it },
                 onPickTrack = onSelectTrack,
                 onCrateInspectingChanged = { crateInspecting = it },
@@ -569,6 +598,10 @@ private fun HopHiFiConsoleBar(
                     CratePill(if (table.cdMachine.holdLocked) "HOLD ON" else "HOLD OFF", active = table.cdMachine.holdLocked) {
                         table.cdMachine.toggleHold()
                     }
+                } else if (table.settings.deckMode == HopDeckMode.TAPE) {
+                    val sideLbl = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
+                    CratePill("GOLDENAGE TAPE · $sideLbl", active = true) {}
+                    CratePill("CNT ${table.tapeMachine.counterDigits}", active = false) { table.tapeMachine.resetCounter() }
                 } else {
                     CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
                     CratePill("REV", active = table.reverse) { table.chooseReverse(!table.reverse) }
@@ -610,18 +643,20 @@ private fun HopHiFiConsoleBar(
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
                         )
-                        BasicText(
-                            if (synced) "● SYNC" else "${"%+.1f".format(table.pitchPercent)}%",
-                            style = TextStyle(
-                                color = if (synced) CrateGreen else if (table.motor) CrateAmber else CrateGoldDim,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                        )
-                        CratePill("-0.5%", active = false) { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT) }
-                        CratePill("0%", active = table.pitchPercent == 0f) { table.resetPitch() }
-                        CratePill("+0.5%", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
+                        if (table.settings.deckMode == HopDeckMode.VINYL) {
+                            BasicText(
+                                if (synced) "● SYNC" else "${"%+.1f".format(table.pitchPercent)}%",
+                                style = TextStyle(
+                                    color = if (synced) CrateGreen else if (table.motor) CrateAmber else CrateGoldDim,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                            )
+                            CratePill("-0.5%", active = false) { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT) }
+                            CratePill("0%", active = table.pitchPercent == 0f) { table.resetPitch() }
+                            CratePill("+0.5%", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
+                        }
                     }
                     BasicText(
                         subtitle,
@@ -635,6 +670,10 @@ private fun HopHiFiConsoleBar(
                             CratePill(if (table.cdMachine.holdLocked) "HOLD ON" else "HOLD OFF", active = table.cdMachine.holdLocked) {
                                 table.cdMachine.toggleHold()
                             }
+                        } else if (table.settings.deckMode == HopDeckMode.TAPE) {
+                            val sideLbl = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
+                            CratePill("GOLDENAGE TAPE · $sideLbl", active = true) {}
+                            CratePill("CNT ${table.tapeMachine.counterDigits}", active = false) { table.tapeMachine.resetCounter() }
                         } else {
                             CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
                             CratePill(stringResource(R.string.hop_reverse), active = table.reverse) { table.chooseReverse(!table.reverse) }
@@ -756,6 +795,7 @@ private fun CrateBrowserBody(
     art: HopArt?,
     largeSleeves: Boolean,
     cdMachine: HopCdMachine? = null,
+    tapeMachine: HopTapeMachine? = null,
     onOpenAlbum: (String?) -> Unit,
     onPickTrack: (Int) -> Unit,
     onCrateInspectingChanged: (Boolean) -> Unit = {},
@@ -770,6 +810,20 @@ private fun CrateBrowserBody(
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 BasicText(stringResource(R.string.hop_crate_empty), style = TextStyle(color = CrateCream, fontSize = 13.sp))
             }
+        }
+        viewMode == CrateViewMode.TAPE_CASES && tapeMachine != null && art != null -> {
+            HopTapeCaseShelfView(
+                albums = albums,
+                art = art,
+                machine = tapeMachine,
+                onInsertAlbumTape = { album, side ->
+                    val sideTracks = if (side == HopTapeSide.SIDE_B && album.sideB.isNotEmpty()) album.sideB else album.sideA
+                    val firstTrack = sideTracks.firstOrNull() ?: album.tracks.firstOrNull()
+                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
+                    if (globalIdx >= 0) onPickTrack(globalIdx)
+                    onOpenAlbum(album.key)
+                },
+            )
         }
         viewMode == CrateViewMode.JEWEL && cdMachine != null && art != null -> {
             HopCdJewelCaseView(

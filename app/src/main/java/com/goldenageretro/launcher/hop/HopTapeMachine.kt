@@ -1,0 +1,463 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.sqrt
+
+internal enum class HopTapeDoorState {
+    CLOSED_LATCHED,
+    OPENING,
+    OPEN,
+    CLOSING,
+}
+
+internal enum class HopTapeOwner {
+    IN_CASE,
+    HELD,
+    SEATED,
+    RETURNING,
+}
+
+internal enum class HopTapeTransport {
+    STOPPED,
+    PLAYING,
+    PAUSED,
+    FAST_FORWARD,
+    REWIND,
+    END_OF_SIDE,
+}
+
+internal enum class HopTapeSide {
+    SIDE_A,
+    SIDE_B,
+}
+
+internal enum class HopTapeShellStyle(val spriteName: String, val label: String) {
+    CREAM("tape-player/cassette-cream.webp", "Cream Shell"),
+    CLEAR("tape-player/cassette-clear.webp", "Clear Shell"),
+    CHARCOAL("tape-player/cassette-charcoal.webp", "Charcoal Shell"),
+}
+
+internal enum class HopTapeButton {
+    PLAY,
+    PAUSE,
+    STOP,
+    REWIND,
+    FAST_FORWARD,
+    EJECT,
+}
+
+/** Screen-space reel radii (mm) and instantaneous angular speeds (rad/s) obeying exact tape area conservation. */
+internal data class HopTapeSpoolGeometry(
+    val canonicalLeftMm: Float,
+    val canonicalRightMm: Float,
+    val screenLeftMm: Float,
+    val screenRightMm: Float,
+    val screenLeftOmegaRadPerSec: Float,
+    val screenRightOmegaRadPerSec: Float,
+)
+
+/**
+ * Pure compact-cassette physical conservation model (`HOP-TAPE-MECH-001..005`).
+ * Zero Android dependencies so every invariant is deterministically unit-tested.
+ */
+internal object HopTapePhysics {
+    /** Standard compact cassette central hub radius (mm) — strictly constant during playback! */
+    const val HUB_RADIUS_MM = 10.5f
+
+    /** Maximum wound magnetic tape pack outer radius (mm). */
+    const val MAX_PACK_RADIUS_MM = 25.5f
+
+    /** Total conserved magnetic tape cross-sectional area (`r_max^2 - r_0^2`, mm^2). */
+    const val TOTAL_TAPE_AREA_MM2 = MAX_PACK_RADIUS_MM * MAX_PACK_RADIUS_MM - HUB_RADIUS_MM * HUB_RADIUS_MM
+
+    /** Standard Philips compact cassette linear tape velocity: 4.76 cm/s (1 7/8 in/s) = 47.6 mm/s. */
+    const val PLAY_LINEAR_SPEED_MM_S = 47.6f
+
+    /** Compressed fast-wind linear velocity (~20x play speed for responsive UI seeking). */
+    const val WIND_LINEAR_SPEED_MM_S = 950f
+
+    const val DOOR_OPEN_DEG = 82f
+
+    /**
+     * Exact tape area conservation (`HOP-TAPE-MECH-001`, `HOP-TAPE-MECH-002`):
+     * `rL = sqrt(r0^2 + (1 - x) * A)`, `rR = sqrt(r0^2 + x * A)` so `(rL^2 - r0^2) + (rR^2 - r0^2) == A` everywhere!
+     * Side flip swaps visual left/right roles without changing canonical `x` or total tape area (`HOP-TAPE-MECH-004`).
+     */
+    fun computeSpools(
+        canonicalX: Float,
+        side: HopTapeSide,
+        linearSpeedMmPerSec: Float,
+    ): HopTapeSpoolGeometry {
+        val x = canonicalX.coerceIn(0f, 1f)
+        val r0Sq = HUB_RADIUS_MM * HUB_RADIUS_MM
+        val rCanonL = sqrt((r0Sq + (1f - x) * TOTAL_TAPE_AREA_MM2).coerceAtLeast(r0Sq))
+        val rCanonR = sqrt((r0Sq + x * TOTAL_TAPE_AREA_MM2).coerceAtLeast(r0Sq))
+        val screenL = if (side == HopTapeSide.SIDE_A) rCanonL else rCanonR
+        val screenR = if (side == HopTapeSide.SIDE_A) rCanonR else rCanonL
+        // Angular velocity magnitude omega = |v| / r: smaller pack spins faster, larger pack spins slower!
+        val omegaL = abs(linearSpeedMmPerSec) / screenL.coerceAtLeast(HUB_RADIUS_MM)
+        val omegaR = abs(linearSpeedMmPerSec) / screenR.coerceAtLeast(HUB_RADIUS_MM)
+        val sign = when {
+            linearSpeedMmPerSec > 0f -> 1f
+            linearSpeedMmPerSec < 0f -> -1f
+            else -> 0f
+        }
+        return HopTapeSpoolGeometry(
+            canonicalLeftMm = rCanonL,
+            canonicalRightMm = rCanonR,
+            screenLeftMm = screenL,
+            screenRightMm = screenR,
+            screenLeftOmegaRadPerSec = omegaL * sign,
+            screenRightOmegaRadPerSec = omegaR * sign,
+        )
+    }
+
+    /** Maps side-relative progress `s in [0, 1]` to canonical physical tape coordinate `x in [0, 1]`. */
+    fun sideProgressToCanonicalX(sideProgress: Float, side: HopTapeSide): Float {
+        val s = sideProgress.coerceIn(0f, 1f)
+        return if (side == HopTapeSide.SIDE_A) s else 1f - s
+    }
+
+    /** Inverse mapping from canonical `x in [0, 1]` to side-relative progress `s in [0, 1]` (`HOP-TAPE-MECH-005`). */
+    fun canonicalXToSideProgress(canonicalX: Float, side: HopTapeSide): Float {
+        val x = canonicalX.coerceIn(0f, 1f)
+        return if (side == HopTapeSide.SIDE_A) x else 1f - x
+    }
+
+    /** Deterministic prefix-sum lookup mapping side time (sec) to `(trackIdxInSide, positionInTrackSec)`. */
+    fun resolveSideSeek(sideDurationsSec: List<Double>, targetSideSec: Double): Pair<Int, Double> {
+        if (sideDurationsSec.isEmpty()) return 0 to 0.0
+        var acc = 0.0
+        val clamped = targetSideSec.coerceAtLeast(0.0)
+        for (i in sideDurationsSec.indices) {
+            val dur = sideDurationsSec[i].coerceAtLeast(1.0)
+            if (clamped < acc + dur || i == sideDurationsSec.lastIndex) {
+                return i to (clamped - acc).coerceIn(0.0, dur)
+            }
+            acc += dur
+        }
+        return sideDurationsSec.lastIndex to 0.0
+    }
+
+    /** Maps `(trackIdxInSide, posInTrackSec)` to side-relative progress `[0, 1]` using prefix sums. */
+    fun trackTimeToSideProgress(sideDurationsSec: List<Double>, trackIdxInSide: Int, posSec: Double): Float {
+        if (sideDurationsSec.isEmpty()) return 0f
+        val safeIdx = trackIdxInSide.coerceIn(0, sideDurationsSec.lastIndex)
+        val total = sideDurationsSec.sumOf { it.coerceAtLeast(1.0) }.coerceAtLeast(1.0)
+        var before = 0.0
+        for (i in 0 until safeIdx) before += sideDurationsSec[i].coerceAtLeast(1.0)
+        val curDur = sideDurationsSec[safeIdx].coerceAtLeast(1.0)
+        return ((before + posSec.coerceIn(0.0, curDur)) / total).toFloat().coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Deterministic mechanical state machine for GoldenAge Tape portable cassette player (`HOP-TAPE-MECH-001..009`).
+ * Shares the single authoritative audio engine — never runs a second player or reverses music during rewind!
+ */
+internal class HopTapeMachine {
+    var doorState: HopTapeDoorState = HopTapeDoorState.CLOSED_LATCHED
+        private set
+    var doorAngleDeg: Float = 0f
+        private set
+    var tapeOwner: HopTapeOwner = HopTapeOwner.SEATED
+        private set
+    var transport: HopTapeTransport = HopTapeTransport.STOPPED
+        private set
+    var activeSide: HopTapeSide = HopTapeSide.SIDE_A
+        private set
+    var shellStyle: HopTapeShellStyle = HopTapeShellStyle.CREAM
+
+    /** Canonical physical tape coordinate `x in [0, 1]` preserved faithfully across Side A/B flips! */
+    var canonicalX: Float = 0.06f
+        private set
+
+    /** Unwrapped screen-left & screen-right hub angles (degrees, modulo only at draw time). */
+    var leftHubAngleDeg: Float = 0f
+        private set
+    var rightHubAngleDeg: Float = 0f
+        private set
+
+    /** Head & pinch-roller engagement [0..1] (engages on PLAY, retracts on STOP/FF/RW/EJECT). */
+    var headEngagement: Float = 0f
+        private set
+
+    /** Belt-driven 3-digit mechanical tape counter driven by cumulative take-up spindle revolutions (`000..999`). */
+    private var counterRevolutions: Double = 0.0
+    private var counterZeroOffset: Double = 0.0
+
+    var seatedAlbumKey: String? = null
+        private set
+    var pressedButton: HopTapeButton? = null
+        private set
+
+    private var buttonTimerSec: Float = 0f
+    private var pendingDoorOpenAfterStop: Boolean = false
+    private val sfxQueue = ArrayDeque<HopSound>()
+
+    val counterDigits: String
+        get() {
+            val raw = floor((counterRevolutions - counterZeroOffset) * 2.5).toInt()
+            val wrapped = ((raw % 1000) + 1000) % 1000
+            return "%03d".format(wrapped)
+        }
+
+    fun drainSfx(): List<HopSound> {
+        if (sfxQueue.isEmpty()) return emptyList()
+        val out = sfxQueue.toList()
+        sfxQueue.clear()
+        return out
+    }
+
+    fun resetCounter() {
+        counterZeroOffset = counterRevolutions
+        sfxQueue.addLast(HopSound.SWITCH)
+    }
+
+    fun cycleShellStyle() {
+        val all = HopTapeShellStyle.entries
+        shellStyle = all[(shellStyle.ordinal + 1) % all.size]
+    }
+
+    fun bindSeatedAlbum(albumKey: String?, sideB: Boolean) {
+        seatedAlbumKey = albumKey
+        if (albumKey != null) {
+            tapeOwner = HopTapeOwner.SEATED
+            activeSide = if (sideB) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A
+        }
+    }
+
+    /**
+     * Flips the cassette physically 180° between Side A and Side B (`HOP-TAPE-MECH-004`).
+     * Preserves canonical `x` and wound magnetic tape area strictly — NEVER resets both reels!
+     */
+    fun flipCassetteSide(): HopTapeSide {
+        activeSide = if (activeSide == HopTapeSide.SIDE_A) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A
+        // Swap unwrapped visual hub angles along with the physical flip so spokes match swapped hubs
+        val tmp = leftHubAngleDeg
+        leftHubAngleDeg = rightHubAngleDeg
+        rightHubAngleDeg = tmp
+        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        return activeSide
+    }
+
+    /** Seats a cassette into the well and closes the smoked acrylic door (`HOP-TAPE-MECH-009`). */
+    fun seatCassette(albumKey: String, side: HopTapeSide = HopTapeSide.SIDE_A): Boolean {
+        if (transport == HopTapeTransport.PLAYING || transport == HopTapeTransport.FAST_FORWARD || transport == HopTapeTransport.REWIND) {
+            return false
+        }
+        seatedAlbumKey = albumKey
+        activeSide = side
+        tapeOwner = HopTapeOwner.SEATED
+        canonicalX = HopTapePhysics.sideProgressToCanonicalX(0f, side)
+        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        if (doorState == HopTapeDoorState.OPEN || doorState == HopTapeDoorState.OPENING) {
+            doorState = HopTapeDoorState.CLOSING
+        }
+        return true
+    }
+
+    /**
+     * Explicit EJECT / OPEN DOOR action (`HOP-TAPE-MECH-007`).
+     * Returns `true` if caller MUST stop active audio before the door unlatches!
+     */
+    fun requestEjectOrToggleDoor(audioCurrentlyPlaying: Boolean): Boolean {
+        pressVisual(HopTapeButton.EJECT)
+        if (doorState == HopTapeDoorState.OPEN || doorState == HopTapeDoorState.OPENING) {
+            if (tapeOwner == HopTapeOwner.HELD) return false
+            doorState = HopTapeDoorState.CLOSING
+            pendingDoorOpenAfterStop = false
+            return false
+        }
+        if (audioCurrentlyPlaying || transport == HopTapeTransport.PLAYING ||
+            transport == HopTapeTransport.FAST_FORWARD || transport == HopTapeTransport.REWIND
+        ) {
+            transport = HopTapeTransport.STOPPED
+            pendingDoorOpenAfterStop = true
+            sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+            return true
+        }
+        doorState = HopTapeDoorState.OPENING
+        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        return false
+    }
+
+    /** Exclusive mechanical transport key actions (no simultaneous FF + RW — `HOP-TAPE-INP-003`). */
+    fun pressTransport(button: HopTapeButton): Boolean {
+        if (button == HopTapeButton.EJECT) return false
+        pressVisual(button)
+        if (doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
+            if (button == HopTapeButton.PLAY && doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED) {
+                doorState = HopTapeDoorState.CLOSING
+            }
+            return false
+        }
+        when (button) {
+            HopTapeButton.PLAY -> {
+                transport = HopTapeTransport.PLAYING
+                sfxQueue.addLast(HopSound.TAPE_PLAY_CLUNK)
+            }
+            HopTapeButton.PAUSE -> {
+                transport = if (transport == HopTapeTransport.PAUSED) HopTapeTransport.PLAYING else HopTapeTransport.PAUSED
+                sfxQueue.addLast(HopSound.SWITCH)
+            }
+            HopTapeButton.STOP -> {
+                transport = HopTapeTransport.STOPPED
+                sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+            }
+            HopTapeButton.FAST_FORWARD -> {
+                transport = if (transport == HopTapeTransport.FAST_FORWARD) HopTapeTransport.STOPPED else HopTapeTransport.FAST_FORWARD
+                sfxQueue.addLast(HopSound.TAPE_WIND_CLICK)
+            }
+            HopTapeButton.REWIND -> {
+                transport = if (transport == HopTapeTransport.REWIND) HopTapeTransport.STOPPED else HopTapeTransport.REWIND
+                sfxQueue.addLast(HopSound.TAPE_WIND_CLICK)
+            }
+            HopTapeButton.EJECT -> return false
+        }
+        return true
+    }
+
+    private fun pressVisual(button: HopTapeButton) {
+        pressedButton = button
+        buttonTimerSec = 0.14f
+    }
+
+    /**
+     * Fixed-substep physics update driven by authoritative engine state + monotonic delta time.
+     * Reconciles `canonicalX` directly with authoritative audio timeline during normal PLAY (`HOP-TAPE-MECH-006`).
+     */
+    fun step(
+        dtSeconds: Float,
+        enginePlaying: Boolean,
+        engineSideProgress: Float,
+        sideTotalSeconds: Double,
+    ): Boolean {
+        val dt = dtSeconds.coerceIn(0f, MAX_FRAME_DT)
+        if (dt <= 0f) return false
+        var rem = dt
+        var moving = false
+        while (rem > 1e-5f) {
+            val h = rem.coerceAtMost(SUBSTEP_DT)
+            rem -= h
+            if (stepOnce(h, enginePlaying, engineSideProgress, sideTotalSeconds)) moving = true
+        }
+        return moving
+    }
+
+    private fun stepOnce(h: Float, enginePlaying: Boolean, engineSideProgress: Float, sideTotalSeconds: Double): Boolean {
+        var active = false
+        if (buttonTimerSec > 0f) {
+            buttonTimerSec = (buttonTimerSec - h).coerceAtLeast(0f)
+            if (buttonTimerSec == 0f) pressedButton = null
+            active = true
+        }
+
+        // 1. Hinged door animation around rear axis (`HOP-TAPE-GEO-001`)
+        when (doorState) {
+            HopTapeDoorState.OPENING -> {
+                doorAngleDeg = (doorAngleDeg + 250f * h).coerceAtMost(HopTapePhysics.DOOR_OPEN_DEG)
+                if (doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 0.1f) {
+                    doorAngleDeg = HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.OPEN
+                }
+                active = true
+            }
+            HopTapeDoorState.CLOSING -> {
+                doorAngleDeg = (doorAngleDeg - 270f * h).coerceAtLeast(0f)
+                if (doorAngleDeg <= 0.1f) {
+                    doorAngleDeg = 0f
+                    doorState = HopTapeDoorState.CLOSED_LATCHED
+                    sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+                }
+                active = true
+            }
+            HopTapeDoorState.CLOSED_LATCHED, HopTapeDoorState.OPEN -> Unit
+        }
+
+        // 2. Head & pinch roller engagement / orderly eject interlock (`HOP-TAPE-MECH-007`)
+        val targetHead = if (doorState == HopTapeDoorState.CLOSED_LATCHED && (enginePlaying || transport == HopTapeTransport.PLAYING)) 1f else 0f
+        val headDiff = targetHead - headEngagement
+        if (abs(headDiff) > 0.005f) {
+            val step = (8f * h).coerceAtMost(abs(headDiff))
+            headEngagement = (headEngagement + if (headDiff > 0f) step else -step).coerceIn(0f, 1f)
+            active = true
+        } else {
+            headEngagement = targetHead
+        }
+        if (pendingDoorOpenAfterStop && headEngagement <= 0.05f) {
+            pendingDoorOpenAfterStop = false
+            doorState = HopTapeDoorState.OPENING
+            sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+            active = true
+        }
+
+        // 3. Linear tape motion & exact area-conserving hub speeds (`HOP-TAPE-MECH-001..006`)
+        val closedSeated = doorState == HopTapeDoorState.CLOSED_LATCHED && tapeOwner == HopTapeOwner.SEATED
+        var linearSpeed = 0f
+        if (closedSeated) {
+            when {
+                transport == HopTapeTransport.FAST_FORWARD -> {
+                    val sideDur = sideTotalSeconds.coerceAtLeast(60.0).toFloat()
+                    val deltaSide = (24f * h) / sideDur
+                    val nextSide = (HopTapePhysics.canonicalXToSideProgress(canonicalX, activeSide) + deltaSide).coerceIn(0f, 1f)
+                    canonicalX = HopTapePhysics.sideProgressToCanonicalX(nextSide, activeSide)
+                    linearSpeed = HopTapePhysics.WIND_LINEAR_SPEED_MM_S
+                    if (nextSide >= 0.999f) {
+                        transport = HopTapeTransport.END_OF_SIDE
+                        sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+                    }
+                    active = true
+                }
+                transport == HopTapeTransport.REWIND -> {
+                    val sideDur = sideTotalSeconds.coerceAtLeast(60.0).toFloat()
+                    val deltaSide = (24f * h) / sideDur
+                    val nextSide = (HopTapePhysics.canonicalXToSideProgress(canonicalX, activeSide) - deltaSide).coerceIn(0f, 1f)
+                    canonicalX = HopTapePhysics.sideProgressToCanonicalX(nextSide, activeSide)
+                    linearSpeed = -HopTapePhysics.WIND_LINEAR_SPEED_MM_S
+                    if (nextSide <= 0.001f) {
+                        transport = HopTapeTransport.STOPPED
+                        sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+                    }
+                    active = true
+                }
+                enginePlaying -> {
+                    transport = HopTapeTransport.PLAYING
+                    canonicalX = HopTapePhysics.sideProgressToCanonicalX(engineSideProgress, activeSide)
+                    linearSpeed = HopTapePhysics.PLAY_LINEAR_SPEED_MM_S
+                    active = true
+                }
+                else -> {
+                    if (transport == HopTapeTransport.PLAYING) transport = HopTapeTransport.STOPPED
+                }
+            }
+        }
+
+        if (abs(linearSpeed) > 0.1f) {
+            val spools = HopTapePhysics.computeSpools(canonicalX, activeSide, linearSpeed)
+            val radToDeg = (180.0 / PI).toFloat()
+            // Forward playback pulls tape left->right (counter-clockwise on standard top-down cassette view)
+            leftHubAngleDeg -= spools.screenLeftOmegaRadPerSec * radToDeg * h
+            rightHubAngleDeg -= spools.screenRightOmegaRadPerSec * radToDeg * h
+            // Belt-driven 3-digit counter follows take-up hub turns (nonlinear with elapsed time!)
+            counterRevolutions += (spools.screenRightOmegaRadPerSec * h) / (2.0 * PI)
+        }
+        return active
+    }
+
+    companion object {
+        private const val SUBSTEP_DT = 1f / 120f
+        private const val MAX_FRAME_DT = 0.05f
+    }
+}

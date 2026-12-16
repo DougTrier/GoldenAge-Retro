@@ -354,7 +354,7 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
             dropNeedleIntoSideTrack(context, scope, crate, table, sideIdx, progress)
         }
         table.onSideEnded = {
-            // Strictly stay inside the currently loaded CD or LP — NEVER roll into tracks from other albums!
+            // Strictly stay inside the currently loaded CD, Tape side, or LP — NEVER roll into tracks from other albums!
             val cur = table.record?.track
             val pos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, cur, crate.index)
             if (table.settings.deckMode == HopDeckMode.CD) {
@@ -365,7 +365,7 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
                     table.stopAndResetDigital()
                 }
             }
-            // In Vinyl mode, end of Side A or Side B stops cleanly on the run-out groove so the listener can flip/swap.
+            // In Vinyl & Tape modes, end of Side A or Side B stops cleanly so the listener can flip sides.
         }
         val saved = HopCrate.savedFolder(context)
         if (saved != null) {
@@ -517,7 +517,46 @@ private fun HopSingleScreenStage(
     onChooseFolder: () -> Unit,
     onDismissCrate: () -> Unit,
 ) {
-    if (table.settings.deckMode == HopDeckMode.CD) {
+    if (table.settings.deckMode == HopDeckMode.TAPE) {
+        val state = latest[0] ?: table.engine.state()
+        val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
+        Box(Modifier.fillMaxSize()) {
+            HopTapePlayerStage(
+                art = art,
+                table = table,
+                vinylState = state,
+                machine = table.tapeMachine,
+                onFlipSide = {
+                    val alb = discPos.album ?: return@HopTapePlayerStage
+                    val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+                    val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+                    val first = targetSide.firstOrNull() ?: return@HopTapePlayerStage
+                    val gIdx = crate.tracks.indexOfFirst { it.uri == first.uri }
+                    if (gIdx >= 0) onSelectTrack(gIdx)
+                },
+                onCommitWindSeek = { sideProg ->
+                    val alb = discPos.album ?: return@HopTapePlayerStage
+                    val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+                    val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+                    val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
+                    val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
+                    val target = targetSide.getOrNull(sideIdx) ?: return@HopTapePlayerStage
+                    val gIdx = crate.tracks.indexOfFirst { it.uri == target.uri }
+                    val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
+                    if (gIdx >= 0) table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
+                },
+            )
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CratePill("Vinyl", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.VINYL)) }
+                CratePill("CD", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.CD)) }
+                CratePill("Tape", active = true) {}
+                CratePill("Tapes", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
+            }
+        }
+    } else if (table.settings.deckMode == HopDeckMode.CD) {
         val state = latest[0] ?: table.engine.state()
         val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
         Box(Modifier.fillMaxSize()) {
@@ -543,6 +582,7 @@ private fun HopSingleScreenStage(
             ) {
                 CratePill("Vinyl", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.VINYL)) }
                 CratePill("CD", active = true) {}
+                CratePill("Tape", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.TAPE)) }
                 CratePill("CD Shelf", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
             }
         }
@@ -581,6 +621,7 @@ private fun HopSingleScreenStage(
             ) {
                 CratePill("Vinyl", active = true) {}
                 CratePill("CD", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.CD)) }
+                CratePill("Tape", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.TAPE)) }
             }
         }
     }
@@ -629,6 +670,24 @@ private fun BindHopDualDeck(
         onNextTrack = {
             val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, +1)
             if (idx >= 0) onSelectTrack(idx) else table.stopAndResetDigital()
+        },
+        onFlipTapeSide = {
+            val alb = discPos.album ?: return@ThorHopDeckState
+            val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+            val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+            val first = targetSide.firstOrNull() ?: return@ThorHopDeckState
+            val gIdx = crate.tracks.indexOfFirst { it.uri == first.uri }
+            if (gIdx >= 0) onSelectTrack(gIdx)
+        },
+        onCommitTapeWindSeek = { sideProg ->
+            val alb = discPos.album ?: return@ThorHopDeckState
+            val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+            val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+            val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
+            val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
+            val target = targetSide.getOrNull(sideIdx) ?: return@ThorHopDeckState
+            val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
+            table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
         },
     )
     SideEffect { deckBus.hop = hopDeckState }

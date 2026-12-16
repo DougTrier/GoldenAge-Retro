@@ -28,6 +28,10 @@ internal enum class HopSound(val gain: Double) {
     CD_DISC_SEAT(0.60),
     CD_OPTICAL_SEEK(0.45),
     CD_SPIN_UP(0.42),
+    TAPE_DOOR_LATCH(0.66),
+    TAPE_PLAY_CLUNK(0.72),
+    TAPE_STOP_RELEASE(0.68),
+    TAPE_WIND_CLICK(0.54),
 }
 
 /**
@@ -80,13 +84,12 @@ internal object HopSounds {
             thump(0.002, 410.0, 0.014, 0.45),
         )
         HopSound.CD_OPTICAL_SEEK -> mix(
-            0.075,
-            // Crisp short 1992 portable CD player piezo acknowledgment beep (1760 Hz, 48 ms, soft envelope) + tiny sled tick
-            Layer(0.0, 0.048) { t ->
-                val env = sin(PI * (t / 0.048).coerceIn(0.0, 1.0))
-                0.34 * env * (sin(2 * PI * 1_760.0 * t) + 0.12 * sin(2 * PI * 3_520.0 * t))
+            0.056,
+            // Pure, crisp short 1992 portable CD player confirmation beep (1760 Hz, 46 ms, zero trailing click)
+            Layer(0.0, 0.046) { t ->
+                val env = sin(PI * (t / 0.046).coerceIn(0.0, 1.0))
+                0.34 * env * (sin(2 * PI * 1_760.0 * t) + 0.10 * sin(2 * PI * 3_520.0 * t))
             },
-            click(0.046, 0.004, 4_200.0, 0.22, seed = 85),
         )
         HopSound.CD_SPIN_UP -> mix(
             0.34,
@@ -96,6 +99,29 @@ internal object HopSounds {
                 val env = sin(PI * (t / 0.31).coerceIn(0.0, 1.0)) * 0.24
                 env * (sin(2 * PI * f * t) + 0.35 * sin(2 * PI * f * 2.0 * t))
             },
+        )
+        // Synthesized 1980s portable cassette transport foley (`HOP-TAPE-SFX-001`, slots 12..15 within kSfxSlots=16).
+        HopSound.TAPE_DOOR_LATCH -> mix(
+            0.13,
+            thump(0.0, 165.0, 0.025, 0.62),
+            click(0.004, 0.006, 4_600.0, 0.78, seed = 91),
+        )
+        HopSound.TAPE_PLAY_CLUNK -> mix(
+            0.16,
+            click(0.0, 0.005, 3_800.0, 0.70, seed = 92),
+            thump(0.008, 125.0, 0.032, 0.78),
+            click(0.026, 0.007, 5_100.0, 0.65, seed = 93),
+        )
+        HopSound.TAPE_STOP_RELEASE -> mix(
+            0.14,
+            click(0.0, 0.005, 5_400.0, 0.85, seed = 94),
+            thump(0.004, 210.0, 0.022, 0.60),
+            click(0.028, 0.005, 3_100.0, 0.38, seed = 95),
+        )
+        HopSound.TAPE_WIND_CLICK -> mix(
+            0.18,
+            click(0.0, 0.005, 4_200.0, 0.68, seed = 96),
+            hum(0.012, 0.14, 310.0, 0.24),
         )
     }
 

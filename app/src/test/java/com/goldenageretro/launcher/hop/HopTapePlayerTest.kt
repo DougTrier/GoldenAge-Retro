@@ -1,0 +1,158 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import kotlin.math.abs
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Deterministic physics & invariant test suite for GoldenAge Tape portable cassette player (`HOP-TAPE-*`):
+ * - Exact magnetic tape cross-sectional area conservation (`HOP-TAPE-MECH-001`, `HOP-TAPE-MECH-002`)
+ * - Inverse pack-radius angular speed law (`omega = |v|/r`, smaller pack spins faster — `HOP-TAPE-MECH-003`)
+ * - Side A ↔ Side B physical flip preserves canonical `x` and wound tape area (`HOP-TAPE-MECH-004`)
+ * - Prefix-sum side-time <-> canonical `x` round-trip (`HOP-TAPE-MECH-005`)
+ * - Orderly eject-while-playing head-retraction interlock & exclusive FF/RW (`HOP-TAPE-MECH-007`, `HOP-TAPE-INP-003`)
+ * - 3-digit mechanical counter progression & reset (`HOP-TAPE-UI-001`)
+ * - Synthesized cassette SFX determinism within native `kSfxSlots = 16` (`HOP-TAPE-SFX-001`)
+ * - 1,000-step seeded abuse/fuzz verification
+ */
+class HopTapePlayerTest {
+
+    @Test
+    fun tapeCrossSectionalAreaIsStrictlyConservedAcrossAllPositions() {
+        val r0Sq = HopTapePhysics.HUB_RADIUS_MM * HopTapePhysics.HUB_RADIUS_MM
+        for (i in 0..100) {
+            val x = i / 100f
+            val spoolsA = HopTapePhysics.computeSpools(x, HopTapeSide.SIDE_A, HopTapePhysics.PLAY_LINEAR_SPEED_MM_S)
+            val areaL = spoolsA.canonicalLeftMm * spoolsA.canonicalLeftMm - r0Sq
+            val areaR = spoolsA.canonicalRightMm * spoolsA.canonicalRightMm - r0Sq
+            assertEquals("Total tape area must be conserved at x=$x", HopTapePhysics.TOTAL_TAPE_AREA_MM2, areaL + areaR, 0.05f)
+            assertTrue(spoolsA.screenLeftMm >= HopTapePhysics.HUB_RADIUS_MM)
+            assertTrue(spoolsA.screenRightMm >= HopTapePhysics.HUB_RADIUS_MM)
+        }
+    }
+
+    @Test
+    fun smallerPackSpinsStrictlyFasterThanLargerPack() {
+        // Near start of Side A (x = 0.05): left supply pack is full (slow), right take-up pack is small (fast!)
+        val start = HopTapePhysics.computeSpools(0.05f, HopTapeSide.SIDE_A, HopTapePhysics.PLAY_LINEAR_SPEED_MM_S)
+        assertTrue("Small right take-up (${start.screenRightOmegaRadPerSec}) must spin >2x faster than full left (${start.screenLeftOmegaRadPerSec})",
+            start.screenRightOmegaRadPerSec > start.screenLeftOmegaRadPerSec * 2.0f)
+
+        // Near end of Side A (x = 0.95): left supply pack is nearly empty (fast!), right take-up is full (slow)
+        val end = HopTapePhysics.computeSpools(0.95f, HopTapeSide.SIDE_A, HopTapePhysics.PLAY_LINEAR_SPEED_MM_S)
+        assertTrue("Nearly empty left supply (${end.screenLeftOmegaRadPerSec}) must spin >2x faster than full right (${end.screenRightOmegaRadPerSec})",
+            end.screenLeftOmegaRadPerSec > end.screenRightOmegaRadPerSec * 2.0f)
+    }
+
+    @Test
+    fun physicalSideFlipPreservesCanonicalXAndSwapsScreenPacks() {
+        val m = HopTapeMachine()
+        m.seatCassette("album-84", HopTapeSide.SIDE_A)
+        // Advance to 70% across Side A (canonicalX = 0.70)
+        repeat(10) { m.step(1f / 60f, enginePlaying = true, engineSideProgress = 0.70f, sideTotalSeconds = 900.0) }
+        val beforeX = m.canonicalX
+        val beforeSpools = HopTapePhysics.computeSpools(beforeX, HopTapeSide.SIDE_A, HopTapePhysics.PLAY_LINEAR_SPEED_MM_S)
+
+        val newSide = m.flipCassetteSide()
+        assertEquals(HopTapeSide.SIDE_B, newSide)
+        assertEquals("Flipping cassette must NOT reset or alter canonical x (HOP-TAPE-MECH-004)", beforeX, m.canonicalX, 0.0001f)
+        val afterSpools = HopTapePhysics.computeSpools(m.canonicalX, HopTapeSide.SIDE_B, HopTapePhysics.PLAY_LINEAR_SPEED_MM_S)
+        assertEquals(beforeSpools.screenLeftMm, afterSpools.screenRightMm, 0.001f)
+        assertEquals(beforeSpools.screenRightMm, afterSpools.screenLeftMm, 0.001f)
+    }
+
+    @Test
+    fun sidePrefixSumsAndCanonicalRoundTripAreExact() {
+        val durs = listOf(180.0, 240.0, 120.0, 300.0) // total 840s
+        val progTrack2Mid = HopTapePhysics.trackTimeToSideProgress(durs, 1, 120.0) // 300 / 840
+        assertEquals(300.0 / 840.0, progTrack2Mid.toDouble(), 0.001)
+        val (idx, pos) = HopTapePhysics.resolveSideSeek(durs, progTrack2Mid * 840.0)
+        assertEquals(1, idx)
+        assertEquals(120.0, pos, 0.5)
+
+        val xA = HopTapePhysics.sideProgressToCanonicalX(0.35f, HopTapeSide.SIDE_A)
+        assertEquals(0.35f, HopTapePhysics.canonicalXToSideProgress(xA, HopTapeSide.SIDE_A), 0.0001f)
+        val xB = HopTapePhysics.sideProgressToCanonicalX(0.35f, HopTapeSide.SIDE_B)
+        assertEquals(0.65f, xB, 0.0001f)
+        assertEquals(0.35f, HopTapePhysics.canonicalXToSideProgress(xB, HopTapeSide.SIDE_B), 0.0001f)
+    }
+
+    @Test
+    fun ejectWhilePlayingRetractsHeadBeforeOpeningDoorAndCounterAdvances() {
+        val m = HopTapeMachine()
+        m.seatCassette("album-1985", HopTapeSide.SIDE_A)
+        m.pressTransport(HopTapeButton.PLAY)
+        repeat(60) { m.step(1f / 60f, enginePlaying = true, engineSideProgress = 0.25f, sideTotalSeconds = 600.0) }
+        assertTrue("Head must be engaged during playback", m.headEngagement > 0.9f)
+        assertTrue("Mechanical counter must advance during playback", m.counterDigits != "000")
+
+        m.resetCounter()
+        assertEquals("000", m.counterDigits)
+
+        val stopRequired = m.requestEjectOrToggleDoor(audioCurrentlyPlaying = true)
+        assertTrue("Eject while playing must demand audio stop first (HOP-TAPE-MECH-007)", stopRequired)
+        assertEquals(HopTapeDoorState.CLOSED_LATCHED, m.doorState)
+
+        repeat(120) { m.step(1f / 60f, enginePlaying = false, engineSideProgress = 0.25f, sideTotalSeconds = 600.0) }
+        assertEquals(HopTapeDoorState.OPEN, m.doorState)
+        assertEquals(0f, m.headEngagement, 0.01f)
+    }
+
+    @Test
+    fun synthesizedTapeSfxAreDeterministicAndFitWithinNativeSlotBudget() {
+        assertTrue("Total HopSound entries (${HopSound.entries.size}) must fit in kSfxSlots=16", HopSound.entries.size <= 16)
+        val tapeSounds = listOf(
+            HopSound.TAPE_DOOR_LATCH,
+            HopSound.TAPE_PLAY_CLUNK,
+            HopSound.TAPE_STOP_RELEASE,
+            HopSound.TAPE_WIND_CLICK,
+        )
+        for (s in tapeSounds) {
+            val a = HopSounds.render(s)
+            val b = HopSounds.render(s)
+            assertTrue(a.size > 1000)
+            assertTrue(a.contentEquals(b))
+            assertTrue(abs(a.last().toInt()) < 400)
+        }
+    }
+
+    @Test
+    fun thousandStepSeededFuzzMaintainsValidConservationAndBounds() {
+        val m = HopTapeMachine()
+        m.seatCassette("fuzz-tape", HopTapeSide.SIDE_A)
+        val rng = Random(19850703)
+        var playing = false
+        for (i in 0 until 1000) {
+            when (rng.nextInt(10)) {
+                0 -> if (m.pressTransport(HopTapeButton.PLAY)) playing = true
+                1 -> if (m.pressTransport(HopTapeButton.STOP)) playing = false
+                2 -> if (m.pressTransport(HopTapeButton.FAST_FORWARD)) playing = false
+                3 -> if (m.pressTransport(HopTapeButton.REWIND)) playing = false
+                4 -> if (m.requestEjectOrToggleDoor(playing)) playing = false
+                5 -> m.flipCassetteSide()
+                6 -> m.cycleShellStyle()
+                7 -> m.resetCounter()
+                else -> Unit
+            }
+            m.step(rng.nextFloat() * 0.07f, enginePlaying = playing, engineSideProgress = rng.nextFloat(), sideTotalSeconds = 900.0)
+            assertFalse(m.canonicalX.isNaN())
+            assertTrue(m.canonicalX in 0f..1f)
+            assertTrue(m.doorAngleDeg in 0f..HopTapePhysics.DOOR_OPEN_DEG)
+            assertTrue(m.headEngagement in 0f..1f)
+            assertEquals(3, m.counterDigits.length)
+            m.drainSfx()
+        }
+    }
+}

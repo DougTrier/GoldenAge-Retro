@@ -109,6 +109,8 @@ internal class HopTurntable(
         private set
     /** Single shared GoldenAge Digital portable CD player state owner across dual/single screens (`HOP-CD-AUD-001`). */
     val cdMachine = HopCdMachine()
+    /** Single shared GoldenAge Tape portable cassette player state owner across dual/single screens (`HOP-TAPE-AUD-001`). */
+    val tapeMachine = HopTapeMachine()
     /** Normalized optical stroboscopic dot phases [0, 1) for the 4 authentic beveled platter bands (+6%, +3.3%, 0%, -3.3%). */
     var strobePhase = 0.0
         private set
@@ -522,6 +524,20 @@ internal class HopTurntable(
             // Suppress vinyl tonearm/needle sounds in CD mode; cueing a track plays a short CD acknowledgment beep.
             when (sound) {
                 HopSound.NEEDLE_DROP -> HopSounds.play(engine, HopSound.CD_OPTICAL_SEEK)
+                HopSound.NEEDLE_LIFT,
+                HopSound.CUE_LEVER,
+                HopSound.MOTOR_START,
+                HopSound.RUNOUT,
+                HopSound.ARM_REST,
+                -> return
+                else -> HopSounds.play(engine, sound)
+            }
+            return
+        }
+        if (settings.deckMode == HopDeckMode.TAPE) {
+            // Suppress vinyl needle/motor sounds in Tape mode; mechanical cassette SFX come from HopTapeMachine.
+            when (sound) {
+                HopSound.NEEDLE_DROP,
                 HopSound.NEEDLE_LIFT,
                 HopSound.CUE_LEVER,
                 HopSound.MOTOR_START,
