@@ -85,13 +85,14 @@ internal object HopSounds {
             click(0.032, 0.0055, 3_600.0, 0.44, seed = 183),
         )
         HopSound.CD_DISC_SEAT -> mix(
-            0.13,
-            // Iconic ASMR CD snap: crystal polycarbonate ring tap -> 3-ball chrome spindle detent SNAP -> soft tray settle
-            click(0.0, 0.0032, 7_200.0, 0.56, seed = 84),
-            thump(0.002, 2_450.0, 0.008, 0.24),
-            click(0.016, 0.0038, 5_600.0, 0.92, seed = 184),
-            thump(0.018, 520.0, 0.012, 0.52),
-            thump(0.034, 260.0, 0.016, 0.30),
+            0.18,
+            // Iconic ASMR 3-ball CD spindle snap: light crystal rim contact -> crisp 3-ball chrome bearing CLICK-SNAP -> soft tray settle
+            click(0.0, 0.0028, 7_600.0, 0.44, seed = 84),
+            thump(0.002, 2_650.0, 0.007, 0.22),
+            click(0.026, 0.0034, 6_200.0, 0.96, seed = 184),
+            thump(0.028, 560.0, 0.011, 0.56),
+            click(0.041, 0.0028, 4_800.0, 0.48, seed = 284),
+            thump(0.044, 240.0, 0.018, 0.34),
         )
         HopSound.CD_OPTICAL_SEEK -> mix(
             0.056,
@@ -102,16 +103,30 @@ internal object HopSounds {
             },
         )
         HopSound.CD_SPIN_UP -> mix(
-            0.40,
-            // Whisper-quiet brushless spindle ramp + two crisp micro-focus lens ticks
-            click(0.0, 0.004, 4_200.0, 0.34, seed = 86),
-            Layer(0.012, 0.36) { t ->
-                val f = 135.0 + 290.0 * (t / 0.36)
-                val env = sin(PI * (t / 0.36).coerceIn(0.0, 1.0)) * 0.20
-                env * (sin(2 * PI * f * t) + 0.28 * sin(2 * PI * f * 2.0 * t))
+            0.66,
+            // INV-HOP-CD-007: Triggered cleanly after HopCdMachine's cancelable 180ms post-latch breathing silence!
+            // 1. Subtle optical pickup sled homing micro-step (`0.00s..0.085s`)
+            click(0.0, 0.0030, 4_400.0, 0.28, seed = 86),
+            Layer(0.008, 0.072) { t ->
+                val env = sin(PI * (t / 0.072).coerceIn(0.0, 1.0)) * 0.14
+                env * (sin(2 * PI * 420.0 * t) + 0.45 * sin(2 * PI * 840.0 * t))
             },
-            click(0.115, 0.0035, 3_400.0, 0.28, seed = 186),
-            click(0.195, 0.0032, 3_900.0, 0.24, seed = 187),
+            click(0.082, 0.0026, 5_100.0, 0.25, seed = 286),
+            // 2. Quiet brushless spindle motor spin-up ramp (`0.065s..0.605s`, exponential pitch sweep 125 -> 485 Hz)
+            Layer(0.065, 0.54) { t ->
+                val p = (t / 0.54).coerceIn(0.0, 1.0)
+                val f = 125.0 + 360.0 * (1.0 - exp(-2.8 * p))
+                val env = sin(PI * p) * 0.22
+                env * (sin(2 * PI * f * t) + 0.30 * sin(2 * PI * f * 2.0 * t) + 0.12 * sin(2 * PI * f * 3.0 * t))
+            },
+            // 3. Characteristic subtle laser focus lens micro-ticks & optical TOC seek (`0.27s, 0.39s, 0.47s`)
+            click(0.270, 0.0028, 3_800.0, 0.28, seed = 186),
+            click(0.390, 0.0026, 4_300.0, 0.26, seed = 187),
+            Layer(0.460, 0.055) { t ->
+                val env = sin(PI * (t / 0.055).coerceIn(0.0, 1.0)) * 0.13
+                env * (sin(2 * PI * 540.0 * t) + 0.35 * sin(2 * PI * 1_080.0 * t))
+            },
+            click(0.518, 0.0025, 4_600.0, 0.24, seed = 287),
         )
         // Tactile ASMR 1980s portable cassette Walkman foley (`HOP-TAPE-SFX-001`, slots 12..15 within kSfxSlots=16).
         HopSound.TAPE_DOOR_LATCH -> mix(

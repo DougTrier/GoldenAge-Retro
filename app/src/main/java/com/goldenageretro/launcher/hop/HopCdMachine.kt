@@ -328,6 +328,7 @@ internal class HopCdMachine {
     private var loadSeatedSfxFired: Boolean = false
 
     private var pendingEjectAfterSpinDown: Boolean = false
+    private var initBreathSec: Float = 0f
     private var tocTimerSec: Float = 0f
     private var seekChirpTimerSec: Float = 0f
     private var buttonPressTimerSec: Float = 0f
@@ -407,13 +408,40 @@ internal class HopCdMachine {
     }
 
     /**
-     * Explicit EJECT / OPEN LID action (`HOP-CD-MECH-002`, `HOP-CD-AUD-004`).
+     * Explicit EJECT / OPEN LID action (`HOP-CD-MECH-002`, `HOP-CD-AUD-004`, `INV-HOP-CD-007`).
+     * - Opening the lid during initialization (`loadActive`, `initBreathSec`, `SPIN_UP`, `READ_TOC`) immediately
+     *   cancels pending mechanical sounds and spin-up.
+     * - Rapid repeated taps while already transitioning (`UNLATCHING`, `OPENING`, `CLOSING`) are ignored so
+     *   overlapping mechanical sequences can never stack.
      * Returns `true` if caller MUST stop authoritative audio playback before the lid unlocks.
      */
     fun requestEjectOrToggleLid(audioCurrentlyPlaying: Boolean): Boolean {
         if (holdLocked) return false
         pressButtonVisual(HopCdButton.EJECT)
-        if (lidState == HopCdLidState.OPEN || lidState == HopCdLidState.OPENING) {
+        // Cancel any in-flight loading ritual or post-latch initialization spin-up cleanly!
+        val wasInitializing = loadActive || initBreathSec > 0f || tocTimerSec > 0f ||
+            opticalState == HopCdOpticalState.SPIN_UP || opticalState == HopCdOpticalState.READ_TOC
+        if (wasInitializing) {
+            loadActive = false
+            loadProgress = 0f
+            initBreathSec = 0f
+            tocTimerSec = 0f
+            sfxQueue.removeAll { it == HopSound.CD_SPIN_UP || it == HopSound.CD_DISC_SEAT }
+            if (lidState == HopCdLidState.CLOSED_LATCHED || lidState == HopCdLidState.CLOSING) {
+                opticalState = HopCdOpticalState.IDLE
+                visualRpm = 0f
+                lidState = HopCdLidState.UNLATCHING
+                sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+                return audioCurrentlyPlaying
+            }
+            opticalState = HopCdOpticalState.IDLE
+            return audioCurrentlyPlaying
+        }
+        // Ignore rapid duplicate presses while the lid hinge is already mid-travel (no overlapping SFX!).
+        if (lidState == HopCdLidState.UNLATCHING || lidState == HopCdLidState.OPENING || lidState == HopCdLidState.CLOSING) {
+            return false
+        }
+        if (lidState == HopCdLidState.OPEN) {
             // Reject closing lid onto a held / misaligned disc (`HOP-CD-MECH-003`).
             if (discOwner == HopCdDiscOwner.HELD || discOwner == HopCdDiscOwner.ALIGNING) {
                 return false
@@ -435,24 +463,33 @@ internal class HopCdMachine {
     }
 
     /**
-     * Starts the full 2.25s tactile 3D polycarbonate CD loading ritual:
-     * lid unlatches & springs open -> solid 3D CD glides down over the open bay -> snaps onto 3-ball chrome spindle ->
-     * brushed-metal lid swings shut, latches, and spins up TOC!
+     * Starts the full tactile 3D polycarbonate CD loading ritual (`INV-HOP-CD-007`):
+     * lid unlatches & springs open -> solid 3D CD glides down & snaps onto 3-ball chrome spindle ->
+     * brief breathing pause -> lid swings shut & latches -> 180ms breathing pause -> motor spin-up & optical TOC seek!
+     * Rapid repeated triggers for the same disc are ignored so mechanical sequences never overlap.
      */
     fun startDiscLoadAnimation(albumKey: String): Boolean {
         if (holdLocked) return false
+        if (loadActive && seatedAlbumKey == albumKey) return false
+        val alreadyOpen = lidState == HopCdLidState.OPEN && lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 2f
         seatedAlbumKey = albumKey
         caseAlbumKey = albumKey
         discOwner = HopCdDiscOwner.SEATED_IN_PLAYER
         discFlipShowingDataSide = false
         discTransferProgress = 1f
         loadActive = true
-        loadProgress = 0f
+        loadProgress = if (alreadyOpen) 0.18f else 0f
         loadSeatedSfxFired = false
+        discAngleDeg = 0f
+        initBreathSec = 0f
+        tocTimerSec = 0f
         pendingEjectAfterSpinDown = false
         visualRpm = 0f
         opticalState = HopCdOpticalState.IDLE
-        sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+        if (!alreadyOpen) {
+            lidState = HopCdLidState.OPENING
+            sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+        }
         return true
     }
 
@@ -525,9 +562,13 @@ internal class HopCdMachine {
         }
         when (button) {
             HopCdButton.PLAY -> {
-                if (opticalState == HopCdOpticalState.READY || opticalState == HopCdOpticalState.IDLE) {
+                val alreadySpinningOrInit = initBreathSec > 0f || tocTimerSec > 0f ||
+                    opticalState == HopCdOpticalState.SPIN_UP ||
+                    opticalState == HopCdOpticalState.READ_TOC ||
+                    opticalState == HopCdOpticalState.PLAY_VISUAL
+                if (!alreadySpinningOrInit && (opticalState == HopCdOpticalState.READY || opticalState == HopCdOpticalState.IDLE)) {
                     opticalState = HopCdOpticalState.SPIN_UP
-                    tocTimerSec = 0.45f
+                    tocTimerSec = 0.58f
                     sfxQueue.addLast(HopSound.CD_SPIN_UP)
                 } else {
                     sfxQueue.addLast(HopSound.SWITCH)
@@ -569,43 +610,48 @@ internal class HopCdMachine {
         return active
     }
 
+    private fun stepLoadRitual(h: Float) {
+        loadProgress = (loadProgress + h / LOAD_DURATION_SEC).coerceAtMost(1f)
+        visualRpm = 0f
+        when {
+            loadProgress < 0.18f -> {
+                val u = (loadProgress / 0.18f).coerceIn(0f, 1f)
+                lidAngleDeg = u * HopCdOptics.LID_OPEN_DEG
+                lidState = HopCdLidState.OPENING
+            }
+            loadProgress < 0.74f -> {
+                lidAngleDeg = HopCdOptics.LID_OPEN_DEG
+                lidState = HopCdLidState.OPEN
+                if (loadProgress >= 0.68f && !loadSeatedSfxFired) {
+                    loadSeatedSfxFired = true
+                    sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+                }
+            }
+            loadProgress < 0.81f -> {
+                // Brief natural breathing moment with the snapped CD resting visibly inside the open tray well!
+                lidAngleDeg = HopCdOptics.LID_OPEN_DEG
+                lidState = HopCdLidState.OPEN
+            }
+            else -> {
+                val u = ((loadProgress - 0.81f) / 0.19f).coerceIn(0f, 1f)
+                lidAngleDeg = (1f - u) * HopCdOptics.LID_OPEN_DEG
+                lidState = HopCdLidState.CLOSING
+            }
+        }
+        if (loadProgress >= 1f) {
+            loadActive = false
+            loadProgress = 0f
+            lidAngleDeg = 0f
+            lidState = HopCdLidState.CLOSED_LATCHED
+            initBreathSec = LATCH_BREATH_SEC
+            sfxQueue.addLast(HopSound.CD_LID_CLOSE)
+        }
+    }
+
     private fun stepOnce(h: Float, enginePlaying: Boolean, enginePaused: Boolean, trackProgress: Float): Boolean {
         var active = false
-
-        // 0. Choreographed 2.25s tactile 3D polycarbonate CD loading ritual (open lid -> 3D glide & 3-ball spindle snap -> close lid + spin up)
         if (loadActive) {
-            loadProgress = (loadProgress + h / LOAD_DURATION_SEC).coerceAtMost(1f)
-            visualRpm = 0f
-            when {
-                loadProgress < 0.20f -> {
-                    val u = (loadProgress / 0.20f).coerceIn(0f, 1f)
-                    lidAngleDeg = u * HopCdOptics.LID_OPEN_DEG
-                    lidState = HopCdLidState.OPENING
-                }
-                loadProgress < 0.78f -> {
-                    lidAngleDeg = HopCdOptics.LID_OPEN_DEG
-                    lidState = HopCdLidState.OPEN
-                    if (loadProgress >= 0.70f && !loadSeatedSfxFired) {
-                        loadSeatedSfxFired = true
-                        sfxQueue.addLast(HopSound.CD_DISC_SEAT)
-                    }
-                }
-                else -> {
-                    val u = ((loadProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
-                    lidAngleDeg = (1f - u) * HopCdOptics.LID_OPEN_DEG
-                    lidState = HopCdLidState.CLOSING
-                }
-            }
-            if (loadProgress >= 1f) {
-                loadActive = false
-                loadProgress = 0f
-                lidAngleDeg = 0f
-                lidState = HopCdLidState.CLOSED_LATCHED
-                opticalState = HopCdOpticalState.SPIN_UP
-                tocTimerSec = 0.55f
-                sfxQueue.addLast(HopSound.CD_LID_CLOSE)
-                sfxQueue.addLast(HopSound.CD_SPIN_UP)
-            }
+            stepLoadRitual(h)
             return true
         }
 
@@ -640,9 +686,8 @@ internal class HopCdMachine {
                     lidState = HopCdLidState.CLOSED_LATCHED
                     sfxQueue.addLast(HopSound.CD_LID_CLOSE)
                     if (discOwner == HopCdDiscOwner.SEATED_IN_PLAYER) {
-                        opticalState = HopCdOpticalState.SPIN_UP
-                        tocTimerSec = 0.50f
-                        sfxQueue.addLast(HopSound.CD_SPIN_UP)
+                        // Enter cancelable breathing pause before spin-up so the lid latch breathes cleanly (`INV-HOP-CD-007`)!
+                        initBreathSec = LATCH_BREATH_SEC
                     }
                 }
                 active = true
@@ -687,7 +732,21 @@ internal class HopCdMachine {
 
         val targetRpm: Float = when {
             pendingEjectAfterSpinDown -> 0f
-            !discReadyClosed -> 0f
+            !discReadyClosed -> {
+                initBreathSec = 0f
+                0f
+            }
+            initBreathSec > 0f -> {
+                initBreathSec = (initBreathSec - h).coerceAtLeast(0f)
+                active = true
+                if (initBreathSec == 0f) {
+                    // State transition: post-latch silence complete -> begin brushless spindle spin-up & optical TOC seek!
+                    opticalState = HopCdOpticalState.SPIN_UP
+                    tocTimerSec = 0.62f
+                    sfxQueue.addLast(HopSound.CD_SPIN_UP)
+                }
+                0f
+            }
             tocTimerSec > 0f -> {
                 tocTimerSec = (tocTimerSec - h).coerceAtLeast(0f)
                 opticalState = if (tocTimerSec > 0.25f) HopCdOpticalState.SPIN_UP else HopCdOpticalState.READ_TOC
@@ -755,6 +814,7 @@ internal class HopCdMachine {
     companion object {
         private const val SUBSTEP_DT = 1f / 120f
         private const val MAX_FRAME_DT = 0.05f
-        private const val LOAD_DURATION_SEC = 2.25f
+        private const val LOAD_DURATION_SEC = 2.45f
+        private const val LATCH_BREATH_SEC = 0.18f
     }
 }

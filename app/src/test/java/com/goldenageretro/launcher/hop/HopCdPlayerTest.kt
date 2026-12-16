@@ -218,21 +218,114 @@ class HopCdPlayerTest {
         assertTrue("3D loading CD must retain visible polycarbonate edge thickness (>6px, got $rimPx)", rimPx > 6f)
 
         var sawOpenLid = false
-        var sawSeatSfx = false
-        var sawCloseAndSpin = false
-        repeat(160) {
-            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+        val eventTimesSec = LinkedHashMap<HopSound, Float>()
+        var elapsed = 0f
+        for (sfx in m.drainSfx()) eventTimesSec.putIfAbsent(sfx, 0f)
+        repeat(220) {
+            val dt = 1f / 60f
+            m.step(dt, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            elapsed += dt
             if (m.lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 1f) sawOpenLid = true
-            val sfx = m.drainSfx()
-            if (HopSound.CD_DISC_SEAT in sfx) sawSeatSfx = true
-            if (HopSound.CD_LID_CLOSE in sfx && HopSound.CD_SPIN_UP in sfx) sawCloseAndSpin = true
+            for (sfx in m.drainSfx()) eventTimesSec.putIfAbsent(sfx, elapsed)
         }
         assertTrue(sawOpenLid)
-        assertTrue(sawSeatSfx)
-        assertTrue(sawCloseAndSpin)
+        assertTrue(HopSound.CD_LID_UNLATCH in eventTimesSec)
+        assertTrue(HopSound.CD_DISC_SEAT in eventTimesSec)
+        assertTrue(HopSound.CD_LID_CLOSE in eventTimesSec)
+        assertTrue(HopSound.CD_SPIN_UP in eventTimesSec)
+        val tSeat = eventTimesSec.getValue(HopSound.CD_DISC_SEAT)
+        val tClose = eventTimesSec.getValue(HopSound.CD_LID_CLOSE)
+        val tSpin = eventTimesSec.getValue(HopSound.CD_SPIN_UP)
+        assertTrue("INV-HOP-CD-007: spindle seat ($tSeat) must precede lid close ($tClose) with breathing room", tClose - tSeat >= 0.45f)
+        assertTrue("INV-HOP-CD-007: lid close ($tClose) must breathe >=140ms before spin-up ($tSpin)", tSpin - tClose >= 0.14f)
         assertFalse(m.isLoadingDisc)
         assertEquals(HopCdLidState.CLOSED_LATCHED, m.lidState)
         assertEquals(HopCdDiscOwner.SEATED_IN_PLAYER, m.discOwner)
+    }
+
+    @Test
+    fun invHopCd006_true3DPerspectiveEnlargesNearFrontRimAndProducesCleanSfx() {
+        val body = HopCdBodyRect(left = 100f, top = 160f, width = 1040f, height = 727f)
+        val pose = HopCdDisc3D.computeLoadPose(body, 0.40f)
+        val nearFront = HopCdDisc3D.projectPoint3D(0f, pose.radiusPx, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+        val farRear = HopCdDisc3D.projectPoint3D(0f, -pose.radiusPx, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+        val frontLeft = HopCdDisc3D.projectPoint3D(-pose.radiusPx, pose.radiusPx * 0.5f, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+        val frontRight = HopCdDisc3D.projectPoint3D(pose.radiusPx, pose.radiusPx * 0.5f, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+        val rearLeft = HopCdDisc3D.projectPoint3D(-pose.radiusPx, -pose.radiusPx * 0.5f, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+        val rearRight = HopCdDisc3D.projectPoint3D(pose.radiusPx, -pose.radiusPx * 0.5f, 0f, pose.pitchDeg, 0f, 0f, pose.cx, pose.cy)
+
+        assertTrue("INV-HOP-CD-006: front rim must be closer (+Z) than rear rim", nearFront.z > farRear.z)
+        assertTrue(
+            "INV-HOP-CD-006: near front chord must project wider than far rear chord (no inverted camera!)",
+            (frontRight.x - frontLeft.x) > (rearRight.x - rearLeft.x),
+        )
+        val spinPcm = HopSounds.render(HopSound.CD_SPIN_UP)
+        val maxBodyAmp = spinPcm.maxOf { abs(it.toInt()) }
+        assertTrue("INV-HOP-CD-006: CD_SPIN_UP must produce audible motor spin-up & optical seek", maxBodyAmp > 1500)
+
+        // Spin continuity: starting a new 3D load resets discAngleDeg to 0f so flight end (spinDeg=0) -> seated has ZERO pop!
+        val mSpin = HopCdMachine()
+        mSpin.bindSeatedAlbum("prev")
+        repeat(60) { mSpin.step(1f / 60f, enginePlaying = true, enginePaused = false, trackProgress = 0.2f) }
+        assertTrue(mSpin.discAngleDeg > 10f)
+        assertTrue(mSpin.startDiscLoadAnimation("next"))
+        assertEquals("INV-HOP-CD-006: loading must start seated angle at 0f for seamless handoff", 0f, mSpin.discAngleDeg, 0.001f)
+    }
+
+    @Test
+    fun invHopCd007_openingLidDuringInitCancelsSpinUpNoOverlapsAndSyncsAcrossRefreshRates() {
+        // 1. Opening lid during post-latch initialization breathing pause MUST cancel pending spin-up!
+        val m = HopCdMachine()
+        m.startDiscLoadAnimation("cd-cancel")
+        m.drainSfx()
+        var closedFrame = false
+        repeat(200) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            if (HopSound.CD_LID_CLOSE in m.drainSfx()) {
+                closedFrame = true
+                // Open lid 60ms into the 180ms post-latch breathing silence!
+                repeat(3) { m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f) }
+                m.requestEjectOrToggleLid(audioCurrentlyPlaying = false)
+            }
+        }
+        assertTrue(closedFrame)
+        val allPostCancelSfx = mutableListOf<HopSound>()
+        allPostCancelSfx.addAll(m.drainSfx())
+        repeat(60) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            allPostCancelSfx.addAll(m.drainSfx())
+        }
+        assertFalse("INV-HOP-CD-007: Opening lid during init must cancel CD_SPIN_UP", HopSound.CD_SPIN_UP in allPostCancelSfx)
+
+        // 2. Rapid repeated input cannot create overlapping mechanical sequences!
+        val mRapid = HopCdMachine()
+        assertTrue(mRapid.startDiscLoadAnimation("cd-dup"))
+        assertFalse("Duplicate load for same disc must be ignored", mRapid.startDiscLoadAnimation("cd-dup"))
+        assertFalse("Duplicate load for same disc must be ignored", mRapid.startDiscLoadAnimation("cd-dup"))
+        assertEquals(1, mRapid.drainSfx().count { it == HopSound.CD_LID_UNLATCH })
+
+        // 3. Refresh-rate invariance across 30 FPS, 60 FPS, and 120 FPS (`±25 ms`)!
+        fun measureTimings(fps: Int): Map<HopSound, Float> {
+            val sim = HopCdMachine()
+            sim.startDiscLoadAnimation("cd-fps")
+            val times = LinkedHashMap<HopSound, Float>()
+            for (s in sim.drainSfx()) times.putIfAbsent(s, 0f)
+            val dt = 1f / fps
+            var t = 0f
+            repeat(fps * 4) {
+                sim.step(dt, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+                t += dt
+                for (s in sim.drainSfx()) times.putIfAbsent(s, t)
+            }
+            return times
+        }
+        val t30 = measureTimings(30)
+        val t60 = measureTimings(60)
+        val t120 = measureTimings(120)
+        for (sound in listOf(HopSound.CD_DISC_SEAT, HopSound.CD_LID_CLOSE, HopSound.CD_SPIN_UP)) {
+            assertEquals("30 vs 60 FPS drift on $sound", t60.getValue(sound), t30.getValue(sound), 0.04f)
+            assertEquals("120 vs 60 FPS drift on $sound", t60.getValue(sound), t120.getValue(sound), 0.02f)
+        }
     }
 
     @Test

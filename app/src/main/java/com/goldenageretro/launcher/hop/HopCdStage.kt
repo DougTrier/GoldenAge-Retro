@@ -206,6 +206,7 @@ internal fun HopCdPlayerStage(
     // Monotonic physics stepper synchronized to authoritative engine playback state (`HOP-CD-AUD-001`).
     LaunchedEffect(machine, table) {
         var lastNs = 0L
+        var prevOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
         while (true) {
             var moving = false
             withFrameNanos { now ->
@@ -217,6 +218,11 @@ internal fun HopCdPlayerStage(
                 val progress = if (table.totalFrames > 0) (st.position / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f
                 moving = machine.step(dt, playing, paused, progress)
                 for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+                val nextOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
+                if (nextOverlayState != prevOverlayState) {
+                    prevOverlayState = nextOverlayState
+                    uiRev++
+                }
                 if (moving || playing) frameTick = now
             }
             if (!moving) {
@@ -426,8 +432,8 @@ private fun DrawScope.drawCdPlayerHardware(
         )
     }
 
-    val loadingInAir = machine.isLoadingDisc && machine.loadProgress in 0.20f..0.78f
-    val loadingBeforeEntry = machine.isLoadingDisc && machine.loadProgress < 0.20f
+    val loadingInAir = machine.isLoadingDisc && machine.loadProgress in 0.18f..0.74f
+    val loadingBeforeEntry = machine.isLoadingDisc && machine.loadProgress < 0.18f
 
     // 4. Inside-out optical pickup sled + seated Compact Disc (ONLY drawn when lid is not occluding well — `HOP-CD-GFX-001`!)
     if (!pose.discOccluded) {
@@ -488,7 +494,7 @@ private fun DrawScope.drawCdPlayerHardware(
 
     // 8. Floating 3D solid polycarbonate Compact Disc gliding down & snapping onto the 3-ball spindle (drawn ON TOP of chassis!)
     if (loadingInAir) {
-        val u = ((machine.loadProgress - 0.20f) / 0.58f).coerceIn(0f, 1f)
+        val u = ((machine.loadProgress - 0.18f) / 0.56f).coerceIn(0f, 1f)
         with(HopCdDisc3D) {
             drawLoadingCompactDisc3D(art, body, u, albumArt, titleText)
         }
@@ -621,10 +627,10 @@ private fun DrawScope.drawMonochromeLcd(body: HopCdBodyRect, lcd: HopCdLcdSnapsh
     val r = body.rect(0.234f, 0.852f, 0.428f, 0.934f)
     // Crisp retro olive-grey LCD backdrop strictly inside the bezel
     drawRoundRect(CdLcdGlass.copy(alpha = 0.90f), r.topLeft, r.size, CornerRadius(3f, 3f))
-    val fontSizeSp = (r.height * 0.34f).coerceIn(7f, 13f).sp
-    val smallSp = (r.height * 0.25f).coerceIn(6f, 10f).sp
+    val fontSizeSp = minOf(r.height * 0.34f, r.width * 0.115f).coerceIn(6.5f, 12.5f).sp
+    val smallSp = minOf(r.height * 0.24f, r.width * 0.082f).coerceIn(5.5f, 9.5f).sp
 
-    val topLine = "${lcd.trackText}  ${lcd.statusText}"
+    val topLine = "${lcd.trackText} ${lcd.statusText}"
     val topLayout = measurer.measure(
         topLine,
         style = TextStyle(color = CdLcdInk, fontSize = smallSp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace),
