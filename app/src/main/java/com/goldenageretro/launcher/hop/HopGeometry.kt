@@ -136,13 +136,25 @@ internal object StrobePhysics {
     const val PITCH_STEP_PERCENT = 0.5f
     const val LOCK_TOLERANCE = 0.004
     const val MAIN_DOT_COUNT = 72
-    const val FINE_DOT_COUNT = 108
+    const val FINE_DOT_COUNT = 96
+
+    /** Real Technics SL-1200 4-row platter bevel calibration targets (+6%, +3.3%, 0% locked, -3.3%). */
+    const val TARGET_PLUS_6 = 0.060
+    const val TARGET_PLUS_33 = 0.033
+    const val TARGET_NOMINAL = 0.000
+    const val TARGET_MINUS_33 = -0.033
 
     /** Signed speed mismatch relative to nominal platter speed: 0.0 when locked, positive fast, negative slow. */
     fun driftRatio(actualRate: Double, nominalRate: Double): Double {
         if (nominalRate <= 0.0) return 0.0
         val signedNominal = if (actualRate < 0.0) -nominalRate else nominalRate
         return (actualRate - signedNominal) / nominalRate
+    }
+
+    /** Signed optical drift for a specific strobe row calibrated to freeze still at [targetPitchRatio]. */
+    fun bandDriftRatio(actualRate: Double, nominalRate: Double, targetPitchRatio: Double): Double {
+        if (nominalRate <= 0.0) return 0.0
+        return driftRatio(actualRate, nominalRate * (1.0 + targetPitchRatio))
     }
 
     /** True when the motor is running and platter speed is locked within strobe-sync tolerance of nominal speed. */
@@ -158,5 +170,5 @@ internal object StrobePhysics {
 
     fun clampPitch(percent: Float): Float = percent.coerceIn(-PITCH_RANGE_PERCENT, PITCH_RANGE_PERCENT)
 
-    private const val STROBE_DRIFT_DOTS_PER_SEC = 18.0
+    private const val STROBE_DRIFT_DOTS_PER_SEC = 22.0
 }

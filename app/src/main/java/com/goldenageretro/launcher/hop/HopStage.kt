@@ -306,20 +306,12 @@ private fun DrawScope.drawDeck(scene: HopScene) {
     val deckImg = scene.art.sprite("deck.webp")
     val table = scene.table
     if (deckImg != null) {
+        // Keep the walnut cabinet, control plate, and gimbal stationary (never rotate deck.webp, whose painted
+        // platter has ~13px non-circularity that caused visible eccentric wobble).
         sprite(deckImg, deckBox)
-        // Physically spin the ENTIRE platter (cast-aluminum bevel rim + black rubber mat) around the spindle!
-        val spindlePx = layout.px(manifest.spindle)
-        val platterR = manifest.platterRadius * layout.scale
-        val platterAngle = table.platterDegrees(scene.state, scene.nowNanos)
-        val platterClip = Path().apply {
-            addOval(Rect(spindlePx.x - platterR, spindlePx.y - platterR, spindlePx.x + platterR, spindlePx.y + platterR))
-        }
-        clipPath(platterClip) {
-            rotate(platterAngle, spindlePx) {
-                sprite(deckImg, deckBox)
-            }
-        }
     }
+    // Precision lathe-turned cast-aluminum platter + rubber mat centered to sub-pixel perfection (0.00px wobble).
+    drawPrecisionPlatter(scene)
     // The power lamp is painted lit. With the motor off a shade goes over it.
     if (!table.motor) drawRect(Color.Black.copy(alpha = 0.62f), layout.rect(manifest.powerLamp).topLeft, layout.rect(manifest.powerLamp).size)
     lens(scene, "speed33", "lens-cue.webp", table.platterRpm == Rpm.RPM_33)
@@ -327,6 +319,90 @@ private fun DrawScope.drawDeck(scene: HopScene) {
     lens(scene, "cue", "lens-cue.webp", table.armLifted && table.armMode != ArmMode.TRAVEL)
     lens(scene, "start", "lens-start.webp", table.motor)
     lens(scene, "stop", "lens-stop.webp", !table.motor && table.record != null)
+}
+
+/**
+ * Draws a mathematically concentric (zero-wobble) precision cast-aluminum platter bevel and matte black rubber
+ * slipmat over the platter cutout so the entire platter turns rock-steady around the exact spindle axis.
+ */
+private fun DrawScope.drawPrecisionPlatter(scene: HopScene) {
+    val layout = scene.layout
+    val manifest = layout.manifest
+    val scale = layout.scale
+    val rawSpindle = layout.px(manifest.spindle)
+    val spindle = Offset(rawSpindle.x.roundToInt().toFloat(), rawSpindle.y.roundToInt().toFloat())
+    val platterR = manifest.platterRadius * scale
+    val matR = platterR * 0.892f
+
+    // Stationary soft drop shadow cast onto the walnut plinth (overhead studio light does not rotate).
+    drawCircle(
+        Color.Black.copy(alpha = 0.48f),
+        radius = platterR * 1.008f,
+        center = spindle + Offset(2.2f * scale, 3.2f * scale),
+    )
+    // Outer chamfered brushed-aluminum bezel lip.
+    drawCircle(
+        Brush.linearGradient(
+            listOf(Color(0xFFEEE8DC), Color(0xFF9E9688), Color(0xFF565047), Color(0xFFCFC6B7)),
+            start = Offset(spindle.x - platterR, spindle.y - platterR),
+            end = Offset(spindle.x + platterR, spindle.y + platterR),
+        ),
+        radius = platterR,
+        center = spindle,
+    )
+    // Recessed anodized strobe-dot channel on the angled platter rim.
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFF1A1714), Color(0xFF2A2520), Color(0xFF14110E)),
+            center = spindle,
+            radius = platterR * 0.988f,
+        ),
+        radius = platterR * 0.986f,
+        center = spindle,
+    )
+    // Inner machined silver lip separating the strobe bevel from the black rubber mat.
+    drawCircle(
+        Brush.linearGradient(
+            listOf(Color(0xFFE6DFD2), Color(0xFF8C8477), Color(0xFFBDB4A5)),
+            start = Offset(spindle.x - matR, spindle.y - matR),
+            end = Offset(spindle.x + matR, spindle.y + matR),
+        ),
+        radius = matR + 2.4f * scale,
+        center = spindle,
+    )
+    // Matte anti-static black rubber platter mat with concentric ridges (visible empty or under 7-inch singles).
+    drawCircle(
+        Brush.radialGradient(
+            listOf(Color(0xFF22201E), Color(0xFF161513), Color(0xFF11100F)),
+            center = spindle,
+            radius = matR,
+        ),
+        radius = matR,
+        center = spindle,
+    )
+    val ridgeColor = Color.White.copy(alpha = 0.045f)
+    for (ring in listOf(0.84f, 0.72f, 0.58f, 0.42f)) {
+        drawCircle(ridgeColor, radius = matR * ring, center = spindle, style = Stroke(1.2f * scale))
+    }
+    // Subtle stationary diagonal studio reflection across the rubber mat.
+    drawCircle(
+        Brush.sweepGradient(
+            listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = 0.04f),
+                Color.Transparent,
+                Color.Transparent,
+                Color.White.copy(alpha = 0.03f),
+                Color.Transparent,
+            ),
+            spindle,
+        ),
+        radius = matR,
+        center = spindle,
+    )
+    // Bare stainless-steel center spindle pin (visible when no record is loaded).
+    drawCircle(Color(0xFF0A0908), 4.6f * scale, spindle)
+    drawCircle(Brush.radialGradient(listOf(Color(0xFFF4EDE0), Color(0xFF8C8273)), spindle, 2.8f * scale), 2.5f * scale, spindle)
 }
 
 private fun DrawScope.lens(scene: HopScene, button: String, spriteName: String, lit: Boolean) {
@@ -348,18 +424,19 @@ private fun DrawScope.drawPlatterStrobeAndSheen(scene: HopScene) {
     val manifest = layout.manifest
     val table = scene.table
     val scale = layout.scale
-    val spindle = layout.px(manifest.spindle)
+    val rawSpindle = layout.px(manifest.spindle)
+    val spindle = Offset(rawSpindle.x.roundToInt().toFloat(), rawSpindle.y.roundToInt().toFloat())
     val platterR = manifest.platterRadius * scale
 
     // Classic lower-left strobe illuminator tower position (~138 deg, right above the left edge of the nameplate).
     val lampDeg = 138.0
     val lampRad = Math.toRadians(lampDeg)
     val lampPos = Offset(
-        spindle.x + cos(lampRad).toFloat() * (platterR * 1.035f),
-        spindle.y + sin(lampRad).toFloat() * (platterR * 1.035f),
+        spindle.x + cos(lampRad).toFloat() * (platterR * 1.045f),
+        spindle.y + sin(lampRad).toFloat() * (platterR * 1.045f),
     )
 
-    // Subtle brushed-aluminum specular rim sheen opposite the strobe tower + warm neon spill on the bevel.
+    // Stationary overhead brushed-aluminum specular rim sheen + warm neon spill on the bevel.
     val motorGlow = if (table.motor) 1f else 0.12f
     drawCircle(
         Brush.sweepGradient(
@@ -376,72 +453,102 @@ private fun DrawScope.drawPlatterStrobeAndSheen(scene: HopScene) {
             ),
             spindle,
         ),
-        radius = platterR * 0.955f,
+        radius = platterR * 0.946f,
         center = spindle,
         style = Stroke(width = 16.5f * scale),
     )
 
-    // Inside the orange neon strobe beam, softly feather-darken only the rim directly under the beam so the
-    // stroboscopically illuminated optical dot bands read crisply (frozen at 0% sync, drifting when off-speed)
-    // with zero hard arc boundary.
-    if (table.motor) {
-        val rimSpot = Offset(
-            spindle.x + cos(lampRad).toFloat() * (platterR * 0.945f),
-            spindle.y + sin(lampRad).toFloat() * (platterR * 0.945f),
-        )
-        drawCircle(
-            Brush.radialGradient(
-                listOf(
-                    Color(0xFF18110A).copy(alpha = 0.56f),
-                    Color(0xFF18110A).copy(alpha = 0.30f),
-                    Color(0xFF18110A).copy(alpha = 0.08f),
-                    Color.Transparent,
-                ),
-                center = rimSpot,
-                radius = 58f * scale,
-            ),
-            radius = platterR * 0.948f,
-            center = spindle,
-            style = Stroke(width = 17.5f * scale),
-        )
-    }
-
-    // Choose optical stroboscopic phase while motor runs, or direct physical platter angle when coasting/stopped.
+    // Physical platter turns drive the spinning dots around the rim; inside the directional orange-red strobe beam
+    // (138 deg), real 60 Hz stroboscopic optics illuminate all 4 bevel rows independently:
+    // outer +6% & upper-mid +3.3% drift CCW, bold center 0% row freezes DEAD STILL, and inner -3.3% drifts CW!
     val physicalTurns = table.platterDegrees(scene.state, scene.nowNanos) / 360.0
-    val mainPhase = if (table.motor) table.strobePhase else (physicalTurns * StrobePhysics.MAIN_DOT_COUNT) % 1.0
-    val finePhase = if (table.motor) table.strobeFinePhase else (physicalTurns * StrobePhysics.FINE_DOT_COUNT) % 1.0
+    val physMain = ((physicalTurns * StrobePhysics.MAIN_DOT_COUNT) % 1.0 + 1.0) % 1.0
+    val physFine = ((physicalTurns * StrobePhysics.FINE_DOT_COUNT) % 1.0 + 1.0) % 1.0
+    val sPlus6 = if (table.motor) table.strobePhasePlus6 else physFine
+    val sPlus33 = if (table.motor) table.strobePhasePlus33 else physFine
+    val sMain = if (table.motor) table.strobePhase else physMain
+    val sMinus33 = if (table.motor) table.strobePhaseMinus33 else physFine
 
-    // Draw primary strobe dots (large pitch-lock row) + upper/lower fine reference rows on the platter bevel.
-    drawStrobeBand(spindle, platterR * 0.950f, StrobePhysics.MAIN_DOT_COUNT, mainPhase, 2.15f * scale, lampDeg, motorGlow)
-    drawStrobeBand(spindle, platterR * 0.916f, StrobePhysics.FINE_DOT_COUNT, finePhase, 1.20f * scale, lampDeg, motorGlow * 0.85f)
-    drawStrobeBand(spindle, platterR * 0.980f, StrobePhysics.FINE_DOT_COUNT, finePhase, 1.15f * scale, lampDeg, motorGlow * 0.80f)
+    // Draw all 4 classic Technics SL-1200 beveled platter strobe dot rows with opposing optical drift directions.
+    drawStrobeBand(spindle, platterR * 0.976f, StrobePhysics.FINE_DOT_COUNT, physFine, sPlus6, 1.05f * scale, lampDeg, motorGlow * 0.92f, table.motor)
+    drawStrobeBand(spindle, platterR * 0.958f, StrobePhysics.FINE_DOT_COUNT, physFine, sPlus33, 1.25f * scale, lampDeg, motorGlow * 0.96f, table.motor)
+    drawStrobeBand(spindle, platterR * 0.935f, StrobePhysics.MAIN_DOT_COUNT, physMain, sMain, 2.05f * scale, lampDeg, motorGlow, table.motor)
+    drawStrobeBand(spindle, platterR * 0.910f, StrobePhysics.FINE_DOT_COUNT, physFine, sMinus33, 1.15f * scale, lampDeg, motorGlow * 0.92f, table.motor)
 
-    // Warm orange-amber neon light cone cast from the strobe beacon onto the beveled platter edge.
+    // Directional red-orange neon light cone cast inward from the raised strobe tower onto the angled platter side.
     if (table.motor) {
-        val pulse = 0.92f + 0.08f * sin((scene.nowNanos / 1e9) * 36.0).toFloat()
+        val pulse = 0.94f + 0.06f * sin((scene.nowNanos / 1e9) * 36.0).toFloat()
+        val bevelHit = Offset(
+            spindle.x + cos(lampRad).toFloat() * (platterR * 0.948f),
+            spindle.y + sin(lampRad).toFloat() * (platterR * 0.948f),
+        )
         drawCircle(
             Brush.radialGradient(
                 listOf(
-                    StrobeCore.copy(alpha = 0.55f * pulse),
-                    StrobeOrange.copy(alpha = 0.36f * pulse),
-                    StrobeOrange.copy(alpha = 0.08f * pulse),
+                    StrobeCore.copy(alpha = 0.44f * pulse),
+                    StrobeOrange.copy(alpha = 0.32f * pulse),
+                    Color(0xFFD92B0E).copy(alpha = 0.12f * pulse),
                     Color.Transparent,
                 ),
-                center = lampPos,
-                radius = 52f * scale,
+                center = bevelHit,
+                radius = 56f * scale,
             ),
-            radius = 52f * scale,
-            center = lampPos,
+            radius = 56f * scale,
+            center = bevelHit,
         )
     }
 
-    // Physical compact chrome strobe beacon prism housing at the rim edge.
-    drawCircle(Color(0xFF1D1A17), 7.4f * scale, lampPos)
-    drawCircle(Color(0xFF8C857A), 6.2f * scale, lampPos, style = Stroke(1.3f * scale))
-    val bulbColor = if (table.motor) StrobeCore else Color(0xFF5A331C)
-    drawCircle(bulbColor, 3.1f * scale, lampPos)
-    if (table.motor) {
-        drawCircle(StrobeOrange.copy(alpha = 0.75f), 4.8f * scale, lampPos, style = Stroke(1.2f * scale))
+    // Raised 3D angled strobe illuminator turret housing mounted beside the platter edge at 138 deg.
+    drawRaisedStrobeTower(lampPos, lampDeg.toFloat(), scale, table.motor)
+}
+
+/**
+ * Draws the iconic raised angled brushed-chrome and gunmetal strobe illuminator tower beside the platter edge,
+ * oriented directly toward the spindle so its recessed neon window shines across the 4 beveled dot rows.
+ */
+private fun DrawScope.drawRaisedStrobeTower(pos: Offset, lampDeg: Float, scale: Float, motorOn: Boolean) {
+    // Grounded drop shadow cast by the raised tower onto the walnut plinth.
+    drawCircle(Color.Black.copy(alpha = 0.55f), 11.5f * scale, pos + Offset(3.5f * scale, 4.5f * scale))
+    // Rotate local turret coordinates so +X points radially inward toward the platter center.
+    rotate(lampDeg + 180f, pos) {
+        val body = Rect(pos.x - 10.5f * scale, pos.y - 9.2f * scale, pos.x + 7.5f * scale, pos.y + 9.2f * scale)
+        // Outer anodized gunmetal pedestal base.
+        drawRoundRect(
+            Brush.linearGradient(
+                listOf(Color(0xFF45403B), Color(0xFF1A1715), Color(0xFF2D2824)),
+                body.topLeft,
+                body.bottomRight,
+            ),
+            body.topLeft,
+            body.size,
+            CornerRadius(5.5f * scale),
+        )
+        // Brushed-aluminum beveled top cap of the raised housing.
+        val cap = Rect(pos.x - 8.5f * scale, pos.y - 7.0f * scale, pos.x + 3.8f * scale, pos.y + 7.0f * scale)
+        drawRoundRect(
+            Brush.linearGradient(
+                listOf(Color(0xFFE5DDD0), Color(0xFF8C8477), Color(0xFF544E46)),
+                cap.topLeft,
+                cap.bottomRight,
+            ),
+            cap.topLeft,
+            cap.size,
+            CornerRadius(3.5f * scale),
+        )
+        drawRoundRect(Color(0xFF161310), body.topLeft, body.size, CornerRadius(5.5f * scale), style = Stroke(1.1f * scale))
+        // Recessed emitter aperture on the inner (+X) platter-facing face of the raised turret.
+        val window = Rect(pos.x + 3.2f * scale, pos.y - 4.8f * scale, pos.x + 7.4f * scale, pos.y + 4.8f * scale)
+        drawRoundRect(
+            if (motorOn) Brush.horizontalGradient(listOf(StrobeCore, StrobeOrange, Color(0xFFFF3B14)), window.left, window.right)
+            else Brush.horizontalGradient(listOf(Color(0xFF4A2516), Color(0xFF2B140C)), window.left, window.right),
+            window.topLeft,
+            window.size,
+            CornerRadius(1.8f * scale),
+        )
+        // Subtle power-on top indicator lens glint.
+        if (motorOn) {
+            drawCircle(StrobeOrange.copy(alpha = 0.85f), 1.8f * scale, Offset(pos.x - 3.0f * scale, pos.y))
+        }
     }
 }
 
@@ -449,41 +556,49 @@ private fun DrawScope.drawStrobeBand(
     spindle: Offset,
     bandRadius: Float,
     count: Int,
-    phase: Double,
+    physicalPhase: Double,
+    strobePhase: Double,
     dotRadius: Float,
     lampDeg: Double,
     motorGlow: Float,
+    motorRunning: Boolean,
 ) {
     val stepDeg = 360.0 / count
+    // 1. Ambient room-lit dots physically rotating with the cast-aluminum platter (dimmed smoothly inside the strobe beam).
     for (i in 0 until count) {
-        val deg = (i + phase) * stepDeg
-        val rad = Math.toRadians(deg)
-        val dx = cos(rad).toFloat()
-        val dy = sin(rad).toFloat()
-        val pos = Offset(spindle.x + dx * bandRadius, spindle.y + dy * bandRadius)
-
-        // Angular distance to the orange neon strobe beacon (138 deg) and studio reflection (-42 deg).
+        val deg = (i + physicalPhase) * stepDeg
         var lampDelta = ((deg - lampDeg + 540.0) % 360.0) - 180.0
         lampDelta = kotlin.math.abs(lampDelta)
-        val neonFocus = ((1.0 - (lampDelta / 58.0)).coerceIn(0.0, 1.0)).toFloat()
-        val neonBoost = neonFocus * neonFocus * motorGlow
-
+        val inBeam = if (motorRunning) ((1.0 - (lampDelta / 38.0)).coerceIn(0.0, 1.0)).toFloat() else 0f
+        val ambientMask = 1f - inBeam * 0.92f
+        if (ambientMask <= 0.04f) continue
         var studioDelta = ((deg + 42.0 + 540.0) % 360.0) - 180.0
         studioDelta = kotlin.math.abs(studioDelta)
-        val silverFocus = ((1.0 - (studioDelta / 72.0)).coerceIn(0.0, 1.0)).toFloat()
-
-        val alpha = (0.16f + 0.30f * silverFocus * silverFocus + 0.68f * neonBoost).coerceAtMost(1f)
-        val tint = if (neonBoost > 0.14f) {
-            Color(
-                red = (0.86f + 0.14f * neonBoost).coerceAtMost(1f),
-                green = (0.64f + 0.30f * neonBoost).coerceAtMost(1f),
-                blue = (0.36f + 0.38f * neonBoost * neonBoost).coerceAtMost(1f),
-                alpha = alpha,
-            )
-        } else {
-            Color(0xFFE7DFD0).copy(alpha = alpha)
-        }
-        drawCircle(tint, dotRadius * (1f + 0.25f * neonBoost), pos)
+        val silverFocus = ((1.0 - (studioDelta / 78.0)).coerceIn(0.0, 1.0)).toFloat()
+        val alpha = ((0.30f + 0.44f * silverFocus * silverFocus) * ambientMask).coerceAtMost(0.85f)
+        val rad = Math.toRadians(deg)
+        val pos = Offset(spindle.x + cos(rad).toFloat() * bandRadius, spindle.y + sin(rad).toFloat() * bandRadius)
+        drawCircle(Color(0xFFE5DDD0).copy(alpha = alpha), dotRadius, pos)
+    }
+    // 2. Optically strobed neon-lit dots inside the strobe beam window (frozen still at 0.0% pitch, drifting CW/CCW off-sync).
+    if (!motorRunning) return
+    for (i in 0 until count) {
+        val deg = (i + strobePhase) * stepDeg
+        var lampDelta = ((deg - lampDeg + 540.0) % 360.0) - 180.0
+        lampDelta = kotlin.math.abs(lampDelta)
+        if (lampDelta >= 44.0) continue
+        val neonFocus = ((1.0 - (lampDelta / 44.0)).coerceIn(0.0, 1.0)).toFloat()
+        val neonBoost = neonFocus * neonFocus * motorGlow
+        if (neonBoost <= 0.02f) continue
+        val rad = Math.toRadians(deg)
+        val pos = Offset(spindle.x + cos(rad).toFloat() * bandRadius, spindle.y + sin(rad).toFloat() * bandRadius)
+        val tint = Color(
+            red = (0.90f + 0.10f * neonBoost).coerceAtMost(1f),
+            green = (0.64f + 0.30f * neonBoost).coerceAtMost(1f),
+            blue = (0.34f + 0.42f * neonBoost * neonBoost).coerceAtMost(1f),
+            alpha = (0.20f + 0.78f * neonBoost).coerceAtMost(1f),
+        )
+        drawCircle(tint, dotRadius * (1f + 0.22f * neonBoost), pos)
     }
 }
 
@@ -502,11 +617,13 @@ private fun DrawScope.drawRecord(scene: HopScene) {
     val away = -shape.radius * 2.6f
     val sleeveX = away + (sleeveHold.x - away) * sleeveIn + (away - sleeveHold.x) * sleeveOut
     val centre = DeckPoint(sleeveX + (spindle.x - sleeveX) * slide, spindle.y)
-    val at = layout.px(centre)
+    val rawAt = layout.px(centre)
+    val at = Offset(rawAt.x.roundToInt().toFloat(), rawAt.y.roundToInt().toFloat())
     val angle = if (arrival >= 1f) table.platterDegrees(scene.state, scene.nowNanos) else 0f
-    val radius = shape.radius * layout.scale
+    val halfPx = (shape.radius * layout.scale).roundToInt().toFloat()
+    val radius = halfPx
     rotate(angle, at) {
-        scene.art.sprite(shape.sprite)?.let { sprite(it, Rect(at.x - radius, at.y - radius, at.x + radius, at.y + radius)) }
+        scene.art.sprite(shape.sprite)?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
     }
     // Authentic anisotropic hourglass light sheen on micro-grooves + subtle studio rim glint.
     val sheen = Color.White
