@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.33.9.3 · build 41**. The [release notes](docs/releases/v1.33.9.3.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.33.9.3 · build 41.** See the [build notes](docs/releases/build41.md) for the Pocket Watch Front-Page Game Spotlight (GPU halftone newsprint box art, blended Daily News / Gaming Gazette mastheads, honest exact-day vs. monthly roundup sourcing, 70 engraved newspaper console sprites), Game Details Option A Time Machine banner across single-screen and dual-screen companion displays, and the Collapsible Library Side Panel (3 full cards across plus wider Grid and Carousel views). The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.34.0.0 · build 42.** See the [build 42 source notes](docs/releases/build42.md) for **The Hop** (physical Vinyl, CD & Cassette playback powered by the native `:core:vinyl` GAVE audio engine, 3D Showcase inspector, online/local artwork integration, Discover song handoff, authenticated SMB 3.1.1 Network Music Libraries, explicit offline downloads, and Local Hub PC configuration), and [build 41 notes](docs/releases/build41.md) for the Pocket Watch Front-Page Game Spotlight, Game Details Option A Time Machine banner, and Collapsible Library Side Panel. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
 
 ## Explore the features
 

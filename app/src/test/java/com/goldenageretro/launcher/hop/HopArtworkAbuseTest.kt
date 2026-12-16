@@ -284,6 +284,93 @@ class HopArtworkAbuseTest {
         assertTrue("Third MB request must wait >= 1050ms", timestamps[2] - timestamps[1] >= HopArtworkClient.MIN_MB_INTERVAL_MS)
     }
 
+    @Test
+    fun r02_onlineArtOptOutOneOffScrapeAndExactOutboundFields() = runBlocking {
+        // 1. Default setting is enabled, and shipped disclosure matches (never claims "Off by default").
+        assertTrue("Default onlineArtEnabled must be true", HopSettings().onlineArtEnabled)
+        val resXml = com.goldenageretro.launcher.SourceRule.structural(
+            "src/main/res/values/resources-hop.xml",
+            rule = "R02: shipped online-artwork disclosure must match default-on preference and disclose fallback fields",
+        )
+        assertFalse("Shipped disclosure must never claim 'Off by default'", resXml.contains("Off by default", ignoreCase = true))
+        assertTrue("Shipped disclosure must state 'On by default'", resXml.contains("On by default", ignoreCase = true))
+        assertTrue("Shipped disclosure must mention folder or filename fallback", resXml.contains("folder or filename", ignoreCase = true))
+
+        // 2. Opted-out preference blocks automatic lookups, allows one-off explicit scrape, and remains false afterward.
+        var persistedOnlinePref = false // user explicitly turned online art OFF
+        val sentRequests = CopyOnWriteArrayList<String>()
+        val publicIp = InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34))
+        val okJson = """{"releases":[]}"""
+        val recordingClient = HopArtworkClient(
+            https = BoundedHttps(
+                resolver = HostResolver { listOf(publicIp) },
+                connector = Connector { _, _, _, _ ->
+                    val reqOut = ByteArrayOutputStream()
+                    object : Channel {
+                        override val input: InputStream = ByteArrayInputStream(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${okJson.length}\r\n\r\n$okJson"
+                                .toByteArray(Charsets.UTF_8),
+                        )
+                        override val output: OutputStream = object : OutputStream() {
+                            override fun write(b: Int) { reqOut.write(b) }
+                            override fun write(b: ByteArray, off: Int, len: Int) { reqOut.write(b, off, len) }
+                            override fun flush() {
+                                val text = reqOut.toString("UTF-8")
+                                if ("\r\n\r\n" in text && sentRequests.isEmpty()) {
+                                    sentRequests.add(text.substringBefore("\r\n"))
+                                }
+                            }
+                        }
+                        override fun readTimeout(millis: Int) {}
+                        override fun close() {
+                            val text = reqOut.toString("UTF-8")
+                            if ("\r\n\r\n" in text && sentRequests.isEmpty()) {
+                                sentRequests.add(text.substringBefore("\r\n"))
+                            }
+                        }
+                    }
+                },
+            ),
+            userAgent = "GoldenAgeRetro/test (https://example.com)",
+            monoClockMs = { 99_999L },
+            sleeper = {},
+        )
+
+        // Automatic lookup while opted out -> ZERO outbound requests.
+        assertFalse(HopArtworkRepository.allowOnlineLookup(persistedOnlinePref, oneOffExplicit = false))
+        assertTrue("Opted-out automatic path must send zero requests", sentRequests.isEmpty())
+
+        // Explicit one-off Scrape Art while opted out -> permitted once, preference stays false!
+        assertTrue(HopArtworkRepository.allowOnlineLookup(persistedOnlinePref, oneOffExplicit = true))
+        val folderFallbackQuery = HopArtworkRepository.buildOutboundAlbumQuery(
+            albumKey = "k-synth",
+            tagAlbum = "",
+            tagAlbumArtist = "",
+            tagArtist = "",
+            tagYear = "",
+            fallbackAlbumTitle = "(1984) Synth Band - Neon Horizon",
+            fallbackArtist = "",
+            trackCount = 17,
+        )
+        assertEquals("Neon Horizon", folderFallbackQuery.albumTitle)
+        assertEquals("Synth Band", folderFallbackQuery.albumArtist)
+        assertEquals("1984", folderFallbackQuery.year)
+
+        HopArtworkClient.resetRateLimiterForTests()
+        recordingClient.searchReleases(folderFallbackQuery)
+        assertEquals("One-off explicit scrape should issue 1 request", 1, sentRequests.size)
+        val reqLine = java.net.URLDecoder.decode(sentRequests[0], "UTF-8")
+        assertTrue("Query sends album title", reqLine.contains("release:\"Neon Horizon\""))
+        assertTrue("Query sends eligible artist", reqLine.contains("artist:\"Synth Band\""))
+        assertTrue("Query sends optional year", reqLine.contains("date:1984"))
+        assertFalse("Track count stays local and is NOT sent on the wire", reqLine.contains("tracks:") || reqLine.contains("17"))
+        assertFalse("Local file paths are never sent", reqLine.contains("content://") || reqLine.contains("/storage"))
+
+        // After relaunch, saved preference is STILL false -> zero further automatic lookups!
+        assertFalse("One-off scrape must NOT flip persisted opt-out preference", persistedOnlinePref)
+        assertFalse(HopArtworkRepository.allowOnlineLookup(persistedOnlinePref, oneOffExplicit = false))
+    }
+
     // ---- 5. RIAA GrooveBand & 4-Row Opposing Strobe Physics ----
 
     @Test

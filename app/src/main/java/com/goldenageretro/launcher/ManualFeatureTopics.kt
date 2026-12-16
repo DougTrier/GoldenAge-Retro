@@ -88,5 +88,9 @@ internal object ManualFeatureTopics {
         // Random game (baseline 1229), appended after the existing topics.
         topic("manual.random_game", R.string.manual1229_random_title, R.string.manual1229_random_body,
             "random game", "slot machine", "spin the reels", "pick a game", "systems on the reels"),
+        // The Hop & Network Music Libraries (build 42, Astra R09), appended after existing topics.
+        topic("manual.the_hop", R.string.hop_manual_title, R.string.hop_manual_body,
+            "the hop", "record player", "vinyl", "turntable", "cd player", "cassette", "music folder",
+            "network music", "online album art", "scrape art", "offline music"),
     ))
 }

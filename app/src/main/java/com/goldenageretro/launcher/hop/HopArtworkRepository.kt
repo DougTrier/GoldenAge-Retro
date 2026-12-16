@@ -207,11 +207,20 @@ internal class HopArtworkRepository(
         )
     }
 
-    /** Enqueues a deduplicated, cancellable online lookup for one visible/selected album when opt-in is enabled. */
-    fun requestOnlineEnrichment(context: Context, album: HopAlbum, force: Boolean = false) {
+    /**
+     * Enqueues a deduplicated, cancellable online lookup for one visible/selected album.
+     * Automatic lookups (`oneOffExplicit = false`) are strictly gated by `settings.onlineArtEnabled`;
+     * explicit user-triggered `Find Art` (`oneOffExplicit = true`) performs a single lookup WITHOUT mutating settings.
+     */
+    fun requestOnlineEnrichment(
+        context: Context,
+        album: HopAlbum,
+        force: Boolean = false,
+        oneOffExplicit: Boolean = false,
+    ) {
         val app = context.applicationContext
         val settings = HopSettingsStore.load(app)
-        if (!settings.onlineArtEnabled) return
+        if (!allowOnlineLookup(settings.onlineArtEnabled, oneOffExplicit)) return
         if (inFlight[album.key]?.isActive == true) return
         lateinit var created: Job
         created = scope.launch(start = CoroutineStart.LAZY) {
@@ -301,16 +310,20 @@ internal class HopArtworkRepository(
     }
 
     /**
-     * Triggers a sequential background scrape of Front/Back covers and Vinyl center labels for all albums/CDs/cassettes
-     * in the crate (`🎨 Scrape Art`). Respects user overrides and never touches the audio engine.
+     * Triggers a sequential background scrape of Front/Back covers and Vinyl center labels for albums/CDs/cassettes
+     * in the crate. When [oneOffExplicit] is true (explicit `🎨 Scrape Art` button), executes a single pass WITHOUT
+     * mutating or permanently enabling an opted-out `onlineArtEnabled = false` preference (R02).
      */
-    fun scrapeCrateArt(context: Context, albums: List<HopAlbum>, force: Boolean = true) {
+    fun scrapeCrateArt(
+        context: Context,
+        albums: List<HopAlbum>,
+        force: Boolean = true,
+        oneOffExplicit: Boolean = false,
+    ) {
         if (albums.isEmpty()) return
         val app = context.applicationContext
-        val currentSettings = HopSettingsStore.load(app)
-        val settings = if (currentSettings.onlineArtEnabled) currentSettings else {
-            currentSettings.copy(onlineArtEnabled = true).also { HopSettingsStore.save(app, it) }
-        }
+        val settings = HopSettingsStore.load(app)
+        if (!allowOnlineLookup(settings.onlineArtEnabled, oneOffExplicit)) return
         lateinit var created: Job
         created = scope.launch(start = CoroutineStart.LAZY) {
             fun isCurrentBatch(): Boolean = synchronized(batchScrapeLock) { batchScrapeJob === created }
@@ -366,16 +379,16 @@ internal class HopArtworkRepository(
 
     private suspend fun enrichAlbumOnline(app: Context, album: HopAlbum, gen: Long, capBytes: Long) {
         val tags = HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = 0)
-        val rawTitle = tags.album.ifBlank { album.title }
-        val rawArtist = tags.albumArtist.ifBlank { tags.artist.ifBlank { album.artist } }
-        val (cleanTitle, cleanArtist, cleanYear) = parseFallbackFolderMeta(rawTitle, rawArtist, tags.year)
-        val query = HopAlbumQuery(
+        val query = buildOutboundAlbumQuery(
             albumKey = album.key,
-            albumTitle = cleanTitle,
-            albumArtist = cleanArtist,
+            tagAlbum = tags.album,
+            tagAlbumArtist = tags.albumArtist,
+            tagArtist = tags.artist,
+            tagYear = tags.year,
+            fallbackAlbumTitle = album.title,
+            fallbackArtist = album.artist,
             trackCount = album.tracks.size,
             discCount = album.tracks.maxOfOrNull { it.discNumber } ?: 1,
-            year = cleanYear,
             mbReleaseId = album.coverTrack.mbReleaseId,
             mbReleaseGroupId = album.coverTrack.mbReleaseGroupId,
         )
@@ -472,33 +485,6 @@ internal class HopArtworkRepository(
         }
     }
 
-    /**
-     * Cleans common music-folder prefixes like `! (1986) The Police - Every Breath You Take` when embedded ID3/FLAC
-     * tags are missing, extracting clean `(title, artist, year)` for accurate MusicBrainz & Cover Art Archive matching.
-     */
-    private fun parseFallbackFolderMeta(rawTitle: String, rawArtist: String, rawYear: String): Triple<String, String, String> {
-        var title = rawTitle.trim().removePrefix("!").trim()
-        var artist = rawArtist.trim()
-        var year = rawYear.trim()
-        val yearPrefix = Regex("""^[\[(]((?:19|20)\d{2})[\])]\s*[-–]?\s*(.+)$""").matchEntire(title)
-        if (yearPrefix != null) {
-            if (year.isBlank()) year = yearPrefix.groupValues[1]
-            title = yearPrefix.groupValues[2].trim()
-        }
-        val dashIdx = title.indexOf(" - ")
-        if (dashIdx > 0) {
-            val left = title.substring(0, dashIdx).trim()
-            val right = title.substring(dashIdx + 3).trim()
-            if (artist.isBlank() && left.isNotBlank() && right.isNotBlank()) {
-                artist = left
-                title = right
-            } else if (artist.isNotBlank() && left.equals(artist, ignoreCase = true) && right.isNotBlank()) {
-                title = right
-            }
-        }
-        return Triple(title, artist, year)
-    }
-
     private fun saveNegativeStatus(albumKey: String, status: String, gen: Long, ttlMs: Long) {
         val now = System.currentTimeMillis()
         store.saveProvenance(
@@ -539,6 +525,64 @@ internal class HopArtworkRepository(
         private const val NEGATIVE_TTL_MS = 7L * 24 * 60 * 60 * 1000  // 7 days for 404/no-art
         private const val ERROR_RETRY_TTL_MS = 15L * 60 * 1000        // 15 minutes for transient failure
         @Volatile private var instance: HopArtworkRepository? = null
+
+        /**
+         * Explicit opt-out gate (`R02`): automatic lookups run ONLY when `onlineArtEnabled` is true;
+         * explicit one-off user triggers (`Scrape Art` / `Find Art`) run once WITHOUT persisting `onlineArtEnabled = true`.
+         */
+        internal fun allowOnlineLookup(onlineArtEnabled: Boolean, oneOffExplicit: Boolean): Boolean =
+            onlineArtEnabled || oneOffExplicit
+
+        internal fun parseFallbackFolderMeta(rawTitle: String, rawArtist: String, rawYear: String): Triple<String, String, String> {
+            var title = rawTitle.trim().removePrefix("!").trim()
+            var artist = rawArtist.trim()
+            var year = rawYear.trim()
+            val yearPrefix = Regex("""^[\[(]((?:19|20)\d{2})[\])]\s*[-–]?\s*(.+)$""").matchEntire(title)
+            if (yearPrefix != null) {
+                if (year.isBlank()) year = yearPrefix.groupValues[1]
+                title = yearPrefix.groupValues[2].trim()
+            }
+            val dashIdx = title.indexOf(" - ")
+            if (dashIdx > 0) {
+                val left = title.substring(0, dashIdx).trim()
+                val right = title.substring(dashIdx + 3).trim()
+                if (artist.isBlank() && left.isNotBlank() && right.isNotBlank()) {
+                    artist = left
+                    title = right
+                } else if (artist.isNotBlank() && left.equals(artist, ignoreCase = true) && right.isNotBlank()) {
+                    title = right
+                }
+            }
+            return Triple(title, artist, year)
+        }
+
+        internal fun buildOutboundAlbumQuery(
+            albumKey: String,
+            tagAlbum: String,
+            tagAlbumArtist: String,
+            tagArtist: String,
+            tagYear: String,
+            fallbackAlbumTitle: String,
+            fallbackArtist: String,
+            trackCount: Int = 0,
+            discCount: Int = 1,
+            mbReleaseId: String? = null,
+            mbReleaseGroupId: String? = null,
+        ): HopAlbumQuery {
+            val rawTitle = tagAlbum.ifBlank { fallbackAlbumTitle }
+            val rawArtist = tagAlbumArtist.ifBlank { tagArtist.ifBlank { fallbackArtist } }
+            val (cleanTitle, cleanArtist, cleanYear) = parseFallbackFolderMeta(rawTitle, rawArtist, tagYear)
+            return HopAlbumQuery(
+                albumKey = albumKey,
+                albumTitle = cleanTitle,
+                albumArtist = cleanArtist,
+                trackCount = trackCount,
+                discCount = discCount,
+                year = cleanYear,
+                mbReleaseId = mbReleaseId,
+                mbReleaseGroupId = mbReleaseGroupId,
+            )
+        }
 
         fun shared(context: Context): HopArtworkRepository =
             instance ?: synchronized(this) {

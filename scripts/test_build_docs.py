@@ -116,6 +116,10 @@ class BuildDocsAndMetricsTest(unittest.TestCase):
         self.assertIn("suppression", records[864]["summary"].lower())
         self.assertIn("runblocking", records[870]["summary"].lower())
         self.assertIn("pair or triple", records[871]["summary"].lower())
+        # Verify named Hop invariants (INV-HOP-*) are indexed with enforcing source links (Astra Section M).
+        self.assertIn("INV-HOP-NET-001", records)
+        self.assertIn("INV-HOP-A11Y-001", records)
+        self.assertIn("| `INV-HOP-NET-001` |", rendered)
         self.assertEqual([], generate_invariants_index.check_freshness(root))
 
     def test_package_surface_cross_host_mode_validates_contract(self):

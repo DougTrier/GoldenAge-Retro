@@ -92,6 +92,7 @@ internal data class HopNetworkScanProgress(
     val foldersVisited: Int = 0,
     val tracksFound: Int = 0,
     val message: String = "",
+    val truncated: Boolean = false,
 )
 
 /**
@@ -179,6 +180,8 @@ internal data class HopNetworkFolderRoot(
     val lastScanEpochMs: Long = 0L,
     val trackCount: Int = 0,
     val albumCount: Int = 0,
+    val lastScanTruncated: Boolean = false,
+    val lastScanTruncatedReason: String = "",
 ) {
     fun uncPath(host: String): String = buildString {
         append("\\\\").append(host)
@@ -204,6 +207,8 @@ internal data class HopNetworkFolderRoot(
         "lastScanEpochMs" to lastScanEpochMs,
         "trackCount" to trackCount,
         "albumCount" to albumCount,
+        "lastScanTruncated" to lastScanTruncated,
+        "lastScanTruncatedReason" to lastScanTruncatedReason,
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -233,6 +238,8 @@ internal data class HopNetworkFolderRoot(
                 lastScanEpochMs = o.optLong("lastScanEpochMs", 0L).coerceAtLeast(0L),
                 trackCount = o.optInt("trackCount", 0).coerceAtLeast(0),
                 albumCount = o.optInt("albumCount", 0).coerceAtLeast(0),
+                lastScanTruncated = o.optStrictBoolean("lastScanTruncated", false),
+                lastScanTruncatedReason = o.optStrictString("lastScanTruncatedReason").take(240),
             )
         }
     }
@@ -660,6 +667,41 @@ internal sealed interface HopNetworkOpResult<out T> {
     data class Failed(val code: String, val message: String) : HopNetworkOpResult<Nothing>
 }
 
+/** Outcome of a conservative shared-credential ownership check before retiring a Vault SMB login (`R08`). */
+internal sealed interface HopShareOwnershipGateResult<out T> {
+    data class Allowed<T>(val value: T) : HopShareOwnershipGateResult<T>
+    data class BlockedInUse(val profileNames: List<String>) : HopShareOwnershipGateResult<Nothing>
+    data class BlockedUnreadable(val reason: String) : HopShareOwnershipGateResult<Nothing>
+}
+
+/**
+ * Conservative, mutex-serialized shared SMB credential ownership guard (`R08`, `INV-HOP-NET-001`).
+ * Never maps an unreadable profile store to an empty list at a destructive mutation boundary.
+ */
+internal object HopShareOwnershipGuard {
+    suspend fun <T> guardRemoval(
+        smbShareId: String,
+        writeMutex: Mutex,
+        readProfilesStrict: () -> HopStoreRead<HopNetworkProfile>,
+        onAllowed: suspend () -> T,
+    ): HopShareOwnershipGateResult<T> = writeMutex.withLock {
+        when (val read = readProfilesStrict()) {
+            is HopStoreRead.Missing -> HopShareOwnershipGateResult.Allowed(onAllowed())
+            is HopStoreRead.Unreadable -> HopShareOwnershipGateResult.BlockedUnreadable(
+                "Could not verify whether The Hop Network Music still uses this sign-in (profile store unreadable); keeping credentials to avoid breaking saved libraries.",
+            )
+            is HopStoreRead.Ready -> {
+                val owners = read.items.filter { it.smbShareId == smbShareId }
+                if (owners.isNotEmpty()) {
+                    HopShareOwnershipGateResult.BlockedInUse(owners.map { it.displayName.ifBlank { it.host } })
+                } else {
+                    HopShareOwnershipGateResult.Allowed(onAllowed())
+                }
+            }
+        }
+    }
+}
+
 /**
  * Single authoritative Network Music Library Manager shared by ALL three UI access points (`INV-HOP-NET-008`):
  * 1. Settings → The Hop → Network Libraries
@@ -703,6 +745,21 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     fun rootsForProfile(profileId: String): List<HopNetworkFolderRoot> = _roots.value.filter { it.profileId == profileId }
     fun findProfile(id: String): HopNetworkProfile? = _profiles.value.firstOrNull { it.id == id }
     fun findRoot(id: String): HopNetworkFolderRoot? = _roots.value.firstOrNull { it.id == id }
+
+    /**
+     * Conservative, mutex-serialized shared-credential ownership check for Game Library `Forget` (`R08`, `INV-HOP-NET-001`).
+     * Strictly distinguishes `Missing` (safe) from `Unreadable` (blocked!) and serializes with concurrent profile
+     * saves/removals so a shared SMB sign-in is NEVER retired while Hop ownership is active or unknown.
+     */
+    suspend fun <T> withVerifiedShareUnusedByHop(
+        smbShareId: String,
+        onAllowed: suspend () -> T,
+    ): HopShareOwnershipGateResult<T> = HopShareOwnershipGuard.guardRemoval(
+        smbShareId = smbShareId,
+        writeMutex = writeMutex,
+        readProfilesStrict = { profileStore.readStrict() },
+        onAllowed = onAllowed,
+    )
 
     /** Tests SMB 3.1.1 authentication & listing without persisting anything (`INV-HOP-NET-003`). */
     suspend fun testConnection(
@@ -1346,6 +1403,8 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                                 lastScanEpochMs = System.currentTimeMillis(),
                                 trackCount = result.trackCount,
                                 albumCount = result.albumCount,
+                                lastScanTruncated = false,
+                                lastScanTruncatedReason = "",
                             )
                             runCatching { rootStore.writeAll(current) }
                             _roots.value = current
@@ -1359,6 +1418,40 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
                             foldersVisited = result.foldersVisited,
                             tracksFound = result.trackCount,
                             message = "${result.trackCount} tracks in ${result.albumCount} albums",
+                        ),
+                    )
+                    bumpIndexVersion()
+                    HopNetworkOpResult.Ok(result.trackCount)
+                }
+                is HopNetworkScanResult.Partial -> {
+                    // R06: Preserve lastScanEpochMs (last COMPLETE scan) while surfacing honest partial-scan state.
+                    if (findProfile(profile.id) != null) setAvailability(profile.id, HopLibraryAvailability.ONLINE)
+                    writeMutex.withLock {
+                        val current = when (val r = rootStore.readStrict()) {
+                            is HopStoreRead.Ready -> r.items.toMutableList()
+                            else -> return@withLock
+                        }
+                        val idx = current.indexOfFirst { it.id == root.id }
+                        if (idx >= 0) {
+                            current[idx] = current[idx].copy(
+                                trackCount = result.trackCount,
+                                albumCount = result.albumCount,
+                                lastScanTruncated = true,
+                                lastScanTruncatedReason = result.reason,
+                            )
+                            runCatching { rootStore.writeAll(current) }
+                            _roots.value = current
+                        }
+                    }
+                    publishProgress(
+                        HopNetworkScanProgress(
+                            rootId = root.id,
+                            profileId = profile.id,
+                            running = false,
+                            foldersVisited = result.foldersVisited,
+                            tracksFound = result.trackCount,
+                            message = "Partial scan (${result.trackCount} tracks, ${result.foldersVisited}/${result.maxFolders} folders) — ${result.reason}",
+                            truncated = true,
                         ),
                     )
                     bumpIndexVersion()

@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -354,9 +355,10 @@ class HopNetworkLibraryTest {
             files[finalName] = bytes
             return finalName
         }
-        override fun deleteStaging(stagingId: String) {
+        override fun deleteStaging(stagingId: String): Boolean {
             stagingStreams.remove(stagingId)
             deletedIds.add(stagingId)
+            return true
         }
         fun activeStagingCount(): Int = stagingStreams.size
     }
@@ -379,7 +381,7 @@ class HopNetworkLibraryTest {
         assertArrayEquals(payload, okTarget.files["01 - Track.flac"])
         assertEquals(0, okTarget.activeStagingCount())
 
-        // 2. Duplicate file must NOT be silently overwritten!
+        // 2. Unrelated existing file at same filename must NOT be overwritten OR falsely linked (Astra R03)!
         val origBytes = byteArrayOf(1, 2, 3, 4)
         val dupTarget = FakeCopyTarget(files = linkedMapOf("01 - Track.flac" to origBytes))
         val dup = HopVerifiedCopyEngine.copyVerified(
@@ -390,8 +392,13 @@ class HopNetworkLibraryTest {
             isCancelled = { false },
             isPlaybackActive = { false },
         )
-        assertTrue("Duplicate must return AlreadyExists", dup is HopCopyOutcome.AlreadyExists)
-        assertArrayEquals("Existing file must remain untouched", origBytes, dupTarget.files["01 - Track.flac"])
+        assertTrue("Occupied filename must disambiguate into a new Completed file, got $dup", dup is HopCopyOutcome.Completed)
+        val dupDone = dup as HopCopyOutcome.Completed
+        assertEquals("01 - Track (2).flac", dupDone.finalId)
+        assertEquals("01 - Track (2).flac", dupDone.finalFileName)
+        assertEquals(64, dupDone.sha256.length)
+        assertArrayEquals("Unrelated existing file must remain untouched", origBytes, dupTarget.files["01 - Track.flac"])
+        assertArrayEquals("New recording must be written to disambiguated file", payload, dupTarget.files["01 - Track (2).flac"])
 
         // 3. Insufficient storage must fail BEFORE creating any staging file!
         val fullTarget = FakeCopyTarget(freeBytes = 10L * 1024L * 1024L)
@@ -461,9 +468,128 @@ class HopNetworkLibraryTest {
             isPlaybackActive = { false },
             onProgress = { _, _ -> chunks++ },
         )
-        assertEquals(HopCopyOutcome.Cancelled, cancelRes)
+        assertEquals(HopCopyOutcome.Cancelled(cleanupSucceeded = true), cancelRes)
         assertTrue(cancelTarget.files.isEmpty())
         assertEquals(1, cancelTarget.deletedIds.size)
+    }
+
+    @Test
+    fun r03_offlineIdentityRequiresVerifiedLinkAndNeverDeletesUnownedStaging() = runBlocking {
+        // 1. Equal-size unrelated local file with identical sanitized name must NEVER hijack offline identity!
+        val unrelatedBytes = ByteArray(64) { 0x11 }
+        val remoteBytes = ByteArray(64) { 0x77 }
+        val target = FakeCopyTarget(files = linkedMapOf("Track.flac" to unrelatedBytes))
+        var sourceOpens = 0
+        val res = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "Track.flac",
+            expectedBytes = remoteBytes.size.toLong(),
+            openSource = { sourceOpens++; ByteArrayInputStream(remoteBytes) },
+            target = target,
+            isCancelled = { false },
+            isPlaybackActive = { false },
+        )
+        assertEquals("Must open remote source rather than reusing unverified filename", 1, sourceOpens)
+        val completed = res as HopCopyOutcome.Completed
+        assertEquals("Track (2).flac", completed.finalId)
+        assertArrayEquals("Unrelated file preserved byte-for-byte", unrelatedBytes, target.files["Track.flac"])
+        assertArrayEquals("Remote song written to disambiguated target", remoteBytes, target.files["Track (2).flac"])
+
+        // 2. Unified merger NEVER grants an offline badge by filename alone when copyLinks has no verified entry!
+        data class MiniTrack(val uri: String, val key: String, val fp: String, val offline: Boolean = false)
+        val unrelatedLocal = MiniTrack("content://local/Track.flac", "", "artist|album|track.flac")
+        val downloadedLocal = MiniTrack("content://local/Track (2).flac", "", "artist|album|track (2).flac")
+        val remoteTrack = MiniTrack("content://nas/Track.flac", "prof|Track.flac", "artist|album|track.flac")
+        val noLinkMerged = HopUnifiedLibraryMerger.mergeUnifiedItems(
+            localItems = listOf(unrelatedLocal),
+            networkItems = listOf(remoteTrack),
+            localUriOf = { it.uri },
+            networkKeyOf = { it.key },
+            fingerprintOf = { it.fp },
+            copyLinks = emptyMap(),
+            preferLocalInUnified = true,
+            markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
+            markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
+        )
+        assertEquals("Unrelated local and remote track must stay distinct without verified link", 2, noLinkMerged.size)
+        assertFalse("Unrelated local file must NOT receive offline badge", noLinkMerged[0].offline)
+
+        // With verified link to Track (2).flac, ONLY Track (2).flac receives the offline badge and is played!
+        val linkedMerged = HopUnifiedLibraryMerger.mergeUnifiedItems(
+            localItems = listOf(unrelatedLocal, downloadedLocal),
+            networkItems = listOf(remoteTrack),
+            localUriOf = { it.uri },
+            networkKeyOf = { it.key },
+            fingerprintOf = { it.fp },
+            copyLinks = mapOf("prof|Track.flac" to downloadedLocal.uri),
+            preferLocalInUnified = true,
+            markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
+            markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
+        )
+        assertEquals(2, linkedMerged.size)
+        assertFalse("Unrelated Track.flac stays unlinked", linkedMerged[0].offline)
+        assertTrue("Verified Track (2).flac carries offline badge", linkedMerged[1].offline)
+        assertEquals(downloadedLocal.uri, linkedMerged[1].uri)
+
+        // 3. Pre-existing staging-looking hidden files (.hoppart and .hoppart.bin) must NEVER be deleted!
+        val preStageTarget = FakeCopyTarget(
+            files = linkedMapOf(
+                ".Track.flac.hoppart" to byteArrayOf(9, 9),
+                ".Track.flac.hoppart.bin" to byteArrayOf(8, 8),
+            ),
+        )
+        val preStageRes = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "Track.flac",
+            expectedBytes = remoteBytes.size.toLong(),
+            openSource = { ByteArrayInputStream(remoteBytes.copyOf(10)) }, // short read -> triggers cleanup
+            target = preStageTarget,
+            isCancelled = { false },
+            isPlaybackActive = { false },
+        )
+        assertTrue(preStageRes is HopCopyOutcome.Failed)
+        assertTrue("Pre-existing .hoppart must NOT be deleted", ".Track.flac.hoppart" in preStageTarget.files)
+        assertTrue("Pre-existing .hoppart.bin must NOT be deleted", ".Track.flac.hoppart.bin" in preStageTarget.files)
+        assertFalse("Unowned .hoppart must not appear in deletedIds", ".Track.flac.hoppart" in preStageTarget.deletedIds)
+        assertFalse("Unowned .hoppart.bin must not appear in deletedIds", ".Track.flac.hoppart.bin" in preStageTarget.deletedIds)
+        assertEquals("Only this operation's unique nonce staging ID is deleted", 1, preStageTarget.deletedIds.size)
+
+        // 4. Late-arriving file during transfer (rename race) must disambiguate cleanly without overwriting!
+        val raceBytes = byteArrayOf(4, 5, 6)
+        val raceTarget = FakeCopyTarget()
+        val raceRes = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "Race.flac",
+            expectedBytes = remoteBytes.size.toLong(),
+            openSource = {
+                // Another writer creates Race.flac while we are mid-stream!
+                raceTarget.files["Race.flac"] = raceBytes
+                ByteArrayInputStream(remoteBytes)
+            },
+            target = raceTarget,
+            isCancelled = { false },
+            isPlaybackActive = { false },
+        )
+        val raceDone = raceRes as HopCopyOutcome.Completed
+        assertEquals("Race (2).flac", raceDone.finalId)
+        assertArrayEquals("Late-arriving Race.flac must NOT be overwritten", raceBytes, raceTarget.files["Race.flac"])
+        assertArrayEquals(remoteBytes, raceTarget.files["Race (2).flac"])
+
+        // 5. Name exhaustion (all 64 slots occupied) fails safely with StorageError, touching ZERO files!
+        val fullFiles = LinkedHashMap<String, ByteArray>()
+        fullFiles["Busy.flac"] = byteArrayOf(1)
+        for (i in 2..HopVerifiedCopyEngine.MAX_COLLISION_ATTEMPTS) {
+            fullFiles[HopDownloadPaths.disambiguateAudioFileName("Busy.flac", i)] = byteArrayOf(i.toByte())
+        }
+        val exhaustedTarget = FakeCopyTarget(files = fullFiles)
+        val exhaustedRes = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "Busy.flac",
+            expectedBytes = remoteBytes.size.toLong(),
+            openSource = { ByteArrayInputStream(remoteBytes) },
+            target = exhaustedTarget,
+            isCancelled = { false },
+            isPlaybackActive = { false },
+        )
+        assertTrue("Name exhaustion must return StorageError, got $exhaustedRes", exhaustedRes is HopCopyOutcome.StorageError)
+        assertEquals(HopVerifiedCopyEngine.MAX_COLLISION_ATTEMPTS, exhaustedTarget.files.size)
+        assertTrue("No deletions on name exhaustion", exhaustedTarget.deletedIds.isEmpty())
     }
 
     @Test
@@ -565,7 +691,7 @@ class HopNetworkLibraryTest {
             override fun createStaging(stagingName: String): String? = "never"
             override fun openStagingOutput(stagingId: String): OutputStream? = null
             override fun renameStaging(stagingId: String, finalName: String): String? = null
-            override fun deleteStaging(stagingId: String) = Unit
+            override fun deleteStaging(stagingId: String): Boolean = true
         }
         val overflowRes = HopVerifiedCopyEngine.copyVerified(
             safeFileName = "01 - Giant.flac",
@@ -680,5 +806,287 @@ class HopNetworkLibraryTest {
         gate.cancelActive()
         thirdJob.join()
         assertTrue("cancelActive() must cancel job and revoke ownership", sawCancelled)
+    }
+
+    @Test
+    fun r04_indexDbSchemaAndCertifiedGenerationPredicatesPreventStaleCarryForward() {
+        val dbSource = com.goldenageretro.launcher.SourceRule.wiring(
+            "src/main/java/com/goldenageretro/launcher/hop/HopNetworkIndexDb.kt",
+            until = "HopNetworkIndexDb SQLite schema and certified-generation predicates run under Android instrumentation",
+        )
+        assertTrue("Schema must track completed_gen column", dbSource.contains("completed_gen INTEGER NOT NULL DEFAULT 0"))
+        assertTrue(
+            "loadFolderCache must filter strictly by certified completed scan_gen",
+            dbSource.contains("SELECT folder_path, mtime_ms, has_subdirs, track_count FROM net_folders WHERE root_id = ? AND scan_gen = ?"),
+        )
+        assertTrue(
+            "carryForwardFolders must advance only certified-generation tracks",
+            dbSource.contains("UPDATE net_tracks SET scan_gen = ? WHERE root_id = ? AND folder_path = ? AND scan_gen = ?"),
+        )
+        assertTrue(
+            "carryForwardFolders must advance only certified-generation folders",
+            dbSource.contains("UPDATE net_folders SET scan_gen = ? WHERE root_id = ? AND folder_path = ? AND scan_gen = ?"),
+        )
+        assertTrue(
+            "beginScanGeneration must capture prior completed and completed_gen before overwriting checkpoint",
+            dbSource.contains("SELECT completed, completed_gen FROM net_scan_checkpoints WHERE root_id = ?"),
+        )
+    }
+
+    @Test
+    fun r05_multiLaneCancellerCancelsAllConcurrentLanesIndependently() = runBlocking {
+        val canceller = HopMultiLaneCanceller()
+        val laneCount = 3
+        val entered = java.util.concurrent.CountDownLatch(laneCount)
+        val unblocked = java.util.concurrent.CountDownLatch(laneCount)
+        val canceledFlags = Array(laneCount) { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+        val workers = (0 until laneCount).map { lane ->
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                val gate = java.util.concurrent.CountDownLatch(1)
+                val release = canceller.register {
+                    canceledFlags[lane].set(true)
+                    gate.countDown()
+                }
+                try {
+                    entered.countDown()
+                    gate.await(4, java.util.concurrent.TimeUnit.SECONDS)
+                    if (canceledFlags[lane].get()) unblocked.countDown()
+                } finally {
+                    release()
+                }
+            }
+        }
+        assertTrue("All 3 SMB lanes must enter blocking state", entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        canceller.cancelAll()
+        assertTrue("All 3 lanes must cancel immediately (<300ms)", unblocked.await(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+        workers.forEach { it.join() }
+        for (lane in 0 until laneCount) {
+            assertTrue("Lane $lane must observe independent cancellation", canceledFlags[lane].get())
+        }
+        // Late registration after cancelAll fires immediately.
+        var lateFired = false
+        canceller.register { lateFired = true }()
+        assertTrue("Post-cancel registration must fire immediately", lateFired)
+    }
+
+    @Test
+    fun r06_folderBudgetTruncationReturnsPartialAndPreservesLastCompleteMetadata() {
+        // Synthetic 3-folder scan with maxFolders=2 triggers truncation -> MUST return Partial, never Success.
+        val partial = HopScanBudgetPolicy.evaluateCompletion(
+            truncated = true,
+            trackCount = 42,
+            albumCount = 4,
+            foldersVisited = 2,
+            maxFolders = 2,
+        )
+        assertTrue("Truncated scan must return Partial, got $partial", partial is HopNetworkScanResult.Partial)
+        val p = partial as HopNetworkScanResult.Partial
+        assertEquals(42, p.trackCount)
+        assertEquals(2, p.foldersVisited)
+        assertEquals(2, p.maxFolders)
+        assertTrue("Reason must advise narrower subfolders", p.reason.contains("narrower subfolders", ignoreCase = true))
+
+        // Non-truncated scan returns ordinary Success.
+        val ok = HopScanBudgetPolicy.evaluateCompletion(false, 42, 4, 2, 10)
+        assertTrue(ok is HopNetworkScanResult.Success)
+
+        // Root metadata preserves lastScanEpochMs of the previous complete scan alongside truncated state.
+        val root = HopNetworkFolderRoot(
+            id = "r1",
+            profileId = "p1",
+            displayName = "Huge Music",
+            share = "Music",
+            lastScanEpochMs = 1_700_000_000_000L,
+            trackCount = 42,
+            albumCount = 4,
+            lastScanTruncated = true,
+            lastScanTruncatedReason = p.reason,
+        )
+        val fields = root.toNonSecretFieldMap()
+        assertEquals(1_700_000_000_000L, fields["lastScanEpochMs"])
+        assertEquals(true, fields["lastScanTruncated"])
+        assertEquals(p.reason, fields["lastScanTruncatedReason"])
+    }
+
+    @Test
+    fun r07_accessibleDeckControlsExposeIndividualActionsStatesAndInterlocks() {
+        // 1. CD Player accessible controls: 7 distinct controls in logical order with live HOLD / Lid / Pause interlocks.
+        val cd = HopCdMachine()
+        cd.bindSeatedAlbum("alb-cd")
+        val cdReady = HopDeckAccessibilitySpecs.cdControls(cd, livePlaying = false)
+        assertEquals(
+            listOf(
+                HopDeckAccessibilitySpecs.CD_PLAY,
+                HopDeckAccessibilitySpecs.CD_PAUSE,
+                HopDeckAccessibilitySpecs.CD_STOP,
+                HopDeckAccessibilitySpecs.CD_PREV,
+                HopDeckAccessibilitySpecs.CD_NEXT,
+                HopDeckAccessibilitySpecs.CD_EJECT,
+                HopDeckAccessibilitySpecs.CD_HOLD,
+            ),
+            cdReady.map { it.id },
+        )
+        assertTrue("CD Play enabled when closed & seated", cdReady.first { it.id == HopDeckAccessibilitySpecs.CD_PLAY }.enabled)
+        assertFalse("CD Pause disabled when stopped at 00:00", cdReady.first { it.id == HopDeckAccessibilitySpecs.CD_PAUSE }.enabled)
+        assertEquals("Hold Off", cdReady.first { it.id == HopDeckAccessibilitySpecs.CD_HOLD }.stateText)
+
+        // Playing enables Pause; engaging HOLD locks all transport & lid buttons while keeping Hold Switch enabled!
+        val cdPlaying = HopDeckAccessibilitySpecs.cdControls(cd, livePlaying = true)
+        assertTrue("CD Pause enabled while playing", cdPlaying.first { it.id == HopDeckAccessibilitySpecs.CD_PAUSE }.enabled)
+        assertEquals("Playing", cdPlaying.first { it.id == HopDeckAccessibilitySpecs.CD_PLAY }.stateText)
+
+        cd.toggleHold()
+        val cdHeld = HopDeckAccessibilitySpecs.cdControls(cd, livePlaying = true)
+        assertFalse("HOLD locks Play", cdHeld.first { it.id == HopDeckAccessibilitySpecs.CD_PLAY }.enabled)
+        assertFalse("HOLD locks Eject", cdHeld.first { it.id == HopDeckAccessibilitySpecs.CD_EJECT }.enabled)
+        assertTrue("Hold Switch remains enabled so user can unlock", cdHeld.first { it.id == HopDeckAccessibilitySpecs.CD_HOLD }.enabled)
+        assertEquals("Hold On", cdHeld.first { it.id == HopDeckAccessibilitySpecs.CD_HOLD }.stateText)
+        cd.toggleHold()
+
+        // Opening lid interlocks Play/Prev/Next and flips Eject label to "Close CD Lid".
+        cd.requestEjectOrToggleLid(audioCurrentlyPlaying = false)
+        repeat(20) { cd.step(0.05f, enginePlaying = false, enginePaused = false, trackProgress = 0f) }
+        val cdOpen = HopDeckAccessibilitySpecs.cdControls(cd, livePlaying = false)
+        assertFalse("Open lid interlocks CD Play", cdOpen.first { it.id == HopDeckAccessibilitySpecs.CD_PLAY }.enabled)
+        assertEquals("Close CD Lid", cdOpen.first { it.id == HopDeckAccessibilitySpecs.CD_EJECT }.label)
+        assertEquals("Lid Open", cdOpen.first { it.id == HopDeckAccessibilitySpecs.CD_EJECT }.stateText)
+
+        // 2. Cassette Deck accessible controls: 8 distinct controls with door/flip/counter semantics.
+        val tape = HopTapeMachine()
+        tape.bindSeatedAlbum("alb-tape", sideB = false)
+        val tapeClosed = HopDeckAccessibilitySpecs.tapeControls(tape, livePlaying = false)
+        assertEquals(8, tapeClosed.size)
+        assertTrue("Tape Play enabled when closed & seated", tapeClosed.first { it.id == HopDeckAccessibilitySpecs.TAPE_PLAY }.enabled)
+        assertFalse("Flip disabled while door is closed", tapeClosed.first { it.id == HopDeckAccessibilitySpecs.TAPE_FLIP }.enabled)
+        assertEquals("Counter 000", tapeClosed.first { it.id == HopDeckAccessibilitySpecs.TAPE_COUNTER_RESET }.stateText)
+
+        // Opening tape door disables transports and enables Flip Cassette Side!
+        tape.requestEjectOrToggleDoor(audioCurrentlyPlaying = false)
+        repeat(20) { tape.step(0.05f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 180.0) }
+        val tapeOpen = HopDeckAccessibilitySpecs.tapeControls(tape, livePlaying = false)
+        assertFalse("Open door interlocks Tape Play", tapeOpen.first { it.id == HopDeckAccessibilitySpecs.TAPE_PLAY }.enabled)
+        assertTrue("Open door enables Flip Cassette Side", tapeOpen.first { it.id == HopDeckAccessibilitySpecs.TAPE_FLIP }.enabled)
+        assertEquals("Close Cassette Door", tapeOpen.first { it.id == HopDeckAccessibilitySpecs.TAPE_EJECT }.label)
+    }
+
+    @Test
+    fun r08_sharedCredentialOwnershipGuardBlocksUnreadableInUseAndConcurrentSaves() = runBlocking {
+        val mutex = kotlinx.coroutines.sync.Mutex()
+        val profInUse = HopNetworkProfile(id = "p1", smbShareId = "share-nas-1", displayName = "Studio NAS", host = "nas.local")
+        val profOther = HopNetworkProfile(id = "p2", smbShareId = "share-other", displayName = "PC Music", host = "pc.local")
+
+        // 1. Unreadable profile store MUST block removal (never treated as empty!).
+        var forgotCalled = false
+        val unreadable = HopShareOwnershipGuard.guardRemoval(
+            smbShareId = "share-nas-1",
+            writeMutex = mutex,
+            readProfilesStrict = { HopStoreRead.Unreadable },
+            onAllowed = { forgotCalled = true; "FORGOTTEN" },
+        )
+        assertTrue("Unreadable store must block removal", unreadable is HopShareOwnershipGateResult.BlockedUnreadable)
+        assertFalse("onAllowed must NEVER execute when profile store is unreadable", forgotCalled)
+
+        // 2. Missing store (fresh install, no Hop profiles file) allows removal.
+        val missing = HopShareOwnershipGuard.guardRemoval(
+            smbShareId = "share-nas-1",
+            writeMutex = mutex,
+            readProfilesStrict = { HopStoreRead.Missing },
+            onAllowed = { forgotCalled = true; "FORGOTTEN" },
+        )
+        assertEquals(HopShareOwnershipGateResult.Allowed("FORGOTTEN"), missing)
+        assertTrue(forgotCalled)
+
+        // 3. In-use share is blocked and names the owning Hop profile.
+        forgotCalled = false
+        val inUse = HopShareOwnershipGuard.guardRemoval(
+            smbShareId = "share-nas-1",
+            writeMutex = mutex,
+            readProfilesStrict = { HopStoreRead.Ready(listOf(profInUse, profOther)) },
+            onAllowed = { forgotCalled = true; "FORGOTTEN" },
+        )
+        assertTrue(inUse is HopShareOwnershipGateResult.BlockedInUse)
+        assertEquals(listOf("Studio NAS"), (inUse as HopShareOwnershipGateResult.BlockedInUse).profileNames)
+        assertFalse(forgotCalled)
+
+        // 4. Genuinely unused share (other profiles exist, none referencing share-unused) is allowed.
+        val unused = HopShareOwnershipGuard.guardRemoval(
+            smbShareId = "share-unused",
+            writeMutex = mutex,
+            readProfilesStrict = { HopStoreRead.Ready(listOf(profInUse, profOther)) },
+            onAllowed = { forgotCalled = true; "FORGOTTEN" },
+        )
+        assertEquals(HopShareOwnershipGateResult.Allowed("FORGOTTEN"), unused)
+        assertTrue(forgotCalled)
+
+        // 5. Concurrent profile add serialized on writeMutex blocks a simultaneous Forget!
+        val mutableStore = ArrayList<HopNetworkProfile>()
+        val writerEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val writerJob = launch(kotlinx.coroutines.Dispatchers.Default) {
+            mutex.lock()
+            try {
+                writerEntered.complete(Unit)
+                kotlinx.coroutines.delay(30L)
+                mutableStore.add(profInUse)
+            } finally {
+                mutex.unlock()
+            }
+        }
+        writerEntered.await()
+        forgotCalled = false
+        val racedForget = HopShareOwnershipGuard.guardRemoval(
+            smbShareId = "share-nas-1",
+            writeMutex = mutex,
+            readProfilesStrict = { HopStoreRead.Ready(mutableStore.toList()) },
+            onAllowed = { forgotCalled = true; "FORGOTTEN" },
+        )
+        writerJob.join()
+        assertTrue("Serialized Forget must observe newly added profile and block", racedForget is HopShareOwnershipGateResult.BlockedInUse)
+        assertFalse(forgotCalled)
+    }
+
+    @Test
+    fun r09_localHubSaveResponseBranchesOnRootAndManualIncludesHopGuidance() {
+        // 1. Server-only save (rootId == null) MUST NOT promise a scan; directs user to + Add Folder.
+        val serverOnly = com.goldenageretro.launcher.transfer.TransferHopLibraries.buildSaveProfileSummary(
+            profileId = "prof-1",
+            rootId = null,
+            scanStarted = false,
+        )
+        assertTrue(serverOnly.ok)
+        assertNull(serverOnly.rootId)
+        assertFalse(serverOnly.scanStarted)
+        assertFalse(
+            "Server-only save must not promise an active scan: ${serverOnly.message}",
+            serverOnly.message.contains("Scanning network music folder", ignoreCase = true),
+        )
+        assertTrue(
+            "Server-only save must direct user to add a folder: ${serverOnly.message}",
+            serverOnly.message.contains("Add Folder", ignoreCase = true),
+        )
+
+        // 2. Save with initial root started scanning confirms scanning cleanly.
+        val withRoot = com.goldenageretro.launcher.transfer.TransferHopLibraries.buildSaveProfileSummary(
+            profileId = "prof-1",
+            rootId = "root-1",
+            scanStarted = true,
+        )
+        assertEquals("root-1", withRoot.rootId)
+        assertTrue(withRoot.scanStarted)
+        assertTrue(withRoot.message.contains("Scanning", ignoreCase = true))
+
+        // 3. Player-facing Manual includes The Hop topic with key guidance strings.
+        assertTrue(
+            "ManualFeatureTopics must include manual.the_hop",
+            com.goldenageretro.launcher.ManualFeatureTopics.ALL.any { it.id == "manual.the_hop" },
+        )
+        val hopXml = com.goldenageretro.launcher.SourceRule.structural(
+            "src/main/res/values/resources-hop.xml",
+            rule = "R09: bundled offline manual must document The Hop setup, folder limits, and offline copies",
+        )
+        assertTrue(hopXml.contains("name=\"hop_manual_body\""))
+        assertTrue(hopXml.contains("Add Folder"))
+        assertTrue(hopXml.contains("50,000-folder"))
+        assertTrue(hopXml.contains("Offline copies"))
     }
 }

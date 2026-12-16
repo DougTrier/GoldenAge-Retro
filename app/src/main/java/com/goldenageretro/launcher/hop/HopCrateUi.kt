@@ -870,10 +870,8 @@ private fun HopCollapsibleControlDrawer(
                 active = scrape.active,
                 large = large,
             ) {
-                if (!table.settings.onlineArtEnabled) {
-                    table.updateSettings(table.settings.copy(onlineArtEnabled = true))
-                }
-                repo.scrapeCrateArt(context, albums, force = true)
+                // Explicit one-off scrape: NEVER silently re-enables automatic online lookups when opted out (R02).
+                repo.scrapeCrateArt(context, albums, force = true, oneOffExplicit = true)
             }
             CratePill(table.settings.qualityMode.label, active = table.settings.qualityMode != HopQualityMode.AUTO, large = large) {
                 val next = table.performanceGovernor.cycleMode()
@@ -1705,7 +1703,7 @@ private fun AlbumDetailView(
                     }
                 } else if (onlineEnabled) {
                     CratePill(stringResource(R.string.hop_art_lookup_now), active = false) {
-                        repo.requestOnlineEnrichment(context, album, force = true)
+                        repo.requestOnlineEnrichment(context, album, force = true, oneOffExplicit = true)
                     }
                 }
             }

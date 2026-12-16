@@ -21,7 +21,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 **Published download: Version 1.33.9.3 · build 41** · Android 11 or later (API 30+) · Signed APK (`34.1 MB`)
 
-**Current source: Version 1.33.9.3 · build 41.** See the [v1.33.9.3 release notes](docs/releases/v1.33.9.3.md) and [build 41 details](docs/releases/build41.md) for everything new in this release.
+**Current source: Version 1.34.0.0 · build 42.** See the [build 42 source notes](docs/releases/build42.md) for The Hop (Vinyl, CD & Cassette decks, Network Music Libraries, and Discover handoff), or the [v1.33.9.3 release notes](docs/releases/v1.33.9.3.md) and [build 41 details](docs/releases/build41.md) for the currently published signed download.
 
 1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
 2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.

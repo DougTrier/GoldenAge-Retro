@@ -22,7 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -331,7 +334,7 @@ class HopAdversarialFuzzTest {
                 override fun write(b: ByteArray, off: Int, len: Int) { bytesWritten.addAndGet(len.toLong()) }
             }
             override fun renameStaging(stagingId: String, finalName: String): String = "final-1"
-            override fun deleteStaging(stagingId: String) { deletedStaging.incrementAndGet() }
+            override fun deleteStaging(stagingId: String): Boolean { deletedStaging.incrementAndGet(); return true }
         }
         val hostileSource = ByteArrayInputStream(ByteArray(500 * 1024) { 0x42 })
         val overRes = HopVerifiedCopyEngine.copyVerified(
@@ -356,7 +359,7 @@ class HopAdversarialFuzzTest {
                 override fun write(b: ByteArray, off: Int, len: Int) { throw IOException("ENOSPC") }
             }
             override fun renameStaging(stagingId: String, finalName: String): String = "final-2"
-            override fun deleteStaging(stagingId: String) { failWriteDeleted.incrementAndGet() }
+            override fun deleteStaging(stagingId: String): Boolean { failWriteDeleted.incrementAndGet(); return true }
         }
         val storageRes = HopVerifiedCopyEngine.copyVerified(
             safeFileName = "02 Song.mp3",
@@ -371,12 +374,123 @@ class HopAdversarialFuzzTest {
     }
 
     @Test
+    fun r05_blockedReadClosesImmediatelyOnCancelAndReportsCleanupStatus() = runBlocking {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val deletedIds = java.util.Collections.synchronizedList(ArrayList<String>())
+        val target = object : HopVerifiedCopyEngine.TargetAdapter {
+            override fun availableBytes(): Long = 512L * 1024L * 1024L
+            override fun findExisting(fileName: String): String? = null
+            override fun createStaging(stagingName: String): String = stagingName
+            override fun openStagingOutput(stagingId: String): OutputStream = java.io.ByteArrayOutputStream()
+            override fun renameStaging(stagingId: String, finalName: String): String = finalName
+            override fun deleteStaging(stagingId: String): Boolean {
+                deletedIds.add(stagingId)
+                return true
+            }
+        }
+        val blockingStream = object : java.io.InputStream() {
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                entered.countDown()
+                try {
+                    release.await(4, java.util.concurrent.TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    throw IOException("interrupted")
+                }
+                return -1
+            }
+            override fun close() {
+                closed.countDown()
+                release.countDown()
+            }
+        }
+        var outcome: HopCopyOutcome? = null
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            outcome = HopVerifiedCopyEngine.copyVerified(
+                safeFileName = "Blocked.flac",
+                expectedBytes = 32L,
+                openSource = { blockingStream },
+                target = target,
+                isCancelled = { !coroutineContext[kotlinx.coroutines.Job]!!.isActive },
+                isPlaybackActive = { false },
+            )
+        }
+        assertTrue("Worker must enter blocked read()", entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+        assertTrue("Blocked stream MUST close immediately (<300ms) on cancel", closed.await(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+        withTimeout(1_000L) { job.join() }
+        assertEquals(HopCopyOutcome.Cancelled(cleanupSucceeded = true), outcome)
+        assertEquals("Owned staging file must be deleted on cancel", 1, deletedIds.size)
+
+        // Verify cleanup-failed distinction when deleteStaging returns false!
+        val failCleanupTarget = object : HopVerifiedCopyEngine.TargetAdapter {
+            override fun availableBytes(): Long = 512L * 1024L * 1024L
+            override fun findExisting(fileName: String): String? = null
+            override fun createStaging(stagingName: String): String = stagingName
+            override fun openStagingOutput(stagingId: String): OutputStream = java.io.ByteArrayOutputStream()
+            override fun renameStaging(stagingId: String, finalName: String): String = finalName
+            override fun deleteStaging(stagingId: String): Boolean = false
+        }
+        val failCleanupRes = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "CleanupFail.flac",
+            expectedBytes = 64L,
+            openSource = { ByteArrayInputStream(ByteArray(64)) },
+            target = failCleanupTarget,
+            isCancelled = { true },
+            isPlaybackActive = { false },
+        )
+        // Cancelled before staging creation has nothing to delete (cleanupSucceeded = true).
+        assertEquals(HopCopyOutcome.Cancelled(cleanupSucceeded = true), failCleanupRes)
+        var calls = 0
+        val midCancelFail = HopVerifiedCopyEngine.copyVerified(
+            safeFileName = "CleanupFailMid.flac",
+            expectedBytes = 64L,
+            openSource = { ByteArrayInputStream(ByteArray(64)) },
+            target = failCleanupTarget,
+            isCancelled = { calls++ >= 2 }, // cancels AFTER staging created and source opened!
+            isPlaybackActive = { false },
+        )
+        assertEquals(HopCopyOutcome.Cancelled(cleanupSucceeded = false), midCancelFail)
+    }
+
+    @Test
     fun downloadJobGate_100ConcurrentReplaceAndCancelCycles_neverAllowStaleStatusClobber() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val gate = HopDownloadJobGate()
         val status = MutableStateFlow(HopDownloadStatus())
         val jobs = ArrayList<kotlinx.coroutines.Job>()
+        val sawFalseSuccessAfterCancel = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        // Verify requestCancelAndUpdate -> finishCancelledIfCurrent honest ordering first!
+        val cleanupLatch = java.util.concurrent.CountDownLatch(1)
+        val cancelJob = gate.launchReplacing(scope) { ownerJob, _ ->
+            gate.updateStatusIfCurrent(ownerJob, status) {
+                HopDownloadStatus(active = true, currentTitle = "slow", message = "downloading")
+            }
+            try {
+                delay(5_000L)
+            } finally {
+                cleanupLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                gate.finishCancelledIfCurrent(
+                    ownerJob,
+                    status,
+                    HopDownloadStatus(active = false, cancelling = false, message = "cleaned"),
+                )
+            }
+        }
+        delay(20L)
+        gate.requestCancelAndUpdate(status) { it.copy(cancelling = true, message = "cancelling") }
+        assertTrue("While cleanup is pending, status must remain active+cancelling, not claim cleaned", status.value.active && status.value.cancelling)
+        assertEquals("cancelling", status.value.message)
+        cleanupLatch.countDown()
+        cancelJob.join()
+        assertFalse(status.value.active)
+        assertFalse(status.value.cancelling)
+        assertEquals("cleaned", status.value.message)
+
+        // Now stress 100 rapid replace/cancel cycles.
         repeat(100) { idx ->
             val job = gate.launchReplacing(scope) { ownerJob, _ ->
                 gate.updateStatusIfCurrent(ownerJob, status) {
@@ -399,6 +513,8 @@ class HopAdversarialFuzzTest {
             it.copy(active = false, message = "final-cancel")
         }
         jobs.forEach { it.join() }
+        if (status.value.message.startsWith("done-")) sawFalseSuccessAfterCancel.set(true)
+        assertFalse("No stale done status may surface after final cancel", sawFalseSuccessAfterCancel.get())
         assertFalse("Status must never remain active after final cancel", status.value.active)
         assertEquals("Stale workers must never overwrite final cancel status", "final-cancel", status.value.message)
     }

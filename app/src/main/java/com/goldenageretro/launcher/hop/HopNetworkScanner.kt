@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -30,6 +31,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -38,7 +40,82 @@ import kotlinx.coroutines.sync.withPermit
 /** Result of scanning one [HopNetworkFolderRoot] into indexed WAL SQLite. */
 internal sealed interface HopNetworkScanResult {
     data class Success(val trackCount: Int, val albumCount: Int, val foldersVisited: Int) : HopNetworkScanResult
+    data class Partial(
+        val trackCount: Int,
+        val albumCount: Int,
+        val foldersVisited: Int,
+        val maxFolders: Int,
+        val reason: String,
+    ) : HopNetworkScanResult
     data class Unavailable(val reason: String) : HopNetworkScanResult
+}
+
+/**
+ * Thread-safe per-operation fan-out canceller for multi-lane SMB directory workers (R05).
+ *
+ * Each concurrent SMB worker gets its own dedicated `CancellationSignal` (so `SmbShares` never overwrites
+ * another lane's single listener), while cancelling the parent scan immediately cancels ALL active lanes.
+ */
+internal class HopMultiLaneCanceller {
+    private val lock = Any()
+    private var cancelled = false
+    private val activeHooks = LinkedHashSet<() -> Unit>()
+
+    val isCancelled: Boolean
+        get() = synchronized(lock) { cancelled }
+
+    fun register(onCancel: () -> Unit): () -> Unit {
+        val invokeImmediately = synchronized(lock) {
+            if (cancelled) {
+                true
+            } else {
+                activeHooks.add(onCancel)
+                false
+            }
+        }
+        if (invokeImmediately) runCatching { onCancel() }
+        return {
+            synchronized(lock) { activeHooks.remove(onCancel) }
+        }
+    }
+
+    fun acquireSignal(): Pair<CancellationSignal, () -> Unit> {
+        val sig = CancellationSignal()
+        val release = register { sig.cancel() }
+        return sig to release
+    }
+
+    fun cancelAll() {
+        val snapshot = synchronized(lock) {
+            if (cancelled) return
+            cancelled = true
+            activeHooks.toList().also { activeHooks.clear() }
+        }
+        for (hook in snapshot) {
+            runCatching { hook() }
+        }
+    }
+}
+
+/** Pure-Kotlin folder budget decision helper for R06 (deterministic JVM-testable partial-scan enforcement). */
+internal object HopScanBudgetPolicy {
+    fun evaluateCompletion(
+        truncated: Boolean,
+        trackCount: Int,
+        albumCount: Int,
+        foldersVisited: Int,
+        maxFolders: Int,
+    ): HopNetworkScanResult = if (truncated) {
+        HopNetworkScanResult.Partial(
+            trackCount = trackCount,
+            albumCount = albumCount,
+            foldersVisited = foldersVisited,
+            maxFolders = maxFolders,
+            reason = "Folder limit reached ($maxFolders folders); select narrower subfolders to index the rest.",
+        )
+    } else {
+        HopNetworkScanResult.Success(trackCount, albumCount, foldersVisited)
+    }
 }
 
 /**
@@ -84,7 +161,9 @@ internal class HopNetworkScanner(
     private class ScanRunState(
         val rootId: String,
         val scanGen: Long,
+        val certifiedCompletedGen: Long,
         val specificity: Int,
+        val maxFolders: Int,
         val db: HopNetworkIndexDb,
         val onBatchCommitted: () -> Unit,
         val onProgress: (Int, Int) -> Unit,
@@ -150,6 +229,7 @@ internal class HopNetworkScanner(
                 db.carryForwardFolders(
                     rootId = rootId,
                     scanGen = scanGen,
+                    certifiedCompletedGen = certifiedCompletedGen,
                     folderPaths = pendingCarryFolders,
                     foldersVisited = visited,
                     totalTracksSeen = seen,
@@ -174,17 +254,39 @@ internal class HopNetworkScanner(
         onBatchCommitted: () -> Unit,
         onProgress: (foldersVisited: Int, tracksFound: Int) -> Unit,
         fresh: Boolean = false,
+        maxFolders: Int = MAX_SCAN_FOLDERS,
     ): HopNetworkScanResult = scanSemaphore.withPermit {
         val shares = SmbShares.get(app)
         val smb = shares.all().firstOrNull { it.id == profile.smbShareId }
             ?: return@withPermit HopNetworkScanResult.Unavailable("Network credential missing or removed")
         val wholeServer = smb.share.isEmpty()
-        val scanGen = db.beginScanGeneration(root.id)
-        val cachedFolders = if (fresh) emptyMap() else db.loadFolderCache(root.id)
+        val scanStart = db.beginScanGeneration(root.id)
+        val scanGen = scanStart.scanGen
+        // R04: NEVER trust cached leaf folders unless the immediately preceding scan of this root completed cleanly.
+        val cachedFolders = if (fresh || !scanStart.priorScanCompleted) {
+            emptyMap()
+        } else {
+            db.loadFolderCache(root.id, scanStart.lastCompletedGen)
+        }
         val maxDepth = if (root.recursive) MAX_SCAN_DEPTH else 0
-        val signal = CancellationSignal()
-        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { signal.cancel() }
-        val state = ScanRunState(root.id, scanGen, root.canonicalRootPath.length, db, onBatchCommitted, onProgress)
+        val canceller = HopMultiLaneCanceller()
+        val closerJob = coroutineContext[Job]?.let { parentJob ->
+            CoroutineScope(parentJob + Dispatchers.Unconfined).launch {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    cont.invokeOnCancellation { canceller.cancelAll() }
+                }
+            }
+        }
+        val state = ScanRunState(
+            rootId = root.id,
+            scanGen = scanGen,
+            certifiedCompletedGen = if (scanStart.priorScanCompleted) scanStart.lastCompletedGen else 0L,
+            specificity = root.canonicalRootPath.length,
+            maxFolders = maxFolders.coerceAtLeast(1),
+            db = db,
+            onBatchCommitted = onBatchCommitted,
+            onProgress = onProgress,
+        )
         val work = Channel<FolderFrame>(Channel.UNLIMITED)
         val playbackGate = Semaphore(1)
 
@@ -203,7 +305,7 @@ internal class HopNetworkScanner(
                             wholeServer = wholeServer,
                             maxDepth = maxDepth,
                             cachedFolders = cachedFolders,
-                            signal = signal,
+                            canceller = canceller,
                             state = state,
                             work = work,
                             playbackGate = playbackGate,
@@ -218,17 +320,24 @@ internal class HopNetworkScanner(
             coroutineContext.ensureActive()
             state.flushRemaining()
             coroutineContext.ensureActive()
-            val (finalTracks, finalAlbums) = if (state.truncated.get()) {
-                // Bounded-folder truncation: skip destructive pruning so folders beyond MAX_SCAN_FOLDERS are not wiped.
+            val isTruncated = state.truncated.get()
+            val (finalTracks, finalAlbums) = if (isTruncated) {
+                // R06: Bounded-folder truncation skips destructive pruning and preserves last-complete checkpoint.
                 db.countsForRoot(root.id)
             } else {
                 db.finalizeCompletedScan(root.id, scanGen, state.foldersVisited.get())
             }
-            HopNetworkScanResult.Success(finalTracks, finalAlbums, state.foldersVisited.get())
+            HopScanBudgetPolicy.evaluateCompletion(
+                truncated = isTruncated,
+                trackCount = finalTracks,
+                albumCount = finalAlbums,
+                foldersVisited = state.foldersVisited.get(),
+                maxFolders = state.maxFolders,
+            )
         } finally {
             work.close()
-            cancelHandle?.dispose()
-            signal.cancel()
+            canceller.cancelAll()
+            closerJob?.cancel()
         }
     }
 
@@ -239,7 +348,7 @@ internal class HopNetworkScanner(
         wholeServer: Boolean,
         maxDepth: Int,
         cachedFolders: Map<String, HopCachedFolderMeta>,
-        signal: CancellationSignal,
+        canceller: HopMultiLaneCanceller,
         state: ScanRunState,
         work: Channel<FolderFrame>,
         playbackGate: Semaphore,
@@ -248,7 +357,7 @@ internal class HopNetworkScanner(
             try {
                 coroutineContext.ensureActive()
                 if (state.aborted.get()) continue
-                if (state.foldersVisited.get() >= MAX_SCAN_FOLDERS) {
+                if (state.foldersVisited.get() >= state.maxFolders) {
                     state.truncated.set(true)
                     continue
                 }
@@ -257,10 +366,10 @@ internal class HopNetworkScanner(
                     // Yield to active audio playback or foreground emulator: serialize onto 1 lane + 50ms pause.
                     playbackGate.withPermit {
                         delay(PLAYBACK_YIELD_MS)
-                        listDirectory(shares, profile, root, wholeServer, frame, signal, state)
+                        listDirectory(shares, profile, root, wholeServer, frame, canceller, state)
                     }
                 } else {
-                    listDirectory(shares, profile, root, wholeServer, frame, signal, state)
+                    listDirectory(shares, profile, root, wholeServer, frame, canceller, state)
                 }
                 if (children == null) continue
 
@@ -289,7 +398,7 @@ internal class HopNetworkScanner(
         root: HopNetworkFolderRoot,
         wholeServer: Boolean,
         frame: FolderFrame,
-        signal: CancellationSignal,
+        canceller: HopMultiLaneCanceller,
         state: ScanRunState,
     ): List<NetworkShareBackend.Entry>? {
         val listPath = if (wholeServer) {
@@ -297,8 +406,9 @@ internal class HopNetworkScanner(
         } else {
             frame.relPath
         }
+        val (opSignal, releaseSignal) = canceller.acquireSignal()
         return try {
-            shares.list(profile.smbShareId, listPath, signal)
+            shares.list(profile.smbShareId, listPath, opSignal)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (opCanceled: android.os.OperationCanceledException) {
@@ -309,14 +419,16 @@ internal class HopNetworkScanner(
             if (!skippable) {
                 state.fatalError.compareAndSet(null, "Connection interrupted (${e.problem.name})")
                 state.aborted.set(true)
-                signal.cancel()
+                canceller.cancelAll()
             }
             null
         } catch (_: Exception) {
             state.fatalError.compareAndSet(null, "Connection unavailable")
             state.aborted.set(true)
-            signal.cancel()
+            canceller.cancelAll()
             null
+        } finally {
+            releaseSignal()
         }
     }
 
@@ -369,7 +481,7 @@ internal class HopNetworkScanner(
                 if (cached != null && !cached.hasSubdirs && dir.modifiedMillis > 0L && dir.modifiedMillis == cached.mtimeMs) {
                     carriedFolders.add(cached.folderPath)
                     carriedTracks += cached.trackCount
-                } else if (state.foldersVisited.get() + state.pendingDirs.get() >= MAX_SCAN_FOLDERS) {
+                } else if (state.foldersVisited.get() + state.pendingDirs.get() >= state.maxFolders) {
                     state.truncated.set(true)
                 } else {
                     state.pendingDirs.incrementAndGet()

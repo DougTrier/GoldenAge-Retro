@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextMeasurer
@@ -149,6 +150,19 @@ internal object HopTapeAnchors {
  * driving true conservation-of-tape reel radii, differential hub angular speeds, mechanical 3-digit counter,
  * smoked-acrylic hinged door, and physical Side A/B flipping (`HOP-TAPE-MECH-001..009`).
  */
+private fun triggerTapeFlipAndSfx(
+    machine: HopTapeMachine,
+    table: HopTurntable,
+    st: VinylState,
+    view: android.view.View,
+    context: Context,
+) {
+    val livePlayingNow = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+    if (machine.startCassetteFlipAnimation(livePlayingNow)) table.stop()
+    for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+}
+
 @Composable
 internal fun HopTapePlayerStage(
     art: HopArt,
@@ -163,6 +177,7 @@ internal fun HopTapePlayerStage(
     val measurer = rememberTextMeasurer(cacheSize = 24)
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
+    var stageSize by remember { mutableStateOf(Size.Zero) }
     val currentGetVinylState by androidx.compose.runtime.rememberUpdatedState(getVinylState)
     val currentOnFlipSide by androidx.compose.runtime.rememberUpdatedState(onFlipSide)
     val currentOnCommitWindSeek by androidx.compose.runtime.rememberUpdatedState(onCommitWindSeek)
@@ -214,7 +229,12 @@ internal fun HopTapePlayerStage(
     }
     val currentHandleButton by androidx.compose.runtime.rememberUpdatedState(handleButton)
 
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(TapeDeskTop, TapeDeskEdge)))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.radialGradient(listOf(TapeDeskTop, TapeDeskEdge)))
+            .onSizeChanged { stageSize = Size(it.width.toFloat(), it.height.toFloat()) },
+    ) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -264,10 +284,7 @@ internal fun HopTapePlayerStage(
                                     onExposedCassette -> {
                                         // INV-HOP-TAPE-010: Start exactly ONE choreographed 3D flip; `runTapeStepperLoop`
                                         // syncs the track side once on `consumeFlipCompleted()` so flipping NEVER loops.
-                                        val livePlayingNow = table.motor && currentGetVinylState().rate > 0.05 && table.armMode == ArmMode.DOWN
-                                        if (machine.startCassetteFlipAnimation(livePlayingNow)) table.stop()
-                                        for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                                        triggerTapeFlipAndSfx(machine, table, currentGetVinylState(), view, context)
                                         uiRev++
                                         frameTick++
                                     }
@@ -300,6 +317,17 @@ internal fun HopTapePlayerStage(
                 wheelActive = wheelDragging,
             )
         }
+
+        HopTapeAccessibleLayer(
+            stageSize = stageSize,
+            uiRev = uiRev,
+            machine = machine,
+            table = table,
+            getVinylState = { currentGetVinylState() },
+            onButton = { currentHandleButton(it) },
+            onFlipCassette = { triggerTapeFlipAndSfx(machine, table, currentGetVinylState(), view, context); uiRev++; frameTick++ },
+            onResetCounter = { machine.resetCounter(); for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx); HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH); uiRev++; frameTick++ },
+        )
 
         @Suppress("UNUSED_EXPRESSION")
         frameTick

@@ -16,6 +16,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.util.AtomicFile
+import androidx.core.net.toUri
 import com.goldenageretro.launcher.storage.WholeJson
 import com.goldenageretro.persistence.KeptAtomicFile
 import java.io.File
@@ -25,7 +26,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -111,8 +116,12 @@ internal object HopDownloadPaths {
         return "$stem ($index)$ext"
     }
 
-    /** Hidden non-audio staging filename so interrupted transfers NEVER appear as playable tracks. */
-    fun stagingFileName(safeFinalName: String): String = ".$safeFinalName$STAGING_SUFFIX"
+    /**
+     * Hidden non-audio staging filename so interrupted transfers NEVER appear as playable tracks.
+     * Pass a unique per-operation [nonce] so concurrent or stale hidden files are never collided with or deleted.
+     */
+    fun stagingFileName(safeFinalName: String, nonce: String = ""): String =
+        if (nonce.isBlank()) ".$safeFinalName$STAGING_SUFFIX" else ".$safeFinalName.$nonce$STAGING_SUFFIX"
 
     fun audioMimeFor(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
         "mp3" -> "audio/mpeg"
@@ -141,32 +150,113 @@ internal object HopDownloadPaths {
 
 /** Result of one verified atomic track download (`HopVerifiedCopyEngine`). */
 internal sealed interface HopCopyOutcome {
-    data class Completed(val finalId: String, val bytesCopied: Long) : HopCopyOutcome
-    data class AlreadyExists(val existingId: String) : HopCopyOutcome
+    data class Completed(
+        val finalId: String,
+        val bytesCopied: Long,
+        val finalFileName: String = "",
+        val sha256: String = "",
+    ) : HopCopyOutcome
+
     data class InsufficientStorage(val availableBytes: Long, val requiredBytes: Long) : HopCopyOutcome
-    data class StorageError(val reason: String) : HopCopyOutcome
-    data object Cancelled : HopCopyOutcome
-    data class Failed(val reason: String) : HopCopyOutcome
+    data class StorageError(val reason: String, val cleanupSucceeded: Boolean = true) : HopCopyOutcome
+    data class Cancelled(val cleanupSucceeded: Boolean = true) : HopCopyOutcome
+    data class Failed(val reason: String, val cleanupSucceeded: Boolean = true) : HopCopyOutcome
 }
 
 /**
  * Pure-Kotlin verified streaming download engine (tested deterministically on JVM with fault injection).
  *
- * Enforces every download invariant:
+ * Enforces every download invariant (`INV-HOP-DL-001`..`INV-HOP-DL-005`):
  * - Pre-flight free-storage check with safety headroom.
- * - Never silently overwrites existing files.
- * - Streams in bounded 64 KiB chunks with cooperative playback-priority pacing.
- * - Writes to hidden `.hoppart` staging file; verifies byte count completeness before atomic rename.
- * - Immediately deletes staging file on cancellation, disconnect, short read, or rename error.
+ * - Never treats an unverified existing filename as already-downloaded; preserves unrelated files by disambiguating.
+ * - Reserves unique operation-owned `.hoppart` staging documents; deletes ONLY the exact document ID it created.
+ * - Immediately unblocks active reads upon coroutine cancellation via cancellable stream closure.
+ * - Streams in bounded 64 KiB chunks computing SHA-256 on the fly; verifies byte completeness before atomic rename.
+ * - Handles rename-time collisions without overwriting existing files and reports verified cleanup completion.
  */
 internal object HopVerifiedCopyEngine {
+    const val MAX_COLLISION_ATTEMPTS = 64
+    private const val MAX_STAGING_NONCE_ATTEMPTS = 8
+    private val NONCE_RANDOM = SecureRandom()
+
     interface TargetAdapter {
         fun availableBytes(): Long
         fun findExisting(fileName: String): String?
         fun createStaging(stagingName: String): String?
         fun openStagingOutput(stagingId: String): OutputStream?
         fun renameStaging(stagingId: String, finalName: String): String?
-        fun deleteStaging(stagingId: String)
+        fun deleteStaging(stagingId: String): Boolean
+        fun displayNameOf(documentId: String): String? = null
+    }
+
+    private fun nextNonce(): String {
+        val bytes = ByteArray(4)
+        NONCE_RANDOM.nextBytes(bytes)
+        val hex = CharArray(8)
+        val digits = "0123456789abcdef"
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            hex[i * 2] = digits[v ushr 4]
+            hex[i * 2 + 1] = digits[v and 0x0F]
+        }
+        return String(hex)
+    }
+
+    private fun toHex(digest: ByteArray): String {
+        val out = CharArray(digest.size * 2)
+        val digits = "0123456789abcdef"
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            out[i * 2] = digits[v ushr 4]
+            out[i * 2 + 1] = digits[v and 0x0F]
+        }
+        return String(out)
+    }
+
+    private fun chooseUnusedCandidateName(
+        baseSafeFileName: String,
+        target: TargetAdapter,
+        startAttempt: Int = 1,
+    ): Pair<String, Int>? {
+        for (attempt in startAttempt..MAX_COLLISION_ATTEMPTS) {
+            val candidate = if (attempt == 1) baseSafeFileName
+            else HopDownloadPaths.disambiguateAudioFileName(baseSafeFileName, attempt)
+            if (target.findExisting(candidate) == null) return candidate to attempt
+        }
+        return null
+    }
+
+    /** Creates an operation-owned staging document using unique nonces; NEVER deletes any pre-existing file. */
+    private fun createOwnedStaging(
+        candidateFileName: String,
+        target: TargetAdapter,
+    ): String? {
+        for (attempt in 0 until MAX_STAGING_NONCE_ATTEMPTS) {
+            val stagingName = HopDownloadPaths.stagingFileName(candidateFileName, nextNonce())
+            if (target.findExisting(stagingName) != null) continue
+            val createdId = target.createStaging(stagingName)
+            if (createdId != null) return createdId
+        }
+        return null
+    }
+
+    private fun finalizeToUnusedName(
+        stagingId: String,
+        baseSafeFileName: String,
+        initialAttempt: Int,
+        target: TargetAdapter,
+    ): Pair<String, String>? {
+        for (attempt in initialAttempt..MAX_COLLISION_ATTEMPTS) {
+            val candidate = if (attempt == 1) baseSafeFileName
+            else HopDownloadPaths.disambiguateAudioFileName(baseSafeFileName, attempt)
+            if (target.findExisting(candidate) != null) continue
+            val finalId = target.renameStaging(stagingId, candidate)
+            if (finalId != null) {
+                val actualName = target.displayNameOf(finalId)?.takeIf { it.isNotBlank() } ?: candidate
+                return finalId to actualName
+            }
+        }
+        return null
     }
 
     suspend fun copyVerified(
@@ -178,9 +268,13 @@ internal object HopVerifiedCopyEngine {
         isPlaybackActive: () -> Boolean,
         onProgress: (copied: Long, total: Long) -> Unit = { _, _ -> },
     ): HopCopyOutcome {
-        if (isCancelled()) return HopCopyOutcome.Cancelled
-        val existing = target.findExisting(safeFileName)
-        if (existing != null) return HopCopyOutcome.AlreadyExists(existing)
+        if (isCancelled() || !coroutineContext.isActive) return HopCopyOutcome.Cancelled(cleanupSucceeded = true)
+
+        val chosen = chooseUnusedCandidateName(safeFileName, target)
+            ?: return HopCopyOutcome.StorageError(
+                "Could not find an unused filename in Music folder; existing files preserved.",
+            )
+        val (targetName, initialAttempt) = chosen
 
         val avail = target.availableBytes()
         if (!HopDownloadPaths.hasSufficientStorage(avail, expectedBytes)) {
@@ -196,42 +290,78 @@ internal object HopVerifiedCopyEngine {
         val maxBudgetBytes = (avail - HopDownloadPaths.STORAGE_HEADROOM_BYTES).coerceAtLeast(0L)
         val maxWritableBytes = if (expectedBytes > 0L) minOf(expectedBytes, maxBudgetBytes) else maxBudgetBytes
 
-        val stagingName = HopDownloadPaths.stagingFileName(safeFileName)
-        target.findExisting(stagingName)?.let { stale -> target.deleteStaging(stale) }
-        val stagingId = target.createStaging(stagingName)
+        val stagingId = createOwnedStaging(targetName, target)
             ?: return HopCopyOutcome.StorageError("Could not create staging file in Music folder.")
 
         var completed = false
-        var cancelCloseHandle: kotlinx.coroutines.DisposableHandle? = null
+        val activeInput = AtomicReference<InputStream?>(null)
+        val closerJob = coroutineContext[Job]?.let { parentJob ->
+            CoroutineScope(parentJob + Dispatchers.Unconfined).launch {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    cont.invokeOnCancellation {
+                        activeInput.getAndSet(null)?.let { runCatching { it.close() } }
+                    }
+                }
+            }
+        }
+        fun cleanupOwnedStaging(): Boolean =
+            runCatching { target.deleteStaging(stagingId) }.getOrDefault(false)
+
         try {
-            val input = openSource() ?: return HopCopyOutcome.Failed("Network track is unavailable.")
-            cancelCloseHandle = coroutineContext[Job]?.invokeOnCompletion { runCatching { input.close() } }
+            if (isCancelled() || !coroutineContext.isActive) {
+                return HopCopyOutcome.Cancelled(cleanupSucceeded = cleanupOwnedStaging()).also { completed = true }
+            }
+            val input = openSource()
+                ?: return HopCopyOutcome.Failed("Network track is unavailable.", cleanupSucceeded = cleanupOwnedStaging()).also { completed = true }
+            activeInput.set(input)
+            if (isCancelled() || !coroutineContext.isActive) {
+                activeInput.getAndSet(null)?.let { runCatching { it.close() } }
+                return HopCopyOutcome.Cancelled(cleanupSucceeded = cleanupOwnedStaging()).also { completed = true }
+            }
             val output = target.openStagingOutput(stagingId)
                 ?: run {
-                    runCatching { input.close() }
-                    return HopCopyOutcome.StorageError("Could not open Music folder for writing.")
+                    activeInput.getAndSet(null)?.let { runCatching { it.close() } }
+                    return HopCopyOutcome.StorageError(
+                        "Could not open Music folder for writing.",
+                        cleanupSucceeded = cleanupOwnedStaging(),
+                    ).also { completed = true }
                 }
+            val md = MessageDigest.getInstance("SHA-256")
             var copied = 0L
             input.use { src ->
                 output.use { dst ->
                     val buf = ByteArray(HopDownloadPaths.BUFFER_SIZE)
                     while (true) {
-                        if (isCancelled()) return HopCopyOutcome.Cancelled
+                        if (isCancelled() || !coroutineContext.isActive) {
+                            return HopCopyOutcome.Cancelled(cleanupSucceeded = cleanupOwnedStaging()).also { completed = true }
+                        }
                         val n = src.read(buf)
                         if (n < 0) break
                         if (n > 0) {
                             if (copied > maxWritableBytes - n.toLong()) {
+                                val cleaned = cleanupOwnedStaging()
+                                completed = true
                                 return if (expectedBytes > 0L && copied + n.toLong() > expectedBytes) {
-                                    HopCopyOutcome.Failed("Remote file exceeded declared size ($expectedBytes bytes); partial file discarded.")
+                                    HopCopyOutcome.Failed(
+                                        "Remote file exceeded declared size ($expectedBytes bytes); partial file discarded.",
+                                        cleanupSucceeded = cleaned,
+                                    )
                                 } else {
-                                    HopCopyOutcome.InsufficientStorage(avail, copied + n.toLong() + HopDownloadPaths.STORAGE_HEADROOM_BYTES)
+                                    HopCopyOutcome.InsufficientStorage(
+                                        avail,
+                                        copied + n.toLong() + HopDownloadPaths.STORAGE_HEADROOM_BYTES,
+                                    )
                                 }
                             }
                             try {
                                 dst.write(buf, 0, n)
                             } catch (_: IOException) {
-                                return HopCopyOutcome.StorageError("Local storage write failed; partial file removed.")
+                                return HopCopyOutcome.StorageError(
+                                    "Local storage write failed; partial file removed.",
+                                    cleanupSucceeded = cleanupOwnedStaging(),
+                                ).also { completed = true }
                             }
+                            md.update(buf, 0, n)
                             copied += n.toLong()
                             onProgress(copied, expectedBytes)
                             if (isPlaybackActive()) delay(10L)
@@ -240,31 +370,59 @@ internal object HopVerifiedCopyEngine {
                     try {
                         dst.flush()
                     } catch (_: IOException) {
-                        return HopCopyOutcome.StorageError("Local storage flush failed; partial file removed.")
+                        return HopCopyOutcome.StorageError(
+                            "Local storage flush failed; partial file removed.",
+                            cleanupSucceeded = cleanupOwnedStaging(),
+                        ).also { completed = true }
                     }
                 }
             }
-            if (isCancelled()) return HopCopyOutcome.Cancelled
+            if (isCancelled() || !coroutineContext.isActive) {
+                return HopCopyOutcome.Cancelled(cleanupSucceeded = cleanupOwnedStaging()).also { completed = true }
+            }
             if (copied <= 0L || (expectedBytes > 0L && copied != expectedBytes)) {
-                return HopCopyOutcome.Failed("Incomplete download ($copied of $expectedBytes bytes); partial file discarded.")
+                return HopCopyOutcome.Failed(
+                    "Incomplete download ($copied of $expectedBytes bytes); partial file discarded.",
+                    cleanupSucceeded = cleanupOwnedStaging(),
+                ).also { completed = true }
             }
-            target.findExisting(safeFileName)?.let { existingNow ->
-                return HopCopyOutcome.AlreadyExists(existingNow)
-            }
-            val finalId = target.renameStaging(stagingId, safeFileName)
-                ?: return HopCopyOutcome.StorageError("Could not finalize downloaded track in Music folder.")
+            val finalized = finalizeToUnusedName(stagingId, safeFileName, initialAttempt, target)
+                ?: return HopCopyOutcome.StorageError(
+                    "Could not finalize downloaded track in Music folder without colliding with existing files.",
+                    cleanupSucceeded = cleanupOwnedStaging(),
+                ).also { completed = true }
             completed = true
-            return HopCopyOutcome.Completed(finalId, copied)
-        } catch (cancelled: CancellationException) {
-            return HopCopyOutcome.Cancelled
+            return HopCopyOutcome.Completed(
+                finalId = finalized.first,
+                bytesCopied = copied,
+                finalFileName = finalized.second,
+                sha256 = toHex(md.digest()),
+            )
+        } catch (_: CancellationException) {
+            val cleaned = cleanupOwnedStaging()
+            completed = true
+            return HopCopyOutcome.Cancelled(cleanupSucceeded = cleaned)
         } catch (_: IOException) {
-            return if (isCancelled()) HopCopyOutcome.Cancelled else HopCopyOutcome.Failed("Network disconnected during download; partial file removed.")
+            val cleaned = cleanupOwnedStaging()
+            completed = true
+            return if (isCancelled() || !coroutineContext.isActive) {
+                HopCopyOutcome.Cancelled(cleanupSucceeded = cleaned)
+            } else {
+                HopCopyOutcome.Failed("Network disconnected during download; partial file removed.", cleanupSucceeded = cleaned)
+            }
         } catch (_: Exception) {
-            return HopCopyOutcome.Failed("Download interrupted; partial file removed.")
+            val cleaned = cleanupOwnedStaging()
+            completed = true
+            return if (isCancelled() || !coroutineContext.isActive) {
+                HopCopyOutcome.Cancelled(cleanupSucceeded = cleaned)
+            } else {
+                HopCopyOutcome.Failed("Download interrupted; partial file removed.", cleanupSucceeded = cleaned)
+            }
         } finally {
-            cancelCloseHandle?.dispose()
+            activeInput.set(null)
+            closerJob?.cancel()
             if (!completed) {
-                runCatching { target.deleteStaging(stagingId) }
+                cleanupOwnedStaging()
             }
         }
     }
@@ -305,17 +463,13 @@ internal object HopUnifiedLibraryMerger {
         markNetworkHasOfflineCopy: (net: T) -> T,
     ): List<T> {
         val localByUri = localItems.associateBy(localUriOf)
-        val localByFp = LinkedHashMap<String, T>(localItems.size)
-        for (item in localItems) {
-            val fp = fingerprintOf(item)
-            if (fp.isNotEmpty()) localByFp.putIfAbsent(fp, item)
-        }
         val matchedLocalUris = HashMap<String, T>()
         val extraNetwork = ArrayList<T>()
 
+        // Strict verified-identity linking (`INV-HOP-DL-001`): NEVER match unrelated local files by filename alone.
         for (net in networkItems) {
             val linkedUri = copyLinks[networkKeyOf(net)]
-            val localMatch = linkedUri?.let { localByUri[it] } ?: localByFp[fingerprintOf(net)]
+            val localMatch = linkedUri?.let { localByUri[it] }
             if (localMatch != null) {
                 if (preferLocalInUnified) {
                     matchedLocalUris[localUriOf(localMatch)] = markLocalWithNetworkLink(localMatch, net)
@@ -363,18 +517,28 @@ internal object HopUnifiedLibraryMerger {
     )
 }
 
-/** Persistent atomic relationship store (`canonicalNetworkKey -> localUri`) surviving restarts & offline periods. */
+/** Verified local offline copy metadata (`INV-HOP-DL-001`): requires trusted content identity (size + SHA-256). */
+internal data class HopLocalCopyRecord(
+    val localUri: String,
+    val byteSize: Long = -1L,
+    val sha256: String = "",
+) {
+    val isContentVerified: Boolean
+        get() = localUri.isNotBlank() && byteSize > 0L && sha256.length == 64
+}
+
+/** Persistent atomic relationship store (`canonicalNetworkKey -> HopLocalCopyRecord`) surviving restarts & offline periods. */
 internal class HopLocalCopyRegistry(private val file: AtomicFile) {
     constructor(context: Context) : this(KeptAtomicFile(File(context.applicationContext.filesDir, FILE_NAME)))
 
     @Volatile
-    private var cached: Map<String, String>? = null
+    private var cached: Map<String, HopLocalCopyRecord>? = null
 
     @Volatile
     private var corruptOrUnreadable: Boolean = false
 
     @Synchronized
-    fun all(): Map<String, String> {
+    fun allRecords(): Map<String, HopLocalCopyRecord> {
         cached?.let { return it }
         val bytes = try {
             if (file.baseFile.exists() && file.baseFile.length() > MAX_STORE_BYTES) {
@@ -389,7 +553,7 @@ internal class HopLocalCopyRegistry(private val file: AtomicFile) {
             }.getOrDefault(false)
             if (absent) {
                 corruptOrUnreadable = false
-                return emptyMap<String, String>().also { cached = it }
+                return emptyMap<String, HopLocalCopyRecord>().also { cached = it }
             }
             corruptOrUnreadable = true
             return emptyMap()
@@ -403,12 +567,22 @@ internal class HopLocalCopyRegistry(private val file: AtomicFile) {
         }
         val map = try {
             val obj = WholeJson.obj(String(bytes, Charsets.UTF_8))
-            val out = LinkedHashMap<String, String>()
+            val out = LinkedHashMap<String, HopLocalCopyRecord>()
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
-                val v = (obj.opt(k) as? String) ?: ""
-                if (k.isNotEmpty() && v.isNotEmpty()) out[k] = v
+                val raw: Any = obj.opt(k) ?: continue
+                val rec = when (raw) {
+                    is JSONObject -> {
+                        val u = raw.optString("uri", "")
+                        val sz = raw.optLong("size", -1L)
+                        val hash = raw.optString("sha256", "")
+                        if (u.isNotEmpty()) HopLocalCopyRecord(u, sz, hash) else null
+                    }
+                    is String -> if (raw.isNotEmpty()) HopLocalCopyRecord(raw) else null
+                    else -> null
+                }
+                if (k.isNotEmpty() && rec != null) out[k] = rec
             }
             corruptOrUnreadable = false
             out
@@ -427,23 +601,49 @@ internal class HopLocalCopyRegistry(private val file: AtomicFile) {
     }
 
     @Synchronized
-    fun keyForLocalUri(localUri: String): String? =
-        all().entries.firstOrNull { it.value == localUri }?.key
+    fun all(): Map<String, String> = allRecords().mapValues { it.value.localUri }
 
     @Synchronized
-    fun recordLink(networkKey: String, localUri: String) {
+    fun recordForKey(networkKey: String): HopLocalCopyRecord? = allRecords()[networkKey]
+
+    @Synchronized
+    fun keyForLocalUri(localUri: String): String? =
+        allRecords().entries.firstOrNull { it.value.localUri == localUri }?.key
+
+    @Synchronized
+    fun recordLink(networkKey: String, localUri: String, byteSize: Long = -1L, sha256: String = "") {
         if (networkKey.isBlank() || localUri.isBlank()) return
-        val current = all()
+        val current = allRecords()
         if (corruptOrUnreadable) return
         val next = LinkedHashMap(current)
         next.remove(networkKey)
-        next[networkKey] = localUri
+        next[networkKey] = HopLocalCopyRecord(localUri, byteSize, sha256)
         while (next.size > MAX_LINKS) {
             val oldest = next.keys.firstOrNull() ?: break
             next.remove(oldest)
         }
+        persistRecords(next)
+    }
+
+    @Synchronized
+    fun removeLink(networkKey: String) {
+        if (networkKey.isBlank()) return
+        val current = allRecords()
+        if (corruptOrUnreadable || networkKey !in current) return
+        val next = LinkedHashMap(current)
+        next.remove(networkKey)
+        persistRecords(next)
+    }
+
+    private fun persistRecords(next: LinkedHashMap<String, HopLocalCopyRecord>) {
         val obj = JSONObject()
-        next.forEach { (k, v) -> obj.put(k, v) }
+        next.forEach { (k, rec) ->
+            val entry = JSONObject()
+            entry.put("uri", rec.localUri)
+            if (rec.byteSize > 0L) entry.put("size", rec.byteSize)
+            if (rec.sha256.isNotEmpty()) entry.put("sha256", rec.sha256)
+            obj.put(k, entry)
+        }
         val out = file.startWrite()
         try {
             out.write(obj.toString().toByteArray(Charsets.UTF_8))
@@ -464,6 +664,7 @@ internal class HopLocalCopyRegistry(private val file: AtomicFile) {
 /** Live UI status snapshot for explicit background downloads into the local Music folder. */
 internal data class HopDownloadStatus(
     val active: Boolean = false,
+    val cancelling: Boolean = false,
     val currentTitle: String = "",
     val trackIndex: Int = 0,
     val trackTotal: Int = 0,
@@ -534,6 +735,36 @@ internal class HopDownloadJobGate {
         return toCancel
     }
 
+    /**
+     * Signals cancellation on the active job and marks status as pending cleanup WITHOUT releasing ownership
+     * prematurely — the cancelling worker publishes verified terminal cleanup status once staging cleanup finishes.
+     */
+    fun requestCancelAndUpdate(
+        flow: MutableStateFlow<HopDownloadStatus>,
+        transform: (HopDownloadStatus) -> HopDownloadStatus,
+    ): Job? {
+        val toCancel = synchronized(lock) {
+            val prev = activeJob
+            if (prev != null) flow.update(transform)
+            prev
+        }
+        toCancel?.cancel()
+        return toCancel
+    }
+
+    fun finishCancelledIfCurrent(
+        ownerJob: Job,
+        flow: MutableStateFlow<HopDownloadStatus>,
+        next: HopDownloadStatus,
+    ) {
+        synchronized(lock) {
+            if (activeJob === ownerJob) {
+                flow.value = next
+                activeJob = null
+            }
+        }
+    }
+
     fun cancelActiveAndUpdate(
         flow: MutableStateFlow<HopDownloadStatus>,
         transform: (HopDownloadStatus) -> HopDownloadStatus,
@@ -595,8 +826,16 @@ internal class HopNetworkDownloader private constructor(context: Context) {
     }
 
     fun cancelDownloads() {
-        jobGate.cancelActiveAndUpdate(_status) {
-            if (it.active) it.copy(active = false, message = "Download cancelled (partial files removed).", isError = false) else it
+        jobGate.requestCancelAndUpdate(_status) {
+            if (it.active) {
+                it.copy(
+                    cancelling = true,
+                    message = "Cancelling download — cleaning up partial file...",
+                    isError = false,
+                )
+            } else {
+                it
+            }
         }
     }
 
@@ -638,6 +877,48 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         }
     }
 
+    private fun publishCancelledStatus(
+        ownerJob: Job,
+        saved: Int,
+        skipped: Int,
+        cleanupSucceeded: Boolean,
+    ) {
+        val msg = if (cleanupSucceeded) {
+            "Download cancelled; partial file removed."
+        } else {
+            "Download cancelled; partial file cleanup failed."
+        }
+        jobGate.finishCancelledIfCurrent(
+            ownerJob,
+            _status,
+            HopDownloadStatus(
+                active = false,
+                cancelling = false,
+                savedCount = saved,
+                skippedCount = skipped,
+                message = msg,
+                isError = !cleanupSucceeded,
+            ),
+        )
+    }
+
+    private fun formatBatchSummary(
+        tracks: List<HopTrack>,
+        label: String,
+        saved: Int,
+        skipped: Int,
+        failedMsg: String?,
+    ): String {
+        val tag = label.ifBlank { if (tracks.size == 1) tracks.first().title else "${tracks.size} tracks" }
+        return when {
+            failedMsg != null && saved == 0 -> failedMsg
+            saved > 0 && skipped > 0 -> "Saved $saved ($skipped already local) · $tag"
+            saved > 0 -> "Saved $saved to Local Music · $tag"
+            skipped > 0 -> "Already available offline · $tag"
+            else -> failedMsg ?: "Download finished."
+        }
+    }
+
     private suspend fun runDownloadBatch(
         ownerJob: Job,
         destFolder: Uri,
@@ -657,7 +938,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         try {
             for ((idx, track) in tracks.withIndex()) {
                 if (!coroutineContext.isActive) {
-                    publishStatus(HopDownloadStatus(active = false, savedCount = saved, skippedCount = skipped, message = "Download cancelled."))
+                    publishCancelledStatus(ownerJob, saved, skipped, cleanupSucceeded = true)
                     return@withContext
                 }
                 val baseSafeFile = HopDownloadPaths.sanitizeAudioFileName(track.fileName)
@@ -681,12 +962,34 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                     return@withContext
                 }
                 val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track.profileId, track.canonicalSourcePath, track.uri.toString())
-                val safeFile = resolveCollisionFreeFileName(destFolder, albumDirId, baseSafeFile, netKey)
                 val expectedSize = queryRemoteSize(track.uri)
                 if (expectedSize <= 0L) {
                     failedMsg = "Could not verify remote file size for ${track.title}."
                     continue
                 }
+
+                // Trusted verified reuse ONLY (`INV-HOP-DL-001`): never infer identity from filename alone.
+                val verifiedExisting = verifyTrustedOfflineCopy(netKey, expectedSize)
+                if (verifiedExisting != null) {
+                    val localCoverUri = findExistingLocalCover(destFolder, albumDirId)
+                    val verifiedUri = verifiedExisting.localUri.toUri()
+                    val verifiedName = queryDisplayName(verifiedUri) ?: baseSafeFile
+                    val localTrack = recordLocalTrackLink(
+                        destFolder,
+                        localKind,
+                        track,
+                        verifiedUri,
+                        verifiedName,
+                        localCoverUri,
+                        verifiedExisting.byteSize,
+                        verifiedExisting.sha256,
+                    )
+                    recordRecentDownload(destFolder, localTrack)
+                    skipped++
+                    _localChangeVersion.update { it + 1L }
+                    continue
+                }
+
                 publishStatus(
                     HopDownloadStatus(
                         active = true,
@@ -703,7 +1006,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
 
                 val adapter = SafTargetAdapter(destFolder, albumDirId)
                 val outcome = HopVerifiedCopyEngine.copyVerified(
-                    safeFileName = safeFile,
+                    safeFileName = baseSafeFile,
                     expectedBytes = expectedSize,
                     openSource = { runCatching { app.contentResolver.openInputStream(track.uri) }.getOrNull() },
                     target = adapter,
@@ -711,7 +1014,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                     isPlaybackActive = { playbackPriorityActive },
                     onProgress = { copied, total ->
                         jobGate.updateStatusIfCurrent(ownerJob, _status) { cur ->
-                            if (cur.active) cur.copy(bytesCopied = copied, bytesTotal = total) else cur
+                            if (cur.active && !cur.cancelling) cur.copy(bytesCopied = copied, bytesTotal = total) else cur
                         }
                     },
                 )
@@ -724,17 +1027,19 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                         } else {
                             findExistingLocalCover(destFolder, albumDirId)
                         }
-                        val localTrack = recordLocalTrackLink(destFolder, localKind, track, localDocUri, safeFile, localCoverUri)
+                        val finalName = outcome.finalFileName.ifBlank { queryDisplayName(localDocUri) ?: baseSafeFile }
+                        val localTrack = recordLocalTrackLink(
+                            destFolder,
+                            localKind,
+                            track,
+                            localDocUri,
+                            finalName,
+                            localCoverUri,
+                            outcome.bytesCopied,
+                            outcome.sha256,
+                        )
                         recordRecentDownload(destFolder, localTrack)
                         saved++
-                        _localChangeVersion.update { it + 1L }
-                    }
-                    is HopCopyOutcome.AlreadyExists -> {
-                        val existingUri = DocumentsContract.buildDocumentUriUsingTree(destFolder, outcome.existingId)
-                        val localCoverUri = findExistingLocalCover(destFolder, albumDirId)
-                        val localTrack = recordLocalTrackLink(destFolder, localKind, track, existingUri, safeFile, localCoverUri)
-                        recordRecentDownload(destFolder, localTrack)
-                        skipped++
                         _localChangeVersion.update { it + 1L }
                     }
                     is HopCopyOutcome.InsufficientStorage -> {
@@ -761,8 +1066,8 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                         )
                         return@withContext
                     }
-                    HopCopyOutcome.Cancelled -> {
-                        publishStatus(HopDownloadStatus(active = false, savedCount = saved, skippedCount = skipped, message = "Download cancelled."))
+                    is HopCopyOutcome.Cancelled -> {
+                        publishCancelledStatus(ownerJob, saved, skipped, cleanupSucceeded = outcome.cleanupSucceeded)
                         return@withContext
                     }
                     is HopCopyOutcome.Failed -> {
@@ -770,14 +1075,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                     }
                 }
             }
-            val tag = label.ifBlank { if (tracks.size == 1) tracks.first().title else "${tracks.size} tracks" }
-            val summary = when {
-                failedMsg != null && saved == 0 -> failedMsg
-                saved > 0 && skipped > 0 -> "Saved $saved ($skipped already local) · $tag"
-                saved > 0 -> "Saved $saved to Local Music · $tag"
-                skipped > 0 -> "Already available offline · $tag"
-                else -> failedMsg ?: "Download finished."
-            }
+            val summary = formatBatchSummary(tracks, label, saved, skipped, failedMsg)
             publishStatus(
                 HopDownloadStatus(
                     active = false,
@@ -789,27 +1087,72 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                     isError = failedMsg != null && saved == 0,
                 ),
             )
+        } catch (cancelled: CancellationException) {
+            publishCancelledStatus(ownerJob, saved, skipped, cleanupSucceeded = true)
+            throw cancelled
         } finally {
             jobGate.releaseIfCurrent(ownerJob)
         }
     }
 
-    private fun resolveCollisionFreeFileName(
-        treeUri: Uri,
-        albumDirId: String,
-        baseSafeFile: String,
-        netKey: String,
-    ): String {
-        var candidate = baseSafeFile
-        for (attempt in 1..64) {
-            val existingId = findChildDocument(treeUri, albumDirId, candidate, wantDir = false) ?: return candidate
-            val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingId).toString()
-            val ownerKey = registry.keyForLocalUri(existingUri)
-            if (ownerKey == null || ownerKey == netKey) return candidate
-            candidate = HopDownloadPaths.disambiguateAudioFileName(baseSafeFile, attempt + 1)
+    /**
+     * Verifies whether an existing registry link points to an intact local file whose byte size and SHA-256
+     * content digest still match the verified download record (and current remote size). Any missing, altered,
+     * or legacy unverified link is invalidated so the track is cleanly re-downloaded.
+     */
+    private suspend fun verifyTrustedOfflineCopy(netKey: String, expectedRemoteSize: Long): HopLocalCopyRecord? {
+        val rec = registry.recordForKey(netKey) ?: return null
+        if (!rec.isContentVerified || (expectedRemoteSize > 0L && rec.byteSize != expectedRemoteSize)) {
+            registry.removeLink(netKey)
+            return null
         }
-        return candidate
+        val uri = runCatching { rec.localUri.toUri() }.getOrNull() ?: run {
+            registry.removeLink(netKey)
+            return null
+        }
+        val actualHash = computeLocalSha256AndSize(uri)
+        if (actualHash == null || actualHash.first != rec.byteSize || !actualHash.second.equals(rec.sha256, ignoreCase = true)) {
+            registry.removeLink(netKey)
+            return null
+        }
+        return rec
     }
+
+    private suspend fun computeLocalSha256AndSize(uri: Uri): Pair<Long, String>? = try {
+        app.contentResolver.openInputStream(uri)?.use { input ->
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(HopDownloadPaths.BUFFER_SIZE)
+            var total = 0L
+            while (true) {
+                coroutineContext.ensureActive()
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n > 0) {
+                    md.update(buf, 0, n)
+                    total += n.toLong()
+                }
+            }
+            val digest = md.digest()
+            val out = CharArray(digest.size * 2)
+            val digits = "0123456789abcdef"
+            for (i in digest.indices) {
+                val v = digest[i].toInt() and 0xFF
+                out[i * 2] = digits[v ushr 4]
+                out[i * 2 + 1] = digits[v and 0x0F]
+            }
+            total to String(out)
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    }.getOrNull()
 
     private fun recordLocalTrackLink(
         destFolder: Uri,
@@ -818,9 +1161,11 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         localDocUri: Uri,
         safeFile: String,
         localCoverUri: Uri?,
+        byteSize: Long,
+        sha256: String,
     ): HopTrack {
         val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track.profileId, track.canonicalSourcePath, track.uri.toString())
-        registry.recordLink(netKey, localDocUri.toString())
+        registry.recordLink(netKey, localDocUri.toString(), byteSize, sha256)
         val localTrack = track.copy(
             uri = localDocUri,
             fileName = safeFile,
@@ -939,14 +1284,22 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, albumDirId)
         val created = DocumentsContract.createDocument(app.contentResolver, parentUri, mime, fileName)
             ?: return null
+        var coverWritten = false
         try {
+            coroutineContext.ensureActive()
             val outStream = app.contentResolver.openOutputStream(created, "w")
                 ?: throw IOException("Could not open cover output stream")
             outStream.use { it.write(bytes) }
+            coverWritten = true
             created
-        } catch (err: Exception) {
-            runCatching { DocumentsContract.deleteDocument(app.contentResolver, created) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             null
+        } finally {
+            if (!coverWritten) {
+                runCatching { DocumentsContract.deleteDocument(app.contentResolver, created) }
+            }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -1003,8 +1356,6 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         override fun findExisting(fileName: String): String? = findChildDocument(treeUri, albumDirId, fileName, wantDir = false)
 
         override fun createStaging(stagingName: String): String? = runCatching {
-            // Also clean any legacy `.bin`-suffixed stale staging file before creating our unmapped `.hoppart` file.
-            findChildDocument(treeUri, albumDirId, "$stagingName.bin", wantDir = false)?.let { deleteStaging(it) }
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, albumDirId)
             val created = DocumentsContract.createDocument(app.contentResolver, parentUri, STAGING_MIME, stagingName)
                 ?: return null
@@ -1022,12 +1373,13 @@ internal class HopNetworkDownloader private constructor(context: Context) {
             DocumentsContract.getDocumentId(renamed)
         }.getOrNull()
 
-        override fun deleteStaging(stagingId: String) {
-            runCatching {
-                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, stagingId)
-                DocumentsContract.deleteDocument(app.contentResolver, uri)
-            }
-        }
+        override fun deleteStaging(stagingId: String): Boolean = runCatching {
+            val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, stagingId)
+            DocumentsContract.deleteDocument(app.contentResolver, uri)
+        }.getOrDefault(false)
+
+        override fun displayNameOf(documentId: String): String? =
+            queryDisplayName(DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId))
     }
 
     companion object {

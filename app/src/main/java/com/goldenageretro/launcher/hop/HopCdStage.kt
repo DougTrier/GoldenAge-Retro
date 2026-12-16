@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextMeasurer
@@ -188,6 +189,7 @@ internal fun HopCdPlayerStage(
     val discCoverArt = resolvedDiscArt.cdDiscArt ?: resolvedDiscArt.cdFrontDetail ?: resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
+    var stageSize by remember { mutableStateOf(Size.Zero) }
     val currentGetVinylState by androidx.compose.runtime.rememberUpdatedState(getVinylState)
     val currentOnPrevTrack by androidx.compose.runtime.rememberUpdatedState(onPrevTrack)
     val currentOnNextTrack by androidx.compose.runtime.rememberUpdatedState(onNextTrack)
@@ -260,7 +262,12 @@ internal fun HopCdPlayerStage(
     }
     val currentHandleButton by androidx.compose.runtime.rememberUpdatedState(handleButton)
 
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(CdDeskTop, CdDeskEdge)))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.radialGradient(listOf(CdDeskTop, CdDeskEdge)))
+            .onSizeChanged { stageSize = Size(it.width.toFloat(), it.height.toFloat()) },
+    ) {
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -324,6 +331,8 @@ internal fun HopCdPlayerStage(
                 measurer = measurer,
             )
         }
+
+        HopCdAccessibleLayer(stageSize, uiRev, machine, table, { currentGetVinylState() }, { currentHandleButton(it) })
 
         HopCdStatusOverlay(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp),

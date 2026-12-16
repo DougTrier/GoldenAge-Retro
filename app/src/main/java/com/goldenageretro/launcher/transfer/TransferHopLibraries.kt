@@ -66,7 +66,13 @@ internal class TransferHopLibraries(context: Context) {
                     .put("trackCount", r.trackCount)
                     .put("albumCount", r.albumCount)
                     .put("scanning", rp?.running == true)
-                    .put("scanMessage", rp?.message.orEmpty()),
+                    .put("truncated", rp?.truncated == true || r.lastScanTruncated)
+                    .put(
+                        "scanMessage",
+                        rp?.message?.ifEmpty {
+                            if (r.lastScanTruncated) "Partial scan: ${r.lastScanTruncatedReason}" else ""
+                        } ?: if (r.lastScanTruncated) "Partial scan: ${r.lastScanTruncatedReason}" else "",
+                    ),
             )
         }
         return Response.json(JSONObject().put("profiles", profilesArr).put("roots", rootsArr))
@@ -150,7 +156,7 @@ internal class TransferHopLibraries(context: Context) {
                         triggerScan = true,
                     ),
                 ) { (prof, root) ->
-                    JSONObject().put("ok", true).put("profileId", prof.id).put("rootId", root?.id ?: JSONObject.NULL)
+                    buildSaveProfileResponse(profileId = prof.id, rootId = root?.id, scanStarted = root != null)
                 }
             }
 
@@ -252,5 +258,49 @@ internal class TransferHopLibraries(context: Context) {
     companion object {
         const val MAX_REQUEST_BYTES = 16 * 1024
         private const val MAX_FIELD_LEN = 512
+
+        internal data class SaveProfileReply(
+            val ok: Boolean,
+            val profileId: String,
+            val rootId: String?,
+            val scanStarted: Boolean,
+            val message: String,
+        )
+
+        /** Pure-Kotlin builder distinguishing server-only saves (`rootId == null`) from active scans (R09). */
+        internal fun buildSaveProfileSummary(
+            profileId: String,
+            rootId: String?,
+            scanStarted: Boolean,
+        ): SaveProfileReply {
+            val activeScan = rootId != null && scanStarted
+            val message = when {
+                activeScan -> "Saved! Scanning network music folder..."
+                rootId != null -> "Saved! Folder added."
+                else -> "Server profile saved. Select + Add Folder below to choose a music folder and start scanning."
+            }
+            return SaveProfileReply(
+                ok = true,
+                profileId = profileId,
+                rootId = rootId,
+                scanStarted = activeScan,
+                message = message,
+            )
+        }
+
+        /** Builds honest save_profile JSON distinguishing server-only saves (`rootId == null`) from active scans (R09). */
+        internal fun buildSaveProfileResponse(
+            profileId: String,
+            rootId: String?,
+            scanStarted: Boolean,
+        ): JSONObject {
+            val reply = buildSaveProfileSummary(profileId, rootId, scanStarted)
+            return JSONObject()
+                .put("ok", reply.ok)
+                .put("profileId", reply.profileId)
+                .put("rootId", reply.rootId ?: JSONObject.NULL)
+                .put("scanStarted", reply.scanStarted)
+                .put("message", reply.message)
+        }
     }
 }

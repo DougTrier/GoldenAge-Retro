@@ -374,9 +374,16 @@ private fun ProfileOverviewCard(
                                     overflow = TextOverflow.Ellipsis,
                                     style = TextStyle(color = if (root.enabled) NetCream else NetMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp),
                                 )
+                                val partialSuffix = if (root.lastScanTruncated) " · PARTIAL (select narrower subfolders)" else ""
                                 val detail = prog?.message?.takeIf { it.isNotBlank() }
-                                    ?: "${root.uncPath(profile.host)} · ${root.trackCount} tracks (${root.albumCount} albums)"
-                                BasicText(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = NetMuted, fontSize = 10.5.sp))
+                                    ?: "${root.uncPath(profile.host)} · ${root.trackCount} tracks (${root.albumCount} albums)$partialSuffix"
+                                val isPartial = prog?.truncated == true || root.lastScanTruncated
+                                BasicText(
+                                    detail,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(color = if (isPartial) Color(0xFFE6A23C) else NetMuted, fontSize = 10.5.sp),
+                                )
                             }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

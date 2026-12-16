@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.update
 
+import com.goldenageretro.launcher.BuildConfig
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,5 +111,48 @@ class UpdateAdmissionTest {
         for (wrong in listOf("", sha.uppercase(), sha + "0", sha.replace(sha[0], 'g'))) {
             assertEquals(wrong, null, UpdateAdmission.hex(wrong))
         }
+    }
+
+    /**
+     * Regression for Astra R01 (INV-139): published signed build 41 must strictly refuse another build 41 offer,
+     * while the current candidate build must declare a strictly newer version code (> 41) that passes upgrade
+     * admission with matching production signer continuity.
+     */
+    @Test fun build41Refuses41AndAdmitsCurrentCandidateVersion() {
+        val installed41 = InstalledApp("com.goldenageretro.launcher", 41L, listOf(ownSigner), releaseBuild = true)
+        val tag41 = requireNotNull(ReleaseFeed.version("v1.33.9.3+41"))
+        val rel41 = release.copy(tag = "v1.33.9.3+41", version = tag41)
+        val apk41 = apk.copy(versionCode = 41L)
+
+        // Strict policy preserved: 41 -> 41 is never offered and always refused with NOT_NEWER.
+        assertFalse(UpdateAdmission.newer(installed41, tag41))
+        assertEquals(UpdateRefusal.NOT_NEWER, refused(admit(installed = installed41, release = rel41, apk = apk41)))
+
+        // Current candidate build identity must strictly exceed published build 41.
+        val candidateCode = BuildConfig.VERSION_CODE.toLong()
+        assertTrue("Candidate versionCode ($candidateCode) must exceed published build 41", candidateCode > 41L)
+        val candidateTag = "v${BuildConfig.VERSION_NAME}+$candidateCode"
+        val parsedCandidate = requireNotNull(ReleaseFeed.version(candidateTag)) {
+            "Candidate tag $candidateTag must satisfy ReleaseFeed grammar"
+        }
+        assertEquals(BuildConfig.VERSION_NAME, parsedCandidate.name)
+        assertEquals(candidateCode, parsedCandidate.code)
+
+        val candidateRelease = release.copy(tag = candidateTag, version = parsedCandidate)
+        val candidateApk = apk.copy(versionCode = candidateCode)
+        assertTrue(UpdateAdmission.newer(installed41, parsedCandidate))
+        assertEquals(
+            Admission.Admitted(candidateCode, sha, bytes.size.toLong()),
+            admit(installed = installed41, release = candidateRelease, apk = candidateApk),
+        )
+        // Signer continuity and debuggable guards remain enforced on the upgrade.
+        assertEquals(
+            UpdateRefusal.WRONG_SIGNER,
+            refused(admit(installed = installed41, release = candidateRelease, apk = candidateApk.copy(signers = listOf(ApkSigner(otherSigner, SignerKind.ORDINARY))))),
+        )
+        assertEquals(
+            UpdateRefusal.DEBUGGABLE,
+            refused(admit(installed = installed41, release = candidateRelease, apk = candidateApk.copy(debuggable = true))),
+        )
     }
 }

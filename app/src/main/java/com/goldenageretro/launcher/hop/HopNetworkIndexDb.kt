@@ -140,6 +140,7 @@ internal class HopNetworkIndexDb(context: Context) :
                 folders_visited INTEGER NOT NULL,
                 tracks_seen INTEGER NOT NULL,
                 completed INTEGER NOT NULL,
+                completed_gen INTEGER NOT NULL DEFAULT 0,
                 updated_ms INTEGER NOT NULL
             )
             """.trimIndent(),
@@ -152,20 +153,37 @@ internal class HopNetworkIndexDb(context: Context) :
             db.execSQL("DROP TABLE IF EXISTS net_tracks")
             db.execSQL("DROP TABLE IF EXISTS net_folders")
             db.execSQL("DROP TABLE IF EXISTS net_scan_checkpoints")
+        } else if (oldVersion < 4) {
+            // R04: track last certified completed generation so interrupted scans never promote stale rows.
+            runCatching {
+                db.execSQL("ALTER TABLE net_scan_checkpoints ADD COLUMN completed_gen INTEGER NOT NULL DEFAULT 0")
+            }
+            runCatching {
+                db.execSQL("UPDATE net_scan_checkpoints SET completed_gen = scan_gen WHERE completed = 1")
+            }
         }
         onCreate(db)
     }
 
+    /** Metadata returned when opening a new scan generation, captured BEFORE overwriting the checkpoint row (R04). */
+    internal data class ScanStart(
+        val scanGen: Long,
+        val priorScanCompleted: Boolean,
+        val lastCompletedGen: Long,
+    )
+
     /**
-     * Loads cached per-folder `mtime_ms` + `has_subdirs` stamps for [rootId] so unchanged leaf album folders
-     * can be carried forward on rescan with ZERO SMB `QUERY_DIRECTORY` round-trips (sub-second rescan fast path!).
+     * Loads cached per-folder `mtime_ms` + `has_subdirs` stamps for [rootId] strictly certified by
+     * [certifiedCompletedGen] (R04). Returns empty if no certified completed generation exists so an interrupted
+     * preceding scan NEVER enables leaf-folder carry-forward of unpruned rows.
      */
-    fun loadFolderCache(rootId: String): Map<String, HopCachedFolderMeta> {
+    fun loadFolderCache(rootId: String, certifiedCompletedGen: Long): Map<String, HopCachedFolderMeta> {
+        if (certifiedCompletedGen <= 0L) return emptyMap()
         val db = readableDatabase
         val out = HashMap<String, HopCachedFolderMeta>()
         db.rawQuery(
-            "SELECT folder_path, mtime_ms, has_subdirs, track_count FROM net_folders WHERE root_id = ?",
-            arrayOf(rootId),
+            "SELECT folder_path, mtime_ms, has_subdirs, track_count FROM net_folders WHERE root_id = ? AND scan_gen = ?",
+            arrayOf(rootId, certifiedCompletedGen.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(0)
@@ -180,30 +198,41 @@ internal class HopNetworkIndexDb(context: Context) :
         return out
     }
 
-    /** Carries forward a batch of unchanged leaf folders in ONE WAL transaction (`< 1 ms` for hundreds of folders). */
+    /**
+     * Carries forward a batch of unchanged certified leaf folders in ONE WAL transaction (`< 1 ms`).
+     * Restricts advancement strictly to rows belonging to [certifiedCompletedGen] so stale pre-interruption rows
+     * can never be silently promoted to [scanGen] (R04).
+     */
     fun carryForwardFolders(
         rootId: String,
         scanGen: Long,
+        certifiedCompletedGen: Long,
         folderPaths: List<String>,
         foldersVisited: Int,
         totalTracksSeen: Int,
     ) {
-        if (folderPaths.isEmpty()) return
+        if (folderPaths.isEmpty() || certifiedCompletedGen <= 0L) return
         val db = writableDatabase
         db.transaction(exclusive = false) {
-            db.compileStatement("UPDATE net_tracks SET scan_gen = ? WHERE root_id = ? AND folder_path = ?").use { touchTracks ->
-                db.compileStatement("UPDATE net_folders SET scan_gen = ? WHERE root_id = ? AND folder_path = ?").use { touchFolders ->
+            db.compileStatement(
+                "UPDATE net_tracks SET scan_gen = ? WHERE root_id = ? AND folder_path = ? AND scan_gen = ?",
+            ).use { touchTracks ->
+                db.compileStatement(
+                    "UPDATE net_folders SET scan_gen = ? WHERE root_id = ? AND folder_path = ? AND scan_gen = ?",
+                ).use { touchFolders ->
                     for (fp in folderPaths) {
                         touchTracks.clearBindings()
                         touchTracks.bindLong(1, scanGen)
                         touchTracks.bindString(2, rootId)
                         touchTracks.bindString(3, fp)
+                        touchTracks.bindLong(4, certifiedCompletedGen)
                         touchTracks.executeUpdateDelete()
 
                         touchFolders.clearBindings()
                         touchFolders.bindLong(1, scanGen)
                         touchFolders.bindString(2, rootId)
                         touchFolders.bindString(3, fp)
+                        touchFolders.bindLong(4, certifiedCompletedGen)
                         touchFolders.executeUpdateDelete()
                     }
                 }
@@ -217,13 +246,28 @@ internal class HopNetworkIndexDb(context: Context) :
         }
     }
 
-    /** Starts a strictly monotonic scan generation for [rootId] (immune to NTP backwards clock steps) without deleting rows. */
-    fun beginScanGeneration(rootId: String): Long {
+    /**
+     * Starts a strictly monotonic scan generation for [rootId] without deleting rows.
+     * Captures the prior completion flag and `completed_gen` BEFORE writing the new in-progress checkpoint (R04),
+     * preserving `completed_gen` so an interrupted or truncated scan never corrupts completion authority.
+     */
+    fun beginScanGeneration(rootId: String): ScanStart {
         val db = writableDatabase
         return db.transaction(exclusive = false) {
+            var priorCompleted = false
+            var priorCompletedGen = 0L
+            db.rawQuery(
+                "SELECT completed, completed_gen FROM net_scan_checkpoints WHERE root_id = ?",
+                arrayOf(rootId),
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    priorCompleted = c.getInt(0) == 1
+                    priorCompletedGen = c.getLong(1)
+                }
+            }
             val prevGen = db.rawQuery(
-                "SELECT MAX(g) FROM (SELECT scan_gen AS g FROM net_scan_checkpoints WHERE root_id = ? UNION ALL SELECT MAX(scan_gen) AS g FROM net_tracks WHERE root_id = ?)",
-                arrayOf(rootId, rootId),
+                "SELECT MAX(g) FROM (SELECT scan_gen AS g FROM net_scan_checkpoints WHERE root_id = ? UNION ALL SELECT MAX(scan_gen) AS g FROM net_tracks WHERE root_id = ? UNION ALL SELECT MAX(scan_gen) AS g FROM net_folders WHERE root_id = ?)",
+                arrayOf(rootId, rootId, rootId),
             ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L }
             val nextGen = maxOf(System.currentTimeMillis(), prevGen + 1L)
             val cv = ContentValues().apply {
@@ -232,10 +276,15 @@ internal class HopNetworkIndexDb(context: Context) :
                 put("folders_visited", 0)
                 put("tracks_seen", 0)
                 put("completed", 0)
+                put("completed_gen", priorCompletedGen)
                 put("updated_ms", System.currentTimeMillis())
             }
             db.insertWithOnConflict("net_scan_checkpoints", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-            nextGen
+            ScanStart(
+                scanGen = nextGen,
+                priorScanCompleted = priorCompleted && priorCompletedGen > 0L,
+                lastCompletedGen = priorCompletedGen,
+            )
         }
     }
 
@@ -376,6 +425,7 @@ internal class HopNetworkIndexDb(context: Context) :
                 put("folders_visited", foldersVisited)
                 put("tracks_seen", trackCount)
                 put("completed", 1)
+                put("completed_gen", scanGen)
                 put("updated_ms", System.currentTimeMillis())
             }
             db.update("net_scan_checkpoints", cp, "root_id = ?", arrayOf(rootId))
@@ -568,7 +618,7 @@ internal class HopNetworkIndexDb(context: Context) :
 
     companion object {
         const val DB_NAME = "hop_network_index.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         /** Bounded default UI hydration window so 75k+ NAS tracks never stall or OOM the launcher. */
         const val DEFAULT_UI_TRACK_WINDOW = 2000
 

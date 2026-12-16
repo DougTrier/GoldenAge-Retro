@@ -123,7 +123,7 @@ internal fun HopDownloadStatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val pct = if (status.active && status.bytesTotal > 0L) " (${(status.fraction * 100f).toInt()}%)" else ""
+            val pct = if (status.active && !status.cancelling && status.bytesTotal > 0L) " (${(status.fraction * 100f).toInt()}%)" else ""
             BasicText(
                 text = "${status.message}$pct",
                 Modifier.weight(1f),
@@ -136,11 +136,18 @@ internal fun HopDownloadStatusBar(
                     Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .background(SrcBgDark)
-                        .border(1.dp, SrcRed.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                        .clickable(onClick = onCancel)
+                        .border(1.dp, (if (status.cancelling) SrcBorder else SrcRed).copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                        .clickable(enabled = !status.cancelling, onClick = onCancel)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
-                    BasicText("Cancel", style = TextStyle(color = SrcRed, fontSize = 9.5.sp, fontWeight = FontWeight.Bold))
+                    BasicText(
+                        if (status.cancelling) "Cancelling…" else "Cancel",
+                        style = TextStyle(
+                            color = if (status.cancelling) SrcMuted else SrcRed,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
                 }
             } else {
                 Box(

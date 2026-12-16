@@ -344,7 +344,8 @@ function loadHopLibraries() {
       li.appendChild(addF); li.appendChild(togP); li.appendChild(remP);
       roots.filter(function (r) { return r.profileId === p.id; }).forEach(function (r) {
         var row = document.createElement('div');
-        row.textContent = '↳ ' + r.displayName + ' (\\' + r.share + (r.subfolder ? '\\' + r.subfolder : '') + ' · ' + r.trackCount + ' tracks) ';
+        var partialTag = r.truncated ? ' · PARTIAL (select narrower subfolders)' : '';
+        row.textContent = '↳ ' + r.displayName + ' (\\' + r.share + (r.subfolder ? '\\' + r.subfolder : '') + ' · ' + r.trackCount + ' tracks' + partialTag + ') ';
         var togR = document.createElement('button'); togR.type = 'button'; togR.textContent = r.enabled ? 'Disable' : 'Enable';
         togR.onclick = function () { hopPost({ action: 'update_root', rootId: r.id, enabled: !r.enabled }, function () { loadHopLibraries(); }); };
         var scanR = document.createElement('button'); scanR.type = 'button'; scanR.textContent = r.scanning ? 'Cancel' : 'Rescan';
@@ -383,8 +384,13 @@ if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
 if (el('hopSave')) el('hopSave').onclick = function () {
   hopMsg('Authenticating & saving to Vault...');
   hopPost({ action: 'save_profile', displayName: el('hopName').value, host: el('hopHost').value, share: el('hopShare').value, subfolder: el('hopSubfolder').value, user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value, sourceKind: el('hopKind').value }, function (o) {
-    if (o.ok) { hopClearForm(); el('hopBrowser').hidden = true; hopMsg('Saved! Scanning network music folder...', 'ok'); loadHopLibraries(); }
-    else hopMsg(o.message || 'Could not save.', 'bad');
+    if (o.ok) {
+      hopClearForm();
+      el('hopBrowser').hidden = true;
+      var msg = o.message || (o.rootId ? 'Saved! Scanning network music folder...' : 'Server profile saved. Select Add Folder below to choose a music folder and start scanning.');
+      hopMsg(msg, 'ok');
+      loadHopLibraries();
+    } else hopMsg(o.message || 'Could not save.', 'bad');
   });
 };
 if (el('hopRefresh')) el('hopRefresh').onclick = loadHopLibraries;

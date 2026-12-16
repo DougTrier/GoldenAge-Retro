@@ -22,7 +22,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/INVARIANTS.md"
-INV_RE = re.compile(r"\bINV-(\d+)\b")
+INV_RE = re.compile(r"\bINV-(?:(\d+)|(HOP-[A-Z0-9]+-\d+))\b")
 FORBIDDEN_PERSONAL = re.compile(r"(?i)\bDoug\b|[A-Za-z]:\\|/home/|/Users/")
 PERSONAL_PAREN_RE = re.compile(r"\s*\([^)]*\bDoug\b[^)]*\)", re.I)
 LICENSE_HEADER_RE = re.compile(
@@ -36,7 +36,7 @@ CODE_START = (
     "expect", "for (", "while (", "try {", "catch ", "}", "{",
 )
 NOISE_ONLY = re.compile(
-    r"^(?:INV-\d+(?:\s*[,;/]\s*INV-\d+)*\.?|baseline\s*\d+[^a-zA-Z]*|T\d+[-:\s]*|R\d+[-:\s]*)$",
+    r"^(?:INV-(?:\d+|HOP-[A-Z0-9]+-\d+)(?:\s*[,;/]\s*INV-(?:\d+|HOP-[A-Z0-9]+-\d+))*\.?|baseline\s*\d+[^a-zA-Z]*|T\d+[-:\s]*|R\d+[-:\s]*)$",
     re.I,
 )
 
@@ -372,11 +372,14 @@ def collect_invariants(root: Path) -> dict[int, dict]:
         for idx, line in enumerate(lines):
             line_no = idx + 1
             for match in INV_RE.finditer(line):
-                num = int(match.group(1))
+                num_part = match.group(1)
+                hop_part = match.group(2)
+                key: int | str = int(num_part) if num_part is not None else f"INV-{hop_part}"
+                inv_id = f"INV-{num_part}" if num_part is not None else f"INV-{hop_part}"
                 rec = records.setdefault(
-                    num,
+                    key,
                     {
-                        "id": f"INV-{match.group(1)}",
+                        "id": inv_id,
                         "prod": {},
                         "tests": {},
                         "docs": {},
@@ -391,7 +394,7 @@ def collect_invariants(root: Path) -> dict[int, dict]:
                 else:
                     rec["prod"].setdefault(rel, line_no)
                 candidate = extract_comment_paragraph(
-                    lines, idx, is_markdown=is_md, is_python=(path.suffix == ".py"), inv_id=f"INV-{match.group(1)}",
+                    lines, idx, is_markdown=is_md, is_python=(path.suffix == ".py"), inv_id=inv_id,
                 )
                 rank = _summary_rank(candidate, source_tier)
                 if rank > rec["rank"]:
@@ -417,10 +420,10 @@ def format_refs(refs: dict[str, int], limit: int = 3) -> str:
     return ", ".join(shown)
 
 
-def render_markdown(records: dict[int, dict]) -> str:
+def render_markdown(records: dict[int | str, dict]) -> str:
     by_area: dict[str, list[dict]] = defaultdict(list)
-    for num in sorted(records):
-        rec = records[num]
+    for key in sorted(records, key=lambda k: (0, k, "") if isinstance(k, int) else (1, 0, str(k))):
+        rec = records[key]
         by_area[primary_area(rec)].append(rec)
 
     area_order = [

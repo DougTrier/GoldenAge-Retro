@@ -143,30 +143,46 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                         val share = com.goldenageretro.persistence.NetworkShares.parse(current.document)?.first
                         scope.launch {
                             try {
-                                val hopUsingShare = share != null &&
+                                val gateResult = if (share != null) {
                                     com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(context)
-                                        .profiles().any { it.smbShareId == share }
-                                if (hopUsingShare) {
-                                    message = ShareStatusMessage(
-                                        "Used by The Hop Network Music — remove it in The Hop Network Libraries first.",
-                                        ColorRole.ACCENT,
-                                    )
-                                    return@launch
-                                }
-                                val ended = share?.let { shares.forgetting(it) } ?: SmbShares.Forgetting.NOT_FORGOTTEN
-                                message = when (ended) {
-                                    SmbShares.Forgetting.FORGOTTEN -> ShareStatusMessage(
-                                        resources.getString(R.string.smb_forgotten, current.name), ColorRole.MUTED,
-                                    )
-                                    SmbShares.Forgetting.UNCONFIRMED -> ShareStatusMessage(
-                                        resources.getString(R.string.smb_forget_unconfirmed, current.name),
-                                        ColorRole.ACCENT,
-                                    )
-                                    SmbShares.Forgetting.NOT_FORGOTTEN -> ShareStatusMessage(
-                                        resources.getString(R.string.smb_forget_failed), ColorRole.ACCENT,
+                                        .withVerifiedShareUnusedByHop(share) { shares.forgetting(share) }
+                                } else {
+                                    com.goldenageretro.launcher.hop.HopShareOwnershipGateResult.Allowed(
+                                        SmbShares.Forgetting.NOT_FORGOTTEN,
                                     )
                                 }
-                                if (ended != SmbShares.Forgetting.NOT_FORGOTTEN) path = emptyList()
+                                when (gateResult) {
+                                    is com.goldenageretro.launcher.hop.HopShareOwnershipGateResult.BlockedInUse -> {
+                                        message = ShareStatusMessage(
+                                            "Used by The Hop Network Music (${gateResult.profileNames.joinToString(", ")}) — remove it in The Hop Network Libraries first.",
+                                            ColorRole.ACCENT,
+                                        )
+                                        return@launch
+                                    }
+                                    is com.goldenageretro.launcher.hop.HopShareOwnershipGateResult.BlockedUnreadable -> {
+                                        message = ShareStatusMessage(
+                                            gateResult.reason,
+                                            ColorRole.ACCENT,
+                                        )
+                                        return@launch
+                                    }
+                                    is com.goldenageretro.launcher.hop.HopShareOwnershipGateResult.Allowed -> {
+                                        val ended = gateResult.value
+                                        message = when (ended) {
+                                            SmbShares.Forgetting.FORGOTTEN -> ShareStatusMessage(
+                                                resources.getString(R.string.smb_forgotten, current.name), ColorRole.MUTED,
+                                            )
+                                            SmbShares.Forgetting.UNCONFIRMED -> ShareStatusMessage(
+                                                resources.getString(R.string.smb_forget_unconfirmed, current.name),
+                                                ColorRole.ACCENT,
+                                            )
+                                            SmbShares.Forgetting.NOT_FORGOTTEN -> ShareStatusMessage(
+                                                resources.getString(R.string.smb_forget_failed), ColorRole.ACCENT,
+                                            )
+                                        }
+                                        if (ended != SmbShares.Forgetting.NOT_FORGOTTEN) path = emptyList()
+                                    }
+                                }
                             } finally { busy = false }
                         }
                     }
