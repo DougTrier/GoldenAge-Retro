@@ -1,12 +1,15 @@
 # The Hop — Asset Provenance & Licensing
 
-## Visual sprites (`app/src/main/assets/the-hop/*.webp` and `low-angle/*.webp`)
+## Visual sprites (`app/src/main/assets/the-hop/*.webp`, `low-angle/*.webp`, and `cd-player/*.webp`)
 The overhead walnut turntable, tonearm, meter housing, control panels, lamps, button lenses, 45 adapter, paper sleeves,
-record crate, and the low-angle brushed-silver turntable sprite components (`low-angle/*.webp`: silver chassis, acrylic
+record crate, the low-angle brushed-silver turntable sprite components (`low-angle/*.webp`: silver chassis, acrylic
 dust cover, direct-drive platter, vinyl discs, spindle, 45 adapter, S-shaped tonearm, gimbal, cue lever, power/strobe
-dial, buttons, and GoldenAge Records nameplate) plus the studio-lit vinyl LP surfaces (`vinyl-gloss-blank.webp`,
-`vinyl-rings-2.webp`, `vinyl-rings-3.webp`, `vinyl-rings-4.webp`, `vinyl-rings-5.webp`) are original first-party
-GoldenAge Retro artwork.
+dial, buttons, and GoldenAge Records nameplate), the studio-lit vinyl LP surfaces (`vinyl-gloss-blank.webp`,
+`vinyl-rings-2.webp`, `vinyl-rings-3.webp`, `vinyl-rings-4.webp`, `vinyl-rings-5.webp`), and the GoldenAge Digital
+portable CD player sprite atlas (`cd-player/*.webp`, manifest `cd-player/manifest.json`, source SHA-256
+`f43618a364a47c4dff5ea6342121c7917c3db9ce54c04f40a2ec468ca2029eee`: charcoal/champagne portable body, hinged lid,
+optical pickup, spindle, olive monochrome LCD, rainbow and label CDs, clear jewel cases, tactile transport buttons,
+HOLD slider, and amber power LED) are original first-party GoldenAge Retro artwork.
 The fallback record surfaces (`record-lp.webp`, `record-single.webp`) and the three `sleeve-goldenage-*.webp`
 fallback sleeves are drawn from arithmetic and contain no photograph.
 
@@ -14,7 +17,7 @@ No commercial album cover is included in the APK or asset pack. Local embedded a
 user-selected manual overrides, and optional user-enabled Cover Art Archive thumbnails are handled strictly on-device
 at run time and are never bundled into the APK, exported themes, backups, or BBS shares.
 
-The only brand on the artwork is GoldenAge Records.
+The only brands on the artwork are GoldenAge Records and GoldenAge Digital.
 
 ## Sounds
 The Hop bundles no audio files. Its mechanical sounds are synthesised in the app when the turntable opens.

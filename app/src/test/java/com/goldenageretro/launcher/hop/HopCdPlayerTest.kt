@@ -1,0 +1,248 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Deterministic unit & abuse verification for GoldenAge Digital portable CD player invariants (`HOP-CD-*`):
+ * - Inside-out CLV optical pickup geometry (`r(p) = sqrt(r_start^2 + p*(r_end^2 - r_start^2))`)
+ * - Closed-lid opaque disc occlusion (`HOP-CD-GFX-001`)
+ * - Eject-while-playing spin-down interlock (`HOP-CD-MECH-002`, `HOP-CD-AUD-004`)
+ * - Single-owner disc custody & HOLD lock safety (`HOP-CD-MECH-003`)
+ * - Authoritative LCD formatting with `--:--` on unknown metadata (`HOP-CD-AUD-006`)
+ * - Deterministic synthesized CD mechanical SFX (`HOP-CD-SFX-001`)
+ * - 1,000-step seeded abuse/cancel/rapid-toggle fuzzing
+ */
+class HopCdPlayerTest {
+
+    @Test
+    fun opticalPickupTracksInsideOutAndClvRpmDecreasesTowardOuterRim() {
+        val r0 = HopCdOptics.pickupRadiusMm(0f)
+        val rHalf = HopCdOptics.pickupRadiusMm(0.5f)
+        val r1 = HopCdOptics.pickupRadiusMm(1f)
+        assertEquals(HopCdOptics.R_START_MM, r0, 0.001f)
+        assertEquals(HopCdOptics.R_END_MM, r1, 0.001f)
+        val expectedMid = sqrt((25f * 25f + 58f * 58f) / 2f)
+        assertEquals(expectedMid, rHalf, 0.01f)
+        // Constant linear velocity: inner lead-in spins noticeably faster (~477 RPM) than outer rim (~206 RPM)
+        val rpmInner = HopCdOptics.clvVisualRpm(0f)
+        val rpmOuter = HopCdOptics.clvVisualRpm(1f)
+        assertTrue("Inner RPM ($rpmInner) must be > 440", rpmInner > 440f)
+        assertTrue("Outer RPM ($rpmOuter) must be < 220", rpmOuter < 220f)
+        assertTrue("CLV RPM must decrease monotonically outward", rpmInner > HopCdOptics.clvVisualRpm(0.5f) && HopCdOptics.clvVisualRpm(0.5f) > rpmOuter)
+    }
+
+    @Test
+    fun closedOpaqueLidStrictlyOccludesSeatedDiscAndInnerFaceAppearsPastGrazingAngle() {
+        val closed = HopCdOptics.lidPose(0f)
+        assertTrue("Closed opaque lid must completely occlude disc (HOP-CD-GFX-001)", closed.discOccluded)
+        assertFalse(closed.showingInner)
+
+        val ajar = HopCdOptics.lidPose(25f)
+        assertFalse(ajar.discOccluded)
+        assertFalse(ajar.showingInner)
+
+        val open = HopCdOptics.lidPose(95f)
+        assertFalse(open.discOccluded)
+        assertTrue(open.showingInner)
+    }
+
+    @Test
+    fun ejectWhilePlayingStopsAndSpinsDownBeforeUnlatchingLid() {
+        val m = HopCdMachine()
+        m.bindSeatedAlbum("album-1992")
+        // Spin up and play at steady CLV
+        repeat(120) { m.step(1f / 60f, enginePlaying = true, enginePaused = false, trackProgress = 0.2f) }
+        assertTrue("Visual RPM must be spinning while playing", m.visualRpm > 250f)
+        assertEquals(HopCdLidState.CLOSED_LATCHED, m.lidState)
+
+        // User taps EJECT while playing -> MUST request audio stop first and NOT open lid immediately!
+        val mustStopAudio = m.requestEjectOrToggleLid(audioCurrentlyPlaying = true)
+        assertTrue("Eject while playing must demand engine stop first (HOP-CD-AUD-004)", mustStopAudio)
+        assertEquals(HopCdLidState.CLOSED_LATCHED, m.lidState)
+        assertEquals(HopCdOpticalState.SPIN_DOWN, m.opticalState)
+
+        // Step while decelerating -> lid stays latched until disc is nearly stopped, then opens cleanly to 95 deg!
+        var openedWhileSpinningFast = false
+        repeat(180) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0.2f)
+            if (m.lidState != HopCdLidState.CLOSED_LATCHED && m.visualRpm > 10f) {
+                openedWhileSpinningFast = true
+            }
+        }
+        assertFalse("Lid must never open onto a rapidly spinning disc (HOP-CD-MECH-002)", openedWhileSpinningFast)
+        assertEquals(HopCdLidState.OPEN, m.lidState)
+        assertEquals(HopCdOptics.LID_OPEN_DEG, m.lidAngleDeg, 0.2f)
+        assertTrue(m.drainSfx().contains(HopSound.CD_LID_UNLATCH))
+    }
+
+    @Test
+    fun holdSwitchBlocksTransportAndLidActionsAndShowsHoldOnLcd() {
+        val m = HopCdMachine()
+        m.bindSeatedAlbum("album-hold")
+        m.toggleHold()
+        assertTrue(m.holdLocked)
+        assertFalse(m.onTransportButton(HopCdButton.PLAY))
+        assertFalse(m.onTransportButton(HopCdButton.NEXT))
+        assertFalse(m.requestEjectOrToggleLid(audioCurrentlyPlaying = false))
+        assertEquals(HopCdLidState.CLOSED_LATCHED, m.lidState)
+
+        val lcd = HopCdOptics.formatLcd(
+            lidState = m.lidState,
+            discOwner = m.discOwner,
+            opticalState = m.opticalState,
+            holdLocked = m.holdLocked,
+            trackIndexZeroBased = 0,
+            trackCount = 10,
+            positionSeconds = 42.0,
+            durationSeconds = 240.0,
+            playing = true,
+            paused = false,
+            nonCanonicalVinylState = false,
+        )
+        assertEquals("HOLD", lcd.statusText)
+        assertTrue(lcd.holdActive)
+    }
+
+    @Test
+    fun lcdNeverFabricatesUnknownDurationOrMissingDiscMetadata() {
+        val unknownDur = HopCdOptics.formatLcd(
+            lidState = HopCdLidState.CLOSED_LATCHED,
+            discOwner = HopCdDiscOwner.SEATED_IN_PLAYER,
+            opticalState = HopCdOpticalState.READY,
+            holdLocked = false,
+            trackIndexZeroBased = 2,
+            trackCount = 11,
+            positionSeconds = 0.0,
+            durationSeconds = 0.0,
+            playing = false,
+            paused = false,
+            nonCanonicalVinylState = false,
+        )
+        assertEquals("TR 03", unknownDur.trackText)
+        assertEquals("--:--", unknownDur.timeText)
+
+        val noDisc = HopCdOptics.formatLcd(
+            lidState = HopCdLidState.CLOSED_LATCHED,
+            discOwner = HopCdDiscOwner.IN_CASE,
+            opticalState = HopCdOpticalState.IDLE,
+            holdLocked = false,
+            trackIndexZeroBased = 0,
+            trackCount = 11,
+            positionSeconds = 12.0,
+            durationSeconds = 180.0,
+            playing = false,
+            paused = false,
+            nonCanonicalVinylState = false,
+        )
+        assertEquals("TR --", noDisc.trackText)
+        assertEquals("NO DISC", noDisc.statusText)
+        assertEquals("--:--", noDisc.timeText)
+    }
+
+    @Test
+    fun synthesizedCdMechanicalSfxAreDeterministicFiniteAndWithinSlotBudget() {
+        assertTrue("All HopSound ordinals must fit inside native kSfxSlots=16", HopSound.entries.size <= 16)
+        val cdSounds = listOf(
+            HopSound.CD_LID_UNLATCH,
+            HopSound.CD_LID_CLOSE,
+            HopSound.CD_DISC_SEAT,
+            HopSound.CD_OPTICAL_SEEK,
+            HopSound.CD_SPIN_UP,
+        )
+        for (sound in cdSounds) {
+            val a = HopSounds.render(sound)
+            val b = HopSounds.render(sound)
+            assertTrue("${sound.name} must produce non-empty PCM", a.size > 1000)
+            assertTrue("${sound.name} must be deterministic", a.contentEquals(b))
+            // Tail must taper cleanly to near-zero (zero click artifact)
+            assertTrue("${sound.name} tail must taper", abs(a.last().toInt()) < 400)
+        }
+    }
+
+    @Test
+    fun discQueueStaysStrictlyInsideLoadedCdAndMatchesTracklistOneHundredPercent() {
+        val a1Keys = (1..11).map { "content://music/AlbumOne/$it" }
+        val a2Keys = (1..10).map { "content://music/AlbumTwo/$it" }
+        val a3Keys = (1..17).map { "content://music/AlbumThree/$it" }
+        val allKeys = a1Keys + a2Keys + a3Keys
+
+        // Track 1 of AlbumTwo sits at global index 11, yet LCD formats strictly from album-relative index 0 -> TR 01!
+        val lcdFirst = HopCdOptics.formatLcd(
+            lidState = HopCdLidState.CLOSED_LATCHED,
+            discOwner = HopCdDiscOwner.SEATED_IN_PLAYER,
+            opticalState = HopCdOpticalState.PLAY_VISUAL,
+            holdLocked = false,
+            trackIndexZeroBased = a2Keys.indexOf(a2Keys.first()),
+            trackCount = a2Keys.size,
+            positionSeconds = 12.0,
+            durationSeconds = 210.0,
+            playing = true,
+            paused = false,
+            nonCanonicalVinylState = false,
+        )
+        assertEquals("TR 01", lcdFirst.trackText)
+
+        // PREV on Track 1 of AlbumTwo MUST stay on Track 1 (global 11), NEVER jump back into AlbumOne!
+        assertEquals(11, HopDiscQueue.stepGlobalIndexByKeys(a2Keys, allKeys, a2Keys.first(), -1))
+
+        // NEXT from Track 1 -> Track 2 (global 12)
+        assertEquals(12, HopDiscQueue.stepGlobalIndexByKeys(a2Keys, allKeys, a2Keys.first(), +1))
+
+        // Track 10 of AlbumTwo sits at global index 20 -> NEXT past final track MUST return -1 (NEVER roll into AlbumThree)!
+        assertEquals(-1, HopDiscQueue.stepGlobalIndexByKeys(a2Keys, allKeys, a2Keys.last(), +1))
+    }
+
+    @Test
+    fun thousandStepSeededFuzzMaintainsValidBoundsAndSingleDiscOwnership() {
+        val m = HopCdMachine()
+        m.bindSeatedAlbum("album-0")
+        val rng = Random(19920901)
+        var playing = false
+        for (step in 0 until 1000) {
+            when (rng.nextInt(12)) {
+                0 -> {
+                    val stopReq = m.requestEjectOrToggleLid(playing)
+                    if (stopReq) playing = false
+                }
+                1 -> m.toggleHold()
+                2 -> m.toggleJewelCase()
+                3 -> m.liftDiscFromCase()
+                4 -> m.seatDiscInPlayer("album-${rng.nextInt(5)}")
+                5 -> m.removeDiscToCase()
+                6 -> if (m.onTransportButton(HopCdButton.PLAY)) playing = true
+                7 -> if (m.onTransportButton(HopCdButton.STOP)) playing = false
+                8 -> m.onTransportButton(HopCdButton.NEXT)
+                9 -> m.toggleDiscInspectSide()
+                else -> Unit
+            }
+            val dt = rng.nextFloat() * 0.08f
+            val prog = rng.nextFloat()
+            m.step(dt, enginePlaying = playing, enginePaused = !playing && step % 3 == 0, trackProgress = prog)
+            assertFalse(m.lidAngleDeg.isNaN())
+            assertFalse(m.caseAngleDeg.isNaN())
+            assertFalse(m.discAngleDeg.isNaN())
+            assertFalse(m.visualRpm.isNaN())
+            assertTrue(m.lidAngleDeg in 0f..HopCdOptics.LID_OPEN_DEG)
+            assertTrue(m.caseAngleDeg in 0f..HopCdOptics.CASE_OPEN_DEG)
+            assertTrue(m.pickupRailNorm in 0f..1f)
+            assertNotNull(m.discOwner)
+            m.drainSfx()
+        }
+    }
+}

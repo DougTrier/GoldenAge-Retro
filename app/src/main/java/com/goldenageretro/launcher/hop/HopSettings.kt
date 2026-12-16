@@ -34,6 +34,8 @@ internal data class HopSettings(
     val lowAngleView: Boolean = false,
     /** Acrylic dust cover closed over the low-angle turntable chassis (true = closed, false = lifted open). */
     val dustCoverClosed: Boolean = false,
+    /** Active listening presentation inside The Hop (Vinyl / CD / Tape); all share one single playback engine. */
+    val deckMode: HopDeckMode = HopDeckMode.VINYL,
 )
 
 internal object HopSettingsStore {
@@ -49,12 +51,16 @@ internal object HopSettingsStore {
     private const val KEY_ART_CACHE_CAP = "art-cache-cap-bytes"
     private const val KEY_LOW_ANGLE = "low-angle-view"
     private const val KEY_DUST_COVER = "dust-cover-closed"
+    private const val KEY_DECK_MODE = "deck-mode"
     val ART_CACHE_CAP_CHOICES = listOf(50L * 1024 * 1024, 100L * 1024 * 1024, 250L * 1024 * 1024)
 
     fun load(context: Context): HopSettings {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cap = prefs.getLong(KEY_ART_CACHE_CAP, HopArtworkStore.DEFAULT_BYTE_CAP)
             .takeIf { it in ART_CACHE_CAP_CHOICES } ?: HopArtworkStore.DEFAULT_BYTE_CAP
+        val mode = prefs.getString(KEY_DECK_MODE, HopDeckMode.VINYL.name)
+            ?.let { raw -> HopDeckMode.entries.firstOrNull { it.name == raw } }
+            ?: HopDeckMode.VINYL
         return HopSettings(
             crackleEnabled = prefs.getBoolean(KEY_CRACKLE_ON, true),
             crackleIntensity = prefs.getFloat(KEY_CRACKLE_LEVEL, 0.30f).coerceIn(0f, 1f),
@@ -67,6 +73,7 @@ internal object HopSettingsStore {
             artCacheCapBytes = cap,
             lowAngleView = prefs.getBoolean(KEY_LOW_ANGLE, false),
             dustCoverClosed = prefs.getBoolean(KEY_DUST_COVER, false),
+            deckMode = mode,
         )
     }
 
@@ -84,6 +91,7 @@ internal object HopSettingsStore {
             putLong(KEY_ART_CACHE_CAP, settings.artCacheCapBytes)
             putBoolean(KEY_LOW_ANGLE, settings.lowAngleView)
             putBoolean(KEY_DUST_COVER, settings.dustCoverClosed)
+            putString(KEY_DECK_MODE, settings.deckMode.name)
         }
     }
 }

@@ -158,10 +158,13 @@ internal object HopVinylShader {
 
     private var cachedShader: Any? = null
     private var cachedJacketShader: Any? = null
+    private var cachedCdShader: Any? = null
     private var shaderInitFailed = false
     private var jacketShaderInitFailed = false
+    private var cdShaderInitFailed = false
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val jacketPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cdPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /**
      * Evaluates deterministic world-space Fresnel + diffuse response for unit tests & API 30–32 fallback.
@@ -347,6 +350,86 @@ internal object HopVinylShader {
         }
         return true
     }
+
+    /**
+     * Optical rainbow diffraction sheen for the polycarbonate data side of a Compact Disc (`HOP-CD-GFX-002`):
+     * AGSL `RuntimeShader` on API 33+, matched radial-spectrum Compose SweepGradient fallback on API 30–32.
+     */
+    fun DrawScope.drawCdDiffractionOverlay(
+        center: Offset,
+        radiusPx: Float,
+        phaseAngleDeg: Float,
+        intensity: Float = 0.55f,
+    ) {
+        if (radiusPx <= 4f || intensity <= 0.01f) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !cdShaderInitFailed) {
+            if (drawCdDiffractionAgsl(center, radiusPx, phaseAngleDeg, intensity)) return
+        }
+        val a = (intensity * 0.44f).coerceIn(0f, 0.55f)
+        drawCircle(
+            Brush.sweepGradient(
+                listOf(
+                    Color(0xFF78D2FF).copy(alpha = a),
+                    Color(0xFFF5A5FF).copy(alpha = a),
+                    Color.White.copy(alpha = a * 0.35f),
+                    Color(0xFF91FFC3).copy(alpha = a),
+                    Color(0xFFFFE182).copy(alpha = a),
+                    Color(0xFF78D2FF).copy(alpha = a),
+                ),
+                center = center,
+            ),
+            radius = radiusPx,
+            center = center,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun DrawScope.drawCdDiffractionAgsl(
+        center: Offset,
+        radiusPx: Float,
+        phaseAngleDeg: Float,
+        intensity: Float,
+    ): Boolean {
+        val shader = runCatching {
+            (cachedCdShader as? RuntimeShader) ?: RuntimeShader(AGSL_CD_DIFFRACTION).also { cachedCdShader = it }
+        }.getOrElse {
+            cdShaderInitFailed = true
+            return false
+        }
+        shader.setFloatUniform("uCenter", center.x, center.y)
+        shader.setFloatUniform("uRadius", radiusPx)
+        shader.setFloatUniform("uPhase", Math.toRadians(phaseAngleDeg.toDouble()).toFloat())
+        shader.setFloatUniform("uIntensity", intensity.coerceIn(0f, 1f))
+        cdPaint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawCircle(center.x, center.y, radiusPx, cdPaint)
+        }
+        return true
+    }
+
+    private const val AGSL_CD_DIFFRACTION = """
+        uniform float2 uCenter;
+        uniform float uRadius;
+        uniform float uPhase;
+        uniform float uIntensity;
+
+        half4 main(float2 fragCoord) {
+            float2 d = (fragCoord - uCenter) / max(uRadius, 1.0);
+            float r = length(d);
+            if (r < 0.24 || r > 0.99) return half4(0.0);
+            float ang = atan(d.y, d.x) + uPhase;
+            float fan = pow(abs(cos(ang * 2.0 - 0.65)), 3.2);
+            float spec = 0.5 + 0.5 * sin(ang * 4.0 + r * 6.5);
+            float3 rainbow = float3(
+                0.55 + 0.45 * sin(ang * 2.0 + r * 5.0 + 0.0),
+                0.55 + 0.45 * sin(ang * 2.0 + r * 5.0 + 2.094),
+                0.55 + 0.45 * sin(ang * 2.0 + r * 5.0 + 4.188)
+            );
+            float rimFade = smoothstep(0.24, 0.34, r) * (1.0 - smoothstep(0.92, 0.99, r));
+            float a = clamp((fan * 0.65 + spec * 0.12) * rimFade * uIntensity, 0.0, 0.65);
+            return half4(rainbow * a, a);
+        }
+    """
 
     private fun DrawScope.drawOuterLacquerRim(discRadius: Float, glossStrength: Float, scale: Float) {
         drawCircle(

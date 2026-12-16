@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "atlasName": "GoldenAge Digital CD player sprite atlas.png",
+  "atlasSize": [
+    1536,
+    1024
+  ],
+  "sourceSha256": "f43618a364a47c4dff5ea6342121c7917c3db9ce54c04f40a2ec468ca2029eee",
+  "license": "Original GoldenAge Retro artwork (Apache-2.0)",
+  "bodyReference": "cd-body-empty.webp",
+  "anchors": {
+    "spindleCenter": [0.505, 0.352],
+    "wellCenter": [0.505, 0.360],
+    "wellRadii": [0.402, 0.278],
+    "hingeAxisY": 0.044,
+    "hingeLeftX": 0.235,
+    "hingeRightX": 0.765,
+    "pickupInnerX": 0.625,
+    "pickupOuterX": 0.855,
+    "pickupCenterY": 0.382,
+    "lcdRect": [0.232, 0.850, 0.430, 0.935],
+    "holdRect": [0.074, 0.695, 0.174, 0.778],
+    "ledCenter": [0.183, 0.888],
+    "buttonsRowY": [0.835, 0.942],
+    "buttonsX": {
+      "play": [0.458, 0.540],
+      "pause": [0.542, 0.623],
+      "stop": [0.625, 0.706],
+      "prev": [0.708, 0.784],
+      "next": [0.786, 0.861],
+      "eject": [0.863, 0.938]
+    }
+  },
+  "sprites": {
+    "cd-player-closed.webp": {
+      "srcRect": [
+        17,
+        162,
+        369,
+        420
+      ],
+      "width": 352,
+      "height": 258,
+      "bytes": 22058
+    },
+    "cd-player-ajar.webp": {
+      "srcRect": [
+        401,
+        163,
+        752,
+        420
+      ],
+      "width": 351,
+      "height": 257,
+      "bytes": 22008
+    },
+    "cd-player-mid.webp": {
+      "srcRect": [
+        784,
+        112,
+        1136,
+        420
+      ],
+      "width": 352,
+      "height": 308,
+      "bytes": 26544
+    },
+    "cd-player-open.webp": {
+      "srcRect": [
+        1169,
+        3,
+        1521,
+        420
+      ],
+      "width": 352,
+      "height": 417,
+      "bytes": 32098
+    },
+    "cd-body-empty.webp": {
+      "srcRect": [
+        19,
+        463,
+        338,
+        686
+      ],
+      "width": 319,
+      "height": 223,
+      "bytes": 21040
+    },
+    "cd-lid-top.webp": {
+      "srcRect": [
+        349,
+        481,
+        620,
+        684
+      ],
+      "width": 271,
+      "height": 203,
+      "bytes": 12356
+    },
+    "cd-lid-inner.webp": {
+      "srcRect": [
+        624,
+        452,
+        897,
+        671
+      ],
+      "width": 273,
+      "height": 219,
+      "bytes": 13428
+    },
+    "cd-lcd-blank.webp": {
+      "srcRect": [
+        913,
+        537,
+        1085,
+        598
+      ],
+      "width": 172,
+      "height": 61,
+      "bytes": 3158
+    },
+    "cd-hinge.webp": {
+      "srcRect": [
+        1100,
+        542,
+        1264,
+        594
+      ],
+      "width": 164,
+      "height": 52,
+      "bytes": 4096
+    },
+    "cd-spindle.webp": {
+      "srcRect": [
+        1276,
+        523,
+        1366,
+        608
+      ],
+      "width": 90,
+      "height": 85,
+      "bytes": 4382
+    },
+    "cd-pickup.webp": {
+      "srcRect": [
+        1378,
+        536,
+        1514,
+        596
+      ],
+      "width": 136,
+      "height": 60,
+      "bytes": 3600
+    },
+    "cd-disc-rainbow.webp": {
+      "srcRect": [
+        12,
+        710,
+        212,
+        912
+      ],
+      "width": 200,
+      "height": 202,
+      "bytes": 10394
+    },
+    "cd-disc-label.webp": {
+      "srcRect": [
+        213,
+        712,
+        412,
+        913
+      ],
+      "width": 199,
+      "height": 201,
+      "bytes": 8186
+    },
+    "cd-disc-rainbow-persp.webp": {
+      "srcRect": [
+        418,
+        769,
+        628,
+        880
+      ],
+      "width": 210,
+      "height": 111,
+      "bytes": 7288
+    },
+    "cd-disc-label-persp.webp": {
+      "srcRect": [
+        633,
+        768,
+        846,
+        880
+      ],
+      "width": 213,
+      "height": 112,
+      "bytes": 6046
+    },
+    "cd-jewel-closed.webp": {
+      "srcRect": [
+        850,
+        705,
+        1088,
+        909
+      ],
+      "width": 238,
+      "height": 204,
+      "bytes": 8624
+    },
+    "cd-jewel-open.webp": {
+      "srcRect": [
+        1109,
+        694,
+        1519,
+        910
+      ],
+      "width": 410,
+      "height": 216,
+      "bytes": 19568
+    },
+    "cd-btn-play.webp": {
+      "srcRect": [
+        167,
+        950,
+        259,
+        1002
+      ],
+      "width": 92,
+      "height": 52,
+      "bytes": 2268
+    },
+    "cd-btn-pause.webp": {
+      "srcRect": [
+        295,
+        951,
+        382,
+        1002
+      ],
+      "width": 87,
+      "height": 51,
+      "bytes": 2114
+    },
+    "cd-btn-stop.webp": {
+      "srcRect": [
+        423,
+        950,
+        511,
+        1002
+      ],
+      "width": 88,
+      "height": 52,
+      "bytes": 2214
+    },
+    "cd-btn-prev.webp": {
+      "srcRect": [
+        549,
+        950,
+        639,
+        1002
+      ],
+      "width": 90,
+      "height": 52,
+      "bytes": 2450
+    },
+    "cd-btn-next.webp": {
+      "srcRect": [
+        681,
+        951,
+        769,
+        1002
+      ],
+      "width": 88,
+      "height": 51,
+      "bytes": 2352
+    },
+    "cd-btn-eject.webp": {
+      "srcRect": [
+        808,
+        951,
+        892,
+        1001
+      ],
+      "width": 84,
+      "height": 50,
+      "bytes": 2086
+    },
+    "cd-hold-slider.webp": {
+      "srcRect": [
+        948,
+        952,
+        1054,
+        997
+      ],
+      "width": 106,
+      "height": 45,
+      "bytes": 2432
+    },
+    "cd-led-off.webp": {
+      "srcRect": [
+        1107,
+        954,
+        1149,
+        994
+      ],
+      "width": 42,
+      "height": 40,
+      "bytes": 1560
+    },
+    "cd-led-on.webp": {
+      "srcRect": [
+        1200,
+        954,
+        1240,
+        994
+      ],
+      "width": 40,
+      "height": 40,
+      "bytes": 1702
+    },
+    "cd-headphone-jack.webp": {
+      "srcRect": [
+        1283,
+        943,
+        1350,
+        1009
+      ],
+      "width": 67,
+      "height": 66,
+      "bytes": 2842
+    }
+  }
+}

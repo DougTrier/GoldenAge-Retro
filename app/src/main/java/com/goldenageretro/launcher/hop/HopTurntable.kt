@@ -107,6 +107,8 @@ internal class HopTurntable(
     /** Persisted turntable preferences (crackle, mechanical SFX, auto-drop, auto-return, background playback). */
     var settings by mutableStateOf(HopSettingsStore.load(context))
         private set
+    /** Single shared GoldenAge Digital portable CD player state owner across dual/single screens (`HOP-CD-AUD-001`). */
+    val cdMachine = HopCdMachine()
     /** Normalized optical stroboscopic dot phases [0, 1) for the 4 authentic beveled platter bands (+6%, +3.3%, 0%, -3.3%). */
     var strobePhase = 0.0
         private set
@@ -484,14 +486,53 @@ internal class HopTurntable(
         applySettingsToEngine()
     }
 
+    /** Engages nominal clean playback for CD mode without altering the user's saved vinyl preferences. */
+    fun startCleanDigitalPlayback() {
+        if (record == null) return
+        start()
+    }
+
+    /** Pauses or resumes clean digital playback using the single authoritative audio engine. */
+    fun toggleDigitalPause() {
+        if (record == null) return
+        playPause()
+    }
+
+    /** Stops CD playback cleanly and returns transport cursor to start of track. */
+    fun stopAndResetDigital() {
+        heldFrame = 0.0
+        stop()
+    }
+
     private fun applySettingsToEngine() {
-        engine.setCrackle(if (settings.crackleEnabled) settings.crackleIntensity.toDouble() else 0.0)
-        val fxGain = if (settings.mechanicalSfxEnabled || settings.crackleEnabled) 1.0 else 0.0
+        // Vinyl crackle is strictly suppressed in CD mode without mutating the saved vinyl setting (`HOP-CD-AUD-005`).
+        val effectiveCrackle = if (settings.deckMode == HopDeckMode.VINYL && settings.crackleEnabled) {
+            settings.crackleIntensity.toDouble()
+        } else {
+            0.0
+        }
+        engine.setCrackle(effectiveCrackle)
+        val fxGain = if (settings.mechanicalSfxEnabled || effectiveCrackle > 0.0) 1.0 else 0.0
         session.setGains(1.0, fxGain)
     }
 
     private fun playSfx(sound: HopSound) {
-        if (settings.mechanicalSfxEnabled) HopSounds.play(engine, sound)
+        if (!settings.mechanicalSfxEnabled) return
+        if (settings.deckMode == HopDeckMode.CD) {
+            // Suppress vinyl tonearm/needle sounds in CD mode; cueing a track plays a short CD acknowledgment beep.
+            when (sound) {
+                HopSound.NEEDLE_DROP -> HopSounds.play(engine, HopSound.CD_OPTICAL_SEEK)
+                HopSound.NEEDLE_LIFT,
+                HopSound.CUE_LEVER,
+                HopSound.MOTOR_START,
+                HopSound.RUNOUT,
+                HopSound.ARM_REST,
+                -> return
+                else -> HopSounds.play(engine, sound)
+            }
+            return
+        }
+        HopSounds.play(engine, sound)
     }
 
     private fun click() {

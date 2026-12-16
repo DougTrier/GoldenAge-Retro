@@ -23,6 +23,11 @@ internal enum class HopSound(val gain: Double) {
     MOTOR_START(0.55),
     RUNOUT(0.5),
     ARM_REST(0.7),
+    CD_LID_UNLATCH(0.62),
+    CD_LID_CLOSE(0.68),
+    CD_DISC_SEAT(0.60),
+    CD_OPTICAL_SEEK(0.45),
+    CD_SPIN_UP(0.42),
 }
 
 /**
@@ -57,6 +62,41 @@ internal object HopSounds {
             crackle(0.02, 0.16, 0.12, seed = 62))
         HopSound.ARM_REST -> mix(0.24, thump(0.0, 120.0, 0.04, 0.7), click(0.0, 0.007, 3_400.0, 0.6, seed = 71),
             click(0.11, 0.006, 3_000.0, 0.3, seed = 72))
+        // Synthesized 1992 portable CD player foley — subtle, crisp, zero vinyl crackle (`HOP-CD-SFX-001`).
+        HopSound.CD_LID_UNLATCH -> mix(
+            0.14,
+            click(0.0, 0.005, 5_600.0, 0.85, seed = 81),
+            thump(0.004, 290.0, 0.018, 0.48),
+            click(0.032, 0.014, 2_200.0, 0.32, seed = 82),
+        )
+        HopSound.CD_LID_CLOSE -> mix(
+            0.11,
+            thump(0.0, 185.0, 0.022, 0.65),
+            click(0.003, 0.0045, 6_200.0, 0.90, seed = 83),
+        )
+        HopSound.CD_DISC_SEAT -> mix(
+            0.09,
+            click(0.0, 0.004, 4_800.0, 0.78, seed = 84),
+            thump(0.002, 410.0, 0.014, 0.45),
+        )
+        HopSound.CD_OPTICAL_SEEK -> mix(
+            0.075,
+            // Crisp short 1992 portable CD player piezo acknowledgment beep (1760 Hz, 48 ms, soft envelope) + tiny sled tick
+            Layer(0.0, 0.048) { t ->
+                val env = sin(PI * (t / 0.048).coerceIn(0.0, 1.0))
+                0.34 * env * (sin(2 * PI * 1_760.0 * t) + 0.12 * sin(2 * PI * 3_520.0 * t))
+            },
+            click(0.046, 0.004, 4_200.0, 0.22, seed = 85),
+        )
+        HopSound.CD_SPIN_UP -> mix(
+            0.34,
+            click(0.0, 0.005, 3_800.0, 0.36, seed = 86),
+            Layer(0.01, 0.31) { t ->
+                val f = 140.0 + 340.0 * (t / 0.31)
+                val env = sin(PI * (t / 0.31).coerceIn(0.0, 1.0)) * 0.24
+                env * (sin(2 * PI * f * t) + 0.35 * sin(2 * PI * f * 2.0 * t))
+            },
+        )
     }
 
     private class Layer(val start: Double, val length: Double, val sample: (Double) -> Double)

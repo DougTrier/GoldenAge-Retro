@@ -111,7 +111,7 @@ internal class HopArt(val manifest: HopManifest, private val sprites: Map<String
 /** Loads and keeps the asset pack. The cache is dropped when the app is hidden and memory is wanted. */
 internal object HopSprites {
     private const val FOLDER = "the-hop"
-    private const val MAX_BYTES = 32 * 1024 * 1024
+    private const val MAX_BYTES = 48 * 1024 * 1024
     val NAMES: List<String> = listOf(
         "deck.webp", "tonearm.webp", "record-lp.webp", "record-single.webp", "adapter-45.webp", "vu-housing.webp",
         "vinyl-gloss-blank.webp", "vinyl-rings-2.webp", "vinyl-rings-3.webp", "vinyl-rings-4.webp", "vinyl-rings-5.webp",
@@ -123,6 +123,15 @@ internal object HopSprites {
         "low-angle/gimbal.webp", "low-angle/cue-lever.webp", "low-angle/reflection.webp", "low-angle/label-blank.webp",
         "low-angle/power-off.webp", "low-angle/power-on.webp", "low-angle/btn-sub.webp",
         "low-angle/btn-speed-33.webp", "low-angle/btn-speed-45.webp", "low-angle/nameplate.webp",
+        "cd-player/cd-player-closed.webp", "cd-player/cd-player-ajar.webp", "cd-player/cd-player-mid.webp",
+        "cd-player/cd-player-open.webp", "cd-player/cd-body-empty.webp", "cd-player/cd-lid-top.webp",
+        "cd-player/cd-lid-inner.webp", "cd-player/cd-lcd-blank.webp", "cd-player/cd-hinge.webp",
+        "cd-player/cd-spindle.webp", "cd-player/cd-pickup.webp", "cd-player/cd-disc-rainbow.webp",
+        "cd-player/cd-disc-label.webp", "cd-player/cd-disc-rainbow-persp.webp", "cd-player/cd-disc-label-persp.webp",
+        "cd-player/cd-jewel-closed.webp", "cd-player/cd-jewel-open.webp", "cd-player/cd-btn-play.webp",
+        "cd-player/cd-btn-pause.webp", "cd-player/cd-btn-stop.webp", "cd-player/cd-btn-prev.webp",
+        "cd-player/cd-btn-next.webp", "cd-player/cd-btn-eject.webp", "cd-player/cd-hold-slider.webp",
+        "cd-player/cd-led-off.webp", "cd-player/cd-led-on.webp", "cd-player/cd-headphone-jack.webp",
     )
 
     private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {
