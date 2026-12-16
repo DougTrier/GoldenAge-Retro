@@ -52,6 +52,7 @@ var pairedPage = false, activeView = 'send';
 var VIEW_WORDS = { send: ['File Transfer', 'Send files from your computer to your handheld.'],
   library: ['Your library', 'Manage your games with the same familiar controls.'],
   accounts: ['Accounts', 'Set up optional services using your computer’s keyboard.'],
+  hop: ['The Hop · Network Music', 'Manage encrypted NAS & network share music libraries on your handheld.'],
   keys: ['Stream keys', 'Send a key straight to your handheld’s protected storage.'] };
 var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
 function selectView(id) {
@@ -62,6 +63,7 @@ function selectView(id) {
     el(tab.dataset.view).hidden = !pairedPage || !selected;
   });
   el('pageTitle').textContent = VIEW_WORDS[id][0]; el('pageHelp').textContent = VIEW_WORDS[id][1];
+  if (id === 'hop' && pairedPage && typeof loadHopLibraries === 'function') loadHopLibraries();
 }
 function show(paired) {
   pairedPage = paired; el('pair').hidden = paired; el('toolsNav').hidden = !paired;
@@ -257,6 +259,122 @@ el('sendAccount').onclick = function () {
   }, function () { accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
     .finally(function () { el('sendAccount').disabled = false; });
 };
+// The Hop Network Music Libraries (INV-HOP-NET-001, INV-HOP-NET-008, INV-HOP-NET-011): paired + CSRF only, zero credential echo.
+var hopBrowsePath = [], hopBrowseProfileId = '', hopBrowseMinDepth = 0;
+function hopMsg(t, cls) { var e = el('hopStatus'); if (e) { e.textContent = t; e.className = cls || ''; } }
+function hopClearSecret() { if (el('hopSecret')) el('hopSecret').value = ''; }
+function hopParseJson(r) {
+  return r.json().catch(function () { return {}; }).then(function (o) {
+    if (!r.ok && !o.message) o.message = 'Request failed (HTTP ' + r.status + ').';
+    return o;
+  });
+}
+function hopPost(payload, onDone) {
+  return json('POST', '/hop-library', payload)
+    .then(hopParseJson)
+    .then(function (o) { if (onDone) onDone(o); return o; })
+    .catch(function () { hopMsg('Could not reach handheld. Check that Local Hub is open.', 'bad'); });
+}
+function hopShowDirs(path, folders) {
+  hopBrowsePath = path;
+  el('hopBrowser').hidden = false;
+  el('hopWhere').textContent = (hopBrowseProfileId ? 'Saved server / ' : el('hopHost').value.trim() + ' / ') + path.join('/');
+  el('hopUp').hidden = path.length <= hopBrowseMinDepth;
+  el('hopUseFolder').hidden = path.length === 0;
+  var ul = el('hopFolders'); while (ul.firstChild) ul.removeChild(ul.firstChild);
+  folders.forEach(function (name) {
+    var li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button'; b.textContent = name;
+    b.onclick = function () { hopDoBrowse(path.concat([name]), hopBrowseProfileId, hopBrowseMinDepth); };
+    li.appendChild(b); ul.appendChild(li);
+  });
+}
+function hopDoBrowse(path, profileId, minDepth) {
+  hopBrowseProfileId = profileId || '';
+  hopBrowseMinDepth = typeof minDepth === 'number' ? minDepth : 0;
+  var payload = hopBrowseProfileId
+    ? { action: 'browse', profileId: hopBrowseProfileId, share: path[0] || '', subfolder: path.slice(1).join('/') }
+    : { action: 'browse', host: el('hopHost').value, path: path.join('/'), user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value };
+  hopMsg('Browsing via encrypted SMB 3.1.1...');
+  hopPost(payload, function (o) {
+    if (o.folders) { hopShowDirs(path, o.folders); hopMsg('Select a folder or click Use This Folder.', 'ok'); }
+    else hopMsg(o.message || 'Could not browse.', 'bad');
+  });
+}
+function loadHopLibraries() {
+  if (!el('hopList')) return;
+  call('GET', '/hop-libraries').then(hopParseJson).then(function (o) {
+    var ul = el('hopList'); while (ul.firstChild) ul.removeChild(ul.firstChild);
+    var profiles = o.profiles || [], roots = o.roots || [];
+    if (!profiles.length) { var empty = document.createElement('li'); empty.textContent = 'No network music servers saved yet.'; ul.appendChild(empty); return; }
+    profiles.forEach(function (p) {
+      var li = document.createElement('li');
+      var title = document.createElement('strong');
+      title.textContent = p.displayName + ' (' + p.host + ' · ' + p.sourceKind + ' · ' + p.availability + ') ';
+      li.appendChild(title);
+      var addF = document.createElement('button'); addF.type = 'button'; addF.textContent = '+ Add Folder';
+      addF.onclick = function () { hopDoBrowse(p.boundShare ? [p.boundShare] : [], p.id, p.boundShare ? 1 : 0); };
+      var togP = document.createElement('button'); togP.type = 'button'; togP.textContent = p.enabled ? 'Disconnect' : 'Reconnect';
+      togP.onclick = function () {
+        hopPost({ action: 'update_profile', profileId: p.id, enabled: !p.enabled }, function (res) {
+          if (!res.ok) hopMsg(res.message || 'Update failed.', 'bad');
+          loadHopLibraries();
+        });
+      };
+      var remP = document.createElement('button'); remP.type = 'button'; remP.textContent = 'Remove Server';
+      remP.onclick = function () {
+        hopPost({ action: 'remove_profile', profileId: p.id, forgetCredentials: true }, function (res) {
+          hopMsg(res.ok ? 'Server removed and Vault credentials cleared.' : (res.message || 'Remove failed.'), res.ok ? 'ok' : 'bad');
+          loadHopLibraries();
+        });
+      };
+      li.appendChild(addF); li.appendChild(togP); li.appendChild(remP);
+      roots.filter(function (r) { return r.profileId === p.id; }).forEach(function (r) {
+        var row = document.createElement('div');
+        row.textContent = '↳ ' + r.displayName + ' (\\' + r.share + (r.subfolder ? '\\' + r.subfolder : '') + ' · ' + r.trackCount + ' tracks) ';
+        var togR = document.createElement('button'); togR.type = 'button'; togR.textContent = r.enabled ? 'Disable' : 'Enable';
+        togR.onclick = function () { hopPost({ action: 'update_root', rootId: r.id, enabled: !r.enabled }, function () { loadHopLibraries(); }); };
+        var scanR = document.createElement('button'); scanR.type = 'button'; scanR.textContent = r.scanning ? 'Cancel' : 'Rescan';
+        scanR.onclick = function () { hopPost({ action: r.scanning ? 'cancel_scan' : 'rescan_root', rootId: r.id }, function () { loadHopLibraries(); }); };
+        var delR = document.createElement('button'); delR.type = 'button'; delR.textContent = 'Remove Folder';
+        delR.onclick = function () { hopPost({ action: 'remove_root', rootId: r.id }, function () { loadHopLibraries(); }); };
+        row.appendChild(togR); row.appendChild(scanR); row.appendChild(delR);
+        li.appendChild(row);
+      });
+      ul.appendChild(li);
+    });
+  }).catch(function () { hopMsg('Could not refresh network music libraries.', 'bad'); });
+}
+if (el('hopTest')) el('hopTest').onclick = function () {
+  hopMsg('Testing SMB 3.1.1 connection...');
+  hopPost({ action: 'test', host: el('hopHost').value, share: el('hopShare').value, subfolder: el('hopSubfolder').value, user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value }, function (o) {
+    hopMsg(o.ok ? 'Connected! (' + o.count + ' entries found)' : (o.message || 'Connection failed.'), o.ok ? 'ok' : 'bad');
+  });
+};
+if (el('hopBrowse')) el('hopBrowse').onclick = function () { hopDoBrowse([], '', 0); };
+if (el('hopUp')) el('hopUp').onclick = function () {
+  if (hopBrowsePath.length <= hopBrowseMinDepth) return;
+  hopDoBrowse(hopBrowsePath.slice(0, -1), hopBrowseProfileId, hopBrowseMinDepth);
+};
+if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
+  if (hopBrowseProfileId) {
+    hopPost({ action: 'add_root', profileId: hopBrowseProfileId, share: hopBrowsePath[0], subfolder: hopBrowsePath.slice(1).join('/'), recursive: true }, function (o) {
+      el('hopBrowser').hidden = true;
+      hopMsg(o.ok ? 'Folder added and scanning.' : (o.message || 'Failed.'), o.ok ? 'ok' : 'bad');
+      loadHopLibraries();
+    });
+  } else {
+    el('hopShare').value = hopBrowsePath[0] || ''; el('hopSubfolder').value = hopBrowsePath.slice(1).join('/'); el('hopBrowser').hidden = true; hopMsg('Selected folder ready to save.', 'ok');
+  }
+};
+if (el('hopSave')) el('hopSave').onclick = function () {
+  hopMsg('Authenticating & saving to Vault...');
+  hopPost({ action: 'save_profile', displayName: el('hopName').value, host: el('hopHost').value, share: el('hopShare').value, subfolder: el('hopSubfolder').value, user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value, sourceKind: el('hopKind').value }, function (o) {
+    if (o.ok) { hopClearSecret(); el('hopBrowser').hidden = true; hopMsg('Saved! Scanning network music folder...', 'ok'); loadHopLibraries(); }
+    else hopMsg(o.message || 'Could not save.', 'bad');
+  });
+};
+if (el('hopRefresh')) el('hopRefresh').onclick = loadHopLibraries;
 fetch('/state', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
   csrf = s.csrf; show(s.paired);
 });

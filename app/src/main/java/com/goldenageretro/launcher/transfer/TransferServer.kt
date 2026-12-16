@@ -90,6 +90,7 @@ internal class TransferServer(context: Context, private val address: InetAddress
     // Stream keys sent from the computer go to the vault (IMP-24.07, INV-767).
     private val streamKeys = TransferStreamKeys(context.applicationContext)
     private val accounts = TransferAccounts(context.applicationContext)
+    private val hopLibraries = TransferHopLibraries(context.applicationContext)
     private val webResources = context.applicationContext.resources
 
     val code: String get() = gate.code
@@ -260,6 +261,9 @@ internal class TransferServer(context: Context, private val address: InetAddress
             // A stream key pasted on the computer (IMP-24.07): a paired session only, with its CSRF header (INV-767).
             "POST /stream-key" -> streamKeys.receive(request.json())
             "POST /account" -> accounts.receive(request.json())
+            // The Hop Network Music Libraries (`INV-HOP-NET-008`, `INV-HOP-NET-011`): paired + CSRF only.
+            "GET /hop-libraries" -> hopLibraries.list()
+            "POST /hop-library" -> hopLibraries.handle(request.json())
             else -> Response.text(404, "Not found")
         }
     }

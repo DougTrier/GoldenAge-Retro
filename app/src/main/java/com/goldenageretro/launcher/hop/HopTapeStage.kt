@@ -393,6 +393,9 @@ private suspend fun runTapeStepperLoop(
             val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
             moving = machine.step(dt, playing, sideProg, sideTotal)
             if (machine.consumeFlipCompleted()) onFlipSide()
+            if (machine.consumeAutoPlayReady() && machine.pressTransport(HopTapeButton.PLAY)) {
+                table.startCleanDigitalPlayback()
+            }
             for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
             if (moving || playing) onFrameTick(now)
         }
@@ -1234,6 +1237,7 @@ internal fun HopTapeCaseShelfView(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1326,12 +1330,12 @@ private fun HopTapeCaseShelfCard(
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) Color(0xFF2D241C) else TapePanelBg)
             .border(if (active) 2.dp else 1.dp, if (active) TapeGold else TapeBorder, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            if (fullWidth) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(),
+            (if (fullWidth) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth())
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(279f / 145f)) {
@@ -1346,18 +1350,24 @@ private fun HopTapeCaseShelfCard(
             }
         }
         HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
-        BasicText(
-            album.title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = TapeGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-        )
-        BasicText(
-            "Cassette · Side A (${album.sideA.size}) / B (${album.sideB.size})",
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = TapeCream.copy(alpha = 0.8f), fontSize = 10.sp),
-        )
+        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                album.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = TapeGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    "Cassette · Side A (${album.sideA.size}) / B (${album.sideB.size})",
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = TapeCream.copy(alpha = 0.8f), fontSize = 10.sp),
+                )
+                HopSourceBadge(album.badgeInfo(), compact = true)
+            }
+        }
     }
 }
 

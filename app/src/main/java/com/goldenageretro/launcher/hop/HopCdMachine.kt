@@ -225,9 +225,9 @@ internal object HopDiscQueue {
         fallbackGlobalIndex: Int,
     ): DiscPosition {
         val current = activeTrack ?: allTracks.getOrNull(fallbackGlobalIndex) ?: return DiscPosition(null, -1, 0)
-        val album = albums.firstOrNull { a -> a.tracks.any { it.uri == current.uri } }
+        val album = albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(current) } }
             ?: return DiscPosition(null, -1, 0)
-        val idx = album.tracks.indexOfFirst { it.uri == current.uri }
+        val idx = album.tracks.indexOfFirst { it.matchesTrack(current) }
         return DiscPosition(album, idx, album.tracks.size)
     }
 
@@ -243,12 +243,23 @@ internal object HopDiscQueue {
         delta: Int,
     ): Int {
         if (album == null || album.tracks.isEmpty()) return -1
-        return stepGlobalIndexByKeys(
-            albumKeys = album.tracks.map { it.uri.toString() },
-            allTrackKeys = allTracks.map { it.uri.toString() },
-            currentKey = currentTrack?.uri?.toString(),
-            delta = delta,
-        )
+        val curIdx = if (currentTrack != null) album.tracks.indexOfFirst { it.matchesTrack(currentTrack) } else -1
+        val resolvedCurrentKey = if (curIdx >= 0) album.tracks[curIdx].uri.toString() else currentTrack?.uri?.toString()
+        val albumKeys = album.tracks.map { it.uri.toString() }
+        val allTrackKeys = allTracks.map { it.uri.toString() }
+        val direct = stepGlobalIndexByKeys(albumKeys, allTrackKeys, resolvedCurrentKey, delta)
+        if (direct >= 0) return direct
+        val targetInAlbum = when {
+            delta > 0 -> {
+                val base = if (curIdx >= 0) curIdx else 0
+                if (base + delta >= album.tracks.size) return -1
+                base + delta
+            }
+            delta < 0 -> ((if (curIdx >= 0) curIdx else 0) + delta).coerceAtLeast(0)
+            else -> if (curIdx >= 0) curIdx else 0
+        }
+        val targetTrack = album.tracks[targetInAlbum]
+        return allTracks.indexOfFirst { it.matchesTrack(targetTrack) }
     }
 
     /** Pure key-based single-CD stepping helper (tested directly on JVM without Android Uri stubs). */
@@ -324,8 +335,19 @@ internal class HopCdMachine {
     var loadProgress: Float = 0f
         private set
     val isLoadingDisc: Boolean get() = loadActive
+    /** Latched PAUSE state for the amber PAUSE LED (`INV-HOP-CD-008`): stays on until resumed or another key is pressed. */
+    var pausedLatched: Boolean = false
+        private set
     private var loadActive: Boolean = false
     private var loadSeatedSfxFired: Boolean = false
+    private var pendingAutoPlay: Boolean = false
+    private var autoPlayReady: Boolean = false
+
+    fun consumeAutoPlayReady(): Boolean {
+        if (!autoPlayReady) return false
+        autoPlayReady = false
+        return true
+    }
 
     private var pendingEjectAfterSpinDown: Boolean = false
     private var initBreathSec: Float = 0f
@@ -418,6 +440,9 @@ internal class HopCdMachine {
     fun requestEjectOrToggleLid(audioCurrentlyPlaying: Boolean): Boolean {
         if (holdLocked) return false
         pressButtonVisual(HopCdButton.EJECT)
+        pausedLatched = false
+        pendingAutoPlay = false
+        autoPlayReady = false
         // Cancel any in-flight loading ritual or post-latch initialization spin-up cleanly!
         val wasInitializing = loadActive || initBreathSec > 0f || tocTimerSec > 0f ||
             opticalState == HopCdOpticalState.SPIN_UP || opticalState == HopCdOpticalState.READ_TOC
@@ -468,9 +493,12 @@ internal class HopCdMachine {
      * brief breathing pause -> lid swings shut & latches -> 180ms breathing pause -> motor spin-up & optical TOC seek!
      * Rapid repeated triggers for the same disc are ignored so mechanical sequences never overlap.
      */
-    fun startDiscLoadAnimation(albumKey: String): Boolean {
+    fun startDiscLoadAnimation(albumKey: String, autoPlayAfterLoad: Boolean = false): Boolean {
         if (holdLocked) return false
-        if (loadActive && seatedAlbumKey == albumKey) return false
+        if (loadActive && seatedAlbumKey == albumKey) {
+            if (autoPlayAfterLoad) pendingAutoPlay = true
+            return false
+        }
         val alreadyOpen = lidState == HopCdLidState.OPEN && lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 2f
         seatedAlbumKey = albumKey
         caseAlbumKey = albumKey
@@ -481,6 +509,9 @@ internal class HopCdMachine {
         loadProgress = if (alreadyOpen) 0.18f else 0f
         loadSeatedSfxFired = false
         discAngleDeg = 0f
+        pausedLatched = false
+        pendingAutoPlay = autoPlayAfterLoad
+        autoPlayReady = false
         initBreathSec = 0f
         tocTimerSec = 0f
         pendingEjectAfterSpinDown = false
@@ -534,6 +565,9 @@ internal class HopCdMachine {
     fun unloadDiscToCase(): Boolean {
         if (holdLocked || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) return false
         loadActive = false
+        pausedLatched = false
+        pendingAutoPlay = false
+        autoPlayReady = false
         pendingEjectAfterSpinDown = false
         visualRpm = 0f
         opticalState = HopCdOpticalState.IDLE
@@ -559,6 +593,30 @@ internal class HopCdMachine {
                 lidState = HopCdLidState.CLOSING
             }
             return false
+        }
+        if (button == HopCdButton.PAUSE) {
+            if (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) return false
+            // Never latch amber PAUSE LED while stopped at 00:00 — only toggle when playing/spinning or already paused.
+            val activelyPlaying = opticalState == HopCdOpticalState.PLAY_VISUAL ||
+                opticalState == HopCdOpticalState.SEEK_VISUAL ||
+                opticalState == HopCdOpticalState.SPIN_UP ||
+                opticalState == HopCdOpticalState.READ_TOC ||
+                visualRpm > 5f
+            if (!pausedLatched && !activelyPlaying) return false
+            pendingAutoPlay = false
+            autoPlayReady = false
+            pausedLatched = !pausedLatched
+            sfxQueue.addLast(HopSound.SWITCH)
+            return true
+        }
+        // Any other physical transport button clears latched PAUSE immediately (`INV-HOP-CD-008`).
+        pausedLatched = false
+        if (button == HopCdButton.STOP) {
+            pendingAutoPlay = false
+            autoPlayReady = false
+            tocTimerSec = 0f
+            initBreathSec = 0f
+            sfxQueue.removeAll { it == HopSound.CD_SPIN_UP }
         }
         when (button) {
             HopCdButton.PLAY -> {
@@ -750,14 +808,19 @@ internal class HopCdMachine {
             tocTimerSec > 0f -> {
                 tocTimerSec = (tocTimerSec - h).coerceAtLeast(0f)
                 opticalState = if (tocTimerSec > 0.25f) HopCdOpticalState.SPIN_UP else HopCdOpticalState.READ_TOC
+                if (tocTimerSec == 0f && pendingAutoPlay) {
+                    pendingAutoPlay = false
+                    autoPlayReady = true
+                }
                 active = true
                 380f
             }
             enginePlaying -> {
+                pausedLatched = false
                 opticalState = if (seekChirpTimerSec > 0f) HopCdOpticalState.SEEK_VISUAL else HopCdOpticalState.PLAY_VISUAL
                 HopCdOptics.clvVisualRpm(trackProgress)
             }
-            enginePaused -> {
+            enginePaused || pausedLatched -> {
                 opticalState = HopCdOpticalState.PAUSE_VISUAL
                 0f
             }

@@ -221,6 +221,14 @@ internal class HopTapeMachine {
     val isLoadingCassette: Boolean get() = loadActive
     private var loadActive: Boolean = false
     private var loadSeatedSoundFired: Boolean = false
+    private var pendingAutoPlay: Boolean = false
+    private var autoPlayReady: Boolean = false
+
+    fun consumeAutoPlayReady(): Boolean {
+        if (!autoPlayReady) return false
+        autoPlayReady = false
+        return true
+    }
 
     private var buttonTimerSec: Float = 0f
     private var pendingDoorOpenAfterStop: Boolean = false
@@ -302,12 +310,18 @@ internal class HopTapeMachine {
      * Starts the full 2.1s tactile 3D cassette loading ritual (door unlatches & swings open -> solid 3D cassette
      * descends into the recessed well and clicks onto both chrome spindles -> optical-glass door swings shut & latches).
      */
-    fun startCassetteLoadAnimation(albumKey: String, side: HopTapeSide = HopTapeSide.SIDE_A) {
+    fun startCassetteLoadAnimation(
+        albumKey: String,
+        side: HopTapeSide = HopTapeSide.SIDE_A,
+        autoPlayAfterLoad: Boolean = false,
+    ) {
         flipActive = false
         flipProgress = 0f
         loadActive = true
         loadProgress = 0f
         loadSeatedSoundFired = false
+        pendingAutoPlay = autoPlayAfterLoad
+        autoPlayReady = false
         transport = HopTapeTransport.STOPPED
         seatedAlbumKey = albumKey
         activeSide = side
@@ -338,6 +352,8 @@ internal class HopTapeMachine {
      */
     fun requestEjectOrToggleDoor(audioCurrentlyPlaying: Boolean): Boolean {
         pressVisual(HopTapeButton.EJECT)
+        pendingAutoPlay = false
+        autoPlayReady = false
         if (doorState == HopTapeDoorState.OPEN || doorState == HopTapeDoorState.OPENING) {
             if (tapeOwner == HopTapeOwner.HELD) return false
             doorState = HopTapeDoorState.CLOSING
@@ -362,6 +378,8 @@ internal class HopTapeMachine {
         if (tapeOwner != HopTapeOwner.SEATED) return false
         flipActive = false
         loadActive = false
+        pendingAutoPlay = false
+        autoPlayReady = false
         transport = HopTapeTransport.STOPPED
         seatedAlbumKey = null
         tapeOwner = HopTapeOwner.IN_CASE
@@ -384,14 +402,20 @@ internal class HopTapeMachine {
         }
         when (button) {
             HopTapeButton.PLAY -> {
+                pendingAutoPlay = false
+                autoPlayReady = false
                 transport = HopTapeTransport.PLAYING
                 sfxQueue.addLast(HopSound.TAPE_PLAY_CLUNK)
             }
             HopTapeButton.PAUSE -> {
+                pendingAutoPlay = false
+                autoPlayReady = false
                 transport = if (transport == HopTapeTransport.PAUSED) HopTapeTransport.PLAYING else HopTapeTransport.PAUSED
                 sfxQueue.addLast(HopSound.SWITCH)
             }
             HopTapeButton.STOP -> {
+                pendingAutoPlay = false
+                autoPlayReady = false
                 transport = HopTapeTransport.STOPPED
                 sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
             }
@@ -472,6 +496,10 @@ internal class HopTapeMachine {
                 loadProgress = 0f
                 doorAngleDeg = 0f
                 doorState = HopTapeDoorState.CLOSED_LATCHED
+                if (pendingAutoPlay) {
+                    pendingAutoPlay = false
+                    autoPlayReady = true
+                }
                 sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
             }
             return true

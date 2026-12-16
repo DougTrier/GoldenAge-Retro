@@ -60,6 +60,8 @@ interface PcmDecoder : Closeable {
                 null  // Not a seekable local document; the platform extractor reports what is wrong with it, if anything.
             } catch (_: SecurityException) {
                 null
+            } catch (_: IllegalArgumentException) {
+                null
             }
             return wav ?: CodecPcmDecoder.open { it.setDataSource(context, uri, null) }
         }

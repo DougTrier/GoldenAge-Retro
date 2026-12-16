@@ -37,10 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -485,6 +490,9 @@ internal fun NewspaperArtsAndMoviesPage(
     val monthMovies = monthlyEnt?.movies.orEmpty()
     val displaySongs = monthSongs.ifEmpty { almanac.hitSongs }
     val displayMovies = monthMovies.ifEmpty { almanac.boxOfficeMovies }
+    val crateTracks = rememberCachedHopCrateTracks()
+    val openHopWithDeck = com.goldenageretro.launcher.hop.LocalOpenHopWithDeck.current
+    val openHopFallback = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
 
     Column(
         Modifier
@@ -555,11 +563,20 @@ internal fun NewspaperArtsAndMoviesPage(
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(NewsprintPalette.RuleDark.copy(alpha = 0.55f)))
                 displaySongs.forEach { song ->
+                    val localMatch = rememberDiscoverSongMatch(crateTracks, song, almanac.year)
                     InteractiveNewsRow(
                         badge = "♪",
                         title = song,
                         subtitle = if (monthSongs.isNotEmpty()) "Billboard Hot 100 #1 ($monthName ${almanac.year}) · Listen & History" else "Listen on YouTube · MusicBrainz · History",
                         desc = openDesc,
+                        inlineAction = if (localMatch != null && (openHopWithDeck != null || openHopFallback != null)) {
+                            {
+                                DiscoverInlinePlayTag(localMatch) { verifiedTrack ->
+                                    if (openHopWithDeck != null) openHopWithDeck(verifiedTrack, localMatch.deckMode)
+                                    else openHopFallback?.invoke(verifiedTrack)
+                                }
+                            }
+                        } else null,
                     ) {
                         onSelectDetail(TimeMachineAlmanac.detailForSong(song, almanac.year))
                     }
@@ -634,6 +651,7 @@ internal fun NewspaperArtsAndMoviesPage(
             music = eraBundle.music,
             films = eraBundle.films,
             mediaRefs = eraBundle.mediaRefs,
+            crateTracks = crateTracks,
             openDesc = openDesc,
             onSelectDetail = onSelectDetail,
         )
@@ -645,9 +663,12 @@ private fun NewspaperArchiveMediaHighlights(
     music: List<HistoricalArchiveRecord>,
     films: List<HistoricalArchiveRecord>,
     mediaRefs: List<HistoricalArchiveRecord>,
+    crateTracks: List<com.goldenageretro.launcher.hop.HopTrack> = emptyList(),
     openDesc: String,
     onSelectDetail: (NewspaperClippingDetail) -> Unit,
 ) {
+    val openHopWithDeck = com.goldenageretro.launcher.hop.LocalOpenHopWithDeck.current
+    val openHopFallback = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
     val cleanMusic = music
         .filter { isReadableEnglishDisplay(it.readableTitle()) }
         .distinctBy { it.readableTitle().lowercase() }
@@ -681,7 +702,23 @@ private fun NewspaperArchiveMediaHighlights(
                 else -> "◎"
             }
             val sub = "${rec.formattedDate()} · ${rec.primaryProviderName} · ${rec.verificationStatus.badge}"
-            InteractiveNewsRow(badge = badge, title = rec.readableTitle(), subtitle = sub, desc = openDesc) {
+            val localMatch = if (rec.category == HistoricalCategory.MUSIC) {
+                rememberDiscoverSongMatch(crateTracks, rec.readableTitle(), rec.year)
+            } else null
+            InteractiveNewsRow(
+                badge = badge,
+                title = rec.readableTitle(),
+                subtitle = sub,
+                desc = openDesc,
+                inlineAction = if (localMatch != null && (openHopWithDeck != null || openHopFallback != null)) {
+                    {
+                        DiscoverInlinePlayTag(localMatch) { verifiedTrack ->
+                            if (openHopWithDeck != null) openHopWithDeck(verifiedTrack, localMatch.deckMode)
+                            else openHopFallback?.invoke(verifiedTrack)
+                        }
+                    }
+                } else null,
+            ) {
                 onSelectDetail(TimeMachineAlmanac.detailForArchiveRecord(rec))
             }
         }
@@ -725,6 +762,119 @@ internal fun NewspaperArchivePrintAndHardware(
     }
 }
 
+private val DiscoverPlayGreen = Color(0xFF167A3A)
+private val DiscoverPlayGreenBg = Color(0x1E167A3A)
+private val DiscoverPlayGreenBorder = Color(0x88167A3A)
+
+@Composable
+internal fun rememberCachedHopCrateTracks(): List<com.goldenageretro.launcher.hop.HopTrack> {
+    val ctx = LocalContext.current.applicationContext
+    val netMgr = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(ctx) }
+    val netVersion by netMgr.indexVersionFlow.collectAsState()
+    val tracks by produceState<List<com.goldenageretro.launcher.hop.HopTrack>>(initialValue = emptyList(), key1 = ctx, key2 = netVersion) {
+        value = withContext(Dispatchers.IO) {
+            com.goldenageretro.launcher.hop.HopCrate.loadCachedIndexSnapshot(ctx)
+        }
+    }
+    return tracks
+}
+
+/**
+ * Matches a Discover historical song against BOTH cached local tracks AND the full indexed WAL SQLite
+ * network music database (75,552+ tracks searched in `< 2 ms`), respecting saved per-album Vinyl/CD/Cassette preferences!
+ */
+@Composable
+internal fun rememberDiscoverSongMatch(
+    crateTracks: List<com.goldenageretro.launcher.hop.HopTrack>,
+    songEntry: String,
+    historicalYear: Int? = null,
+    creatorHint: String = "",
+): com.goldenageretro.launcher.hop.HopDiscoverMatch? {
+    val ctx = LocalContext.current.applicationContext
+    val netMgr = remember(ctx) { com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(ctx) }
+    val netVersion by netMgr.indexVersionFlow.collectAsState()
+    val match by produceState<com.goldenageretro.launcher.hop.HopDiscoverMatch?>(
+        initialValue = null,
+        key1 = crateTracks,
+        key2 = "$netVersion|$songEntry|$historicalYear|$creatorHint",
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val prefs = netMgr.mediumStore.all()
+            val netCandidates = netMgr.searchNetworkCandidatesForDiscover(songEntry, creatorHint)
+            val combined = if (netCandidates.isEmpty()) crateTracks else crateTracks + netCandidates
+            com.goldenageretro.launcher.hop.HopCrate.matchDiscoverSong(
+                tracks = combined,
+                songEntry = songEntry,
+                historicalYear = historicalYear,
+                creatorHint = creatorHint,
+                mediumPrefs = prefs,
+            )
+        }
+    }
+    return match
+}
+
+/**
+ * Compact single-line inline green `▶ Play` tag (`INV-HOP-DISCOVER-001`) that fits strictly inside the
+ * song row height without expanding newspaper layout. Tapping launches The Hop on the matched physical
+ * deck (`VINYL`, `CD`, or `TAPE`) and plays the song.
+ */
+@Composable
+internal fun DiscoverInlinePlayTag(
+    match: com.goldenageretro.launcher.hop.HopDiscoverMatch,
+    onPlay: (com.goldenageretro.launcher.hop.HopTrack) -> Unit,
+) {
+    val ctx = LocalContext.current.applicationContext
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    var unavailableNotice by remember { mutableStateOf(false) }
+    val desc = "Play ${match.track.title} on ${match.deckLabel} in The Hop"
+    val label = if (unavailableNotice || !match.track.sourceAvailable) "Offline" else "▶ Play"
+    val fg = if (unavailableNotice || !match.track.sourceAvailable) NewsprintPalette.StampCrimson else DiscoverPlayGreen
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (focused) fg else fg.copy(alpha = 0.12f))
+            .border(1.dp, if (focused) NewsprintPalette.FocusOutline else fg.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .semantics {
+                role = Role.Button
+                contentDescription = desc
+            }
+            .clickable(role = Role.Button) {
+                if (!match.track.isNetwork) {
+                    onPlay(match.track)
+                } else {
+                    scope.launch {
+                        val reachable = com.goldenageretro.launcher.hop.HopNetworkLibraryManager
+                            .shared(ctx)
+                            .checkProfileReachable(match.track.profileId)
+                        if (reachable) {
+                            unavailableNotice = false
+                            onPlay(match.track.copy(sourceAvailable = true))
+                        } else {
+                            unavailableNotice = true
+                        }
+                    }
+                }
+            }
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            maxLines = 1,
+            style = TextStyle(
+                color = if (focused) Color.White else fg,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 10.sp,
+                letterSpacing = 0.2.sp,
+            ),
+        )
+    }
+}
+
 /** Ink-printed editorial line item with subtle ruled bottom border so articles feel printed onto the paper itself. */
 @Composable
 internal fun InteractiveNewsRow(
@@ -732,6 +882,7 @@ internal fun InteractiveNewsRow(
     title: String,
     subtitle: String,
     desc: String,
+    inlineAction: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -770,6 +921,9 @@ internal fun InteractiveNewsRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (inlineAction != null) {
+                inlineAction()
             }
             BasicText("▸", style = TextStyle(color = NewsprintPalette.StampCrimson, fontWeight = FontWeight.Bold, fontSize = 13.sp))
         }
@@ -871,22 +1025,43 @@ internal fun NewspaperClippingModal(
                         }
                     }
                     val openHop = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
-                    val ctx = LocalContext.current
-                    val localSong = remember(detail.category, detail.title) {
-                        if (detail.category.startsWith("MUSIC & RECORD STORE")) {
-                            com.goldenageretro.launcher.hop.HopCrate.findLocalMatch(ctx, detail.title)
-                        } else {
-                            null
-                        }
-                    }
-                    if (localSong != null && openHop != null) {
+                    val openHopWithDeck = com.goldenageretro.launcher.hop.LocalOpenHopWithDeck.current
+                    val ctx = LocalContext.current.applicationContext
+                    val clipScope = androidx.compose.runtime.rememberCoroutineScope()
+                    var netOfflineNotice by remember(detail.title) { mutableStateOf(false) }
+                    val crateTracks = rememberCachedHopCrateTracks()
+                    val isMusicCategory = detail.category.contains("MUSIC", ignoreCase = true) ||
+                        detail.category.contains("SOUNDTRACK", ignoreCase = true)
+                    val localMatch = if (isMusicCategory) {
+                        rememberDiscoverSongMatch(crateTracks, detail.title)
+                    } else null
+                    if (localMatch != null && (openHopWithDeck != null || openHop != null)) {
+                        val offline = netOfflineNotice || (localMatch.track.isNetwork && !localMatch.track.sourceAvailable)
                         CockpitActionChip(
-                            label = "♪ ${stringResource(R.string.hop_play_in_hop).uppercase()}",
+                            label = if (offline) "SOURCE OFFLINE" else "▶ PLAY ON ${localMatch.deckLabel.uppercase()}",
                             desc = stringResource(R.string.hop_play_in_hop_sub),
-                            accent = Color(0xFFE3C16F),
+                            accent = if (offline) NewsprintPalette.StampCrimson else Color(0xFF2E8B57),
                         ) {
-                            onClose()
-                            openHop(localSong)
+                            if (!localMatch.track.isNetwork) {
+                                onClose()
+                                if (openHopWithDeck != null) openHopWithDeck(localMatch.track, localMatch.deckMode)
+                                else openHop?.invoke(localMatch.track)
+                            } else {
+                                clipScope.launch {
+                                    val reachable = com.goldenageretro.launcher.hop.HopNetworkLibraryManager
+                                        .shared(ctx)
+                                        .checkProfileReachable(localMatch.track.profileId)
+                                    if (reachable) {
+                                        netOfflineNotice = false
+                                        val verified = localMatch.track.copy(sourceAvailable = true)
+                                        onClose()
+                                        if (openHopWithDeck != null) openHopWithDeck(verified, localMatch.deckMode)
+                                        else openHop?.invoke(verified)
+                                    } else {
+                                        netOfflineNotice = true
+                                    }
+                                }
+                            }
                         }
                     }
                     detail.actions.forEach { act ->

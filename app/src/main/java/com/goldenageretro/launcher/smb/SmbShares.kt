@@ -95,7 +95,13 @@ internal class SmbShares private constructor(context: Context,
             next = (next + 1) % files.size
             return lane
         }
-        val listings = HashMap<String, SmbClient>()
+        val listings = List(3) { HashMap<String, SmbClient>() }
+        private var nextListing = 0
+        @Synchronized fun listingLane(): HashMap<String, SmbClient> {
+            val lane = listings[nextListing]
+            nextListing = (nextListing + 1) % listings.size
+            return lane
+        }
     }
 
     private val connections = HashMap<String, ShareConnections>()
@@ -232,7 +238,7 @@ internal class SmbShares private constructor(context: Context,
     private fun <T> withClient(id: String, shareName: String? = null, listing: Boolean = false,
         files: HashMap<String, SmbClient>? = null, action: (SmbClient) -> T): T {
         val shareConnections = connections(id)
-        val clients = if (listing) shareConnections.listings else files ?: shareConnections.fileLane()
+        val clients = if (listing) shareConnections.listingLane() else files ?: shareConnections.fileLane()
         synchronized(clients) {
             val share = entry(id)
             val name = shareName ?: share.share
@@ -303,29 +309,26 @@ internal class SmbShares private constructor(context: Context,
         var file = withClient(share, name, files = files) { it.openFile(inner) }
         val size = file.size
         val thread = HandlerThread("smb-file").apply { start() }
+        val cache = SmbReadAheadCache(size) { off, target, len ->
+            synchronized(files) {
+                try { file.read(off, target, 0, len) }
+                catch (failure: SmbFailure) {
+                    if (failure.problem !in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut, SmbProblem.Closed)) {
+                        throw failure
+                    }
+                    try { file.close() } catch (_: java.io.IOException) { }
+                    file = withClient(share, name, files = files) { it.openFile(inner) }
+                    file.read(off, target, 0, len)
+                }
+            }
+        }
         val callback = object : ProxyFileDescriptorCallback() {
             override fun onGetSize(): Long = size
-            override fun onRead(offset: Long, length: Int, data: ByteArray): Int {
-                var done = 0
-                try {
-                    while (done < length) {
-                        val n = synchronized(files) {
-                            try { file.read(offset + done, data, done, length - done) }
-                            catch (failure: SmbFailure) {
-                                if (failure.problem !in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut,
-                                    SmbProblem.Closed)) throw failure
-                                try { file.close() } catch (_: java.io.IOException) { }
-                                file = withClient(share, name, files = files) { it.openFile(inner) }
-                                file.read(offset + done, data, done, length - done)
-                            }
-                        }
-                        if (n == 0) break
-                        done += n
-                    }
-                } catch (_: java.io.IOException) { throw ErrnoException("read", OsConstants.EIO) }
-                return done
-            }
+            override fun onRead(offset: Long, length: Int, data: ByteArray): Int =
+                try { cache.read(offset, length, data) }
+                catch (_: java.io.IOException) { throw ErrnoException("read", OsConstants.EIO) }
             override fun onRelease() {
+                cache.clear()
                 try { synchronized(files) { file.close() } } catch (_: java.io.IOException) { }
                 thread.quitSafely()
             }
@@ -522,9 +525,12 @@ internal class SmbShares private constructor(context: Context,
         }
     }
 
+    /** Closes any pooled SMB connections for [id] without removing its kept share or vault sign-in. */
+    fun disconnect(id: String) = dropClients(id)
+
     private fun dropClients(id: String) {
         val shareConnections = connections(id)
-        for (clients in shareConnections.files + listOf(shareConnections.listings)) {
+        for (clients in shareConnections.files + shareConnections.listings) {
             synchronized(clients) {
                 clients.values.forEach(SmbClient::close)
                 clients.clear()

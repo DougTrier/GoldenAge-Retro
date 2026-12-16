@@ -1917,17 +1917,35 @@ private fun FrontPageEntertainmentBriefs(
         }
     }
     if (displaySongs.isNotEmpty()) {
+        val crateTracks = rememberCachedHopCrateTracks()
+        val openHopWithDeck = com.goldenageretro.launcher.hop.LocalOpenHopWithDeck.current
+        val openHopFallback = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
         Box(Modifier.fillMaxWidth().height(0.7.dp).background(NewsprintPalette.RuleLight))
         BasicText(
             text = if (monthSongs.isNotEmpty()) "Billboard #1 Hits ($monthName ${almanac.year})" else "On The Radio (${almanac.year})",
             style = TextStyle(color = NewsprintPalette.InkBlack, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 12.5.sp),
         )
         displaySongs.take(4).forEach { song ->
-            BasicText(
-                text = "♪ $song  ▸",
-                style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.2.sp, lineHeight = 15.5.sp),
-                modifier = Modifier.fillMaxWidth().clickable { onSelectDetail(TimeMachineAlmanac.detailForSong(song, almanac.year)) }.padding(vertical = 1.dp),
-            )
+            val localMatch = rememberDiscoverSongMatch(crateTracks, song, almanac.year)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText(
+                    text = "♪ $song  ▸",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = NewsprintPalette.InkBody, fontFamily = FontFamily.Serif, fontSize = 11.2.sp, lineHeight = 15.5.sp),
+                    modifier = Modifier.weight(1f).clickable { onSelectDetail(TimeMachineAlmanac.detailForSong(song, almanac.year)) },
+                )
+                if (localMatch != null && (openHopWithDeck != null || openHopFallback != null)) {
+                    DiscoverInlinePlayTag(localMatch) { verifiedTrack ->
+                        if (openHopWithDeck != null) openHopWithDeck(verifiedTrack, localMatch.deckMode)
+                        else openHopFallback?.invoke(verifiedTrack)
+                    }
+                }
+            }
         }
     }
 }

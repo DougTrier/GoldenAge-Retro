@@ -92,6 +92,7 @@ internal class ShellRouterState(
     var shortcutsOpen by mutableStateOf(false)
     var hopOpen by mutableStateOf(false)
     var hopInitialTrack by mutableStateOf<com.goldenageretro.launcher.hop.HopTrack?>(null)
+    var hopInitialDeckMode by mutableStateOf<com.goldenageretro.launcher.hop.HopDeckMode?>(null)
 
     // In-memory local-navigation return, tile highlight, Manual topic, and Library handback/platform landing.
     var returnTo by mutableStateOf<LocalLandingReturn?>(null)
@@ -151,12 +152,17 @@ internal class ShellRouterState(
         shortcutsOpen = false
         hopOpen = false
         hopInitialTrack = null
+        hopInitialDeckMode = null
     }
 
-    /** Opens The Hop turntable overlay cleanly, optionally dropping a specific matched record onto the platter. */
-    fun openHop(track: com.goldenageretro.launcher.hop.HopTrack? = null) {
+    /** Opens The Hop overlay cleanly, optionally selecting the matching physical deck (Vinyl/CD/Cassette) and playing [track]. */
+    fun openHop(
+        track: com.goldenageretro.launcher.hop.HopTrack? = null,
+        deckMode: com.goldenageretro.launcher.hop.HopDeckMode? = null,
+    ) {
         dismissOverlays()
         hopInitialTrack = track
+        hopInitialDeckMode = deckMode
         hopOpen = true
     }
 

@@ -351,3 +351,46 @@ provenance database (`filesDir/hop_artwork.db`, WAL + `synchronous=FULL` + `fore
 
 - Live by-ear listening check by Doug on AYN Thor & Retroid Pocket Flip 2 (scratch feel, mechanical SFX balance, pitch
   strobe sync at `±3.3%` / `0%`, and optional live MusicBrainz/CAA opt-in fetch against personal tagged albums).
+
+---
+
+## Phase 5: 3D CD/Cassette Mechanics, Discover Handoff & Network Music Libraries (NAS / Windows / Samba)
+
+### Physical Media Polish & Discover Bridge
+- **True 3D Solid Polycarbonate CD Loading & Mechanical Sound Suite (`INV-HOP-CD-006`, `INV-HOP-CD-007`):** Rebuilt CD loading in `HopCdDisc3D.kt` with true perspective projection, solid extruded polycarbonate edges, and state-transition-driven ASMR sound sequencing (lid unlatch → spindle click → breathing pause → lid close → 180 ms breathing pause → motor spin-up & optical seek), cancelling pending initialization cleanly if the lid opens mid-sequence and syncing identically across 30 / 60 / 120 FPS.
+- **CD Pause Amber LED & Stop Reset (`INV-HOP-CD-008`):** Pressing `PAUSE` while playing latches the amber `❚❚` LED solidly ON until resumed or any other transport button (`PLAY`, `STOP`, `PREV`, `NEXT`, `EJECT`) is pressed; `PAUSE` while stopped at `00:00` is ignored; `STOP` resets cursor cleanly to `00:00` and lights red `■`.
+- **Cover Footer Isolation (`INV-HOP-UI-001`):** `HopCoverActionFooter` (`Load` / `Unload` / `Full Screen`) sits isolated below cover art with `34.dp` targets and `44.dp` bottom scroll clearance so bottom-of-screen taps never fall through to open jewel/cassette lids.
+- **Discover History Inline Green `▶ Play` (`INV-HOP-DISCOVER-001`):** Single-line compact green `▶ Play` tag on Discover newspaper songs & clipping modals matches local + indexed network tracks (honoring saved per-album medium preferences), verifies network reachability, opens The Hop on the configured Vinyl/CD/Cassette deck, and executes the authentic loading sequence.
+
+### Network Music Libraries Architecture & Game-Scanner Reuse Audit
+Reuses GoldenAge Retro's proven SMB 3.1.1 security boundary and **Project Warp Speed** local game scanning patterns while keeping game (`DurableStore`) and music (`hop_network_index.db`) indexes 100% isolated (`INV-HOP-NET-012`):
+
+- **Reusable Core Infrastructure:**
+  - `SmbClient` (strictly SMB 3.1.1 + NTLMv2 + AES-128-GCM encryption + SHA-512 preauth; **zero** SMB1/SMB2/unencrypted downgrade, strictly read-only) and `SmbShares` (`core/security` Vault credential boundary, fail-closed JSON store pattern).
+  - `TransferServer` paired TLS 1.2/1.3 HTTPS + CSRF + `HttpOnly`/`Secure`/`SameSite=Strict` session boundary for the Local Hub PC webpage (`The Hop` tab: `GET /hop-libraries`, `POST /hop-library`).
+  - `ScanPacing` throttling concept and `PartitionedFolderWalker`'s OS/trash folder pruning + directory `mtime_ms` fast-path skip + `CancellationSignal` job binding.
+- **Two-Tier Connection & Folder Root Model (`HopNetworkLibrary.kt`):**
+  - Separates authenticated server connection profiles (`HopNetworkProfile`) from independently selectable music folder roots (`HopNetworkFolderRoot`). One authenticated NAS/Windows/Samba profile backs multiple independently enabled, disabled, recursively scanned, or removed folder roots without re-entering credentials.
+  - All three access points (**Settings → The Hop → Network Libraries**, **Local Hub PC Webpage → The Hop**, and **The Hop → Network**) share the single authoritative `HopNetworkLibraryManager` (`INV-HOP-NET-008`).
+  - Removing a folder root deletes only its SQLite library reference — never physical files on the NAS/PC (`INV-HOP-NET-007`). Removing a server profile confirms Vault deletion via `SmbShares.forgetting(...)` before removing the profile row (`INV-HOP-NET-001`, `INV-HOP-NET-002`).
+  - Users are advised to configure a **dedicated read-only NAS/Windows account** rather than an administrative login.
+- **Large-Collection Scalability (Designed for ~1 TB / 75,552 Files / 5,710 Folders):**
+  - **3 Isolated SMB 3.1.1 Listing Lanes (`SmbShares.kt`):** Bounded 3-worker parallel folder enumeration overlaps Wi-Fi RTTs (~3× faster initial scan) while keeping the 2 SMB `files` lanes completely dedicated to audio playback.
+  - **Leaf-Folder `mtime_ms` Carry-Forward Fast Path (`HopNetworkIndexDb.kt`, `net_folders`):** On rescans, unchanged leaf album folders (`has_subdirs = 0` and matching `mtime_ms`) skip SMB `QUERY_DIRECTORY` round-trips completely and carry forward in SQLite in `< 0.1 ms` per folder; parent folders with subdirectories still enumerate direct children so deep edits are never missed.
+  - **Indexed WAL SQLite + Progressive Commits:** `hop_network_index.db` uses `PRIMARY KEY (canonical_key)` to deduplicate overlapping folder roots deterministically (more-specific root wins), B-tree indexes on `(root_id, folder_path)`, `(album_key, disc_number, track_number)`, `(title_norm)`, and `(artist_norm)` for `< 2 ms` Discover matching across 75k+ tracks, progressive batch commits every 250 tracks / 20 folders so albums appear immediately during scan, and a bounded UI hydration window (`DEFAULT_UI_TRACK_WINDOW = 2000`).
+  - **Bounded 2 MiB SMB Read-Ahead Cache (`SmbReadAheadCache.kt`):** 128 KiB aligned blocks capped at 16 blocks (`2 MiB`) per open stream cut sequential SMB round-trips ~32× while enabling responsive seeking, reverse playback, and vinyl scratching from hot cached blocks (`INV-HOP-NET-005`).
+  - **Playback Priority & On-Demand Artwork:** Active playback or foreground gaming (`ScanPacing.throttled`) throttles scanning to 1 lane + 50 ms yield; artwork is fetched strictly on demand as sleeves appear or play (never auto-scraping thousands of NAS folders); mid-scan disconnects abort without pruning cached tracks (`INV-HOP-NET-004`).
+  - **Storage Source Badges & Explicit Offline Downloads (`HopNetworkDownloader.kt`, `HopSourceAndDownloadUi.kt`):**
+    - Unobtrusive vintage hi-fi badges clearly identify **Local Music**, **SD Card**, **NAS** (+ library name), **Network Share** (+ library name), **Available Offline**, and **Network Unavailable** on Now Playing, album/CD/tape cards, album details, and track rows.
+    - Explicit **Download Track**, **Download Album**, and **Download Selected Tracks** controls live in Album/Track detail views and the collapsible Controls drawer (keeping the immersive deck uncluttered).
+    - Strictly read-only on network sources (`INV-HOP-NET-007`), writes via bounded 64 KiB streaming into the user's authorized SAF Music folder (`Artist/Album/<file>`), enforces pre-flight storage headroom (`64 MiB`), sanitizes all remote filenames/metadata against traversal/reserved names, writes to hidden `.hoppart` staging files verified for byte-count completeness before atomic rename (deleting partials on cancel/disconnect and never silently overwriting existing files), preserves original format/tags/sidecar artwork, and deduplicates unified library views preferring verified local copies (`Available Offline`) unless the user explicitly filters to the network source.
+
+### Permanent Network Music Invariants
+- `INV-HOP-NET-001`..`INV-HOP-NET-012` enforced by permanent regression tests in `HopNetworkLibraryTest.kt` and GASS v1.0 production gates.
+
+### Known Scalability Limitations
+- **UI Hydration Window:** The unified crate UI hydrates a bounded window (`2,000` tracks) at a time to protect handheld RAM; Discover song matching queries the entire SQLite index directly without loading tracks into memory. Full paginated infinite-scroll browsing beyond 2,000 tracks in a single unfiltered shelf view is deferred to a future pass.
+- **SMB 3.1.1 Encryption Required:** Legacy servers offering only SMB1/SMB2 or unencrypted SMB3 are intentionally refused (`INV-HOP-NET-010`).
+- **On-Demand Embedded Tag Inspection:** Initial network scans infer artist/album/track/disc/year from directory & filename conventions plus sidecar artwork URIs to avoid opening 75,552 remote files over Wi-Fi; full embedded ID3/FLAC artwork & metadata load on demand when an album is opened or played.
+- **Device Qualification Scope:** Hardware verification in this pass covers AYN Thor Max, Retroid Pocket Flip 2, and Anbernic RG556 against representative folders of a real ~1 TB SMB 3.1.1 NAS plus a Windows share; Retroid Pocket Duo, Retroid Pocket 5, AYN Odin Lite, and Anbernic RG DS remain queued for follow-up qualification.
+

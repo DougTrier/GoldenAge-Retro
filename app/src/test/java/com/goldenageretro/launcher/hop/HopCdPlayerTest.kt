@@ -329,6 +329,119 @@ class HopCdPlayerTest {
     }
 
     @Test
+    fun invHopCd008_pauseAmberLatchStaysLitUntilResumedOrAnotherButtonPressed() {
+        val m = HopCdMachine()
+        m.bindSeatedAlbum("cd-pause-test")
+        assertTrue(m.onTransportButton(HopCdButton.PLAY))
+        assertFalse(m.pausedLatched)
+
+        // Pressing PAUSE latches pausedLatched=true and stays lit well past the 140ms button-press flash!
+        assertTrue(m.onTransportButton(HopCdButton.PAUSE))
+        assertTrue("INV-HOP-CD-008: PAUSE must latch amber indicator ON", m.pausedLatched)
+        repeat(60) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0.25f)
+        }
+        assertTrue("INV-HOP-CD-008: PAUSE amber latch must stay ON after 1s", m.pausedLatched)
+        assertEquals(HopCdOpticalState.PAUSE_VISUAL, m.opticalState)
+
+        // Pressing STOP immediately clears PAUSE latch.
+        assertTrue(m.onTransportButton(HopCdButton.STOP))
+        assertFalse("INV-HOP-CD-008: STOP must turn PAUSE amber latch OFF", m.pausedLatched)
+
+        // Pressing PAUSE while stopped at 00:00 MUST NOT latch amber indicator ON!
+        repeat(120) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+        }
+        assertFalse("PAUSE while stopped at 00:00 must be ignored", m.onTransportButton(HopCdButton.PAUSE))
+        assertFalse("INV-HOP-CD-008: PAUSE must not latch when stopped", m.pausedLatched)
+
+        // Re-start playback, re-latch PAUSE -> PLAY / NEXT / PREV / EJECT must each turn it OFF immediately.
+        for (clearingBtn in listOf(HopCdButton.PLAY, HopCdButton.NEXT, HopCdButton.PREV)) {
+            assertTrue(m.onTransportButton(HopCdButton.PLAY))
+            assertTrue(m.onTransportButton(HopCdButton.PAUSE))
+            assertTrue(m.pausedLatched)
+            assertTrue(m.onTransportButton(clearingBtn))
+            assertFalse("INV-HOP-CD-008: $clearingBtn must clear PAUSE latch", m.pausedLatched)
+        }
+        assertTrue(m.onTransportButton(HopCdButton.PLAY))
+        assertTrue(m.onTransportButton(HopCdButton.PAUSE))
+        assertTrue(m.pausedLatched)
+        m.requestEjectOrToggleLid(audioCurrentlyPlaying = false)
+        assertFalse("INV-HOP-CD-008: EJECT must clear PAUSE latch", m.pausedLatched)
+    }
+
+    @Test
+    fun invHopDiscover001_mediumInferenceAndAutoPlayHandoffForCdAndCassette() {
+        // 1. Physical medium resolution: explicit preference, Cassette tags, CD tags/multi-disc, Vinyl tags; never year-only guess!
+        assertEquals(
+            HopDeckMode.TAPE,
+            HopCrate.resolveDeckModeFromMetadata("content://music/1985_Mixtape_Cassette/01.mp3", "Summer Tape", "01.mp3"),
+        )
+        assertEquals(
+            HopDeckMode.CD,
+            HopCrate.resolveDeckModeFromMetadata("content://music/Don_Henley-CD-1995/01.mp3", "Actual Miles", "01.mp3"),
+        )
+        assertEquals(
+            HopDeckMode.VINYL,
+            HopCrate.resolveDeckModeFromMetadata("content://music/1995_Album/01.mp3", "Greatest Hits (1995)", "01.mp3", year = "1995"),
+        )
+        assertEquals(
+            HopDeckMode.CD,
+            HopCrate.resolveDeckModeFromMetadata(
+                "content://music/1995_Album/01.mp3",
+                "Greatest Hits (1995)",
+                "01.mp3",
+                year = "1995",
+                explicitPreference = HopDeckMode.CD,
+            ),
+        )
+        assertEquals(
+            HopDeckMode.VINYL,
+            HopCrate.resolveDeckModeFromMetadata("content://music/1982_Asia/01.mp3", "1982 Asia", "01.mp3", year = "1982"),
+        )
+        assertEquals(
+            HopDeckMode.TAPE,
+            HopCrate.resolveDeckModeFromMetadata("content://music/Album/01.mp3", "Album", "01.mp3", hasCassetteArt = true),
+        )
+        assertEquals(
+            HopDeckMode.CD,
+            HopCrate.resolveDeckModeFromMetadata("content://music/Album/01.mp3", "Album", "01.mp3", hasCdArt = true),
+        )
+
+        // 2. CD autoPlayAfterLoad transitions naturally into playback once lid latches & spin-up/TOC finish!
+        val cd = HopCdMachine()
+        assertTrue(cd.startDiscLoadAnimation("discover-cd", autoPlayAfterLoad = true))
+        var cdAutoPlayed = false
+        repeat(240) {
+            cd.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            if (cd.consumeAutoPlayReady()) cdAutoPlayed = true
+        }
+        assertTrue("INV-HOP-DISCOVER-001: CD auto-play must fire once load + spin-up completes", cdAutoPlayed)
+
+        // Opening lid mid-load cancels pending CD auto-play cleanly!
+        val cdCancel = HopCdMachine()
+        assertTrue(cdCancel.startDiscLoadAnimation("discover-cd-cancel", autoPlayAfterLoad = true))
+        repeat(40) { cdCancel.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f) }
+        cdCancel.requestEjectOrToggleLid(audioCurrentlyPlaying = false)
+        var cancelledAutoPlayed = false
+        repeat(200) {
+            cdCancel.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            if (cdCancel.consumeAutoPlayReady()) cancelledAutoPlayed = true
+        }
+        assertFalse("INV-HOP-DISCOVER-001: Opening lid must cancel pending CD auto-play", cancelledAutoPlayed)
+
+        // 3. Cassette autoPlayAfterLoad transitions naturally into PLAY once cassette door latches closed!
+        val tape = HopTapeMachine()
+        tape.startCassetteLoadAnimation("discover-tape", HopTapeSide.SIDE_A, autoPlayAfterLoad = true)
+        var tapeAutoPlayed = false
+        repeat(180) {
+            tape.step(1f / 60f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 180.0)
+            if (tape.consumeAutoPlayReady()) tapeAutoPlayed = true
+        }
+        assertTrue("INV-HOP-DISCOVER-001: Tape auto-play must fire once cassette load finishes", tapeAutoPlayed)
+    }
+
+    @Test
     fun thousandStepSeededFuzzMaintainsValidBoundsAndSingleDiscOwnership() {
         val m = HopCdMachine()
         m.bindSeatedAlbum("album-0")

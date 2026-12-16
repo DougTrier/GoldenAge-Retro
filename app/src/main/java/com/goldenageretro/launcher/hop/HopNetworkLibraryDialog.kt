@@ -1,0 +1,703 @@
+/*
+ * Goldenage Retro
+ * Copyright © 2026 Doug Trier
+ *
+ * Licensed under the Apache License, Version 2.0.
+ * See the LICENSE file in the project root for license information.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.goldenageretro.launcher.hop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.goldenageretro.launcher.Action
+import com.goldenageretro.launcher.Copy
+import com.goldenageretro.launcher.StorageDialogInput
+import com.goldenageretro.launcher.scrape.SignInField
+import com.goldenageretro.launcher.typewriter.TypewriterDialogHost
+import com.goldenageretro.theme.ColorRole
+import com.goldenageretro.theme.MetricRole
+import com.goldenageretro.theme.Theme
+import kotlinx.coroutines.launch
+
+private val NetPanelBg = Color(0xFF17120E)
+private val NetCardBg = Color(0xFF231B14)
+private val NetBorder = Color(0xFF6B5334)
+private val NetGold = Color(0xFFE3C16F)
+private val NetCream = Color(0xFFF3E6C8)
+private val NetMuted = Color(0xFFA8967B)
+private val NetGreen = Color(0xFF4AD27C)
+private val NetAmber = Color(0xFFF0AD4E)
+private val NetRed = Color(0xFFE26658)
+
+private sealed interface NetDialogPage {
+    data object Overview : NetDialogPage
+    data class EditProfile(val existing: HopNetworkProfile? = null) : NetDialogPage
+    data class BrowseSaved(val profile: HopNetworkProfile, val share: String, val subfolder: String) : NetDialogPage
+}
+
+/**
+ * Unified Network Music Libraries dialog shared by BOTH Settings → The Hop → Network Libraries AND
+ * The Hop's vintage hi-fi Network button (`INV-HOP-NET-008`).
+ */
+@Composable
+internal fun HopNetworkLibraryDialog(
+    theme: Theme,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current.applicationContext
+    val manager = remember(context) { HopNetworkLibraryManager.shared(context) }
+    val profiles by manager.profilesFlow.collectAsState()
+    val roots by manager.rootsFlow.collectAsState()
+    val availability by manager.availabilityFlow.collectAsState()
+    val progress by manager.scanProgressFlow.collectAsState()
+    var page by remember { mutableStateOf<NetDialogPage>(NetDialogPage.Overview) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        StorageDialogInput()
+        TypewriterDialogHost {
+            Box(
+                Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxWidth()
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(NetPanelBg)
+                    .border(1.5.dp, NetBorder, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+            ) {
+                when (val cur = page) {
+                    NetDialogPage.Overview -> NetworkOverviewBody(
+                        theme = theme,
+                        manager = manager,
+                        profiles = profiles,
+                        roots = roots,
+                        availability = availability,
+                        progress = progress,
+                        statusBanner = statusBanner,
+                        onStatus = { statusBanner = it },
+                        onAddProfile = { statusBanner = null; page = NetDialogPage.EditProfile(null) },
+                        onEditProfile = { statusBanner = null; page = NetDialogPage.EditProfile(it) },
+                        onBrowseProfile = { prof ->
+                            statusBanner = null
+                            page = NetDialogPage.BrowseSaved(prof, prof.boundShare, "")
+                        },
+                        onClose = onClose,
+                    )
+                    is NetDialogPage.EditProfile -> NetworkProfileFormBody(
+                        theme = theme,
+                        manager = manager,
+                        existing = cur.existing,
+                        onSaved = { msg ->
+                            statusBanner = msg
+                            page = NetDialogPage.Overview
+                        },
+                        onBack = { page = NetDialogPage.Overview },
+                    )
+                    is NetDialogPage.BrowseSaved -> NetworkBrowseSavedBody(
+                        theme = theme,
+                        manager = manager,
+                        profile = cur.profile,
+                        initialShare = cur.share,
+                        initialSubfolder = cur.subfolder,
+                        onFolderAdded = { msg ->
+                            statusBanner = msg
+                            page = NetDialogPage.Overview
+                        },
+                        onBack = { page = NetDialogPage.Overview },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NetworkOverviewBody(
+    theme: Theme,
+    manager: HopNetworkLibraryManager,
+    profiles: List<HopNetworkProfile>,
+    roots: List<HopNetworkFolderRoot>,
+    availability: Map<String, HopLibraryAvailability>,
+    progress: Map<String, HopNetworkScanProgress>,
+    statusBanner: String?,
+    onStatus: (String) -> Unit,
+    onAddProfile: () -> Unit,
+    onEditProfile: (HopNetworkProfile) -> Unit,
+    onBrowseProfile: (HopNetworkProfile) -> Unit,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    "THE HOP · NETWORK MUSIC LIBRARIES",
+                    style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 15.sp),
+                )
+                BasicText(
+                    "SMB 3.1.1 encrypted shares · Vault-protected credentials · Read-only streaming",
+                    style = TextStyle(color = NetMuted, fontSize = 10.5.sp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("+ Add Server", theme, primary = true, compact = true, action = onAddProfile)
+                Action("Close", theme, compact = true, action = onClose)
+            }
+        }
+        statusBanner?.let { msg ->
+            BasicText(msg, style = TextStyle(color = NetGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold))
+        }
+        if (profiles.isEmpty()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(NetCardBg)
+                    .border(1.dp, NetBorder.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(14.dp),
+            ) {
+                BasicText(
+                    "No network music servers saved yet. Tap '+ Add Server' (or use the Local Hub PC webpage) to connect your NAS, Windows share, or Samba server. Use a dedicated read-only account whenever possible.",
+                    style = TextStyle(color = NetCream, fontSize = 12.sp, lineHeight = 17.sp),
+                )
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(profiles, key = { it.id }) { profile ->
+                    val state = availability[profile.id] ?: if (profile.enabled) HopLibraryAvailability.UNKNOWN else HopLibraryAvailability.DISCONNECTED
+                    val profileRoots = roots.filter { it.profileId == profile.id }
+                    ProfileOverviewCard(
+                        theme = theme,
+                        profile = profile,
+                        state = state,
+                        roots = profileRoots,
+                        progress = progress,
+                        onAddFolder = { onBrowseProfile(profile) },
+                        onEdit = { onEditProfile(profile) },
+                        onToggleConnect = {
+                            scope.launch {
+                                if (profile.enabled) {
+                                    when (val res = manager.disconnectProfile(profile.id)) {
+                                        is HopNetworkOpResult.Ok -> onStatus("Disconnected ${profile.displayName} (cached albums kept).")
+                                        is HopNetworkOpResult.Failed -> onStatus(res.message)
+                                    }
+                                } else {
+                                    when (val res = manager.reconnectProfile(profile.id)) {
+                                        is HopNetworkOpResult.Ok -> onStatus("Reconnected ${profile.displayName}.")
+                                        is HopNetworkOpResult.Failed -> onStatus(res.message)
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveProfile = {
+                            scope.launch {
+                                when (val res = manager.removeProfile(profile.id, forgetCredentials = true)) {
+                                    is HopNetworkOpResult.Ok -> onStatus("Removed ${profile.displayName} and cleared its Vault credentials.")
+                                    is HopNetworkOpResult.Failed -> onStatus(res.message)
+                                }
+                            }
+                        },
+                        onToggleRoot = { root ->
+                            scope.launch { manager.updateFolderRoot(root.id, enabled = !root.enabled) }
+                        },
+                        onToggleRecursive = { root ->
+                            scope.launch { manager.updateFolderRoot(root.id, recursive = !root.recursive) }
+                        },
+                        onRescanRoot = { root ->
+                            if (progress[root.id]?.running == true) manager.cancelScan(root.id)
+                            else manager.startRescanRoot(root.id)
+                        },
+                        onRemoveRoot = { root ->
+                            scope.launch {
+                                when (val res = manager.removeFolderRoot(root.id)) {
+                                    is HopNetworkOpResult.Ok -> onStatus("Removed folder '${root.displayName}' from library (physical files untouched).")
+                                    is HopNetworkOpResult.Failed -> onStatus(res.message)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileOverviewCard(
+    theme: Theme,
+    profile: HopNetworkProfile,
+    state: HopLibraryAvailability,
+    roots: List<HopNetworkFolderRoot>,
+    progress: Map<String, HopNetworkScanProgress>,
+    onAddFolder: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleConnect: () -> Unit,
+    onRemoveProfile: () -> Unit,
+    onToggleRoot: (HopNetworkFolderRoot) -> Unit,
+    onToggleRecursive: (HopNetworkFolderRoot) -> Unit,
+    onRescanRoot: (HopNetworkFolderRoot) -> Unit,
+    onRemoveRoot: (HopNetworkFolderRoot) -> Unit,
+) {
+    val (badgeText, badgeColor) = when (state) {
+        HopLibraryAvailability.ONLINE -> "● ONLINE" to NetGreen
+        HopLibraryAvailability.UNAVAILABLE -> "● UNAVAILABLE" to NetRed
+        HopLibraryAvailability.DISCONNECTED -> "DISCONNECTED" to NetAmber
+        HopLibraryAvailability.UNKNOWN -> "SAVED" to NetMuted
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(NetCardBg)
+            .border(1.dp, NetBorder, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    "${profile.displayName}  ·  ${profile.sourceKind.label}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = NetGold, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                )
+                BasicText(
+                    "${profile.serverLabel}  (${profile.user})",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = NetMuted, fontSize = 11.sp),
+                )
+            }
+            BasicText(badgeText, style = TextStyle(color = badgeColor, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Action("+ Add Folder", theme, primary = true, compact = true, action = onAddFolder)
+            Action(if (profile.enabled) "Disconnect" else "Reconnect", theme, compact = true, action = onToggleConnect)
+            Action("Edit", theme, compact = true, action = onEdit)
+            Action("Remove", theme, compact = true, action = onRemoveProfile)
+        }
+        if (roots.isEmpty()) {
+            BasicText(
+                "No music folders selected on this server yet. Tap '+ Add Folder' to browse shares without re-entering credentials.",
+                style = TextStyle(color = NetMuted, fontSize = 11.sp),
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                roots.forEach { root ->
+                    val prog = progress[root.id]
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color(0xFF14100C))
+                            .border(1.dp, NetBorder.copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                BasicText(
+                                    root.displayName,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(color = if (root.enabled) NetCream else NetMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp),
+                                )
+                                val detail = prog?.message?.takeIf { it.isNotBlank() }
+                                    ?: "${root.uncPath(profile.host)} · ${root.trackCount} tracks (${root.albumCount} albums)"
+                                BasicText(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = NetMuted, fontSize = 10.5.sp))
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Action(if (root.enabled) "Enabled" else "Disabled", theme, compact = true) { onToggleRoot(root) }
+                            Action(if (root.recursive) "Recursive: On" else "Recursive: Off", theme, compact = true) { onToggleRecursive(root) }
+                            Action(if (prog?.running == true) "Cancel Scan" else "Rescan", theme, compact = true) { onRescanRoot(root) }
+                            Action("Remove Folder", theme, compact = true) { onRemoveRoot(root) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NetworkProfileFormBody(
+    theme: Theme,
+    manager: HopNetworkLibraryManager,
+    existing: HopNetworkProfile?,
+    onSaved: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var displayName by remember { mutableStateOf(existing?.displayName.orEmpty()) }
+    var host by remember { mutableStateOf(existing?.host.orEmpty()) }
+    var share by remember { mutableStateOf(existing?.boundShare.orEmpty()) }
+    var subfolder by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf(existing?.user.orEmpty()) }
+    var domain by remember { mutableStateOf(existing?.domain.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(existing?.sourceKind ?: HopSourceKind.NAS) }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackError by remember { mutableStateOf(false) }
+    var browsedFolders by remember { mutableStateOf<List<String>?>(null) }
+    var browsePath by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            BasicText(
+                if (existing == null) "ADD NETWORK SERVER" else "EDIT ${existing.displayName.uppercase()}",
+                style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Action("Test", theme, compact = true) {
+                    if (busy) return@Action
+                    busy = true; feedbackError = false; feedback = "Testing SMB 3.1.1 encrypted connection..."
+                    scope.launch {
+                        val res = manager.testConnection(host, share, subfolder, user, domain, password)
+                        busy = false
+                        when (res) {
+                            is HopNetworkOpResult.Ok -> { feedbackError = false; feedback = "Connected! Found ${res.value.size} entries." }
+                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                        }
+                    }
+                }
+                Action("Browse", theme, compact = true) {
+                    if (busy) return@Action
+                    busy = true; feedbackError = false; feedback = "Browsing shares..."
+                    scope.launch {
+                        val parsed = HopNetworkPaths.parseInput(host, share, subfolder)
+                        val hostOnly = parsed?.host ?: host.trim()
+                        val startPath = listOfNotNull(
+                            parsed?.share?.takeIf { it.isNotEmpty() },
+                        ) + parsed?.subfolder?.takeIf { it.isNotEmpty() }?.split('/').orEmpty()
+                        val res = manager.browseUnregistered(hostOnly, startPath.joinToString("/"), user, domain, password)
+                        busy = false
+                        when (res) {
+                            is HopNetworkOpResult.Ok -> {
+                                browsePath = startPath
+                                browsedFolders = res.value
+                                feedbackError = false
+                                feedback = if (startPath.isEmpty()) "Select a share:" else "Browsing /${startPath.joinToString("/")}"
+                            }
+                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                        }
+                    }
+                }
+                Action("Save", theme, primary = true, compact = true) {
+                    if (busy) return@Action
+                    if (existing != null && password.isEmpty()) {
+                        val connectionEdited = !host.trim().equals(existing.host, ignoreCase = true) ||
+                            !user.trim().equals(existing.user, ignoreCase = true) ||
+                            !domain.trim().equals(existing.domain, ignoreCase = true) ||
+                            !share.trim().equals(existing.boundShare, ignoreCase = true) ||
+                            subfolder.isNotBlank()
+                        if (connectionEdited) {
+                            feedbackError = true
+                            feedback = "Enter the server password to update host, share, or account details."
+                            return@Action
+                        }
+                        busy = true
+                        scope.launch {
+                            val res = manager.updateProfile(existing.id, displayName = displayName, sourceKind = kind)
+                            busy = false
+                            when (res) {
+                                is HopNetworkOpResult.Ok -> onSaved("Updated ${res.value.displayName}.")
+                                is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                            }
+                        }
+                        return@Action
+                    }
+                    busy = true; feedbackError = false; feedback = "Authenticating & storing in Vault..."
+                    scope.launch {
+                        val res = manager.saveProfile(
+                            displayName = displayName,
+                            hostInput = host,
+                            shareInput = share,
+                            subfolderInput = subfolder,
+                            user = user,
+                            domain = domain,
+                            password = password,
+                            sourceKind = kind,
+                            existingProfileId = existing?.id,
+                            addInitialRoot = true,
+                            triggerScan = true,
+                        )
+                        busy = false
+                        when (res) {
+                            is HopNetworkOpResult.Ok -> {
+                                password = ""
+                                val (prof, root) = res.value
+                                onSaved(if (root != null) "Saved ${prof.displayName} & scanning ${root.displayName}." else "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders.")
+                            }
+                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                        }
+                    }
+                }
+                Action("Back", theme, compact = true) { if (!busy) onBack() }
+            }
+        }
+        BasicText(
+            "Supports NAS hostname, Windows PC, IPv4/IPv6, or full UNC path (e.g. \\\\NAS\\Share\\Music). Use a dedicated read-only account. Requires SMB 3.1.1 encryption.",
+            style = TextStyle(color = NetMuted, fontSize = 10.5.sp),
+        )
+        feedback?.let { Copy(it, theme, MetricRole.CAPTION, if (feedbackError) ColorRole.ACCENT else ColorRole.MUTED) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SignInField(theme, "Friendly Name (e.g. Studio NAS)", displayName, secret = false) { displayName = it.take(120) } }
+            Action("Type: ${kind.label}", theme, compact = true) {
+                kind = if (kind == HopSourceKind.NAS) HopSourceKind.NETWORK_SHARE else HopSourceKind.NAS
+            }
+        }
+        SignInField(theme, "Server / IP / UNC (e.g. NAS or \\\\192.168.1.100\\Share\\Music)", host, secret = false) { host = it.take(512) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { SignInField(theme, "SMB Share (optional)", share, secret = false) { share = it.take(255) } }
+            Box(Modifier.weight(1f)) { SignInField(theme, "Subfolder (optional)", subfolder, secret = false) { subfolder = it.take(255) } }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) { SignInField(theme, "Username", user, secret = false) { user = it.take(256) } }
+            Box(Modifier.weight(1f)) { SignInField(theme, "Domain / Workgroup (optional)", domain, secret = false) { domain = it.take(256) } }
+        }
+        SignInField(theme, if (existing == null) "Password" else "Password (leave blank to keep existing)", password, secret = true) { password = it.take(512) }
+        val dirs = browsedFolders
+        if (dirs != null) {
+            NetworkUnregisteredBrowsePanel(
+                theme = theme,
+                browsePath = browsePath,
+                dirs = dirs,
+                busy = busy,
+                onUp = {
+                    if (busy) return@NetworkUnregisteredBrowsePanel
+                    val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
+                    val up = browsePath.dropLast(1)
+                    busy = true
+                    scope.launch {
+                        val r = manager.browseUnregistered(hostOnly, up.joinToString("/"), user, domain, password)
+                        busy = false
+                        when (r) {
+                            is HopNetworkOpResult.Ok -> { browsePath = up; browsedFolders = r.value; feedbackError = false }
+                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = r.message }
+                        }
+                    }
+                },
+                onUseFolder = {
+                    val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
+                    host = hostOnly
+                    share = browsePath.first()
+                    subfolder = browsePath.drop(1).joinToString("/")
+                    browsedFolders = null
+                    feedbackError = false
+                    feedback = "Selected \\\\$hostOnly\\$share" + if (subfolder.isNotEmpty()) "\\$subfolder" else ""
+                },
+                onOpenDir = { dir ->
+                    if (busy) return@NetworkUnregisteredBrowsePanel
+                    val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
+                    val next = browsePath + dir
+                    busy = true
+                    scope.launch {
+                        val r = manager.browseUnregistered(hostOnly, next.joinToString("/"), user, domain, password)
+                        busy = false
+                        when (r) {
+                            is HopNetworkOpResult.Ok -> { browsePath = next; browsedFolders = r.value; feedbackError = false }
+                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = r.message }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetworkUnregisteredBrowsePanel(
+    theme: Theme,
+    browsePath: List<String>,
+    dirs: List<String>,
+    busy: Boolean,
+    onUp: () -> Unit,
+    onUseFolder: () -> Unit,
+    onOpenDir: (String) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(NetCardBg).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                "Path: /${browsePath.joinToString("/")}",
+                Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = NetGold, fontSize = 11.sp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (browsePath.isNotEmpty()) {
+                    Action("Up", theme, compact = true, action = onUp)
+                    Action("Use Folder", theme, primary = true, compact = true, action = onUseFolder)
+                }
+            }
+        }
+        if (dirs.isEmpty()) {
+            BasicText(
+                if (busy) "Loading..." else "No subfolders here — tap 'Use Folder' to select this music directory.",
+                style = TextStyle(color = NetMuted, fontSize = 11.5.sp),
+            )
+        }
+        dirs.forEach { dir ->
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(Color(0xFF14100C))
+                    .clickable { onOpenDir(dir) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                BasicText("▸ $dir", style = TextStyle(color = NetCream, fontSize = 12.sp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkBrowseSavedBody(
+    theme: Theme,
+    manager: HopNetworkLibraryManager,
+    profile: HopNetworkProfile,
+    initialShare: String,
+    initialSubfolder: String,
+    onFolderAdded: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var curShare by remember { mutableStateOf(initialShare) }
+    var curSub by remember { mutableStateOf(initialSubfolder) }
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun load(sh: String, sub: String, force: Boolean = false) {
+        if (loading && !force) return
+        loading = true; error = null
+        scope.launch {
+            val res = manager.browseProfile(profile.id, sh, sub)
+            loading = false
+            when (res) {
+                is HopNetworkOpResult.Ok -> { curShare = sh; curSub = sub; folders = res.value }
+                is HopNetworkOpResult.Failed -> { error = res.message; folders = emptyList() }
+            }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(profile.id) { load(initialShare, initialSubfolder, force = true) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                BasicText("ADD FOLDER ON ${profile.displayName.uppercase()}", style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp))
+                val pathLabel = buildString {
+                    append("\\\\").append(profile.host)
+                    if (curShare.isNotEmpty()) append("\\").append(curShare)
+                    if (curSub.isNotEmpty()) append("\\").append(curSub.replace('/', '\\'))
+                }
+                BasicText(
+                    pathLabel,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = NetMuted, fontSize = 11.sp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (curSub.isNotEmpty() || (profile.boundShare.isEmpty() && curShare.isNotEmpty())) {
+                    Action("Up", theme, compact = true) {
+                        if (curSub.isNotEmpty()) load(curShare, curSub.substringBeforeLast('/', ""))
+                        else load("", "")
+                    }
+                }
+                if (curShare.isNotEmpty()) {
+                    Action("Add This Folder", theme, primary = true, compact = true) {
+                        scope.launch {
+                            when (val res = manager.addFolderRoot(profile.id, curShare, curSub, recursive = true, triggerScan = true)) {
+                                is HopNetworkOpResult.Ok -> onFolderAdded("Added folder '${res.value.displayName}' and started scanning.")
+                                is HopNetworkOpResult.Failed -> error = res.message
+                            }
+                        }
+                    }
+                }
+                Action("Back", theme, compact = true, action = onBack)
+            }
+        }
+        error?.let { BasicText(it, style = TextStyle(color = NetRed, fontSize = 11.5.sp)) }
+        if (loading) {
+            BasicText("Loading folders via encrypted SMB 3.1.1...", style = TextStyle(color = NetMuted, fontSize = 12.sp))
+        } else if (folders.isEmpty() && error == null) {
+            BasicText("No subfolders here. Tap 'Add This Folder' to index audio files in this directory.", style = TextStyle(color = NetMuted, fontSize = 12.sp))
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(folders) { name ->
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(NetCardBg)
+                            .border(1.dp, NetBorder.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                            .clickable {
+                                if (curShare.isEmpty()) load(name, "")
+                                else {
+                                    val next = HopNetworkPaths.joinRelative(curSub, name) ?: return@clickable
+                                    load(curShare, next)
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        BasicText(if (curShare.isEmpty()) "◎ $name" else "▸ $name", style = TextStyle(color = NetCream, fontSize = 12.5.sp))
+                    }
+                }
+            }
+        }
+    }
+}

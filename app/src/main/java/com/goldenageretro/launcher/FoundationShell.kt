@@ -371,6 +371,7 @@ internal fun FoundationShell(
         LocalReducedMotion provides reducedMotion,
         com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame provides openTimeMachineForGame,
         com.goldenageretro.launcher.hop.LocalOpenHopForTrack provides { track -> router.openHop(track) },
+        com.goldenageretro.launcher.hop.LocalOpenHopWithDeck provides { track, mode -> router.openHop(track, mode) },
     ) {
         TypewriterTextInputInterceptor(typewriter) {
             FoundationShellSurface(
@@ -661,9 +662,14 @@ private fun ShellModalsHost(
         router.discoverLaunch = null
     }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
-    if (router.hopOpen) HopPanel(initialTrack = router.hopInitialTrack) {
+    if (router.hopOpen) HopPanel(
+        theme = theme,
+        initialTrack = router.hopInitialTrack,
+        initialDeckMode = router.hopInitialDeckMode,
+    ) {
         router.hopOpen = false
         router.hopInitialTrack = null
+        router.hopInitialDeckMode = null
     }
 }
 

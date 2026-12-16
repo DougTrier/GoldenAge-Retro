@@ -192,44 +192,20 @@ internal fun HopCdPlayerStage(
     latestState[0] = vinylState
 
     val enginePlaying = table.motor && vinylState.rate > 0.05 && table.armMode == ArmMode.DOWN
-    val enginePaused = !table.motor && vinylState.position > 0.05 && table.record != null
+    val enginePaused = !enginePlaying && machine.pausedLatched
     val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f
 
-    LaunchedEffect(table.record?.track?.uri) {
+    LaunchedEffect(table.record?.track?.uri, activeAlbum?.key) {
         val rec = table.record
         if (rec != null) {
-            machine.bindSeatedAlbum(rec.info?.album?.ifBlank { rec.track.album } ?: rec.track.album.ifBlank { rec.track.title })
+            machine.bindSeatedAlbum(activeAlbum?.key ?: rec.info?.album?.ifBlank { rec.track.album } ?: rec.track.album.ifBlank { rec.track.title })
             uiRev++
         }
     }
 
     // Monotonic physics stepper synchronized to authoritative engine playback state (`HOP-CD-AUD-001`).
     LaunchedEffect(machine, table) {
-        var lastNs = 0L
-        var prevOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
-        while (true) {
-            var moving = false
-            withFrameNanos { now ->
-                val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
-                lastNs = now
-                val st = latestState[0]
-                val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
-                val paused = !table.motor && st.position > 0.05 && table.record != null
-                val progress = if (table.totalFrames > 0) (st.position / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f
-                moving = machine.step(dt, playing, paused, progress)
-                for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                val nextOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
-                if (nextOverlayState != prevOverlayState) {
-                    prevOverlayState = nextOverlayState
-                    uiRev++
-                }
-                if (moving || playing) frameTick = now
-            }
-            if (!moving) {
-                lastNs = 0L
-                delay(32L)
-            }
-        }
+        runCdStepperLoop(machine, table, latestState, onUiChange = { uiRev++ }, onFrameTick = { frameTick = it })
     }
 
     val handleButton: (HopCdButton) -> Unit = { btn ->
@@ -316,6 +292,8 @@ internal fun HopCdPlayerStage(
             uiRev
             val body = HopCdAnchors.bodyRect(size, machine.lidAngleDeg)
             val st = latestState[0]
+            val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val livePaused = !livePlaying && machine.pausedLatched
             val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
             val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 0.0
             val lcd = HopCdOptics.formatLcd(
@@ -327,8 +305,8 @@ internal fun HopCdPlayerStage(
                 trackCount = trackCount,
                 positionSeconds = posSec,
                 durationSeconds = durSec,
-                playing = enginePlaying,
-                paused = enginePaused,
+                playing = livePlaying,
+                paused = livePaused,
                 nonCanonicalVinylState = nonCanonicalVinyl,
             )
             drawCdPlayerHardware(
@@ -359,6 +337,43 @@ internal fun HopCdPlayerStage(
                 uiRev++
             },
         )
+    }
+}
+
+private suspend fun runCdStepperLoop(
+    machine: HopCdMachine,
+    table: HopTurntable,
+    latestState: Array<VinylState>,
+    onUiChange: () -> Unit,
+    onFrameTick: (Long) -> Unit,
+) {
+    var lastNs = 0L
+    var prevOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
+    while (true) {
+        var moving = false
+        withFrameNanos { now ->
+            val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
+            lastNs = now
+            val st = latestState[0]
+            val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val paused = !playing && machine.pausedLatched
+            val progress = if (table.totalFrames > 0) (st.position / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f
+            moving = machine.step(dt, playing, paused, progress)
+            if (machine.consumeAutoPlayReady() && machine.onTransportButton(HopCdButton.PLAY)) {
+                table.startCleanDigitalPlayback()
+            }
+            for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+            val nextOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
+            if (nextOverlayState != prevOverlayState) {
+                prevOverlayState = nextOverlayState
+                onUiChange()
+            }
+            if (moving || playing) onFrameTick(now)
+        }
+        if (!moving) {
+            lastNs = 0L
+            delay(32L)
+        }
     }
 }
 
@@ -747,6 +762,7 @@ internal fun HopCdJewelCaseView(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -843,13 +859,14 @@ private fun HopCdJewelShelfCard(
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) Color(0xFF2D241C) else CdPanelBg)
             .border(if (active) 2.dp else 1.dp, if (active) CdGold else CdBorder, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Click strictly on the jewel-case art or title to inspect/open case — NEVER intercepting HopCoverActionFooter! (`INV-HOP-UI-001`)
         Box(
-            if (fullWidth) Modifier.fillMaxWidth().aspectRatio(238f / 204f)
-            else Modifier.weight(1f).fillMaxWidth().aspectRatio(238f / 204f),
+            (if (fullWidth) Modifier.fillMaxWidth().aspectRatio(238f / 204f)
+            else Modifier.weight(1f).fillMaxWidth().aspectRatio(238f / 204f))
+                .clickable(onClick = onClick),
         ) {
             if (jewelClosed != null) {
                 Image(jewelClosed, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -867,18 +884,24 @@ private fun HopCdJewelShelfCard(
             }
         }
         HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
-        BasicText(
-            album.title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = CdGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-        )
-        BasicText(
-            HopCrate.formatBadgeText(resolved.provenance, album) + " · ${album.tracks.size} tracks",
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = CdChampagne.copy(alpha = 0.8f), fontSize = 10.sp),
-        )
+        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                album.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = CdGold, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    HopCrate.formatBadgeText(resolved.provenance, album) + " · ${album.tracks.size} tracks",
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = CdChampagne.copy(alpha = 0.8f), fontSize = 10.sp),
+                )
+                HopSourceBadge(album.badgeInfo(), compact = true)
+            }
+        }
     }
 }
 

@@ -510,16 +510,23 @@ internal class HopTurntable(
         start()
     }
 
-    /** Pauses or resumes clean digital playback using the single authoritative audio engine. */
+    /** Pauses or resumes clean digital playback using the single authoritative audio engine without losing cursor position. */
     fun toggleDigitalPause() {
         if (record == null) return
-        playPause()
+        if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
+            raiseStylus()
+            armMode = ArmMode.CUED
+            runMotor(false)
+        } else {
+            start()
+        }
     }
 
-    /** Stops CD playback cleanly and returns transport cursor to start of track. */
+    /** Stops CD playback cleanly and returns transport cursor to start of track (`00:00`). */
     fun stopAndResetDigital() {
-        heldFrame = 0.0
         stop()
+        heldFrame = 0.0
+        engine.seekTo(0.0)
     }
 
     private fun applySettingsToEngine() {

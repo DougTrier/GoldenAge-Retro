@@ -82,7 +82,9 @@ import androidx.compose.ui.unit.toSize
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.ThorDeckBus
 import com.goldenageretro.vinyl.VinylState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val CrateBg = Color(0xFF15100C)
 private val CrateCard = Color(0xFF241B14)
@@ -123,7 +125,9 @@ internal data class ThorHopDeckState(
     val scanning: Boolean = false,
     val onDeckControl: (HopControl) -> Unit,
     val onSelectTrack: (Int) -> Unit = {},
+    val onPlayTrack: (HopTrack, Boolean) -> Unit = { _, _ -> },
     val onChooseFolder: () -> Unit = {},
+    val onOpenNetwork: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onSwapScreens: () -> Unit = {},
     val onPrevTrack: () -> Unit = {},
@@ -136,7 +140,7 @@ internal data class ThorHopDeckState(
         art === other.art && table === other.table &&
             crateCount == other.crateCount && crateIndex == other.crateIndex &&
             focus == other.focus && playerOnTopScreen == other.playerOnTopScreen &&
-            tracks.size == other.tracks.size && albums.size == other.albums.size &&
+            tracks === other.tracks && albums === other.albums &&
             activeAlbum?.key == other.activeAlbum?.key &&
             scanning == other.scanning && folderLabel == other.folderLabel
 }
@@ -199,7 +203,9 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                 folderLabel = state.folderLabel,
                 scanning = state.scanning,
                 onSelectTrack = { idx -> bus.hopSlot.act { state.onSelectTrack(idx) } },
+                onPlayTrack = { tr, play -> bus.hopSlot.act { state.onPlayTrack(tr, play) } },
                 onChooseFolder = { bus.hopSlot.act { state.onChooseFolder() } },
+                onOpenNetwork = { bus.hopSlot.act { state.onOpenNetwork() } },
                 onClose = { bus.hopSlot.act { state.onClose() } },
                 onSwapScreens = { bus.hopSlot.act { state.onSwapScreens() } },
                 onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
@@ -417,7 +423,9 @@ internal fun HopUpperDualScreen(
     folderLabel: String?,
     scanning: Boolean,
     onSelectTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit = { _, _ -> },
     onChooseFolder: () -> Unit,
+    onOpenNetwork: () -> Unit = {},
     onClose: () -> Unit,
     onSwapScreens: () -> Unit = {},
     onPrevTrack: () -> Unit = {},
@@ -434,6 +442,15 @@ internal fun HopUpperDualScreen(
     var controlsExpanded by remember { mutableStateOf(false) }
     var fullscreenAlbumKey by remember { mutableStateOf<String?>(null) }
     var fullscreenStartVu by remember { mutableStateOf(false) }
+    var sourceFilter by remember { mutableStateOf("ALL") }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val netManager = remember(ctx) { HopNetworkLibraryManager.shared(ctx) }
+    val netRoots by netManager.rootsFlow.collectAsState()
+    val filteredTracks = remember(tracks, sourceFilter) { filterTracksBySource(tracks, sourceFilter) }
+    val filteredAlbums = remember(albums, filteredTracks, sourceFilter) {
+        if (sourceFilter == "ALL") albums else HopCrate.groupAlbums(filteredTracks)
+    }
     LaunchedEffect(albums.size, table.settings.deckMode) {
         if (!userPickedTab && albums.isNotEmpty()) {
             viewMode = when {
@@ -444,35 +461,29 @@ internal fun HopUpperDualScreen(
             }
         }
     }
-    val fullscreenAlbum = remember(albums, fullscreenAlbumKey) { albums.firstOrNull { it.key == fullscreenAlbumKey } }
+    val fullscreenAlbum = remember(filteredAlbums, fullscreenAlbumKey) { filteredAlbums.firstOrNull { it.key == fullscreenAlbumKey } }
     if (fullscreenAlbum != null) {
-        val curAlbIdx = remember(albums, fullscreenAlbum.key) { albums.indexOfFirst { it.key == fullscreenAlbum.key }.coerceAtLeast(0) }
+        val curAlbIdx = remember(filteredAlbums, fullscreenAlbum.key) {
+            filteredAlbums.indexOfFirst { it.key == fullscreenAlbum.key }.coerceAtLeast(0)
+        }
         HopFullscreenAlbumHost(
             album = fullscreenAlbum,
             albumNumber = curAlbIdx + 1,
-            albumCount = albums.size,
+            albumCount = filteredAlbums.size,
             table = table,
             state = state,
             getLiveVuState = getLiveVuState,
             initialShowVu = fullscreenStartVu,
-            tracks = tracks,
             art = art,
             onDeckControl = onDeckControl,
-            onPrevAlbum = {
-                if (albums.size > 1) fullscreenAlbumKey = albums[(curAlbIdx - 1 + albums.size) % albums.size].key
-            },
-            onNextAlbum = {
-                if (albums.size > 1) fullscreenAlbumKey = albums[(curAlbIdx + 1) % albums.size].key
-            },
-            onSelectTrack = onSelectTrack,
-            onMinimize = {
-                fullscreenAlbumKey = null
-                fullscreenStartVu = false
-            },
+            onPrevAlbum = { if (filteredAlbums.size > 1) fullscreenAlbumKey = filteredAlbums[(curAlbIdx - 1 + filteredAlbums.size) % filteredAlbums.size].key },
+            onNextAlbum = { if (filteredAlbums.size > 1) fullscreenAlbumKey = filteredAlbums[(curAlbIdx + 1) % filteredAlbums.size].key },
+            onPlayTrack = onPlayTrack,
+            onMinimize = { fullscreenAlbumKey = null; fullscreenStartVu = false },
         )
         return
     }
-    val selectedAlbum = remember(albums, openAlbumKey) { albums.firstOrNull { it.key == openAlbumKey } }
+    val selectedAlbum = remember(filteredAlbums, openAlbumKey) { filteredAlbums.firstOrNull { it.key == openAlbumKey } }
     // Adaptive pill sizing: generous large pills on Thor (1240×1080), compact legible pills on RG DS (640×480).
     val largePills = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 440.dp }
 
@@ -508,6 +519,14 @@ internal fun HopUpperDualScreen(
                 large = largePills,
                 onSelectDeck = { mode ->
                     table.updateSettings(table.settings.copy(deckMode = mode))
+                    val curAlb = HopDiscQueue.resolvePosition(albums, tracks, table.record?.track, activeIndex).album
+                    if (curAlb != null) {
+                        val canonKey = HopCrate.canonicalAlbumKey(curAlb.coverTrack)
+                        scope.launch(Dispatchers.IO) {
+                            netManager.mediumStore.set(curAlb.key, mode)
+                            if (canonKey != curAlb.key) netManager.mediumStore.set(canonKey, mode)
+                        }
+                    }
                     userPickedTab = true
                     fullWidthInspecting = false
                     openAlbumKey = null
@@ -527,7 +546,19 @@ internal fun HopUpperDualScreen(
                 onFlipTapeSide = onFlipTapeSide,
                 onSwapScreens = onSwapScreens,
                 onChooseFolder = onChooseFolder,
+                onOpenNetwork = onOpenNetwork,
                 onClose = onClose,
+            )
+        }
+
+        val hasNetworkSources = netRoots.isNotEmpty() || tracks.any { it.isNetwork }
+        if (hasNetworkSources) {
+            HopSourceFilterStrip(
+                selected = sourceFilter,
+                roots = netRoots.filter { it.enabled },
+                large = largePills,
+                onSelect = { sourceFilter = it; openAlbumKey = null },
+                onOpenNetwork = onOpenNetwork,
             )
         }
 
@@ -536,63 +567,121 @@ internal fun HopUpperDualScreen(
         val consoleCount = if (table.settings.deckMode == HopDeckMode.CD && discPos.albumTrackCount > 0) discPos.albumTrackCount else tracks.size
 
         // 3. Full-height 50 / 50 Immersion Stage: Giant Stacked L/R VU Tower (left) + Vertical Media Art Shelf (right)!
-        Row(
-            Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (largePills) 12.dp else 7.dp),
-        ) {
-            if (!fullWidthInspecting && viewMode != CrateViewMode.CRATE) {
-                HopGiantVuTowerPanel(
-                    art = art,
-                    table = table,
-                    state = state,
-                    getLiveVuState = getLiveVuState,
-                    activeIndex = consoleIdx,
-                    trackCount = consoleCount,
-                    onExpandVu = {
-                        val target = discPos.album ?: albums.firstOrNull()
-                        if (target != null) {
-                            fullscreenStartVu = true
-                            fullscreenAlbumKey = target.key
-                        }
-                    },
-                    modifier = Modifier.weight(0.48f).fillMaxHeight(),
-                )
-            }
-            Box(Modifier.weight(if (!fullWidthInspecting && viewMode != CrateViewMode.CRATE) 0.52f else 1f).fillMaxHeight()) {
-                if (selectedAlbum != null && viewMode != CrateViewMode.LIST) {
-                    HopSplitTracklistPane(
-                        album = selectedAlbum,
-                        table = table,
-                        tracks = tracks,
-                        activeIndex = activeIndex,
-                        art = art,
-                        onBack = { openAlbumKey = null },
-                        onSelectTrack = onSelectTrack,
-                    )
-                } else {
-                    CrateBrowserBody(
-                        tracks = tracks,
-                        albums = albums,
-                        activeIndex = activeIndex,
-                        viewMode = viewMode,
-                        selectedAlbum = null,
-                        scanning = scanning,
-                        art = art,
-                        largeSleeves = true,
-                        vertical = true,
-                        table = table,
-                        vinylState = state,
-                        cdMachine = table.cdMachine,
-                        tapeMachine = table.tapeMachine,
-                        onOpenAlbum = { openAlbumKey = it },
-                        onPickTrack = onSelectTrack,
-                        onExpandAlbum = { album ->
-                            fullscreenStartVu = false
-                            fullscreenAlbumKey = album.key
-                        },
-                        onCrateInspectingChanged = { fullWidthInspecting = it },
-                    )
+        HopDualImmersionBody(
+            art = art,
+            table = table,
+            state = state,
+            getLiveVuState = getLiveVuState,
+            tracks = tracks,
+            filteredTracks = filteredTracks,
+            albums = albums,
+            filteredAlbums = filteredAlbums,
+            selectedAlbum = selectedAlbum,
+            activeIndex = activeIndex,
+            consoleIdx = consoleIdx,
+            consoleCount = consoleCount,
+            discPos = discPos,
+            viewMode = viewMode,
+            scanning = scanning,
+            largePills = largePills,
+            fullWidthInspecting = fullWidthInspecting,
+            onExpandVu = {
+                val target = discPos.album?.let { a -> filteredAlbums.firstOrNull { it.key == a.key } } ?: filteredAlbums.firstOrNull()
+                if (target != null) {
+                    fullscreenStartVu = true
+                    fullscreenAlbumKey = target.key
                 }
+            },
+            onOpenAlbum = { openAlbumKey = it },
+            onSelectTrack = onSelectTrack,
+            onPlayTrack = onPlayTrack,
+            onExpandAlbum = { album ->
+                fullscreenStartVu = false
+                fullscreenAlbumKey = album.key
+            },
+            onCrateInspectingChanged = { fullWidthInspecting = it },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun HopDualImmersionBody(
+    art: HopArt,
+    table: HopTurntable,
+    state: VinylState,
+    getLiveVuState: () -> VinylState,
+    tracks: List<HopTrack>,
+    filteredTracks: List<HopTrack>,
+    albums: List<HopAlbum>,
+    filteredAlbums: List<HopAlbum>,
+    selectedAlbum: HopAlbum?,
+    activeIndex: Int,
+    consoleIdx: Int,
+    consoleCount: Int,
+    discPos: HopDiscQueue.DiscPosition,
+    viewMode: CrateViewMode,
+    scanning: Boolean,
+    largePills: Boolean,
+    fullWidthInspecting: Boolean,
+    onExpandVu: () -> Unit,
+    onOpenAlbum: (String?) -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit,
+    onExpandAlbum: (HopAlbum) -> Unit,
+    onCrateInspectingChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(if (largePills) 12.dp else 7.dp),
+    ) {
+        if (!fullWidthInspecting && viewMode != CrateViewMode.CRATE) {
+            HopGiantVuTowerPanel(
+                art = art,
+                table = table,
+                state = state,
+                getLiveVuState = getLiveVuState,
+                activeIndex = consoleIdx,
+                trackCount = consoleCount,
+                liveTrack = table.record?.track?.let { cur -> tracks.firstOrNull { it.matchesTrack(cur) } },
+                onExpandVu = onExpandVu,
+                modifier = Modifier.weight(0.48f).fillMaxHeight(),
+            )
+        }
+        Box(Modifier.weight(if (!fullWidthInspecting && viewMode != CrateViewMode.CRATE) 0.52f else 1f).fillMaxHeight()) {
+            if (selectedAlbum != null && viewMode != CrateViewMode.LIST) {
+                HopSplitTracklistPane(
+                    album = selectedAlbum,
+                    table = table,
+                    tracks = tracks,
+                    activeIndex = activeIndex,
+                    art = art,
+                    onBack = { onOpenAlbum(null) },
+                    onPlayTrack = { tr -> onPlayTrack(tr, true) },
+                )
+            } else {
+                CrateBrowserBody(
+                    tracks = tracks,
+                    displayTracks = filteredTracks,
+                    albums = filteredAlbums,
+                    activeIndex = activeIndex,
+                    viewMode = viewMode,
+                    selectedAlbum = null,
+                    scanning = scanning,
+                    art = art,
+                    largeSleeves = true,
+                    vertical = true,
+                    table = table,
+                    vinylState = state,
+                    cdMachine = table.cdMachine,
+                    tapeMachine = table.tapeMachine,
+                    onOpenAlbum = onOpenAlbum,
+                    onPickTrack = onSelectTrack,
+                    onPlayTrack = onPlayTrack,
+                    onExpandAlbum = onExpandAlbum,
+                    onCrateInspectingChanged = onCrateInspectingChanged,
+                )
             }
         }
     }
@@ -713,12 +802,18 @@ private fun HopCollapsibleControlDrawer(
     onFlipTapeSide: () -> Unit,
     onSwapScreens: () -> Unit,
     onChooseFolder: () -> Unit,
+    onOpenNetwork: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val downloader = remember(context) { HopNetworkDownloader.shared(context) }
+    val dlStatus by downloader.statusFlow.collectAsState()
     val scrape by repo.scrapeStatus.collectAsState()
     val gap = if (large) 8.dp else 5.dp
+    val rawActiveTrack = table.record?.track
+    val activeAlbum = rawActiveTrack?.let { cur -> albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(cur) } } }
+    val activeTrack = rawActiveTrack?.let { cur -> activeAlbum?.tracks?.firstOrNull { it.matchesTrack(cur) } } ?: rawActiveTrack
     Column(
         Modifier
             .fillMaxWidth()
@@ -757,9 +852,25 @@ private fun HopCollapsibleControlDrawer(
                 table.updateSettings(table.settings.copy(qualityMode = next))
             }
             CratePill("⇅ Swap", active = false, large = large, onClick = onSwapScreens)
+            CratePill("Network", active = false, large = large, onClick = onOpenNetwork)
             CratePill("Folder", active = false, large = large, onClick = onChooseFolder)
+            if (activeTrack != null && activeTrack.isNetwork && activeTrack.sourceAvailable && !activeTrack.hasLocalCopy) {
+                CratePill("⬇ Save Track", active = dlStatus.active, large = large) {
+                    downloader.downloadTracks(listOf(activeTrack), label = activeTrack.title)
+                }
+            }
+            if (activeAlbum != null && activeAlbum.tracks.any { it.isNetwork && it.sourceAvailable && !it.hasLocalCopy }) {
+                CratePill("⬇ Save Album", active = false, large = large) {
+                    downloader.downloadTracks(activeAlbum.tracks, label = activeAlbum.title)
+                }
+            }
             CratePill(stringResource(R.string.hop_crate_close), active = true, large = large, onClick = onClose)
         }
+        HopDownloadStatusBar(
+            status = dlStatus,
+            onCancel = { downloader.cancelDownloads() },
+            onDismiss = { downloader.dismissBanner() },
+        )
         // Row B: Deck-Specific Options & Shelf View
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -823,6 +934,7 @@ internal fun HopGiantVuTowerPanel(
     activeIndex: Int,
     trackCount: Int,
     modifier: Modifier = Modifier,
+    liveTrack: HopTrack? = null,
     getLiveVuState: () -> VinylState = { state },
     onExpandVu: (() -> Unit)? = null,
 ) {
@@ -883,6 +995,9 @@ internal fun HopGiantVuTowerPanel(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGold, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
                 )
+                (liveTrack ?: playingRecord?.track)?.let { tr ->
+                    HopSourceBadge(tr.badgeInfo(), compact = true)
+                }
                 if (table.settings.deckMode == HopDeckMode.VINYL) {
                     BasicText(
                         if (synced) "● SYNC" else "${"%+.1f".format(table.pitchPercent)}%",
@@ -916,16 +1031,24 @@ private fun HopSplitTracklistPane(
     activeIndex: Int,
     art: HopArt,
     onBack: () -> Unit,
-    onSelectTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack) -> Unit,
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val downloader = remember(context) { HopNetworkDownloader.shared(context) }
+    val dlStatus by downloader.statusFlow.collectAsState()
     val artVer by repo.version.collectAsState()
+    var selectMode by remember(album.key) { mutableStateOf(false) }
+    var selectedUris by remember(album.key) { mutableStateOf<Set<String>>(emptySet()) }
     val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
         value = repo.resolveLocalFirst(context, album, detail = true)
     }
     LaunchedEffect(album.key) { repo.requestOnlineEnrichment(context, album) }
     val cover = resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-1.webp")
+    fun toggleTrackSelect(tr: HopTrack) {
+        val k = tr.uri.toString()
+        selectedUris = if (k in selectedUris) selectedUris - k else selectedUris + k
+    }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -958,29 +1081,81 @@ private fun HopSplitTracklistPane(
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGoldDim, fontSize = 11.sp),
                 )
+                HopSourceBadge(album.badgeInfo(), compact = false)
             }
             CratePill("← Back", active = false, onClick = onBack)
         }
+        HopAlbumDownloadBar(
+            album = album,
+            selectMode = selectMode,
+            selectedCount = selectedUris.size,
+            status = dlStatus,
+            onDownloadAlbum = { downloader.downloadTracks(album.tracks, label = album.title) },
+            onToggleSelectMode = { selectMode = !selectMode; if (!selectMode) selectedUris = emptySet() },
+            onDownloadSelected = {
+                val chosen = album.tracks.filter { it.uri.toString() in selectedUris }
+                downloader.downloadTracks(chosen, label = "${album.title} (${chosen.size})")
+                selectMode = false
+                selectedUris = emptySet()
+            },
+            onCancel = { downloader.cancelDownloads() },
+            onDismissStatus = { downloader.dismissBanner() },
+        )
+        val playingTrack = table.record?.track
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (table.settings.deckMode == HopDeckMode.CD) {
                 item(key = "sp-cd-h") { SideHeader("COMPACT DISC · ${album.tracks.size} TRACKS") }
                 itemsIndexed(album.tracks, key = { i, t -> "scd-$i-${t.uri}" }) { idx, tr ->
-                    val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                    TrackRow(tr.copy(trackNumber = idx + 1), active = globalIdx == activeIndex) {
-                        if (globalIdx >= 0) onSelectTrack(globalIdx)
+                    val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                    val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                    TrackRow(
+                        track = tr.copy(trackNumber = idx + 1),
+                        active = isActive,
+                        selectMode = selectMode,
+                        selected = tr.uri.toString() in selectedUris,
+                        onDownloadTrack = if (tr.isNetwork && tr.sourceAvailable && !tr.hasLocalCopy) {
+                            { downloader.downloadTracks(listOf(tr), label = tr.title) }
+                        } else null,
+                    ) {
+                        if (selectMode) toggleTrackSelect(tr)
+                        else onPlayTrack(tr)
                     }
                 }
             } else {
                 item(key = "sp-sa") { SideHeader(stringResource(R.string.hop_crate_side_a)) }
                 itemsIndexed(album.sideA, key = { i, t -> "ssa-$i-${t.uri}" }) { _, tr ->
-                    val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                    TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onSelectTrack(globalIdx) }
+                    val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                    val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                    TrackRow(
+                        track = tr,
+                        active = isActive,
+                        selectMode = selectMode,
+                        selected = tr.uri.toString() in selectedUris,
+                        onDownloadTrack = if (tr.isNetwork && tr.sourceAvailable && !tr.hasLocalCopy) {
+                            { downloader.downloadTracks(listOf(tr), label = tr.title) }
+                        } else null,
+                    ) {
+                        if (selectMode) toggleTrackSelect(tr)
+                        else onPlayTrack(tr)
+                    }
                 }
                 if (album.sideB.isNotEmpty()) {
                     item(key = "sp-sb") { SideHeader(stringResource(R.string.hop_crate_side_b)) }
                     itemsIndexed(album.sideB, key = { i, t -> "ssb-$i-${t.uri}" }) { _, tr ->
-                        val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                        TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onSelectTrack(globalIdx) }
+                        val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                        val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                        TrackRow(
+                            track = tr,
+                            active = isActive,
+                            selectMode = selectMode,
+                            selected = tr.uri.toString() in selectedUris,
+                            onDownloadTrack = if (tr.isNetwork && tr.sourceAvailable && !tr.hasLocalCopy) {
+                                { downloader.downloadTracks(listOf(tr), label = tr.title) }
+                            } else null,
+                        ) {
+                            if (selectMode) toggleTrackSelect(tr)
+                            else onPlayTrack(tr)
+                        }
                     }
                 }
             }
@@ -1055,13 +1230,24 @@ internal fun HopCrateDrawer(
     folderLabel: String?,
     scanning: Boolean,
     art: HopArt,
+    table: HopTurntable? = null,
     onSelectTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit = { _, _ -> },
     onChooseFolder: () -> Unit,
+    onOpenNetwork: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var viewMode by remember { mutableStateOf(if (albums.size > 1) CrateViewMode.ALBUMS else CrateViewMode.RECORDS) }
     var openAlbumKey by remember { mutableStateOf<String?>(null) }
-    val selectedAlbum = remember(albums, openAlbumKey) { albums.firstOrNull { it.key == openAlbumKey } }
+    var sourceFilter by remember { mutableStateOf("ALL") }
+    val ctx = LocalContext.current
+    val netManager = remember(ctx) { HopNetworkLibraryManager.shared(ctx) }
+    val netRoots by netManager.rootsFlow.collectAsState()
+    val filteredTracks = remember(tracks, sourceFilter) { filterTracksBySource(tracks, sourceFilter) }
+    val filteredAlbums = remember(albums, filteredTracks, sourceFilter) {
+        if (sourceFilter == "ALL") albums else HopCrate.groupAlbums(filteredTracks)
+    }
+    val selectedAlbum = remember(filteredAlbums, openAlbumKey) { filteredAlbums.firstOrNull { it.key == openAlbumKey } }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)).clickable(onClick = onDismiss),
@@ -1104,22 +1290,38 @@ internal fun HopCrateDrawer(
                     viewMode = CrateViewMode.LIST
                     openAlbumKey = null
                 }
+                CratePill("Network", active = false, onClick = onOpenNetwork)
                 CratePill(stringResource(R.string.hop_crate_choose_folder), active = false, onClick = onChooseFolder)
                 CratePill(stringResource(R.string.hop_crate_close), active = true, onClick = onDismiss)
+            }
+            if (netRoots.isNotEmpty() || tracks.any { it.isNetwork }) {
+                HopSourceFilterStrip(
+                    selected = sourceFilter,
+                    roots = netRoots.filter { it.enabled },
+                    large = false,
+                    onSelect = { sourceFilter = it; openAlbumKey = null },
+                    onOpenNetwork = onOpenNetwork,
+                )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 CrateBrowserBody(
                     tracks = tracks,
-                    albums = albums,
+                    displayTracks = filteredTracks,
+                    albums = filteredAlbums,
                     activeIndex = activeIndex,
                     viewMode = viewMode,
                     selectedAlbum = selectedAlbum,
                     scanning = scanning,
                     art = art,
                     largeSleeves = false,
+                    table = table,
                     onOpenAlbum = { openAlbumKey = it },
                     onPickTrack = { idx ->
                         onSelectTrack(idx)
+                        onDismiss()
+                    },
+                    onPlayTrack = { tr, play ->
+                        onPlayTrack(tr, play)
                         onDismiss()
                     },
                 )
@@ -1143,8 +1345,13 @@ private fun CrateBrowserBody(
     vinylState: VinylState? = null,
     cdMachine: HopCdMachine? = null,
     tapeMachine: HopTapeMachine? = null,
+    displayTracks: List<HopTrack> = tracks,
     onOpenAlbum: (String?) -> Unit,
     onPickTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit = { tr, _ ->
+        val idx = tracks.indexOfFirst { it.matchesTrack(tr) }
+        if (idx >= 0) onPickTrack(idx)
+    },
     onExpandAlbum: ((HopAlbum) -> Unit)? = null,
     onCrateInspectingChanged: (Boolean) -> Unit = {},
 ) {
@@ -1153,7 +1360,7 @@ private fun CrateBrowserBody(
     val enginePlaying = table != null && table.motor && (vinylState?.rate ?: 0.0) > 0.05 && table.armMode == ArmMode.DOWN
     val enginePaused = table != null && !enginePlaying && (
         (table.settings.deckMode == HopDeckMode.VINYL && table.motor && table.armMode != ArmMode.DOWN) ||
-            (table.settings.deckMode == HopDeckMode.CD && !table.motor && (vinylState?.position ?: 0.0) > 1.0) ||
+            (table.settings.deckMode == HopDeckMode.CD && table.cdMachine.pausedLatched) ||
             (table.settings.deckMode == HopDeckMode.TAPE && table.tapeMachine.transport == HopTapeTransport.PAUSED)
         )
     when {
@@ -1179,16 +1386,14 @@ private fun CrateBrowserBody(
                 onInsertAlbumTape = { album, side ->
                     val sideTracks = if (side == HopTapeSide.SIDE_B && album.sideB.isNotEmpty()) album.sideB else album.sideA
                     val firstTrack = sideTracks.firstOrNull() ?: album.tracks.firstOrNull()
-                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
-                    if (globalIdx >= 0) onPickTrack(globalIdx)
+                    if (firstTrack != null) onPlayTrack(firstTrack, true)
                     onOpenAlbum(album.key)
                 },
                 onQuickLoadTape = { album ->
                     val firstTrack = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
-                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
-                    if (globalIdx >= 0) {
+                    if (firstTrack != null && !(firstTrack.isNetwork && !firstTrack.sourceAvailable)) {
                         tapeMachine.startCassetteLoadAnimation(album.key, HopTapeSide.SIDE_A)
-                        onPickTrack(globalIdx)
+                        onPlayTrack(firstTrack, true)
                     }
                 },
                 onQuickUnloadTape = {
@@ -1210,16 +1415,14 @@ private fun CrateBrowserBody(
                 onInspectingChanged = onCrateInspectingChanged,
                 onLoadAlbumToCd = { album ->
                     val firstTrack = album.tracks.firstOrNull() ?: album.sideA.firstOrNull()
-                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
-                    if (globalIdx >= 0) onPickTrack(globalIdx)
+                    if (firstTrack != null) onPlayTrack(firstTrack, true)
                     onOpenAlbum(album.key)
                 },
                 onQuickLoadCd = { album ->
                     val firstTrack = album.tracks.firstOrNull() ?: album.sideA.firstOrNull()
-                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
-                    if (globalIdx >= 0) {
+                    if (firstTrack != null && !(firstTrack.isNetwork && !firstTrack.sourceAvailable)) {
                         cdMachine.startDiscLoadAnimation(album.key)
-                        onPickTrack(globalIdx)
+                        onPlayTrack(firstTrack, true)
                     }
                 },
                 onQuickUnloadCd = {
@@ -1237,8 +1440,7 @@ private fun CrateBrowserBody(
                 onOpenAlbumDetail = { key -> onOpenAlbum(key) },
                 onLoadAlbumToTurntable = { album ->
                     val firstTrack = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
-                    val globalIdx = firstTrack?.let { ft -> tracks.indexOfFirst { it.uri == ft.uri } } ?: -1
-                    if (globalIdx >= 0) onPickTrack(globalIdx)
+                    if (firstTrack != null) onPlayTrack(firstTrack, true)
                 },
                 onInspectingChanged = onCrateInspectingChanged,
             )
@@ -1246,7 +1448,6 @@ private fun CrateBrowserBody(
         viewMode == CrateViewMode.ALBUMS && selectedAlbum == null -> {
             HopAlbumsShelfList(
                 albums = albums,
-                tracks = tracks,
                 table = table,
                 art = art,
                 vertical = vertical,
@@ -1255,7 +1456,7 @@ private fun CrateBrowserBody(
                 enginePaused = enginePaused,
                 listState = albumsListState,
                 onOpenAlbum = onOpenAlbum,
-                onPickTrack = onPickTrack,
+                onPlayTrack = onPlayTrack,
                 onExpandAlbum = onExpandAlbum,
             )
         }
@@ -1264,38 +1465,45 @@ private fun CrateBrowserBody(
                 album = selectedAlbum,
                 tracks = tracks,
                 activeIndex = activeIndex,
+                playingTrack = table?.record?.track,
                 art = art,
                 onBack = { onOpenAlbum(null) },
-                onPickTrack = onPickTrack,
+                onPlayTrack = { tr -> onPlayTrack(tr, true) },
             )
         }
         viewMode == CrateViewMode.RECORDS -> {
+            val playingTrack = table?.record?.track
             LazyRow(
                 Modifier.fillMaxSize(),
                 state = recordsListState,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                itemsIndexed(tracks, key = { i, t -> "rec-$i-${t.uri}" }) { idx, tr ->
+                itemsIndexed(displayTracks, key = { i, t -> "rec-$i-${t.uri}" }) { idx, tr ->
+                    val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                    val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
                     val sub = listOf(tr.artist, tr.album).filter(String::isNotBlank).joinToString(" · ")
                     VinylSleeveCard(
                         coverTrack = tr,
-                        album = albums.firstOrNull { a -> a.tracks.any { it.uri == tr.uri } },
+                        album = albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(tr) } },
                         title = tr.title,
                         subtitle = sub.ifBlank { "33⅓ RPM · Vinyl" },
                         sleeveIndex = idx,
-                        active = idx == activeIndex,
+                        active = isActive,
                         large = largeSleeves,
                         art = art,
-                        onClick = { onPickTrack(idx) },
+                        onClick = { onPlayTrack(tr, true) },
                     )
                 }
             }
         }
         else -> {
+            val playingTrack = table?.record?.track
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(tracks, key = { i, t -> "$i-${t.uri}" }) { idx, tr ->
-                    TrackRow(tr, active = idx == activeIndex) { onPickTrack(idx) }
+                itemsIndexed(displayTracks, key = { i, t -> "$i-${t.uri}" }) { _, tr ->
+                    val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                    val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                    TrackRow(tr, active = isActive) { onPlayTrack(tr, true) }
                 }
             }
         }
@@ -1305,7 +1513,6 @@ private fun CrateBrowserBody(
 @Composable
 private fun HopAlbumsShelfList(
     albums: List<HopAlbum>,
-    tracks: List<HopTrack>,
     table: HopTurntable?,
     art: HopArt?,
     vertical: Boolean,
@@ -1314,30 +1521,26 @@ private fun HopAlbumsShelfList(
     enginePaused: Boolean,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onOpenAlbum: (String?) -> Unit,
-    onPickTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit,
     onExpandAlbum: ((HopAlbum) -> Unit)? = null,
 ) {
-    val loadedUri = table?.record?.takeIf { !table.unloading }?.track?.uri
+    val loadedTrack = table?.record?.takeIf { !table.unloading }?.track
     val loadAlbumVinyl: (HopAlbum) -> Unit = { album ->
         val firstTrack = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
-        if (firstTrack != null) {
-            if (table != null) {
-                table.load(firstTrack, play = false, sideTrackIndex = 0, sideTrackCount = album.sideA.size.coerceAtLeast(1), isSideB = false)
-            } else {
-                val gIdx = tracks.indexOfFirst { it.uri == firstTrack.uri }
-                if (gIdx >= 0) onPickTrack(gIdx)
-            }
+        if (firstTrack != null && !(firstTrack.isNetwork && !firstTrack.sourceAvailable)) {
+            onPlayTrack(firstTrack, false)
         }
     }
     if (vertical) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 44.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             itemsIndexed(albums, key = { _, a -> a.key }) { idx, album ->
-                val isLoaded = loadedUri != null && album.tracks.any { it.uri == loadedUri }
+                val isLoaded = loadedTrack != null && album.tracks.any { it.matchesTrack(loadedTrack) }
                 val cardStatus = when {
                     !isLoaded -> HopMediaCardStatus.SLEEVED
                     enginePlaying -> HopMediaCardStatus.PLAYING
@@ -1370,7 +1573,7 @@ private fun HopAlbumsShelfList(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(albums, key = { _, a -> a.key }) { idx, album ->
-                val isLoaded = loadedUri != null && album.tracks.any { it.uri == loadedUri }
+                val isLoaded = loadedTrack != null && album.tracks.any { it.matchesTrack(loadedTrack) }
                 val cardStatus = when {
                     !isLoaded -> HopMediaCardStatus.SLEEVED
                     enginePlaying -> HopMediaCardStatus.PLAYING
@@ -1403,15 +1606,24 @@ private fun AlbumDetailView(
     album: HopAlbum,
     tracks: List<HopTrack>,
     activeIndex: Int,
+    playingTrack: HopTrack?,
     art: HopArt?,
     onBack: () -> Unit,
-    onPickTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack) -> Unit,
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val downloader = remember(context) { HopNetworkDownloader.shared(context) }
+    val dlStatus by downloader.statusFlow.collectAsState()
     val artVer by repo.version.collectAsState()
     val scope = rememberCoroutineScope()
     var showBack by remember(album.key) { mutableStateOf(false) }
+    var selectMode by remember(album.key) { mutableStateOf(false) }
+    var selectedUris by remember(album.key) { mutableStateOf<Set<String>>(emptySet()) }
+    fun toggleTrackSelect(tr: HopTrack) {
+        val k = tr.uri.toString()
+        selectedUris = if (k in selectedUris) selectedUris - k else selectedUris + k
+    }
     val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
         value = repo.resolveLocalFirst(context, album, detail = true)
     }
@@ -1472,13 +1684,33 @@ private fun AlbumDetailView(
                 }
             }
         }
-        // Right tracklist column: Album title + optional Ambiguous edition picker + Side A / Side B
+        // Right tracklist column: Album title + source badge + download bar + Side A / Side B
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            BasicText(
-                album.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    album.title,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = CrateGold, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+                )
+                HopSourceBadge(album.badgeInfo(), compact = false)
+            }
+            HopAlbumDownloadBar(
+                album = album,
+                selectMode = selectMode,
+                selectedCount = selectedUris.size,
+                status = dlStatus,
+                onDownloadAlbum = { downloader.downloadTracks(album.tracks, label = album.title) },
+                onToggleSelectMode = { selectMode = !selectMode; if (!selectMode) selectedUris = emptySet() },
+                onDownloadSelected = {
+                    val chosen = album.tracks.filter { it.uri.toString() in selectedUris }
+                    downloader.downloadTracks(chosen, label = "${album.title} (${chosen.size})")
+                    selectMode = false
+                    selectedUris = emptySet()
+                },
+                onCancel = { downloader.cancelDownloads() },
+                onDismissStatus = { downloader.dismissBanner() },
             )
             if (resolved.ambiguousCandidates.isNotEmpty()) {
                 BasicText(
@@ -1497,14 +1729,38 @@ private fun AlbumDetailView(
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item(key = "side-a-header") { SideHeader(stringResource(R.string.hop_crate_side_a)) }
                 itemsIndexed(album.sideA, key = { i, t -> "a-$i-${t.uri}" }) { _, tr ->
-                    val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                    TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
+                    val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                    val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                    TrackRow(
+                        track = tr,
+                        active = isActive,
+                        selectMode = selectMode,
+                        selected = tr.uri.toString() in selectedUris,
+                        onDownloadTrack = if (tr.isNetwork && tr.sourceAvailable && !tr.hasLocalCopy) {
+                            { downloader.downloadTracks(listOf(tr), label = tr.title) }
+                        } else null,
+                    ) {
+                        if (selectMode) toggleTrackSelect(tr)
+                        else onPlayTrack(tr)
+                    }
                 }
                 if (album.sideB.isNotEmpty()) {
                     item(key = "side-b-header") { SideHeader(stringResource(R.string.hop_crate_side_b)) }
                     itemsIndexed(album.sideB, key = { i, t -> "b-$i-${t.uri}" }) { _, tr ->
-                        val globalIdx = tracks.indexOfFirst { it.uri == tr.uri }
-                        TrackRow(tr, active = globalIdx == activeIndex) { if (globalIdx >= 0) onPickTrack(globalIdx) }
+                        val globalIdx = tracks.indexOfFirst { it.matchesTrack(tr) }
+                        val isActive = playingTrack?.matchesTrack(tr) == true || (playingTrack == null && globalIdx == activeIndex)
+                        TrackRow(
+                            track = tr,
+                            active = isActive,
+                            selectMode = selectMode,
+                            selected = tr.uri.toString() in selectedUris,
+                            onDownloadTrack = if (tr.isNetwork && tr.sourceAvailable && !tr.hasLocalCopy) {
+                                { downloader.downloadTracks(listOf(tr), label = tr.title) }
+                            } else null,
+                        ) {
+                            if (selectMode) toggleTrackSelect(tr)
+                            else onPlayTrack(tr)
+                        }
                     }
                 }
             }
@@ -1527,22 +1783,21 @@ private fun HopFullscreenAlbumHost(
     state: VinylState,
     getLiveVuState: () -> VinylState,
     initialShowVu: Boolean,
-    tracks: List<HopTrack>,
     art: HopArt,
     onDeckControl: (HopControl) -> Unit,
     onPrevAlbum: () -> Unit,
     onNextAlbum: () -> Unit,
-    onSelectTrack: (Int) -> Unit,
+    onPlayTrack: (HopTrack, Boolean) -> Unit,
     onMinimize: () -> Unit,
 ) {
     val enginePlaying = table.motor && state.rate > 0.05 && table.armMode == ArmMode.DOWN
     val enginePaused = !enginePlaying && (
         (table.settings.deckMode == HopDeckMode.VINYL && table.motor && table.armMode != ArmMode.DOWN) ||
-            (table.settings.deckMode == HopDeckMode.CD && !table.motor && state.position > 1.0) ||
+            (table.settings.deckMode == HopDeckMode.CD && table.cdMachine.pausedLatched) ||
             (table.settings.deckMode == HopDeckMode.TAPE && table.tapeMachine.transport == HopTapeTransport.PAUSED)
         )
     val isOut = when (table.settings.deckMode) {
-        HopDeckMode.VINYL -> table.record?.takeIf { !table.unloading }?.track?.uri?.let { u -> album.tracks.any { it.uri == u } } == true
+        HopDeckMode.VINYL -> table.record?.takeIf { !table.unloading }?.track?.let { cur -> album.tracks.any { it.matchesTrack(cur) } } == true
         HopDeckMode.CD -> table.cdMachine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER && table.cdMachine.seatedAlbumKey == album.key
         HopDeckMode.TAPE -> table.tapeMachine.tapeOwner == HopTapeOwner.SEATED && table.tapeMachine.seatedAlbumKey == album.key
     }
@@ -1554,11 +1809,12 @@ private fun HopFullscreenAlbumHost(
     }
     val loadThisAlbum = {
         val first = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
-        val gIdx = first?.let { f -> tracks.indexOfFirst { it.uri == f.uri } } ?: -1
-        when (table.settings.deckMode) {
-            HopDeckMode.VINYL -> if (first != null) table.load(first, play = false, sideTrackIndex = 0, sideTrackCount = album.sideA.size.coerceAtLeast(1), isSideB = false)
-            HopDeckMode.CD -> if (gIdx >= 0) { table.cdMachine.startDiscLoadAnimation(album.key); onSelectTrack(gIdx) }
-            HopDeckMode.TAPE -> if (gIdx >= 0) { table.tapeMachine.startCassetteLoadAnimation(album.key, HopTapeSide.SIDE_A); onSelectTrack(gIdx) }
+        if (first != null && !(first.isNetwork && !first.sourceAvailable)) {
+            when (table.settings.deckMode) {
+                HopDeckMode.VINYL -> onPlayTrack(first, false)
+                HopDeckMode.CD -> { table.cdMachine.startDiscLoadAnimation(album.key); onPlayTrack(first, true) }
+                HopDeckMode.TAPE -> { table.tapeMachine.startCassetteLoadAnimation(album.key, HopTapeSide.SIDE_A); onPlayTrack(first, true) }
+            }
         }
     }
     HopFullscreenMediaShowcase(
@@ -1575,8 +1831,7 @@ private fun HopFullscreenAlbumHost(
         onPlayToggle = {
             if (!isOut) {
                 val first = album.sideA.firstOrNull() ?: album.tracks.firstOrNull()
-                val gIdx = first?.let { f -> tracks.indexOfFirst { it.uri == f.uri } } ?: -1
-                if (gIdx >= 0) onSelectTrack(gIdx)
+                if (first != null) onPlayTrack(first, true)
             } else {
                 when (table.settings.deckMode) {
                     HopDeckMode.VINYL -> if (enginePlaying) table.stop() else onDeckControl(HopControl.START)
@@ -1647,7 +1902,13 @@ internal fun HopCoverActionFooter(
         HopMediaCardStatus.SLEEVED, HopMediaCardStatus.CASED -> CrateCream.copy(alpha = 0.82f)
     }
     Row(
-        Modifier.fillMaxWidth().padding(top = 2.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 2.dp)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {},
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1656,7 +1917,7 @@ internal fun HopCoverActionFooter(
                 .clip(RoundedCornerShape(5.dp))
                 .background(Color(0xFF140F0B))
                 .border(1.dp, if (isOutOnDeck) badgeColor.copy(alpha = 0.75f) else CrateBorder, RoundedCornerShape(5.dp))
-                .padding(horizontal = 7.dp, vertical = 4.dp),
+                .padding(horizontal = 7.dp, vertical = 5.dp),
         ) {
             BasicText(
                 badgeText,
@@ -1666,12 +1927,12 @@ internal fun HopCoverActionFooter(
         }
         Spacer(Modifier.weight(1f))
         if (onExpand != null) {
-            HopBrassButton(text = "Full Screen", active = false, height = 28.dp, onClick = onExpand)
+            HopBrassButton(text = "Full Screen", active = false, height = 34.dp, onClick = onExpand)
         }
         HopBrassButton(
             text = if (isOutOnDeck) "Unload" else "Load",
             active = isOutOnDeck,
-            height = 28.dp,
+            height = 34.dp,
             onClick = if (isOutOnDeck) onUnload else onLoad,
         )
     }
@@ -1721,11 +1982,10 @@ private fun VinylSleeveCard(
         (if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(cardW)).clip(RoundedCornerShape(10.dp))
             .background(if (active) CrateCardActive else CrateCard)
             .border(if (active) 2.dp else 1.dp, if (active) CrateGold else CrateBorder, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(artSize), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(artSize).clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
             // Peeking black vinyl LP disc visible ONLY while the record is sleeved (empty jacket while on platter!)
             if (discImg != null && recordIsInsideSleeve) {
                 Image(
@@ -1763,18 +2023,74 @@ private fun VinylSleeveCard(
         if (mediaStatus != null && onLoadMedia != null && onUnloadMedia != null) {
             HopCoverActionFooter(status = mediaStatus, onLoad = onLoadMedia, onUnload = onUnloadMedia, onExpand = onExpandMedia)
         }
-        BasicText(
-            if (active) "▶ $title" else title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = if (active) CrateGold else CrateCream, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                if (active) "▶ $title" else title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = if (active) CrateGold else CrateCream, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    subtitle,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = CrateGoldDim, fontSize = 11.sp),
+                )
+                HopSourceBadge(album?.badgeInfo() ?: coverTrack.badgeInfo(), compact = true)
+            }
+        }
+    }
+}
+
+private fun filterTracksBySource(tracks: List<HopTrack>, filter: String): List<HopTrack> = when (filter) {
+    "ALL" -> tracks
+    "LOCAL" -> tracks.filter { !it.isNetwork || it.hasLocalCopy }
+    "SD_CARD" -> tracks.filter { it.sourceKind == HopSourceKind.SD_CARD }
+    "NAS" -> tracks.filter { it.sourceKind == HopSourceKind.NAS || it.linkedNetworkSourceKind == HopSourceKind.NAS }
+        .map { it.asExplicitNetworkSource() }
+    "NETWORK_SHARE" -> tracks.filter { it.sourceKind == HopSourceKind.NETWORK_SHARE || it.linkedNetworkSourceKind == HopSourceKind.NETWORK_SHARE }
+        .map { it.asExplicitNetworkSource() }
+    else -> tracks.filter { it.sourceId == filter || it.linkedNetworkSourceId == filter }
+        .map { it.asExplicitNetworkSource() }
+}
+
+private fun HopTrack.asExplicitNetworkSource(): HopTrack =
+    if (!isNetwork && linkedNetworkUri != null && linkedNetworkSourceKind != null) {
+        copy(
+            uri = linkedNetworkUri,
+            sourceKind = linkedNetworkSourceKind,
+            sourceName = linkedNetworkSourceName,
+            sourceId = linkedNetworkSourceId.ifBlank { sourceId },
+            sourceAvailable = linkedNetworkAvailable,
         )
-        BasicText(
-            subtitle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = CrateGoldDim, fontSize = 11.sp),
-        )
+    } else {
+        this
+    }
+
+@Composable
+private fun HopSourceFilterStrip(
+    selected: String,
+    roots: List<HopNetworkFolderRoot>,
+    large: Boolean,
+    onSelect: (String) -> Unit,
+    onOpenNetwork: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(if (large) 6.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CratePill("All Music", active = selected == "ALL", large = false) { onSelect("ALL") }
+        CratePill("Local", active = selected == "LOCAL", large = false) { onSelect("LOCAL") }
+        CratePill("SD Card", active = selected == "SD_CARD", large = false) { onSelect("SD_CARD") }
+        CratePill("NAS", active = selected == "NAS", large = false) { onSelect("NAS") }
+        CratePill("Share", active = selected == "NETWORK_SHARE", large = false) { onSelect("NETWORK_SHARE") }
+        roots.forEach { r ->
+            CratePill(r.displayName, active = selected == r.id, large = false) { onSelect(r.id) }
+        }
+        CratePill("Network", active = false, large = false, onClick = onOpenNetwork)
     }
 }
 
@@ -1788,20 +2104,34 @@ private fun SideHeader(label: String) {
 }
 
 @Composable
-private fun TrackRow(track: HopTrack, active: Boolean, onClick: () -> Unit) {
+private fun TrackRow(
+    track: HopTrack,
+    active: Boolean,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onDownloadTrack: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(if (active) CrateCardActive else CrateCard)
-            .border(1.dp, if (active) CrateGold else CrateBorder.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+            .background(if (active || selected) CrateCardActive else CrateCard)
+            .border(1.dp, if (active || selected) CrateGold else CrateBorder.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         BasicText(
-            if (active) "▶" else if (track.trackNumber > 0) "${track.trackNumber}." else "•",
-            Modifier.width(26.dp),
-            style = TextStyle(color = if (active) CrateGold else CrateGoldDim, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            when {
+                selectMode && selected -> "☑"
+                selectMode -> "☐"
+                active -> "▶"
+                track.trackNumber > 0 -> "${track.trackNumber}."
+                else -> "•"
+            },
+            Modifier.width(24.dp),
+            style = TextStyle(color = if (active || selected) CrateGold else CrateGoldDim, fontSize = 12.sp, fontWeight = FontWeight.Bold),
         )
         Column(Modifier.weight(1f)) {
             BasicText(
@@ -1818,6 +2148,19 @@ private fun TrackRow(track: HopTrack, active: Boolean, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGoldDim, fontSize = 11.sp),
                 )
+            }
+        }
+        HopSourceBadge(track.badgeInfo(), compact = true)
+        if (!selectMode && onDownloadTrack != null) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFF14100C))
+                    .border(1.dp, CrateGold.copy(alpha = 0.7f), RoundedCornerShape(5.dp))
+                    .clickable(onClick = onDownloadTrack)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+            ) {
+                BasicText("⬇", style = TextStyle(color = CrateGold, fontSize = 11.sp, fontWeight = FontWeight.Bold))
             }
         }
     }

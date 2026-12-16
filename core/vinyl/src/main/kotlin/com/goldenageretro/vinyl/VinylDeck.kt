@@ -101,6 +101,10 @@ class VinylDeck(cacheBytes: Long = VinylEngine.DEFAULT_CACHE_BYTES) : AutoClosea
             } catch (error: IllegalStateException) {
                 // MediaCodec reports a codec that died mid-stream this way.
                 if (running.get()) onError?.invoke(IOException("The audio decoder failed", error))
+            } catch (error: IllegalArgumentException) {
+                if (running.get()) onError?.invoke(IOException("The audio document is unavailable", error))
+            } catch (error: SecurityException) {
+                if (running.get()) onError?.invoke(IOException("The audio document cannot be read", error))
             } catch (_: InterruptedException) {
                 // unload() asked the thread to stop.
             }

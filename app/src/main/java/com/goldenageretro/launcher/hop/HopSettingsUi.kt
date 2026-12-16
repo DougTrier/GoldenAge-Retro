@@ -12,6 +12,7 @@ package com.goldenageretro.launcher.hop
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -32,6 +33,9 @@ import com.goldenageretro.theme.Theme
 /** Launches The Hop turntable directly (optionally dropping a matched [HopTrack] onto the platter). */
 internal val LocalOpenHopForTrack = compositionLocalOf<((HopTrack?) -> Unit)?> { null }
 
+/** Launches The Hop directly on a specific physical deck (`VINYL`, `CD`, or `TAPE`) and plays the matched [HopTrack]. */
+internal val LocalOpenHopWithDeck = compositionLocalOf<((HopTrack, HopDeckMode) -> Unit)?> { null }
+
 /** Settings section for The Hop (GoldenAge Records turntable), hosted inside Motion & Sound settings. */
 @Composable
 internal fun HopSettingsPanel(theme: Theme) {
@@ -40,6 +44,10 @@ internal fun HopSettingsPanel(theme: Theme) {
     var settings by remember { mutableStateOf(HopSettingsStore.load(context)) }
     var folderLabel by remember { mutableStateOf(HopCrate.savedFolderLabel(context)) }
     var cacheBytes by remember { mutableLongStateOf(HopArtworkRepository.shared(context).store.providerCacheBytes()) }
+    var networkDialogOpen by remember { mutableStateOf(false) }
+    val netManager = remember(context) { HopNetworkLibraryManager.shared(context) }
+    val netProfiles by netManager.profilesFlow.collectAsState()
+    val netRoots by netManager.rootsFlow.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder != null) {
             HopCrate.remember(context, folder)
@@ -61,6 +69,13 @@ internal fun HopSettingsPanel(theme: Theme) {
             theme,
             MetricRole.CAPTION,
         )
+        val totalNetTracks = netRoots.filter { it.enabled }.sumOf { it.trackCount }
+        Copy(
+            "Network Libraries: ${netProfiles.size} server(s) · ${netRoots.size} folder(s) · $totalNetTracks indexed track(s)",
+            theme,
+            MetricRole.CAPTION,
+            ColorRole.MUTED,
+        )
         AppearanceButtons872(theme) {
             if (openHop != null) {
                 Action(stringResource(R.string.hop_settings_open), theme, compact = true) { openHop(null) }
@@ -68,6 +83,15 @@ internal fun HopSettingsPanel(theme: Theme) {
             Action(stringResource(R.string.hop_settings_change_folder), theme, compact = true) {
                 picker.launch(HopCrate.pickerStart(context))
             }
+            Action("Network Libraries", theme, compact = true) { networkDialogOpen = true }
+            if (netRoots.any { it.enabled }) {
+                Action("Rescan Network", theme, compact = true) {
+                    netRoots.filter { it.enabled }.forEach { netManager.startRescanRoot(it.id) }
+                }
+            }
+        }
+        if (networkDialogOpen) {
+            HopNetworkLibraryDialog(theme = theme, onClose = { networkDialogOpen = false })
         }
         AppearanceButtons872(theme) {
             Action(

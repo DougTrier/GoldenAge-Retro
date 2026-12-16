@@ -18,6 +18,7 @@ import android.provider.DocumentsContract
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
+import com.goldenageretro.persistence.KeptAtomicFile
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,31 @@ internal data class HopSidecarUris(
     )
 }
 
-/** One audio file in the crate, with optional cached folder & tag metadata for album grouping and matching. */
+/** Compact visual badge classification for a track or album's storage origin & offline readiness. */
+internal enum class HopSourceBadgeKind {
+    LOCAL,
+    SD_CARD,
+    NAS,
+    NETWORK_SHARE,
+    AVAILABLE_OFFLINE,
+    NETWORK_UNAVAILABLE,
+}
+
+/** Concise badge model rendered on Now Playing, album cards, album details, and track rows. */
+internal data class HopSourceBadgeInfo(
+    val kind: HopSourceBadgeKind,
+    val label: String,
+    val libraryName: String = "",
+) {
+    val compactText: String
+        get() = if (libraryName.isNotBlank() && (kind == HopSourceBadgeKind.NAS || kind == HopSourceBadgeKind.NETWORK_SHARE)) {
+            "$label · $libraryName"
+        } else {
+            label
+        }
+}
+
+/** One audio file in the crate, with optional cached folder, tag, local-copy, and network-source metadata. */
 internal data class HopTrack(
     val uri: Uri,
     val fileName: String,
@@ -67,10 +92,78 @@ internal data class HopTrack(
     val mbReleaseGroupId: String? = null,
     val durationSeconds: Double = 0.0,
     val sidecars: HopSidecarUris = HopSidecarUris(),
-)
+    val sourceId: String = LOCAL_SOURCE_ID,
+    val profileId: String = "",
+    val sourceKind: HopSourceKind = HopSourceKind.LOCAL,
+    val sourceName: String = "Local Music",
+    val sourceAvailable: Boolean = true,
+    val canonicalSourcePath: String = "",
+    val genre: String = "",
+    val hasLocalCopy: Boolean = false,
+    val linkedNetworkSourceName: String = "",
+    val linkedNetworkSourceKind: HopSourceKind? = null,
+    val linkedNetworkSourceId: String = "",
+    val linkedNetworkUri: Uri? = null,
+    val linkedNetworkAvailable: Boolean = true,
+) {
+    val isNetwork: Boolean get() = sourceKind == HopSourceKind.NAS || sourceKind == HopSourceKind.NETWORK_SHARE
+
+    fun matchesUri(target: Uri?): Boolean = target != null && (uri == target || linkedNetworkUri == target)
+
+    fun matchesTrack(other: HopTrack?): Boolean =
+        other != null && (matchesUri(other.uri) || (other.linkedNetworkUri != null && matchesUri(other.linkedNetworkUri)))
+
+    fun badgeInfo(): HopSourceBadgeInfo = when {
+        hasLocalCopy -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.AVAILABLE_OFFLINE,
+            label = "Available Offline",
+            libraryName = linkedNetworkSourceName.ifBlank { if (isNetwork) sourceName else "" },
+        )
+        isNetwork && !sourceAvailable -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.NETWORK_UNAVAILABLE,
+            label = "Network Unavailable",
+            libraryName = sourceName,
+        )
+        sourceKind == HopSourceKind.NAS -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.NAS,
+            label = "NAS",
+            libraryName = sourceName,
+        )
+        sourceKind == HopSourceKind.NETWORK_SHARE -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.NETWORK_SHARE,
+            label = "Network Share",
+            libraryName = sourceName,
+        )
+        sourceKind == HopSourceKind.SD_CARD -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.SD_CARD,
+            label = "SD Card",
+        )
+        else -> HopSourceBadgeInfo(
+            kind = HopSourceBadgeKind.LOCAL,
+            label = "Local Music",
+        )
+    }
+
+    companion object {
+        const val LOCAL_SOURCE_ID = "local"
+    }
+}
 
 /** Physical playback medium inferred from verified pressing tags / MusicBrainz metadata (never guessed arbitrarily). */
 internal enum class HopPhysicalMedium { VINYL_LP, VINYL_SINGLE, CD, UNKNOWN }
+
+/** Matched local crate track plus the resolved physical Hop deck (`VINYL`, `CD`, or `TAPE`) for Discover History playback. */
+internal data class HopDiscoverMatch(
+    val track: HopTrack,
+    val deckMode: HopDeckMode,
+) {
+    val deckLabel: String
+        get() = when (deckMode) {
+            HopDeckMode.VINYL -> "Record"
+            HopDeckMode.CD -> "CD"
+            HopDeckMode.TAPE -> "Cassette"
+        }
+}
 
 /** One grouped album in the Record Crate, split into virtual Side A / Side B when 4+ tracks are present. */
 internal data class HopAlbum(
@@ -81,7 +174,30 @@ internal data class HopAlbum(
     val sideA: List<HopTrack>,
     val sideB: List<HopTrack>,
     val coverTrack: HopTrack,
-)
+) {
+    /** Album-level badge: shows `Available Offline` only when EVERY track in the album is available locally. */
+    fun badgeInfo(): HopSourceBadgeInfo = resolveAlbumBadge(
+        entries = tracks.map { Triple(it.isNetwork && !it.hasLocalCopy, it.sourceAvailable, it.badgeInfo()) },
+        fallback = coverTrack.badgeInfo(),
+    )
+
+    companion object {
+        /** Pure JVM-testable album badge resolver (`pendingNetwork = isNetwork && !hasLocalCopy`). */
+        fun resolveAlbumBadge(
+            entries: List<Triple<Boolean, Boolean, HopSourceBadgeInfo>>,
+            fallback: HopSourceBadgeInfo,
+        ): HopSourceBadgeInfo {
+            if (entries.isEmpty()) return fallback
+            val unavailableNet = entries.firstOrNull { (pendingNet, avail, _) -> pendingNet && !avail }
+            if (unavailableNet != null) return unavailableNet.third
+            val availableNet = entries.firstOrNull { (pendingNet, _, _) -> pendingNet }
+            if (availableNet != null) return availableNet.third
+            val offlineCopy = entries.firstOrNull { (_, _, badge) -> badge.kind == HopSourceBadgeKind.AVAILABLE_OFFLINE }
+            if (offlineCopy != null) return offlineCopy.third
+            return fallback
+        }
+    }
+}
 
 /** What the file & artwork pipeline resolved for this record, including optional verified vinyl center label. */
 internal class HopRecordInfo(
@@ -103,6 +219,7 @@ internal object HopCrate {
     private const val PREFS = "goldenage-hop"
     private const val KEY_FOLDER = "crate-folder"
     private const val INDEX_FILE = "hop-crate-index.json"
+    private val cacheIndexLock = Any()
     private const val MAX_ART_PIXELS = 512
     private const val MAX_SCAN_DEPTH = 4
     private const val MAX_SCAN_FILES = 2000
@@ -111,6 +228,10 @@ internal object HopCrate {
     private val COVER_NAMES = setOf("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.jpeg",
         "folder.png", "front.jpg", "front.png", "album.jpg", "album.png")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
+    private val YEAR_REGEX = Regex("\\b(19[5-9]\\d|20[0-2]\\d)\\b")
+    private val CASSETTE_TAG_REGEX = Regex("\\b(cassette|tape|k7|c60|c90|mixtape|type\\s*ii)\\b", RegexOption.IGNORE_CASE)
+    private val CD_TAG_REGEX = Regex("\\b(cd|cd1|cd2|cd3|disc\\s*\\d+|compact\\s*disc|cd-?rip|sacd|cd-?da)\\b", RegexOption.IGNORE_CASE)
+    private val VINYL_TAG_REGEX = Regex("\\b(vinyl|lp|12\"|7\"|45\\s*rpm|33\\s*rpm|gatefold)\\b", RegexOption.IGNORE_CASE)
 
     fun savedFolder(context: Context): Uri? =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FOLDER, null)?.let(Uri::parse)
@@ -125,25 +246,71 @@ internal object HopCrate {
     fun pickerStart(context: Context): Uri = savedFolder(context)
         ?: DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
 
-    /** Keeps read access to [folder] across restarts and lets go of the folder it replaces. */
+    /** Detects whether an authorized SAF music tree lives on internal storage (`LOCAL`) or removable media (`SD_CARD`). */
+    fun detectLocalSourceKind(folder: Uri?): HopSourceKind {
+        if (folder == null) return HopSourceKind.LOCAL
+        if (folder.authority != "com.android.externalstorage.documents") return HopSourceKind.LOCAL
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(folder) }.getOrNull().orEmpty()
+        return if (
+            treeId.isNotEmpty() &&
+            !treeId.startsWith("primary:", ignoreCase = true) &&
+            !treeId.startsWith("home:", ignoreCase = true) &&
+            !treeId.startsWith("smb-", ignoreCase = true)
+        ) {
+            HopSourceKind.SD_CARD
+        } else {
+            HopSourceKind.LOCAL
+        }
+    }
+
+    /** Keeps read + write access to [folder] across restarts (for authorized local downloads) and releases the replaced grant. */
     fun remember(context: Context, folder: Uri) {
         val app = context.applicationContext
         val resolver = app.contentResolver
         val previous = savedFolder(app)
-        runCatching { resolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val rwFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val tookRw = runCatching { resolver.takePersistableUriPermission(folder, rwFlags) }.isSuccess
+        if (!tookRw) {
+            runCatching { resolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
         if (previous != null && previous != folder) {
-            runCatching { resolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            runCatching { resolver.releasePersistableUriPermission(previous, rwFlags) }
         }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_FOLDER, folder.toString()) }
     }
 
+    /** True when the user's configured local Music SAF folder holds an active persisted write grant. */
+    fun hasWritableSavedFolder(context: Context): Boolean {
+        val folder = savedFolder(context) ?: return false
+        return context.applicationContext.contentResolver.persistedUriPermissions.any { perm ->
+            perm.uri == folder && perm.isWritePermission
+        }
+    }
+
+    /**
+     * Incrementally appends one verified downloaded track into the cached local index without rescanning everything.
+     * Never writes a partial 1-track stub if the cache file was evicted — preserves existing index integrity (`P2-7`).
+     */
+    fun appendTrackToCachedIndex(context: Context, folder: Uri, track: HopTrack) {
+        synchronized(cacheIndexLock) {
+            val existing = loadCachedIndexLocked(context, folder) ?: return
+            if (existing.any { it.uri == track.uri }) return
+            saveCachedIndexLocked(context, folder, existing + track)
+        }
+    }
+
     /** Loads cached tracks for [folder] immediately if present, avoiding scan latency on revisit. */
-    fun loadCachedIndex(context: Context, folder: Uri): List<HopTrack>? {
-        val file = File(context.applicationContext.cacheDir, INDEX_FILE)
-        if (!file.isFile) return null
+    fun loadCachedIndex(context: Context, folder: Uri): List<HopTrack>? = synchronized(cacheIndexLock) {
+        loadCachedIndexLocked(context, folder)
+    }
+
+    private fun loadCachedIndexLocked(context: Context, folder: Uri): List<HopTrack>? {
+        val file = KeptAtomicFile(File(context.applicationContext.cacheDir, INDEX_FILE))
+        if (!file.baseFile.isFile && !File(file.baseFile.path + ".bak").isFile) return null
         return runCatching {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val root = JSONObject(String(file.readFully(), Charsets.UTF_8))
             if (root.optString("folder") != folder.toString()) return null
+            val localKind = detectLocalSourceKind(folder)
             val arr = root.optJSONArray("tracks") ?: return null
             val out = ArrayList<HopTrack>(arr.length())
             for (i in 0 until arr.length()) {
@@ -151,6 +318,7 @@ internal object HopCrate {
                 val uriStr = obj.optString("uri")
                 val name = obj.optString("name")
                 if (uriStr.isBlank() || name.isBlank()) continue
+                if (name.startsWith(".") || name.endsWith(".hoppart", ignoreCase = true)) continue
                 if (name.substringAfterLast('.', "").lowercase(Locale.US) in PLAYLIST_EXTENSIONS) continue
                 val artStr = obj.optString("artUri").takeIf { it.isNotBlank() }
                 out.add(
@@ -170,6 +338,8 @@ internal object HopCrate {
                         mbReleaseGroupId = HopMediaMetadata.validMbid(obj.optString("mbReleaseGroupId")),
                         durationSeconds = obj.optDouble("dur", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
                         sidecars = readSidecarsFromJson(obj),
+                        sourceKind = localKind,
+                        sourceName = localKind.label,
                     ),
                 )
             }
@@ -193,6 +363,10 @@ internal object HopCrate {
     }
 
     private fun saveCachedIndex(context: Context, folder: Uri, tracks: List<HopTrack>) {
+        synchronized(cacheIndexLock) { saveCachedIndexLocked(context, folder, tracks) }
+    }
+
+    private fun saveCachedIndexLocked(context: Context, folder: Uri, tracks: List<HopTrack>) {
         runCatching {
             val arr = JSONArray()
             for (t in tracks) {
@@ -224,10 +398,15 @@ internal object HopCrate {
                 )
             }
             val payload = JSONObject().put("folder", folder.toString()).put("tracks", arr)
-            val tmp = File(context.applicationContext.cacheDir, "$INDEX_FILE.tmp")
-            val dst = File(context.applicationContext.cacheDir, INDEX_FILE)
-            tmp.writeText(payload.toString(), Charsets.UTF_8)
-            tmp.renameTo(dst)
+            val atomic = KeptAtomicFile(File(context.applicationContext.cacheDir, INDEX_FILE))
+            val out = atomic.startWrite()
+            try {
+                out.write(payload.toString().toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(out)
+            } catch (err: Exception) {
+                atomic.failWrite(out)
+                throw err
+            }
         }
     }
 
@@ -321,6 +500,7 @@ internal object HopCrate {
             albumHintsInFolder = parsedLocal.map { it.third.album },
             artistHintsInFolder = parsedLocal.map { it.third.artist },
         )
+        val localKind = detectLocalSourceKind(treeUri)
         for ((id, name, parsed) in parsedLocal) {
             if (found.size >= MAX_SCAN_FILES) break
             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
@@ -335,6 +515,8 @@ internal object HopCrate {
                     folderArtUri = effectiveFront.takeIf { sidecarSafe },
                     backArtUri = effectiveBack.takeIf { sidecarSafe },
                     sidecars = if (sidecarSafe) effectiveSidecars else HopSidecarUris(),
+                    sourceKind = localKind,
+                    sourceName = localKind.label,
                 ),
             )
         }
@@ -423,25 +605,49 @@ internal object HopCrate {
         return ParsedName(title = title.ifBlank { stem }, artist = artist, album = folderName, trackNumber = trackNum)
     }
 
-    /** Groups a flat track list into virtual LP albums by (albumArtist/artist + album) with Side A / Side B splits. */
+    /** Canonical cross-source album key consistent between `HopCrate`, `HopNetworkIndexDb`, and `HopAlbumMediumStore`. */
+    internal fun canonicalAlbumKey(track: HopTrack): String {
+        val alb = track.album.trim().lowercase(Locale.ROOT).ifEmpty { track.fileName.substringBeforeLast('.').lowercase(Locale.ROOT) }
+        val art = track.albumArtist.ifBlank { track.artist }.trim().lowercase(Locale.ROOT)
+        return if (art.isNotEmpty()) "$art|$alb" else alb
+    }
+
+    /** Groups a flat track list into virtual LP albums in O(N) time by (albumArtist/artist + album) with Side A / Side B splits. */
     fun groupAlbums(tracks: List<HopTrack>): List<HopAlbum> {
         if (tracks.isEmpty()) return emptyList()
+        val albumTotals = HashMap<String, Int>(tracks.size / 4 + 4)
+        val artistAlbumTotals = HashMap<Pair<String, String>, Int>(tracks.size / 4 + 4)
+        val normAlbums = Array(tracks.size) { "" }
+        val normArtists = Array(tracks.size) { "" }
+        for (i in tracks.indices) {
+            val t = tracks[i]
+            val na = HopMediaMetadata.normalizeForMatch(t.album.trim())
+            val nar = HopMediaMetadata.normalizeForMatch(t.albumArtist.ifBlank { t.artist }.trim())
+            normAlbums[i] = na
+            normArtists[i] = nar
+            if (na.isNotEmpty()) {
+                albumTotals[na] = (albumTotals[na] ?: 0) + 1
+                if (nar.isNotEmpty()) {
+                    val pair = nar to na
+                    artistAlbumTotals[pair] = (artistAlbumTotals[pair] ?: 0) + 1
+                }
+            }
+        }
         val buckets = LinkedHashMap<String, MutableList<HopTrack>>()
         val displayTitleByKey = HashMap<String, String>()
-        for (track in tracks) {
+        for (i in tracks.indices) {
+            val track = tracks[i]
             val albumName = track.album.trim()
             val primaryArtist = track.albumArtist.ifBlank { track.artist }.trim()
             val key = if (albumName.isNotEmpty()) {
-                val normAlbum = HopMediaMetadata.normalizeForMatch(albumName)
-                val normArtist = HopMediaMetadata.normalizeForMatch(primaryArtist)
+                val normAlbum = normAlbums[i]
+                val normArtist = normArtists[i]
                 // Keep same-title albums by different artists separate unless tracks share a folder/compilation album.
-                if (normArtist.isNotEmpty() && !isCompilationArtist(normArtist) && tracks.count {
-                        HopMediaMetadata.normalizeForMatch(it.album) == normAlbum &&
-                            HopMediaMetadata.normalizeForMatch(it.albumArtist.ifBlank { it.artist }) == normArtist
-                    } == tracks.count { HopMediaMetadata.normalizeForMatch(it.album) == normAlbum }
+                if (normArtist.isNotEmpty() && !isCompilationArtist(normArtist) &&
+                    artistAlbumTotals[normArtist to normAlbum] == albumTotals[normAlbum]
                 ) "$normArtist::$normAlbum" else normAlbum
             } else {
-                "loose::${HopMediaMetadata.normalizeForMatch(primaryArtist).ifBlank { "singles" }}"
+                "loose::${normArtists[i].ifBlank { "singles" }}"
             }
             buckets.getOrPut(key) { ArrayList() }.add(track)
             displayTitleByKey.putIfAbsent(key, albumName.ifBlank { primaryArtist.ifBlank { "Singles & Loose Records" } })
@@ -475,18 +681,110 @@ internal object HopCrate {
     private fun isCompilationArtist(norm: String): Boolean =
         norm == "various artists" || norm == "various" || norm == "va"
 
+    /** Loads the unified cached library (Local Music + all enabled Network Folder Roots, local-first deduplicated) without network I/O. */
+    fun loadCachedIndexSnapshot(context: Context): List<HopTrack> {
+        val local = savedFolder(context)?.let { loadCachedIndex(context, it) }.orEmpty()
+        val network = runCatching { HopNetworkLibraryManager.shared(context).loadAllCachedNetworkTracks() }.getOrDefault(emptyList())
+        if (network.isEmpty()) return local
+        val copyLinks = runCatching { HopNetworkDownloader.shared(context).registry.all() }.getOrDefault(emptyMap())
+        return HopUnifiedLibraryMerger.mergeTracks(local, network, copyLinks, preferLocalInUnified = true)
+    }
+
+    /**
+     * Resolves the physical playback deck (`VINYL`, `CD`, or `TAPE`) for a track (`INV-HOP-DISCOVER-001`):
+     * 1. Explicit saved per-album medium preference (preserved across local, NAS & network sources!).
+     * 2. Explicit inventory format tags in path/album/filename (`cassette`/`tape`, `cd`/`disc`, `vinyl`/`lp`),
+     *    multi-disc numbering, or exclusive medium sidecar artwork.
+     * 3. Default Vinyl turntable (never guesses CD vs Cassette solely from release year!).
+     */
+    fun resolveDeckModeForTrack(
+        track: HopTrack,
+        historicalYear: Int? = null,
+        explicitPreference: HopDeckMode? = null,
+    ): HopDeckMode {
+        if (explicitPreference != null) return explicitPreference
+        val decodedUri = runCatching { Uri.decode(track.uri.toString()) }.getOrDefault(track.uri.toString())
+        return resolveDeckModeFromMetadata(
+            uriPath = decodedUri,
+            album = track.album,
+            fileName = track.fileName,
+            year = track.year,
+            discNumber = track.discNumber,
+            hasCassetteArt = track.sidecars.cassetteA != null || track.sidecars.cassetteB != null || track.sidecars.cassetteCaseFront != null,
+            hasCdArt = track.sidecars.cdDisc != null || track.sidecars.cdFront != null,
+            hasVinylArt = track.sidecars.labelA != null || track.sidecars.labelB != null,
+            historicalYear = historicalYear,
+            explicitPreference = explicitPreference,
+        )
+    }
+
+    internal fun resolveDeckModeFromMetadata(
+        uriPath: String,
+        album: String,
+        fileName: String,
+        year: String = "",
+        discNumber: Int = 1,
+        hasCassetteArt: Boolean = false,
+        hasCdArt: Boolean = false,
+        hasVinylArt: Boolean = false,
+        historicalYear: Int? = null,
+        explicitPreference: HopDeckMode? = null,
+    ): HopDeckMode {
+        if (explicitPreference != null) return explicitPreference
+        val corpus = "$uriPath $album $fileName"
+        if (CASSETTE_TAG_REGEX.containsMatchIn(corpus)) return HopDeckMode.TAPE
+        if (CD_TAG_REGEX.containsMatchIn(corpus) || discNumber > 1) return HopDeckMode.CD
+        if (VINYL_TAG_REGEX.containsMatchIn(corpus)) return HopDeckMode.VINYL
+
+        if (hasCassetteArt && !hasCdArt && !hasVinylArt) return HopDeckMode.TAPE
+        if (hasCdArt && !hasVinylArt && !hasCassetteArt) return HopDeckMode.CD
+        if (hasVinylArt && !hasCdArt && !hasCassetteArt) return HopDeckMode.VINYL
+
+        // Do not infer original physical release medium solely from release year (Section 5); default to Vinyl turntable.
+        return HopDeckMode.VINYL
+    }
+
+    /** Matches a Discover History song or archive music title against cached tracks and resolves its Hop deck. */
+    fun matchDiscoverSong(
+        tracks: List<HopTrack>,
+        songEntry: String,
+        historicalYear: Int? = null,
+        creatorHint: String = "",
+        mediumPrefs: Map<String, HopDeckMode> = emptyMap(),
+    ): HopDiscoverMatch? {
+        val hit = matchTrack(tracks, songEntry, creatorHint) ?: return null
+        val pref = resolveSavedMediumPref(hit, mediumPrefs)
+        return HopDiscoverMatch(track = hit, deckMode = resolveDeckModeForTrack(hit, historicalYear, explicitPreference = pref))
+    }
+
+    internal fun resolveSavedMediumPref(track: HopTrack, mediumPrefs: Map<String, HopDeckMode>): HopDeckMode? {
+        if (mediumPrefs.isEmpty()) return null
+        val canonical = canonicalAlbumKey(track)
+        mediumPrefs[canonical]?.let { return it }
+        val normAlbum = HopMediaMetadata.normalizeForMatch(track.album.trim())
+        val normArtist = HopMediaMetadata.normalizeForMatch(track.albumArtist.ifBlank { track.artist }.trim())
+        if (normArtist.isNotEmpty() && normAlbum.isNotEmpty()) {
+            mediumPrefs["$normArtist::$normAlbum"]?.let { return it }
+        }
+        if (normAlbum.isNotEmpty()) mediumPrefs[normAlbum]?.let { return it }
+        val rawAlb = track.album.trim().lowercase(Locale.ROOT)
+        if (rawAlb.isNotEmpty()) mediumPrefs[rawAlb]?.let { return it }
+        return null
+    }
+
     /**
      * Checks the user's cached Record Crate index for an accurate match against a Time Machine song label
      * (e.g. `"The Beatles — I Want to Hold Your Hand"` or `"Billie Jean - Michael Jackson"`).
      */
-    fun findLocalMatch(context: Context, songEntry: String): HopTrack? {
-        val folder = savedFolder(context) ?: return null
-        val tracks = loadCachedIndex(context, folder) ?: return null
-        return matchTrack(tracks, songEntry)
+    fun findLocalMatch(context: Context, songEntry: String, creatorHint: String = ""): HopTrack? {
+        val tracks = loadCachedIndexSnapshot(context)
+        if (tracks.isEmpty()) return null
+        return matchTrack(tracks, songEntry, creatorHint)
     }
 
-    internal fun matchTrack(tracks: List<HopTrack>, songEntry: String): HopTrack? {
-        val parts = songEntry.split("—", "–", " - ").map(String::trim).filter(String::isNotBlank)
+    internal fun matchTrack(tracks: List<HopTrack>, songEntry: String, creatorHint: String = ""): HopTrack? {
+        val rawParts = songEntry.split("—", "–", " - ").map(String::trim).filter(String::isNotBlank)
+        val parts = if (creatorHint.isNotBlank() && rawParts.size == 1) rawParts + creatorHint.trim() else rawParts
         val queryParts = parts.map(::normalizeToken).filter { it.length >= 3 }
         if (queryParts.isEmpty()) return null
         val fullNorm = normalizeToken(songEntry)
@@ -494,23 +792,58 @@ internal object HopCrate {
         var bestScore = 0
         for (track in tracks) {
             val titleNorm = normalizeToken(track.title)
-            val artistNorm = normalizeToken(track.artist)
+            val artistNorm = normalizeToken(track.artist.ifBlank { track.albumArtist })
+            val albumNorm = normalizeToken(track.album)
             val fileNorm = normalizeToken(track.fileName.substringBeforeLast('.'))
             if (titleNorm.length < 3 && fileNorm.length < 3) continue
-            var score = 0
-            for (q in queryParts) {
-                if (titleNorm == q || fileNorm == q) score += 60
-                else if (titleNorm.length >= 5 && (titleNorm.contains(q) || q.contains(titleNorm))) score += 35
-                else if (fileNorm.length >= 5 && fileNorm.contains(q)) score += 30
-                if (artistNorm.isNotEmpty() && (artistNorm == q || artistNorm.contains(q) || q.contains(artistNorm))) score += 25
-            }
-            if (fullNorm.isNotEmpty() && fileNorm.contains(fullNorm)) score += 40
+            val score = scoreDiscoverMatch(queryParts, fullNorm, titleNorm, artistNorm, albumNorm, fileNorm)
             if (score > bestScore) {
                 bestScore = score
                 best = track
             }
         }
         return if (bestScore >= 55) best else null
+    }
+
+    private fun scoreDiscoverMatch(
+        queryParts: List<String>,
+        fullNorm: String,
+        titleNorm: String,
+        artistNorm: String,
+        albumNorm: String,
+        fileNorm: String,
+    ): Int {
+        fun matchesTitle(q: String): Int = when {
+            titleNorm == q || fileNorm == q -> 65
+            titleNorm.length >= 5 && (titleNorm.contains(q) || q.contains(titleNorm)) -> 42
+            fileNorm.length >= 5 && fileNorm.contains(q) -> 36
+            albumNorm.length >= 5 && albumNorm == q -> 58
+            else -> 0
+        }
+        fun matchesArtist(q: String): Boolean =
+            artistNorm.isNotEmpty() && (artistNorm == q || artistNorm.contains(q) || q.contains(artistNorm))
+
+        var best = 0
+        if (queryParts.size >= 2) {
+            // Try both (Title, Artist) and (Artist, Title) pairings so artist-only hits never false-match another song!
+            val a = queryParts[0]
+            val b = queryParts[1]
+            val tA = matchesTitle(a)
+            if (tA > 0) {
+                val bonus = if (matchesArtist(b)) 30 else if (artistNorm.isEmpty() || fileNorm.contains(b)) 15 else -25
+                best = maxOf(best, tA + bonus)
+            }
+            val tB = matchesTitle(b)
+            if (tB > 0) {
+                val bonus = if (matchesArtist(a)) 30 else if (artistNorm.isEmpty() || fileNorm.contains(a)) 15 else -25
+                best = maxOf(best, tB + bonus)
+            }
+        } else {
+            val q = queryParts[0]
+            best = matchesTitle(q)
+        }
+        if (fullNorm.isNotEmpty() && fileNorm.contains(fullNorm)) best = maxOf(best, 70)
+        return best
     }
 
     private fun normalizeToken(raw: String): String =
@@ -523,6 +856,7 @@ internal object HopCrate {
      * must NEVER be presented as playable audio tracks or passed to the audio decoder.
      */
     fun isAudio(fileName: String, mime: String?): Boolean {
+        if (fileName.startsWith(".") || fileName.endsWith(".hoppart", ignoreCase = true)) return false
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
         if (ext in PLAYLIST_EXTENSIONS) return false
         return ext in EXTENSIONS || (mime?.startsWith("audio/") == true && !mime.contains("mpegurl", ignoreCase = true) && !mime.contains("scpls", ignoreCase = true))
