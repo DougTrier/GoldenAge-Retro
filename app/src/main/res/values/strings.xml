@@ -100,7 +100,12 @@ SPDX-License-Identifier: Apache-2.0
     <string name="clear_forget">Also forget Favorites, hidden games and system fixes</string>
     <string name="clear_hold">Hold to clear</string>
     <string name="clear_hold_state">Hold for 2 seconds</string>
+    <string name="clear_accessible_review">Review clear confirmation</string>
+    <string name="clear_confirm_prompt">Confirm clearing the games database with the selected option above?</string>
+    <string name="clear_confirm_now">Confirm clear</string>
+    <string name="clear_confirm_cancel">Cancel</string>
     <string name="clear_done">Games database cleared. Your folders and settings are kept.</string>
+    <string name="clear_partial">Games database cleared, but some system fixes could not be updated. Use Undo to restore or try again.</string>
     <string name="clear_scan_active">A scan is still finishing. Try again in a moment.</string>
     <string name="clear_failed">The games database could not be cleared. Nothing was changed.</string>
     <string name="clear_undo">Undo</string>

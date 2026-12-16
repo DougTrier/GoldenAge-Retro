@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -53,6 +54,7 @@ import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /** What the Clear panel needs from the store; the app passes [LibraryClear], tests a fake. */
 internal interface ClearChoices {
@@ -68,8 +70,39 @@ internal fun LibraryClear.choices(): ClearChoices = object : ClearChoices {
 }
 
 /**
- * Settings › Advanced › Clear games database (IMPLEMENTATION-BASELINE-37). States exactly what is removed and kept; only
- * a 2-second hold clears, and Undo stays until the next scan starts. [stopScan] ends an unfinished scan first.
+ * Serializes Clear and Undo operations and freezes the confirmed [forgetChoices] snapshot before suspending on
+ * [stopScan] so toggling the checkbox mid-stop cannot widen or narrow the executed clear scope (INV-FA-04).
+ */
+internal class ClearActionCoordinator(
+    private val clear: ClearChoices,
+    private val stopScan: suspend () -> Unit,
+) {
+    private val gate = Mutex()
+
+    suspend fun runClear(forgetChoicesSnapshot: Boolean): LibraryClearResult? {
+        if (!gate.tryLock()) return null
+        return try {
+            stopScan()
+            clear.clear(forgetChoicesSnapshot)
+        } finally {
+            gate.unlock()
+        }
+    }
+
+    suspend fun runUndo(): Boolean? {
+        if (!gate.tryLock()) return null
+        return try {
+            clear.undo()
+        } finally {
+            gate.unlock()
+        }
+    }
+}
+
+/**
+ * Settings › Advanced › Clear games database (IMPLEMENTATION-BASELINE-37, INV-FA-04, INV-FA-23). States exactly what is
+ * removed and kept; only a 2-second hold (or explicit two-step accessibility confirmation) clears, and Undo stays until
+ * the next scan starts. [stopScan] ends an unfinished scan first.
  */
 @Composable
 internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: suspend () -> Unit) {
@@ -77,8 +110,26 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
     var outcome by remember { mutableStateOf<LibraryClearResult?>(null) }
     var undoable by remember { mutableStateOf(false) }
     var revision by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var awaitingAccessibleConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val coordinator = remember(clear, stopScan) { ClearActionCoordinator(clear, stopScan) }
     LaunchedEffect(revision) { undoable = clear.undoAvailable() }
+
+    fun submitClear(snapshotForget: Boolean) {
+        if (busy) return
+        busy = true
+        awaitingAccessibleConfirm = false
+        scope.launch {
+            try {
+                val result = coordinator.runClear(snapshotForget)
+                if (result != null) outcome = result
+                revision++
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     com.goldenageretro.launcher.storage.StorageColumns873(theme, information = {
         Copy(stringResource(R.string.clear_title), theme, MetricRole.TITLE)
@@ -87,21 +138,46 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
         Copy(stringResource(if (forget) R.string.clear_keeps_forget else R.string.clear_keeps), theme, color = ColorRole.MUTED)
     }) {
         CheckLabel877(stringResource(R.string.clear_forget), null, forget, theme,
-            labelLines = Int.MAX_VALUE) { forget = it }
+            labelLines = Int.MAX_VALUE) {
+            if (!busy) {
+                forget = it
+                awaitingAccessibleConfirm = false
+            }
+        }
         WrapRow(theme.tight(), theme.tight()) {
-            HoldToConfirm(stringResource(R.string.clear_hold), theme) {
+            HoldToConfirm(
+                label = stringResource(R.string.clear_hold),
+                theme = theme,
+                accessibilityActionLabel = stringResource(R.string.clear_accessible_review),
+                onAccessibilityActivate = { if (!busy) awaitingAccessibleConfirm = true },
+            ) {
+                // Capture immutable checkbox snapshot BEFORE suspending on stopScan (INV-FA-04).
+                submitClear(forget)
+            }
+            if (undoable && !busy) Action(stringResource(R.string.clear_undo), theme) {
+                if (busy) return@Action
+                busy = true
+                awaitingAccessibleConfirm = false
                 scope.launch {
-                    stopScan()
-                    outcome = clear.clear(forget)
-                    revision++
+                    try {
+                        if (coordinator.runUndo() == true) outcome = null
+                        revision++
+                    } finally {
+                        busy = false
+                    }
                 }
             }
-            if (undoable) Action(stringResource(R.string.clear_undo), theme) {
-                scope.launch { if (clear.undo()) outcome = null; revision++ }
+        }
+        if (awaitingAccessibleConfirm && !busy) {
+            Copy(stringResource(R.string.clear_confirm_prompt), theme, color = ColorRole.ACCENT)
+            WrapRow(theme.tight(), theme.tight()) {
+                Action(stringResource(R.string.clear_confirm_cancel), theme) { awaitingAccessibleConfirm = false }
+                Action(stringResource(R.string.clear_confirm_now), theme) { submitClear(forget) }
             }
         }
         when (outcome) {
             LibraryClearResult.Cleared -> Copy(stringResource(R.string.clear_done), theme, color = ColorRole.ACCENT)
+            LibraryClearResult.Partial -> Copy(stringResource(R.string.clear_partial), theme, color = ColorRole.ACCENT)
             LibraryClearResult.ScanActive -> Copy(stringResource(R.string.clear_scan_active), theme, color = ColorRole.ACCENT)
             LibraryClearResult.Failed -> Copy(stringResource(R.string.clear_failed), theme, color = ColorRole.ACCENT)
             null -> Unit
@@ -111,11 +187,20 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
 
 /**
  * An action that only a sustained hold confirms: touch, or A / Enter / center held for [holdMillis]. Releasing early
- * cancels, and taps or button mashing never add up (Doug's attack-vector rule, AV-02).
+ * cancels, and taps or button mashing never add up (Doug's attack-vector rule, AV-02). When [onAccessibilityActivate]
+ * is provided, semantic accessibility clients receive an explicit click action that opens a two-step confirmation
+ * rather than clearing immediately (INV-FA-23).
  */
 @Composable
-internal fun HoldToConfirm(label: String, theme: Theme, holdMillis: Long = HOLD_MILLIS, clock: () -> Long = SystemClock::uptimeMillis,
-    confirmed: () -> Unit) {
+internal fun HoldToConfirm(
+    label: String,
+    theme: Theme,
+    holdMillis: Long = HOLD_MILLIS,
+    clock: () -> Long = SystemClock::uptimeMillis,
+    accessibilityActionLabel: String? = null,
+    onAccessibilityActivate: (() -> Unit)? = null,
+    confirmed: () -> Unit,
+) {
     var progress by remember { mutableFloatStateOf(0f) }
     var focused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -157,8 +242,17 @@ internal fun HoldToConfirm(label: String, theme: Theme, holdMillis: Long = HOLD_
                     release()
                 }
             }
-            // One announced button: its label merges in, so a screen reader and focus treat it as a single control.
-            .semantics(mergeDescendants = true) { role = Role.Button; stateDescription = holdState },
+            // One announced button: its label merges in, and accessibility services get a two-step review action (INV-FA-23).
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                stateDescription = holdState
+                if (onAccessibilityActivate != null) {
+                    onClick(label = accessibilityActionLabel) {
+                        onAccessibilityActivate()
+                        true
+                    }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         // A theme-accent bar along the bottom shows how far the hold has gone; it empties the moment the hold ends.

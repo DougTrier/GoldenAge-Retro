@@ -88,10 +88,12 @@ internal class ScrapedMedia internal constructor(private val root: File) {
                 if (folder.list().isNullOrEmpty()) folder.delete()
                 return@locked Publication(0, false, 0)
             }
+            val hasDetails = details && (game.id != null || game.title != null || game.description != null ||
+                game.year != null || game.publisher != null)
             val sources = ArtSources.readStrict(folder) ?: run {
                 // No picture is placed over a record that cannot be read; the game's details do not depend on it.
-                val detailsKept = details && replace(File(folder, DETAILS), detailsBytes(game))
-                return@locked Publication(0, detailsKept, files.size + if (details && !detailsKept) 1 else 0)
+                val detailsKept = hasDetails && replace(File(folder, DETAILS), detailsBytes(game))
+                return@locked Publication(0, detailsKept, files.size + if (hasDetails && !detailsKept) 1 else 0)
             }
             val recorded = HashMap(sources)
             val placed = mutableListOf<ArtSources.Placed>()
@@ -105,8 +107,8 @@ internal class ScrapedMedia internal constructor(private val root: File) {
                 placed.forEach { if (it is ArtSources.Placed.Created) File(folder, it.kind.name.lowercase()).delete() }
                 kept -= placed.size
             }
-            val detailsKept = details && replace(File(folder, DETAILS), detailsBytes(game))
-            Publication(kept, detailsKept, eligible.size - kept + if (details && !detailsKept) 1 else 0)
+            val detailsKept = hasDetails && replace(File(folder, DETAILS), detailsBytes(game))
+            Publication(kept, detailsKept, eligible.size - kept + if (hasDetails && !detailsKept) 1 else 0)
         }
     }
 
@@ -628,6 +630,34 @@ internal class OneGameScrape(private val context: Context,
 
     companion object {
         /**
+         * Tracks offered+selected vs actually downloaded media so failed downloads are always counted as failures
+         * rather than silently dropped into a "no pictures available" outcome (INV-FA-17).
+         */
+        internal fun collectFetchedMedia(
+            offered: Map<MediaKind, ScrapedFile>,
+            selectedAllowed: Set<MediaKind>,
+            canFit: (MediaKind, ScrapedFile) -> Boolean,
+            download: (MediaKind, ScrapedFile) -> ByteArray?,
+            acceptBytes: (MediaKind, ByteArray) -> Boolean,
+        ): FetchedMediaBatch {
+            val files = linkedMapOf<MediaKind, ByteArray>()
+            var fetchFailures = 0
+            for ((kind, file) in offered.filterKeys { it in selectedAllowed }) {
+                if (!canFit(kind, file)) {
+                    fetchFailures++
+                    continue
+                }
+                val bytes = download(kind, file)
+                if (bytes != null && acceptBytes(kind, bytes)) {
+                    files[kind] = bytes
+                } else {
+                    fetchFailures++
+                }
+            }
+            return FetchedMediaBatch(files, fetchFailures)
+        }
+
+        /**
          * One request, checksums and name together: ScreenScraper matches by the checksums and, when it does not have them,
          * by the name itself (proven against the live service, 2026-09-29), so "not found" means neither matched and asking
          * again by the name would only spend another request of the day's allowance.
@@ -680,19 +710,29 @@ internal class OneGameScrape(private val context: Context,
         return found?.also { fingerprints.put(key, it) }
     }
 
+    /**
+     * Fetches selected offered media and counts every failed or unaccommodated download as a failure so a failed
+     * image download is never presented as "no available artwork" (INV-FA-17).
+     */
     fun fetch(gameId: String, game: ScrapedGame, kinds: Set<MediaKind>, details: Boolean): ScrapeOutcome {
         // Videos and manuals only while switched on and within their budget (IMP-26.02), whatever was chosen earlier.
         val allowed = MediaExtras.allowed(context, kinds)
-        val files = game.media.filterKeys { it in allowed }
-            .mapNotNull { (kind, file) ->
+        val batch = collectFetchedMedia(
+            offered = game.media,
+            selectedAllowed = allowed,
+            canFit = { kind, file -> canDownload(kind, file) },
+            download = { _, file -> ScreenScraperClient.download(file.url) },
+            acceptBytes = { kind, bytes ->
                 val extra = kind in MediaExtras.KINDS
-                if (extra && !MediaExtras.fits(context, file.size ?: 0L)) return@mapNotNull null
-                if (!com.goldenageretro.launcher.storage.StorageCare.roomFor(context, file.size ?: 0L)) return@mapNotNull null
-                ScreenScraperClient.download(file.url)?.takeIf { !extra || MediaExtras.fits(context, it.size.toLong()) }
-                    ?.also { if (extra) MediaExtras.kept(it.size.toLong()) }?.let { kind to it }
-            }.toMap()
-        val kept = ScrapedMedia(context).saveAcknowledged(gameId, game, files, details)
-        return ScrapeOutcome.Saved(kept.files, kept.details, failures = kept.failures)
+                if (!extra) true
+                else if (MediaExtras.fits(context, bytes.size.toLong())) {
+                    MediaExtras.kept(bytes.size.toLong())
+                    true
+                } else false
+            },
+        )
+        val kept = ScrapedMedia(context).saveAcknowledged(gameId, game, batch.files, details)
+        return ScrapeOutcome.Saved(kept.files, kept.details, failures = kept.failures + batch.fetchFailures)
     }
 
     /** Batch downloads revalidate the same credential owner per dispatch, without refreshing the selected account. */
@@ -701,21 +741,28 @@ internal class OneGameScrape(private val context: Context,
         val frozen = checkNotNull(expected)
         val allowed = MediaExtras.allowed(context, kinds)
         val files = linkedMapOf<MediaKind, ByteArray>()
+        var fetchFailures = 0
         for ((kind, file) in offer.game.media.filterKeys { it in allowed }) {
             val extra = kind in MediaExtras.KINDS
-            if (!canDownload(kind, file)) continue
+            if (!canDownload(kind, file)) {
+                fetchFailures++
+                continue
+            }
             val downloaded = credentials.request(frozen) {
                 requestStarted()
                 ScraperResult.Ok(ScreenScraperClient.download(file.url))
             }
             if (downloaded !is ScraperResult.Ok) return ScrapeOutcome.Failed(downloaded)
-            downloaded.value?.takeIf { !extra || MediaExtras.fits(context, it.size.toLong()) }?.let { bytes ->
+            val bytes = downloaded.value
+            if (bytes != null && (!extra || MediaExtras.fits(context, bytes.size.toLong()))) {
                 if (extra) MediaExtras.kept(bytes.size.toLong())
                 files[kind] = bytes
+            } else {
+                fetchFailures++
             }
         }
         if (launches.source(gameId) is LaunchSource.NotInLibrary) {
-            return ScrapeOutcome.Saved(0, false, genres.import(offer, gameId, details), 0)
+            return ScrapeOutcome.Saved(0, false, genres.import(offer, gameId, details), fetchFailures)
         }
         val kept = ScrapedMedia(context).saveAcknowledged(
             gameId = gameId,
@@ -723,8 +770,10 @@ internal class OneGameScrape(private val context: Context,
             files = files,
             details = details,
         )
-        return ScrapeOutcome.Saved(kept.files, kept.details, genres.import(offer, gameId, details), kept.failures)
+        return ScrapeOutcome.Saved(kept.files, kept.details, genres.import(offer, gameId, details), kept.failures + fetchFailures)
     }
+
+    internal data class FetchedMediaBatch(val files: Map<MediaKind, ByteArray>, val fetchFailures: Int)
 
     private fun canDownload(kind: MediaKind, file: ScrapedFile): Boolean =
         (kind !in MediaExtras.KINDS || MediaExtras.fits(context, file.size ?: 0L)) &&

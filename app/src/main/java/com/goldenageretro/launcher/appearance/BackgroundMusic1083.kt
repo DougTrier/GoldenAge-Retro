@@ -31,6 +31,7 @@ internal object BackgroundMusic {
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var front = false
+    private val focusState = BackgroundMusicFocusState()
     /** One thread for opening and stopping the file, never the main one. */
     private val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "goldenage-music") }
     /** Other music can still be finishing when Goldenage returns from a game; it is checked again this many times. */
@@ -112,38 +113,76 @@ internal object BackgroundMusic {
         val uri = file(context) ?: return
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        val token = synchronized(lock) { focusState.beginFocusAttempt() }
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
-            .setOnAudioFocusChangeListener { change -> focusChanged(context, change) }.build()
-        if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+            .setOnAudioFocusChangeListener { change -> focusChangedForToken(context, token, change) }.build()
+        if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            synchronized(lock) { focusState.cancelAttempt(token) }
+            return
+        }
+        var created: MediaPlayer? = null
         val made = try {
-            MediaPlayer().apply {
-                setAudioAttributes(attributes)
-                setDataSource(context, uri)
-                isLooping = true
-                prepare()
-            }
+            val nextPlayer = MediaPlayer()
+            created = nextPlayer
+            nextPlayer.setAudioAttributes(attributes)
+            nextPlayer.setDataSource(context, uri)
+            nextPlayer.isLooping = true
+            nextPlayer.prepare()
+            created = null
+            nextPlayer
         } catch (_: Exception) {
+            // INV-FA-20: Release partially initialized MediaPlayer and abandon focus on prepare failure.
+            created?.let { runCatching { it.release() } }
+            synchronized(lock) { focusState.cancelAttempt(token) }
             audio.abandonAudioFocusRequest(request)
             return
         }
+        var shouldAbandon = false
         synchronized(lock) {
             val occupied = player != null || !front
-            if (occupied || !on(context) || file(context) != uri) {
-                made.release(); audio.abandonAudioFocusRequest(request); return
+            val decision = focusState.onPrepared(token, eligible = !occupied && on(context) && file(context) == uri)
+            if (decision == BackgroundMusicFocusState.PreparedAction.DISCARD) {
+                runCatching { made.release() }
+                shouldAbandon = true
+                return@synchronized
             }
             player = made
             focus = request
-            made.start()
+            if (decision == BackgroundMusicFocusState.PreparedAction.START_DUCKED ||
+                decision == BackgroundMusicFocusState.PreparedAction.HOLD_PAUSED_DUCKED
+            ) {
+                runCatching { made.setVolume(0.2f, 0.2f) }
+            }
+            if (decision == BackgroundMusicFocusState.PreparedAction.START ||
+                decision == BackgroundMusicFocusState.PreparedAction.START_DUCKED
+            ) {
+                val startedOk = runCatching { made.start() }.isSuccess
+                if (!startedOk) {
+                    player = null
+                    focus = null
+                    focusState.retire()
+                    runCatching { made.release() }
+                    shouldAbandon = true
+                }
+            }
         }
+        if (shouldAbandon) audio.abandonAudioFocusRequest(request)
     }
 
     /** Called by Android when another sound needs focus, and in tests the same way. */
     internal fun focusChanged(context: Context, change: Int) {
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> worker.execute { stop(context) }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> synchronized(lock) { player?.takeIf { it.isPlaying }?.pause() }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> synchronized(lock) { player?.setVolume(0.2f, 0.2f) }
-            AudioManager.AUDIOFOCUS_GAIN -> synchronized(lock) {
+        val currentToken = synchronized(lock) { focusState.activeToken }
+        focusChangedForToken(context, currentToken, change)
+    }
+
+    internal fun focusChangedForToken(context: Context, token: Long, change: Int) {
+        val action = synchronized(lock) { focusState.onFocusChange(token, change, front) }
+        when (action) {
+            BackgroundMusicFocusState.FocusAction.IGNORE -> Unit
+            BackgroundMusicFocusState.FocusAction.STOP -> worker.execute { stop(context) }
+            BackgroundMusicFocusState.FocusAction.PAUSE -> synchronized(lock) { player?.takeIf { it.isPlaying }?.pause() }
+            BackgroundMusicFocusState.FocusAction.DUCK -> synchronized(lock) { player?.setVolume(0.2f, 0.2f) }
+            BackgroundMusicFocusState.FocusAction.RESUME -> synchronized(lock) {
                 player?.let { it.setVolume(1f, 1f); if (front && !it.isPlaying) it.start() }
             }
         }
@@ -151,15 +190,97 @@ internal object BackgroundMusic {
 
     fun stop(context: Context) {
         val (stopped, request) = synchronized(lock) {
+            focusState.retire()
             val pair = player to focus
             player = null
             focus = null
             pair
         }
-        stopped?.let { runCatching { it.stop() }; it.release() }
+        stopped?.let { runCatching { it.stop() }; runCatching { it.release() } }
         request?.let { context.applicationContext.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(it) }
     }
 
+}
+
+/**
+ * Request-bound audio focus state machine for [BackgroundMusic] (INV-FA-21).
+ * Tracks the active focus-request token and transient/permanent loss state across asynchronous MediaPlayer preparation
+ * so transient loss during `prepare()` holds playback paused until matching `AUDIOFOCUS_GAIN` and callbacks from
+ * retired requests are ignored.
+ */
+internal class BackgroundMusicFocusState {
+    enum class PreparedAction { DISCARD, START, START_DUCKED, HOLD_PAUSED, HOLD_PAUSED_DUCKED }
+    enum class FocusAction { IGNORE, STOP, PAUSE, DUCK, RESUME }
+
+    var activeToken: Long = 0L
+        private set
+    private var focusOwned: Boolean = false
+    private var focusLostPermanently: Boolean = false
+    private var ducked: Boolean = false
+
+    fun beginFocusAttempt(): Long {
+        activeToken++
+        focusOwned = true
+        focusLostPermanently = false
+        ducked = false
+        return activeToken
+    }
+
+    fun cancelAttempt(token: Long) {
+        if (token == activeToken) {
+            activeToken++
+            focusOwned = false
+            focusLostPermanently = false
+            ducked = false
+        }
+    }
+
+    fun retire() {
+        activeToken++
+        focusOwned = false
+        focusLostPermanently = false
+        ducked = false
+    }
+
+    fun onFocusChange(token: Long, change: Int, inFront: Boolean): FocusAction {
+        if (token == 0L || token != activeToken) return FocusAction.IGNORE
+        return when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                focusOwned = false
+                focusLostPermanently = true
+                ducked = false
+                FocusAction.STOP
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                focusOwned = false
+                FocusAction.PAUSE
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                ducked = true
+                FocusAction.DUCK
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                focusOwned = true
+                focusLostPermanently = false
+                ducked = false
+                if (inFront) FocusAction.RESUME else FocusAction.IGNORE
+            }
+            else -> FocusAction.IGNORE
+        }
+    }
+
+    fun onPrepared(token: Long, eligible: Boolean): PreparedAction {
+        if (!eligible || token != activeToken || focusLostPermanently) {
+            cancelAttempt(token)
+            return PreparedAction.DISCARD
+        }
+        return when {
+            !focusOwned && ducked -> PreparedAction.HOLD_PAUSED_DUCKED
+            !focusOwned -> PreparedAction.HOLD_PAUSED
+            ducked -> PreparedAction.START_DUCKED
+            else -> PreparedAction.START
+        }
+    }
 }
 
 /** State-free platform adapters; lifecycle, playback and publication stay in their existing owners. */

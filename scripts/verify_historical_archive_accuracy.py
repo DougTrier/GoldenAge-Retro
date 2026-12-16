@@ -295,6 +295,37 @@ def run_synthetic_importer_admission_self_test() -> None:
             f"Order-dependent same-day build detected: {order_results}"
         )
 
+        # INV-FA-22: Verify displayed evidence-date agreement predicate catches a conflicting-date row.
+        f22_db = sqlite3.connect(":memory:")
+        f22_db.executescript("""
+            CREATE TABLE historical_releases(
+                release_id INTEGER PRIMARY KEY, year INTEGER NOT NULL, month INTEGER, day INTEGER,
+                verification_status TEXT NOT NULL, conflict_status TEXT NOT NULL
+            );
+            CREATE TABLE historical_evidence(
+                evidence_id INTEGER PRIMARY KEY, release_id INTEGER NOT NULL,
+                asserted_year INTEGER, asserted_month INTEGER, asserted_day INTEGER
+            );
+            INSERT INTO historical_releases VALUES (1, 2000, 12, 25, 'SOURCED_SECONDARY', 'NONE');
+            INSERT INTO historical_evidence VALUES (1, 1, 2001, 2, 8);
+            INSERT INTO historical_releases VALUES (2, 2000, 12, 25, 'UNVERIFIED', 'EVIDENCE_DATE_MISMATCH');
+            INSERT INTO historical_evidence VALUES (2, 2, 2001, 2, 8);
+        """)
+        mismatched = f22_db.execute(DISPLAYED_EVIDENCE_MISMATCH_SQL).fetchone()[0]
+        f22_db.close()
+        assert mismatched == 1, f"INV-FA-22 mutation self-test failed: expected 1 mismatch, got {mismatched}"
+
+
+DISPLAYED_EVIDENCE_MISMATCH_SQL = (
+    "SELECT COUNT(*) FROM historical_releases r "
+    "WHERE r.verification_status NOT IN ('UNVERIFIED', 'REJECTED') "
+    "AND NOT EXISTS ("
+    "SELECT 1 FROM historical_evidence ev WHERE ev.release_id = r.release_id "
+    "AND r.year = ev.asserted_year "
+    "AND (r.month IS NULL OR r.month = ev.asserted_month) "
+    "AND (r.day IS NULL OR r.day = ev.asserted_day))"
+)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -326,6 +357,7 @@ def main() -> int:
         "exact_month_fabricated_day": "SELECT COUNT(*) FROM historical_releases WHERE date_precision='EXACT_MONTH' AND day IS NOT NULL",
         "non_leap_feb29": "SELECT COUNT(*) FROM historical_releases WHERE month=2 AND day=29 AND NOT ((year % 4 = 0 AND year % 100 != 0) OR (year % 400 = 0))",
         "missing_provenance": "SELECT COUNT(*) FROM historical_releases r WHERE NOT EXISTS (SELECT 1 FROM historical_evidence ev WHERE ev.release_id=r.release_id)",
+        "displayed_evidence_date_mismatch": DISPLAYED_EVIDENCE_MISMATCH_SQL,
         "single_lineage_corroborated": "SELECT COUNT(*) FROM historical_releases WHERE verification_status='VERIFIED_CORROBORATED' AND lineage_count < 2",
         "unqualified_general_release_games": "SELECT COUNT(*) FROM historical_releases WHERE category='GAME' AND release_type='GENERAL_RELEASE'",
         "music_film_tv_jan1_placeholders": "SELECT COUNT(*) FROM historical_releases WHERE category IN ('MUSIC','FILM_TV') AND date_precision='EXACT_DAY' AND month=1 AND day=1",

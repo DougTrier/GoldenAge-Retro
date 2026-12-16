@@ -812,9 +812,13 @@ internal object HopOwnershipTransitionCoordinator {
         writeProfiles: (List<HopNetworkProfile>) -> Unit,
         writeRoots: (List<HopNetworkFolderRoot>) -> Unit,
         checkGameLibraryUsage: suspend (String) -> GameLibraryShareUsage,
-        shareExistsInVault: (String) -> Boolean,
+        shareExistsInVault: (String) -> Boolean = { false },
         forgetShareFromVault: suspend (String) -> SmbShares.Forgetting,
         onCommittedInMemory: (List<HopNetworkProfile>, List<HopNetworkFolderRoot>) -> Unit = { _, _ -> },
+        isShareReserved: (String) -> Boolean = { false },
+        sharePresence: (String) -> SmbShares.SharePresence = { sid ->
+            if (shareExistsInVault(sid)) SmbShares.SharePresence.PRESENT else SmbShares.SharePresence.ABSENT
+        },
     ): HopNetworkOpResult<Pair<HopProfileRemovalReceipt, List<HopNetworkFolderRoot>>> = writeMutex.withLock {
         val pRead = readProfilesStrict()
         val rRead = readRootsStrict()
@@ -829,7 +833,6 @@ internal object HopOwnershipTransitionCoordinator {
         val removedRoots = originalRoots.filter { it.profileId == profileId }
         val nextProfiles = originalProfiles.filterNot { it.id == profileId }
         val nextRoots = originalRoots.filterNot { it.profileId == profileId }
-        val sharedByOtherHop = nextProfiles.any { it.smbShareId == target.smbShareId }
 
         // 1. Commit profile retirement FIRST so a failure leaves roots and Vault credentials 100% untouched (`INV-GB-19`).
         try {
@@ -837,35 +840,38 @@ internal object HopOwnershipTransitionCoordinator {
         } catch (_: Exception) {
             return@withLock HopNetworkOpResult.Failed("store", "Could not persist profile removal; nothing was changed.")
         }
-        // 2. Commit root retirement SECOND; roll back profile store if root persistence fails.
+        // 2. Commit root retirement SECOND; verify rollback result honestly if root persistence fails (`INV-FA-10`).
         try {
             writeRoots(nextRoots)
         } catch (_: Exception) {
-            runCatching { writeProfiles(originalProfiles) }
-            return@withLock HopNetworkOpResult.Failed("store", "Could not persist folder root removal; profile was preserved.")
+            val rollbackOk = runCatching { writeProfiles(originalProfiles) }.isSuccess
+            if (rollbackOk) {
+                return@withLock HopNetworkOpResult.Failed("store", "Could not persist folder root removal; profile was preserved.")
+            }
+            val diskProfiles = (readProfilesStrict() as? HopStoreRead.Ready)?.items
+            val diskRoots = (readRootsStrict() as? HopStoreRead.Ready)?.items
+            if (diskProfiles != null && diskRoots != null) {
+                onCommittedInMemory(diskProfiles, diskRoots)
+            }
+            return@withLock HopNetworkOpResult.Failed(
+                "store_indeterminate",
+                "Profile removal was interrupted and rollback failed; reload and retry removing remaining folder roots.",
+            )
         }
         onCommittedInMemory(nextProfiles, nextRoots)
 
-        // 3. Retire Vault credential ONLY after durable owner transition, reporting exact outcome (`INV-GB-15`).
-        val credOutcome = when {
-            !forgetCredentials -> HopCredentialRemovalOutcome.RETAINED_BY_REQUEST
-            sharedByOtherHop -> HopCredentialRemovalOutcome.RETAINED_BY_OTHER_PROFILE
-            else -> when (checkGameLibraryUsage(target.smbShareId)) {
-                GameLibraryShareUsage.USED -> HopCredentialRemovalOutcome.RETAINED_BY_GAME_LIBRARY
-                GameLibraryShareUsage.UNKNOWN -> HopCredentialRemovalOutcome.UNKNOWN_RETAINED
-                GameLibraryShareUsage.UNUSED -> {
-                    if (!shareExistsInVault(target.smbShareId)) {
-                        HopCredentialRemovalOutcome.ALREADY_ABSENT
-                    } else {
-                        when (forgetShareFromVault(target.smbShareId)) {
-                            SmbShares.Forgetting.FORGOTTEN -> HopCredentialRemovalOutcome.CLEARED
-                            SmbShares.Forgetting.NOT_FORGOTTEN,
-                            SmbShares.Forgetting.UNCONFIRMED,
-                            -> HopCredentialRemovalOutcome.CLEAR_FAILED_RETAINED
-                        }
-                    }
-                }
-            }
+        // 3. Retire Vault credential ONLY after durable owner transition, using authoritative presence & ownership (`INV-GB-15`, `INV-FA-08`, `INV-FA-09`).
+        val credOutcome = if (!forgetCredentials) {
+            HopCredentialRemovalOutcome.RETAINED_BY_REQUEST
+        } else {
+            retireShareLocked(
+                shareId = target.smbShareId,
+                currentProfiles = nextProfiles,
+                isShareReserved = isShareReserved,
+                checkGameLibraryUsage = checkGameLibraryUsage,
+                sharePresence = sharePresence,
+                forgetShareFromVault = forgetShareFromVault,
+            )
         }
         HopNetworkOpResult.Ok(
             HopProfileRemovalReceipt(
@@ -874,6 +880,64 @@ internal object HopOwnershipTransitionCoordinator {
                 credentialOutcome = credOutcome,
             ) to removedRoots,
         )
+    }
+
+    /**
+     * Atomic compare-and-retire for a shared SMB login (INV-FA-08, INV-FA-09): re-reads current profiles, checks
+     * active in-flight reservations, requires authoritative [GameLibraryShareUsage.UNUSED], and treats unreadable or
+     * retiring share registries as [HopCredentialRemovalOutcome.UNKNOWN_RETAINED] rather than already absent.
+     */
+    suspend fun retireShareIfUnowned(
+        shareId: String,
+        writeMutex: Mutex,
+        readProfilesStrict: () -> HopStoreRead<HopNetworkProfile>,
+        isShareReserved: (String) -> Boolean,
+        checkGameLibraryUsage: suspend (String) -> GameLibraryShareUsage,
+        sharePresence: (String) -> SmbShares.SharePresence,
+        forgetShareFromVault: suspend (String) -> SmbShares.Forgetting,
+    ): HopCredentialRemovalOutcome = writeMutex.withLock {
+        val currentProfiles = when (val read = readProfilesStrict()) {
+            HopStoreRead.Unreadable -> return@withLock HopCredentialRemovalOutcome.UNKNOWN_RETAINED
+            HopStoreRead.Missing -> emptyList()
+            is HopStoreRead.Ready -> read.items
+        }
+        retireShareLocked(
+            shareId = shareId,
+            currentProfiles = currentProfiles,
+            isShareReserved = isShareReserved,
+            checkGameLibraryUsage = checkGameLibraryUsage,
+            sharePresence = sharePresence,
+            forgetShareFromVault = forgetShareFromVault,
+        )
+    }
+
+    private suspend fun retireShareLocked(
+        shareId: String,
+        currentProfiles: List<HopNetworkProfile>,
+        isShareReserved: (String) -> Boolean,
+        checkGameLibraryUsage: suspend (String) -> GameLibraryShareUsage,
+        sharePresence: (String) -> SmbShares.SharePresence,
+        forgetShareFromVault: suspend (String) -> SmbShares.Forgetting,
+    ): HopCredentialRemovalOutcome {
+        if (currentProfiles.any { it.smbShareId == shareId } || isShareReserved(shareId)) {
+            return HopCredentialRemovalOutcome.RETAINED_BY_OTHER_PROFILE
+        }
+        return when (checkGameLibraryUsage(shareId)) {
+            GameLibraryShareUsage.USED -> HopCredentialRemovalOutcome.RETAINED_BY_GAME_LIBRARY
+            GameLibraryShareUsage.UNKNOWN -> HopCredentialRemovalOutcome.UNKNOWN_RETAINED
+            GameLibraryShareUsage.UNUSED -> when (sharePresence(shareId)) {
+                SmbShares.SharePresence.ABSENT -> HopCredentialRemovalOutcome.ALREADY_ABSENT
+                SmbShares.SharePresence.UNREADABLE,
+                SmbShares.SharePresence.RETIRING,
+                -> HopCredentialRemovalOutcome.UNKNOWN_RETAINED
+                SmbShares.SharePresence.PRESENT -> when (forgetShareFromVault(shareId)) {
+                    SmbShares.Forgetting.FORGOTTEN -> HopCredentialRemovalOutcome.CLEARED
+                    SmbShares.Forgetting.NOT_FORGOTTEN,
+                    SmbShares.Forgetting.UNCONFIRMED,
+                    -> HopCredentialRemovalOutcome.CLEAR_FAILED_RETAINED
+                }
+            }
+        }
     }
 }
 
@@ -1097,8 +1161,8 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         reserveShare(added.share.id)
         val profileResult: HopNetworkOpResult<HopNetworkProfile> = try {
             writeMutex.withLock {
-                // Revalidate share liveness INSIDE writeMutex (`INV-GB-19`): never publish a profile to a dead share!
-                if (shares.all().none { it.id == added.share.id }) {
+                // Revalidate share liveness INSIDE writeMutex (`INV-GB-19`, `INV-FA-09`): never publish to a dead/unreadable share!
+                if (shares.presence(added.share.id) != SmbShares.SharePresence.PRESENT) {
                     return@withLock HopNetworkOpResult.Failed(
                         "share_gone",
                         "Server sign-in was removed before save completed; please retry saving.",
@@ -1157,16 +1221,16 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         val profile = when (profileResult) {
             is HopNetworkOpResult.Ok -> profileResult.value
             is HopNetworkOpResult.Failed -> {
-                if (wasBrandNewShare && _profiles.value.none { it.smbShareId == added.share.id } &&
-                    checkGameLibraryShareUsage(added.share.id) == GameLibraryShareUsage.UNUSED
-                ) {
-                    runCatching { shares.forgetting(added.share.id) }
+                if (wasBrandNewShare) {
+                    // INV-FA-08: atomic compare-and-retire checks current profiles, reservations, and strict game usage.
+                    retireShareAtomically(shares, added.share.id)
                 }
                 return@withContext profileResult
             }
         }
         retiredOldShareId?.let { oldId ->
-            if (checkGameLibraryShareUsage(oldId) == GameLibraryShareUsage.UNUSED) runCatching { shares.forgetting(oldId) }
+            // INV-FA-08: atomic compare-and-retire prevents forgetting a share concurrently acquired by another profile.
+            retireShareAtomically(shares, oldId)
         }
         if (profileChangedTarget) {
             val childRoots = rootsForProfile(profile.id)
@@ -1265,12 +1329,14 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     }
 
     /**
-     * Checks whether GoldenAge Retro's Game Library currently references [smbShareId] (`INV-HOP-NET-012`, `INV-GB-15`).
-     * Explicitly distinguishes `USED`, `UNUSED`, and `UNKNOWN` (fails closed without misleadingly claiming cleared).
+     * Checks whether GoldenAge Retro's Game Library currently references [smbShareId] (`INV-HOP-NET-012`, `INV-GB-15`, `INV-FA-07`).
+     * Uses strict folder reading (`foldersStrict()`) so a failed DB read returns [GameLibraryShareUsage.UNKNOWN] rather
+     * than an empty list that would falsely authorize credential retirement.
      */
     private suspend fun checkGameLibraryShareUsage(smbShareId: String): GameLibraryShareUsage = try {
         val prefix = NetworkShares.rootId(smbShareId)
-        val used = LibraryFolderSelection.open(app).folders().any { folder ->
+        val folders = LibraryFolderSelection.open(app).foldersStrict() ?: return GameLibraryShareUsage.UNKNOWN
+        val used = folders.any { folder ->
             val loc = folder.location ?: return@any false
             val docId = runCatching { DocumentsContract.getTreeDocumentId(loc.toUri()) }.getOrNull()
             (docId != null && docId.startsWith(prefix)) || loc.contains(prefix)
@@ -1282,8 +1348,19 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         GameLibraryShareUsage.UNKNOWN
     }
 
+    private suspend fun retireShareAtomically(shares: SmbShares, shareId: String): HopCredentialRemovalOutcome =
+        HopOwnershipTransitionCoordinator.retireShareIfUnowned(
+            shareId = shareId,
+            writeMutex = writeMutex,
+            readProfilesStrict = { profileStore.readStrict() },
+            isShareReserved = { sid -> sid in reservedShareSnapshot() },
+            checkGameLibraryUsage = { checkGameLibraryShareUsage(it) },
+            sharePresence = { sid -> shares.presence(sid) },
+            forgetShareFromVault = { sid -> shares.forgetting(sid) },
+        )
+
     /**
-     * Removes a connection profile via [HopOwnershipTransitionCoordinator] (`INV-GB-15`, `INV-GB-19`, `INV-HOP-NET-012`),
+     * Removes a connection profile via [HopOwnershipTransitionCoordinator] (`INV-GB-15`, `INV-GB-19`, `INV-HOP-NET-012`, `INV-FA-08`, `INV-FA-09`),
      * returning a truthful [HopProfileRemovalReceipt] distinguishing cleared vs retained shared credentials.
      */
     suspend fun removeProfile(
@@ -1300,7 +1377,8 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             writeProfiles = { profileStore.writeAll(it) },
             writeRoots = { rootStore.writeAll(it) },
             checkGameLibraryUsage = { checkGameLibraryShareUsage(it) },
-            shareExistsInVault = { sid -> shares.all().any { it.id == sid } },
+            isShareReserved = { sid -> sid in reservedShareSnapshot() },
+            sharePresence = { sid -> shares.presence(sid) },
             forgetShareFromVault = { sid -> shares.forgetting(sid) },
             onCommittedInMemory = { nextProfiles, nextRoots ->
                 _roots.value = nextRoots

@@ -27,6 +27,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -115,22 +116,85 @@ internal object ScreenScraperClient {
             synchronized(this) { built ?: BoundedHttps(pauses = ProviderPauses.shared(at)).also { built = it } }
         }
 
-    /** `ssuserInfos`: the account's name and limits, which also proves the login works. */
+    /**
+     * `ssuserInfos`: the account's name and limits, which also proves the login works (INV-FA-16).
+     * Requires affirmative account evidence (`id` plus at least one recognized numeric/quota field) so an empty
+     * `{"response":{"ssuser":{}}}` never authorizes saving credentials.
+     */
     fun account(user: String, password: String): ScraperResult<ScraperAccount> {
         if (!ScreenScraperRequests.isHandler) return ScreenScraperRequests.account(user, password)
         return call("ssuserInfos.php", mapOf("ssid" to user, "sspassword" to password)) { json ->
             val account = json.getJSONObject("response").getJSONObject("ssuser")
-            fun number(key: String) = account.optString(key).trim().toIntOrNull()
-            fun text(key: String) = account.optString(key).trim().takeIf { it.isNotEmpty() }
-            ScraperAccount(
-                name = text("id") ?: user, level = number("niveau"), contributions = number("contribution"),
-                requestsToday = number("requeststoday"), maxRequestsPerDay = number("maxrequestsperday"),
-                failedToday = number("requestskotoday"), maxFailedPerDay = number("maxrequestskoperday"),
-                maxPerMinute = number("maxrequestspermin"), maxThreads = number("maxthreads"),
-                maxDownloadKbps = number("maxdownloadspeed"), lastVisit = text("datedernierevisite"), region = text("favregion"),
-            )
+            parseAccountObject(account) ?: throw JSONException("ScreenScraper ssuser missing affirmative account fields")
         }
+    }
 
+    /** Pure-Kotlin affirmative validation for `ssuserInfos` JSON bodies (INV-FA-16). */
+    internal fun parseAccountResponseStrict(body: String): ScraperResult<ScraperAccount> {
+        val root = ScreenScraperJson.parseStrictObject(body) ?: return ScraperResult.Unreachable("unreadable")
+        val response = root["response"] as? Map<*, *> ?: return ScraperResult.Unreachable("unreadable")
+        val ssuser = response["ssuser"] as? Map<*, *> ?: return ScraperResult.Unreachable("unreadable")
+        fun text(key: String): String? = when (val v = ssuser[key]) {
+            is String -> v.trim().takeIf { it.isNotEmpty() }
+            is Long -> v.toString()
+            else -> null
+        }
+        fun number(key: String): Int? = when (val v = ssuser[key]) {
+            is Long -> v.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+            is String -> v.trim().toIntOrNull()
+            else -> null
+        }
+        val id = text("id") ?: return ScraperResult.Unreachable("unreadable")
+        val level = number("niveau")
+        val contributions = number("contribution")
+        val requestsToday = number("requeststoday")
+        val maxRequestsPerDay = number("maxrequestsperday")
+        val failedToday = number("requestskotoday")
+        val maxFailedPerDay = number("maxrequestskoperday")
+        val maxPerMinute = number("maxrequestspermin")
+        val maxThreads = number("maxthreads")
+        val maxDownloadKbps = number("maxdownloadspeed")
+        val hasQuotaOrProfileMetric = listOf(
+            level, contributions, requestsToday, maxRequestsPerDay, failedToday, maxFailedPerDay,
+            maxPerMinute, maxThreads, maxDownloadKbps,
+        ).any { it != null }
+        if (!hasQuotaOrProfileMetric) return ScraperResult.Unreachable("unreadable")
+        return ScraperResult.Ok(
+            ScraperAccount(
+                name = id, level = level, contributions = contributions,
+                requestsToday = requestsToday, maxRequestsPerDay = maxRequestsPerDay,
+                failedToday = failedToday, maxFailedPerDay = maxFailedPerDay,
+                maxPerMinute = maxPerMinute, maxThreads = maxThreads,
+                maxDownloadKbps = maxDownloadKbps, lastVisit = text("datedernierevisite"), region = text("favregion"),
+            ),
+        )
+    }
+
+    private fun parseAccountObject(account: JSONObject): ScraperAccount? {
+        fun number(key: String) = if (account.has(key) && !account.isNull(key)) account.optString(key).trim().toIntOrNull() else null
+        fun text(key: String) = if (account.has(key) && !account.isNull(key)) account.optString(key).trim().takeIf { it.isNotEmpty() } else null
+        val id = text("id") ?: return null
+        val level = number("niveau")
+        val contributions = number("contribution")
+        val requestsToday = number("requeststoday")
+        val maxRequestsPerDay = number("maxrequestsperday")
+        val failedToday = number("requestskotoday")
+        val maxFailedPerDay = number("maxrequestskoperday")
+        val maxPerMinute = number("maxrequestspermin")
+        val maxThreads = number("maxthreads")
+        val maxDownloadKbps = number("maxdownloadspeed")
+        val hasQuotaOrProfileMetric = listOf(
+            level, contributions, requestsToday, maxRequestsPerDay, failedToday, maxFailedPerDay,
+            maxPerMinute, maxThreads, maxDownloadKbps,
+        ).any { it != null }
+        if (!hasQuotaOrProfileMetric) return null
+        return ScraperAccount(
+            name = id, level = level, contributions = contributions,
+            requestsToday = requestsToday, maxRequestsPerDay = maxRequestsPerDay,
+            failedToday = failedToday, maxFailedPerDay = maxFailedPerDay,
+            maxPerMinute = maxPerMinute, maxThreads = maxThreads,
+            maxDownloadKbps = maxDownloadKbps, lastVisit = text("datedernierevisite"), region = text("favregion"),
+        )
     }
 
     /** `ssinfraInfos`: needs only the developer credentials, so it proves they are accepted. The count of scrapers online. */
@@ -144,8 +208,8 @@ internal object ScreenScraperClient {
 
     /**
      * `jeuInfos`: one game on ScreenScraper [system], by its file's [fingerprint] first when there is one, with its file name
-     * (and size when known) beside it (IMP-09.11). A login is optional; without one the request uses the shared anonymous
-     * allowance.
+     * (and size when known) beside it (IMP-09.11, INV-FA-16). Rejects empty `response.jeu` objects lacking affirmative
+     * game identity so prior details are never overwritten by an unproven payload.
      */
     fun game(login: ScraperLogin.Saved?, system: Int, fileName: String, size: Long?,
         fingerprint: Fingerprint? = null): ScraperResult<ScrapedGame> {
@@ -153,8 +217,45 @@ internal object ScreenScraperClient {
             fingerprint)
         return call("jeuInfos.php", gameQuery(system, fileName, size, fingerprint) + buildMap {
             login?.let { put("ssid", it.user); put("sspassword", it.password) }
-        }) { json -> ScrapedGame.read(json.getJSONObject("response").getJSONObject("jeu")) }
+        }) { json ->
+            val parsed = ScrapedGame.read(json.getJSONObject("response").getJSONObject("jeu"))
+            if (!hasAffirmativeGameEvidence(parsed)) throw JSONException("ScreenScraper jeu missing affirmative game identity")
+            parsed
+        }
+    }
 
+    /**
+     * Requires an affirmative ScreenScraper game ID plus at least one usable metadata, media, or genre field
+     * (INV-FA-16), preventing empty `{"response":{"jeu":{}}}` from authorizing metadata publication.
+     */
+    internal fun hasAffirmativeGameEvidence(game: ScrapedGame): Boolean {
+        if (game.id.isNullOrBlank()) return false
+        return game.title != null ||
+            game.description != null ||
+            game.year != null ||
+            game.publisher != null ||
+            game.media.isNotEmpty() ||
+            game.genres !is com.goldenageretro.persistence.ScreenScraperGenreMap.Observation.Absent
+    }
+
+    /** Pure-Kotlin affirmative validation for `jeuInfos` JSON bodies (INV-FA-16). */
+    internal fun hasAffirmativeGameJson(body: String): Boolean {
+        val root = ScreenScraperJson.parseStrictObject(body) ?: return false
+        val response = root["response"] as? Map<*, *> ?: return false
+        val jeu = response["jeu"] as? Map<*, *> ?: return false
+        val id = when (val rawId = jeu["id"]) {
+            is String -> rawId.trim().takeIf { it.isNotEmpty() }
+            is Long -> rawId.takeIf { it > 0L }?.toString()
+            else -> null
+        } ?: return false
+        if (id.isEmpty()) return false
+        val hasTitle = (jeu["noms"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
+        val hasSynopsis = (jeu["synopsis"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
+        val hasDates = (jeu["dates"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
+        val hasMedias = (jeu["medias"] as? List<*>)?.any { (it as? Map<*, *>)?.get("url") is String } == true
+        val hasGenres = (jeu["genres"] as? List<*>)?.isNotEmpty() == true
+        val hasPublisher = ((jeu["editeur"] as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true
+        return hasTitle || hasSynopsis || hasDates || hasMedias || hasGenres || hasPublisher
     }
 
     /**

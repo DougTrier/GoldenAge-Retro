@@ -34,12 +34,19 @@ import xml.etree.ElementTree as ET
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_DB_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkIndexDb.kt"
+LIBRARY_CLEAR_KT = ROOT / "core/persistence/src/main/java/com/goldenageretro/persistence/LibraryClear.kt"
 TRANSFER_PAGE_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferPage.kt"
 TRANSFER_FOLDER_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferFolderPage.kt"
 GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
 EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
+FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
+FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
+FA_BBS_TEST_CLASS = "com.goldenageretro.bbs.ForensicBbsBehavioralRegressionTest"
 GB_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{GB_TEST_CLASS}.xml"
 EX_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{EX_TEST_CLASS}.xml"
+FA_APP_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{FA_APP_TEST_CLASS}.xml"
+FA_PERSIST_JUNIT_XML = ROOT / f"core/persistence/build/test-results/testDebugUnitTest/TEST-{FA_PERSIST_TEST_CLASS}.xml"
+FA_BBS_JUNIT_XML = ROOT / f"bbs/build/test-results/test/TEST-{FA_BBS_TEST_CLASS}.xml"
 
 
 def _extract_ddls(src: str) -> tuple[list[str], list[str]]:
@@ -237,6 +244,103 @@ def verify_sqlite_interrupted_scan_recovery(src: str) -> None:
         raise AssertionError(f"S4 FAIL: stale row survived refresh: {remaining}")
 
 
+def verify_sqlite_library_clear_coalescing() -> None:
+    """Replays production LibraryClear.kt SQLite schema and coalescing contract (INV-FA-02, INV-FA-03)."""
+    src = LIBRARY_CLEAR_KT.read_text(encoding="utf-8")
+    if "val standing = latest(this)" not in src or "PENDING_CLEAR_REVISION" not in src:
+        raise AssertionError("INV-FA-02/03 FAIL: LibraryClear.kt missing standing-clear coalescing or pending mapping journal")
+    create_clear = re.search(r'const val CREATE_CLEAR = (.*?)\n\s*const val CREATE_STATE', src, re.S)
+    create_state = re.search(r'const val CREATE_STATE = (.*?)\n\s*const val CREATE_MAPPING', src, re.S)
+    create_map = re.search(r'const val CREATE_MAPPING = (.*?)\n\s*private const val', src, re.S)
+    if not (create_clear and create_state and create_map):
+        raise AssertionError("Failed to extract LibraryClear CREATE DDL statements")
+
+    def join_kotlin_str(raw: str) -> str:
+        return "".join(re.findall(r'"([^"]*)"', raw))
+
+    for sequence in ([True], [True, True], [False, True]):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE library_projection_head(sourceKind TEXT, buildId TEXT, revision INTEGER);
+            CREATE TABLE library_browse_head(scopeKind TEXT, browseId TEXT, revision INTEGER);
+            CREATE TABLE library_game_state(gameId TEXT, favorite INTEGER, hidden INTEGER, favoriteRevision INTEGER, hiddenRevision INTEGER, stateRevision INTEGER);
+            CREATE TABLE scan_action(actionId TEXT, activeSlot INTEGER);
+            CREATE TABLE library_projection_build(actionId TEXT, phase TEXT);
+            INSERT INTO library_projection_head VALUES ('local_library', 'A', 1);
+            INSERT INTO library_browse_head VALUES ('local_library', 'B', 1);
+            INSERT INTO library_game_state VALUES ('g', 1, NULL, 1, 1, 1);
+        """)
+        db.execute(join_kotlin_str(create_clear.group(1)))
+        db.execute(join_kotlin_str(create_state.group(1)))
+        db.execute(join_kotlin_str(create_map.group(1)))
+
+        def latest_row():
+            row = db.execute(
+                "SELECT clearId, projectionBuildId, projectionRevision, browseId, browseRevision, actionWatermark, forgot, undone "
+                "FROM library_clear ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            if not row or row[7] != 0:
+                return None
+            if db.execute("SELECT 1 FROM scan_action WHERE rowid>? LIMIT 1", (row[5],)).fetchone():
+                return None
+            if db.execute("SELECT 1 FROM library_projection_head WHERE sourceKind='local_library'").fetchone():
+                return None
+            return row
+
+        for idx, forget in enumerate(sequence):
+            standing = latest_row()
+            if standing is not None:
+                if forget and standing[6] == 0:
+                    db.execute("UPDATE library_clear SET forgot=1 WHERE clearId=?", (standing[0],))
+                    db.execute(
+                        "INSERT OR IGNORE INTO library_clear_game_state(clearId, gameId, favorite, hidden) "
+                        "SELECT ?, gameId, favorite, hidden FROM library_game_state WHERE favorite IS NOT NULL OR hidden IS NOT NULL",
+                        (standing[0],),
+                    )
+                    db.execute("UPDATE library_game_state SET favoriteRevision=favoriteRevision+1, stateRevision=stateRevision+1, favorite=NULL WHERE favorite IS NOT NULL")
+                    db.execute("UPDATE library_game_state SET hiddenRevision=hiddenRevision+1, stateRevision=stateRevision+1, hidden=NULL WHERE hidden IS NOT NULL")
+                continue
+            proj = db.execute("SELECT buildId, revision FROM library_projection_head WHERE sourceKind='local_library'").fetchone() or (None, None)
+            browse = db.execute("SELECT browseId, revision FROM library_browse_head WHERE scopeKind='local_library'").fetchone() or (None, None)
+            wm = db.execute("SELECT coalesce(max(rowid), 0) FROM scan_action").fetchone()[0]
+            cid = f"c-{idx}"
+            db.execute(
+                "INSERT INTO library_clear(clearId, projectionBuildId, projectionRevision, browseId, browseRevision, actionWatermark, forgot, undone) "
+                "VALUES (?,?,?,?,?,?,?,0)",
+                (cid, proj[0], proj[1], browse[0], browse[1], wm, 1 if forget else 0),
+            )
+            db.execute("DELETE FROM library_browse_head WHERE scopeKind='local_library'")
+            db.execute("DELETE FROM library_projection_head WHERE sourceKind='local_library'")
+            if forget:
+                db.execute(
+                    "INSERT OR IGNORE INTO library_clear_game_state(clearId, gameId, favorite, hidden) "
+                    "SELECT ?, gameId, favorite, hidden FROM library_game_state WHERE favorite IS NOT NULL OR hidden IS NOT NULL",
+                    (cid,),
+                )
+                db.execute("UPDATE library_game_state SET favoriteRevision=favoriteRevision+1, stateRevision=stateRevision+1, favorite=NULL WHERE favorite IS NOT NULL")
+                db.execute("UPDATE library_game_state SET hiddenRevision=hiddenRevision+1, stateRevision=stateRevision+1, hidden=NULL WHERE hidden IS NOT NULL")
+
+        row = latest_row()
+        if row is None:
+            raise AssertionError(f"INV-FA-02 FAIL: standing clear lost after sequence {sequence}")
+        if row[1] is not None:
+            db.execute("INSERT OR REPLACE INTO library_projection_head(sourceKind, buildId, revision) VALUES ('local_library',?,?)", (row[1], row[2]))
+        if row[3] is not None:
+            db.execute("INSERT OR REPLACE INTO library_browse_head(scopeKind, browseId, revision) VALUES ('local_library',?,?)", (row[3], row[4]))
+        db.execute(
+            "UPDATE library_game_state SET favoriteRevision=favoriteRevision+1, stateRevision=stateRevision+1, "
+            "favorite=(SELECT favorite FROM library_clear_game_state s WHERE s.clearId=? AND s.gameId=library_game_state.gameId) "
+            "WHERE gameId IN (SELECT gameId FROM library_clear_game_state WHERE clearId=? AND favorite IS NOT NULL)",
+            (row[0], row[0]),
+        )
+        db.execute("UPDATE library_clear SET undone=1 WHERE clearId=?", (row[0],))
+        restored_head = db.execute("SELECT buildId, revision FROM library_projection_head WHERE sourceKind='local_library'").fetchone()
+        restored_fav = db.execute("SELECT favorite FROM library_game_state WHERE gameId='g'").fetchone()
+        if restored_head != ("A", 1) or restored_fav != (1,):
+            raise AssertionError(f"INV-FA-02 FAIL: Undo after {sequence} yielded head={restored_head} fav={restored_fav}")
+        db.close()
+
+
 def _resolve_build_env() -> dict[str, str]:
     env = os.environ.copy()
     if not env.get("JAVA_HOME") or not (Path(env["JAVA_HOME"]) / "bin").is_dir():
@@ -282,7 +386,7 @@ def verify_node_browser_handlers() -> int:
         raise AssertionError("Failed to extract production JS from TransferPage.kt / TransferFolderPage.kt")
     folder_js = tf_match.group(1)
     # Assemble exact production app.js and expose selectedMissingPaths on globalThis for direct replay.
-    transfer_js = tp_parts[0] + "\n" + folder_js + "\nglobalThis.__selectedMissingPaths = selectedMissingPaths;\n" + tp_parts[1]
+    transfer_js = tp_parts[0] + "\n" + folder_js + "\nglobalThis.__selectedMissingPaths = selectedMissingPaths;\nglobalThis.__hopDoBrowse = hopDoBrowse;\n" + tp_parts[1]
     harness = r"""
 const assert = require('assert');
 function makeEl(id, tag) {
@@ -332,6 +436,7 @@ const acct = document.getElementById('account'); acct.value = 'retroachievements
 const el = (id) => document.getElementById(id);
 """ + "\n" + transfer_js + r"""
 const selectedMissingPaths = globalThis.__selectedMissingPaths;
+const hopDoBrowse = globalThis.__hopDoBrowse;
 (async () => {
   // EX-01: Stream-key draft clears & re-masks on service change
   el('service').value = 'Kick'; el('service').onchange();
@@ -427,7 +532,47 @@ const selectedMissingPaths = globalThis.__selectedMissingPaths;
   await flush(); await flush();
   assert.strictEqual(el('accountUser').value, 'newUser', 'EX-10: late reply must not clear newer account user draft');
   assert.strictEqual(el('accountSecret').value, 'newPass', 'EX-10: late reply must not clear newer account secret draft');
-  console.log('NODE_REPLAY_OK:5');
+
+  // F12: Editing NAS login fields while browsing re-enables Browse so next lookup starts immediately
+  el('account').value = 'nas'; el('account').onchange();
+  el('accountHost').value = 'alpha'; el('accountHost').oninput();
+  el('accountUser').value = 'alice'; el('accountUser').oninput();
+  el('accountSecret').value = 'pw1'; el('accountSecret').oninput();
+  el('findShares').onclick();
+  assert.strictEqual(el('findShares').disabled, true);
+  el('accountHost').value = 'beta'; el('accountHost').oninput();
+  assert.strictEqual(el('nasBrowser').hidden, true, 'F12: stale browser hidden on host edit');
+  assert.strictEqual(el('findShares').disabled, false, 'F12: Browse button must re-enable after host edit');
+  replyNext({ folders: ['StaleAlpha'] });
+  await flush(); await flush();
+  assert.strictEqual(el('findShares').disabled, false, 'F12: Browse stays enabled after stale reply settles');
+  el('findShares').onclick();
+  assert.strictEqual(pending.length, 1, 'F12: second Browse lookup for beta starts cleanly');
+  assert.strictEqual(pending[0].body.host, 'beta');
+  replyNext({ folders: ['BetaGames'] });
+  await flush(); await flush();
+  assert.strictEqual(el('nasWhere').textContent, '\\\\beta');
+
+  // F13: Failed Hop music browse for beta invalidates stale alpha Music/Jazz tuple and blocks add_root
+  el('hopHost').value = 'alpha';
+  el('hopUser').value = 'u';
+  el('hopSecret').value = 'p';
+  // Browse saved profile alpha -> Music/Jazz
+  hopDoBrowse(['Music', 'Jazz'], 'alpha', 0);
+  replyNext({ folders: [] });
+  await flush(); await flush();
+  assert.strictEqual(el('hopWhere').textContent, 'Saved server / Music/Jazz');
+  assert.strictEqual(el('hopUseFolder').disabled, false);
+  // Browse saved profile beta -> unreachable failure
+  hopDoBrowse([], 'beta', 0);
+  replyNext({ message: 'unreachable' });
+  await flush(); await flush();
+  assert.strictEqual(el('hopBrowser').hidden, true, 'F13: failed browse must hide stale Hop browser');
+  assert.strictEqual(el('hopUseFolder').disabled, true, 'F13: failed browse must disable Use This Folder');
+  el('hopUseFolder').onclick();
+  assert.strictEqual(pending.length, 0, 'F13: failed browse must never submit stale Music/Jazz under beta');
+
+  console.log('NODE_REPLAY_OK:7');
 })().catch((err) => { console.error(err); process.exit(1); });
 """
     proc = subprocess.run(
@@ -440,14 +585,14 @@ const selectedMissingPaths = globalThis.__selectedMissingPaths;
         errors="replace",
         timeout=30,
     )
-    if proc.returncode != 0 or "NODE_REPLAY_OK:5" not in proc.stdout:
+    if proc.returncode != 0 or "NODE_REPLAY_OK:7" not in proc.stdout:
         raise AssertionError(
             f"Node.js Local Hub JS behavioral replay failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
         )
-    return 5
+    return 7
 
 
-def _verify_junit_receipt(xml_path: Path, prefix: str, expected_count: int) -> int:
+def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str]) -> int:
     if not xml_path.is_file():
         raise AssertionError(f"Expected JUnit XML receipt missing: {xml_path}")
     tree = ET.parse(xml_path)
@@ -457,16 +602,16 @@ def _verify_junit_receipt(xml_path: Path, prefix: str, expected_count: int) -> i
     errors = int(suite.attrib.get("errors", "0"))
     skipped = int(suite.attrib.get("skipped", "0"))
     names = {tc.attrib.get("name", "") for tc in suite.findall("testcase")}
-    missing = [f"{prefix}{i:02d}_" for i in range(1, expected_count + 1) if not any(n.startswith(f"{prefix}{i:02d}_") for n in names)]
-    if total < expected_count or failures != 0 or errors != 0 or skipped != 0 or missing:
+    missing = [p for p in required_prefixes if not any(n.startswith(p) for n in names)]
+    if total < len(required_prefixes) or failures != 0 or errors != 0 or skipped != 0 or missing:
         raise AssertionError(
             f"Behavioral suite receipt incomplete ({xml_path.name}): tests={total} failures={failures} errors={errors} skipped={skipped} missing={missing}"
         )
     return total
 
 
-def run_jvm_behavioral_suite() -> tuple[int, int]:
-    """Executes GateBlind + ExploratoryAudit behavioral tests via Gradle and verifies all 32 JUnit XML receipts."""
+def run_jvm_behavioral_suite() -> tuple[int, int, int]:
+    """Executes GateBlind + ExploratoryAudit + ForensicAudit behavioral tests across app, persistence, and bbs."""
     env = _resolve_build_env()
     gradlew = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
     cmd = [
@@ -477,6 +622,16 @@ def run_jvm_behavioral_suite() -> tuple[int, int]:
         GB_TEST_CLASS,
         "--tests",
         EX_TEST_CLASS,
+        "--tests",
+        FA_APP_TEST_CLASS,
+        ":core:persistence:testDebugUnitTest",
+        "--rerun",
+        "--tests",
+        FA_PERSIST_TEST_CLASS,
+        ":bbs:test",
+        "--rerun",
+        "--tests",
+        FA_BBS_TEST_CLASS,
     ]
     proc = subprocess.run(
         cmd,
@@ -486,14 +641,20 @@ def run_jvm_behavioral_suite() -> tuple[int, int]:
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=240,
+        timeout=300,
     )
     if proc.returncode != 0:
-        tail = "\n".join((proc.stdout + "\n" + proc.stderr).splitlines()[-25:])
+        tail = "\n".join((proc.stdout + "\n" + proc.stderr).splitlines()[-30:])
         raise AssertionError(f"Gradle behavioral suite failed (exit {proc.returncode}):\n{tail}")
-    gb_total = _verify_junit_receipt(GB_JUNIT_XML, "gb", 20)
-    ex_total = _verify_junit_receipt(EX_JUNIT_XML, "ex", 12)
-    return gb_total, ex_total
+    gb_total = _verify_junit_receipt(GB_JUNIT_XML, [f"gb{i:02d}_" for i in range(1, 21)])
+    ex_total = _verify_junit_receipt(EX_JUNIT_XML, [f"ex{i:02d}_" for i in range(1, 13)])
+    fa_app = _verify_junit_receipt(
+        FA_APP_JUNIT_XML,
+        [f"fa{i:02d}_" for i in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23)],
+    )
+    fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
+    fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_"])
+    return gb_total, ex_total, fa_app + fa_persist + fa_bbs
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -504,14 +665,15 @@ def main(argv: list[str] | None = None) -> int:
     src = INDEX_DB_KT.read_text(encoding="utf-8")
     verify_sqlite_browse_and_discover(src)
     verify_sqlite_interrupted_scan_recovery(src)
+    verify_sqlite_library_clear_coalescing()
     node_checks = verify_node_browser_handlers()
     if args.sqlite_only:
-        print(f"PASS gate-blind SQLite (S-12, S-13, S4) + {node_checks} Node.js JS behavioral replays")
+        print(f"PASS SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/7 Node.js JS behavioral replays")
         return 0
-    gb_executed, ex_executed = run_jvm_behavioral_suite()
+    gb_executed, ex_executed, fa_executed = run_jvm_behavioral_suite()
     print(
-        f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX JVM tests + "
-        f"SQLite (S-12, S-13, S4) + {node_checks}/5 Node.js JS replays verified, 0 failures, 0 skipped"
+        f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX + {fa_executed} INV-FA JVM tests + "
+        f"SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/7 Node.js JS replays verified, 0 failures, 0 skipped"
     )
     return 0
 

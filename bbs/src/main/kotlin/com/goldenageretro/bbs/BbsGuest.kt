@@ -42,7 +42,15 @@ class BbsGuest(
     data class RemoteFile(val id: String, val name: String, val size: Long)
 
     private class Download(val transfer: String, val file: String, val incoming: FileInbox.Incoming, val sha256: ByteArray)
-    private class Upload(val area: String, val source: FileAreas.Source, var id: String? = null, var offset: Long = 0, var done: Boolean = false)
+    private class Upload(
+        val area: String,
+        val source: FileAreas.Source,
+        val expectedSize: Long,
+        var id: String? = null,
+        var offset: Long = 0,
+        var done: Boolean = false,
+    )
+    private class EarlyChunk(val offset: Long, val data: ByteArray)
 
     var areas: List<Area> = emptyList()
         private set
@@ -67,11 +75,18 @@ class BbsGuest(
     private fun recordSaved(file: Received) { downloaded += file; savedRevision++ }
 
     private var download: Download? = null
+    // Bounded buffer for direct bulk download chunks arriving ahead of DOWNLOAD_START control frame (INV-FA-18).
+    private var earlyDownloadId: String? = null
+    private val earlyChunks = ArrayList<EarlyChunk>()
+    private var earlyBytes = 0
+    private var earlyOverflow = false
+    // Retained upload abort frame when sendBulk experiences backpressure (INV-FA-19).
+    private var pendingUploadAbort: ByteArray? = null
 
     /** The upload under way: into which area, and how much has been sent of how much (baseline 91). */
     data class Sending(val area: String, val sent: Long, val size: Long)
     val sending: Sending? get() = relay.publicProgress(RelayFileSession.UPLOAD)?.let { Sending(it.reference, it.completed, it.size) }
-        ?: upload?.let { Sending(it.area, it.offset, it.source.size) }
+        ?: upload?.let { Sending(it.area, it.offset, it.expectedSize) }
 
     /** The download under way: which file, its saved-to-be name, and how much has arrived. */
     data class Progress(val file: String, val name: String, val written: Long, val size: Long)
@@ -220,15 +235,26 @@ class BbsGuest(
                 val sha = SessionProtocol.sha256Of(f["sha256"]) ?: return
                 val size = f["size"] as? Long ?: return
                 val incoming = downloads?.begin(f["name"] as? String ?: "", size)
+                val buffered = takeEarlyChunks(t)
                 if (incoming == null) { recordFailedDownload(t); return }
                 download?.incoming?.abandon()
                 download = Download(t, f["file"] as? String ?: "", incoming, sha)
-                if (size == 0L) completeDownload()
+                if (buffered.overflow) {
+                    download?.incoming?.abandon()
+                    download = null
+                    recordFailedDownload(t)
+                    return
+                }
+                if (size == 0L) {
+                    completeDownload()
+                } else if (buffered.chunks.isNotEmpty()) {
+                    drainEarlyChunks(buffered.chunks)
+                }
             }
             SessionProtocol.UPLOAD_READY -> upload?.takeIf { it.id == null }?.id = SessionProtocol.transferId(f["upload"])
             SessionProtocol.UPLOADED -> {
                 val u = upload
-                if (u?.id != null && u.id == SessionProtocol.transferId(f["upload"]) && u.offset == u.source.size) {
+                if (u?.id != null && u.id == SessionProtocol.transferId(f["upload"]) && u.offset == u.expectedSize) {
                     (f["name"] as? String)?.let { recordSent(SafeName.of(it) ?: "") }
                     upload = null
                 }
@@ -247,14 +273,69 @@ class BbsGuest(
         }
     }
 
-    /** File bytes from the host's bulk channel. */
+    /** File bytes from the host's bulk channel; buffers bounded early download chunks before DOWNLOAD_START (INV-FA-18). */
     fun receiveBulk(bytes: ByteArray) {
         if (relayFileControlOnly) return
         val frame = SessionProtocol.Bulk.decode(bytes) ?: return
-        val d = download ?: return
-        if (frame.kind != SessionProtocol.Bulk.DOWNLOAD || frame.id != d.transfer) return
+        if (frame.kind != SessionProtocol.Bulk.DOWNLOAD) return
+        val d = download
+        if (d == null) {
+            bufferEarlyChunk(frame.id, frame.offset, frame.data)
+            return
+        }
+        if (frame.id != d.transfer) return
         if (!d.incoming.write(frame.offset, frame.data)) { download = null; recordFailedDownload(d.transfer) }
         else if (d.incoming.written == d.incoming.size) completeDownload()
+    }
+
+    private data class BufferedEarly(val chunks: List<EarlyChunk>, val overflow: Boolean)
+
+    private fun bufferEarlyChunk(transferId: String, offset: Long, data: ByteArray) {
+        if (earlyDownloadId != null && earlyDownloadId != transferId) {
+            clearEarlyChunks()
+        }
+        earlyDownloadId = transferId
+        if (earlyOverflow) return
+        if (earlyChunks.size >= MAX_EARLY_CHUNKS || earlyBytes + data.size > MAX_EARLY_BYTES) {
+            earlyChunks.clear()
+            earlyBytes = 0
+            earlyOverflow = true
+            return
+        }
+        earlyChunks.add(EarlyChunk(offset, data))
+        earlyBytes += data.size
+    }
+
+    private fun takeEarlyChunks(transferId: String): BufferedEarly {
+        if (earlyDownloadId != transferId) {
+            clearEarlyChunks()
+            return BufferedEarly(emptyList(), overflow = false)
+        }
+        val out = BufferedEarly(earlyChunks.sortedBy { it.offset }, earlyOverflow)
+        clearEarlyChunks()
+        return out
+    }
+
+    private fun clearEarlyChunks() {
+        earlyDownloadId = null
+        earlyChunks.clear()
+        earlyBytes = 0
+        earlyOverflow = false
+    }
+
+    private fun drainEarlyChunks(chunks: List<EarlyChunk>) {
+        val d = download ?: return
+        for (chunk in chunks) {
+            if (!d.incoming.write(chunk.offset, chunk.data)) {
+                download = null
+                recordFailedDownload(d.transfer)
+                return
+            }
+            if (d.incoming.written == d.incoming.size) {
+                completeDownload()
+                return
+            }
+        }
     }
 
     /**
@@ -264,6 +345,8 @@ class BbsGuest(
      */
     fun end(): Boolean {
         val relayActive = relay.end("call-ended")
+        clearEarlyChunks()
+        pendingUploadAbort = null
         val d = download
         val u = upload
         download = null
@@ -283,47 +366,63 @@ class BbsGuest(
     fun listFiles(area: String) = SessionProtocol.encode(SessionProtocol.FILES_GET, mapOf("area" to area))
     fun download(file: String, offset: Long = 0) = SessionProtocol.encode(SessionProtocol.DOWNLOAD, mapOf("file" to file, "offset" to offset))
 
-    /** Asks to upload [source] as [name] into [area]; its bytes follow through [pump] once the host is ready. */
+    /** Asks to upload [source] as [name] into [area]; freezes [source]'s admitted size before streaming (INV-FA-19). */
     fun upload(area: String, name: String, source: FileAreas.Source, sha256: ByteArray): ByteArray {
-        upload = Upload(area, source)
-        return SessionProtocol.encode(SessionProtocol.UPLOAD, mapOf("area" to area, "name" to name, "size" to source.size,
+        val frozenSize = try { source.size } catch (_: Exception) { -1L }
+        upload = Upload(area, source, frozenSize)
+        return SessionProtocol.encode(SessionProtocol.UPLOAD, mapOf("area" to area, "name" to name, "size" to frozenSize,
             "sha256" to SessionProtocol.hex(sha256)))
     }
 
-    /** Sends what fits of the upload through [sendBulk], reading one chunk at a time; the host finishes on the last byte. */
+    /**
+     * Sends what fits of the upload through [sendBulk], reading one chunk at a time; the host finishes on the last byte.
+     * Compares live source length against the frozen admitted size and aborts deterministically (retaining abort frames
+     * across backpressure) if the source shrinks, changes size, or disappears (INV-FA-19).
+     */
     fun pump(sendBulk: (ByteArray) -> Boolean) {
         if (relayFileControlOnly) { if (state == State.IN) relay.pumpBulk(sendBulk); return }
+        pendingUploadAbort?.let { abortFrame ->
+            if (!sendBulk(abortFrame)) return
+            pendingUploadAbort = null
+        }
         val u = upload ?: return
         val id = u.id ?: return
         if (u.done) return
+        val liveSize = try { u.source.size } catch (_: Exception) { -1L }
+        if (u.expectedSize < 0L || liveSize != u.expectedSize) {
+            abortUpload(u, id, sendBulk)
+            return
+        }
         val buffer = ByteArray(SessionProtocol.Bulk.CHUNK)
-        while (u.offset < u.source.size) {
-            val want = minOf(SessionProtocol.Bulk.CHUNK.toLong(), u.source.size - u.offset).toInt()
+        while (u.offset < u.expectedSize) {
+            val currentSize = try { u.source.size } catch (_: Exception) { -1L }
+            if (currentSize != u.expectedSize) {
+                abortUpload(u, id, sendBulk)
+                return
+            }
+            val want = minOf(SessionProtocol.Bulk.CHUNK.toLong(), u.expectedSize - u.offset).toInt()
             val n = try {
                 u.source.read(u.offset, buffer, want)
             } catch (_: Exception) {
                 -1
             }
             if (n <= 0) {
-                // Early EOF or storage error: abort host slot via out-of-range offset and fail locally.
-                runCatching {
-                    val abort = SessionProtocol.Bulk.encode(
-                        SessionProtocol.Bulk.UPLOAD,
-                        id,
-                        u.source.size + 1L,
-                        ByteArray(0),
-                        0,
-                    )
-                    sendBulk(abort)
-                }
-                upload = null
-                uploadFailed++
+                abortUpload(u, id, sendBulk)
                 return
             }
             if (!sendBulk(SessionProtocol.Bulk.encode(SessionProtocol.Bulk.UPLOAD, id, u.offset, buffer, n))) return
             u.offset += n
         }
         u.done = true
+    }
+
+    private fun abortUpload(u: Upload, id: String, sendBulk: (ByteArray) -> Boolean) {
+        val abortOffset = maxOf(u.expectedSize, 0L) + 1L
+        val abortFrame = SessionProtocol.Bulk.encode(SessionProtocol.Bulk.UPLOAD, id, abortOffset, ByteArray(0), 0)
+        val delivered = runCatching { sendBulk(abortFrame) }.getOrDefault(false)
+        if (!delivered) pendingUploadAbort = abortFrame
+        upload = null
+        uploadFailed++
     }
 
     private fun areaList(v: Any?): List<Area> = (v as? List<*>).orEmpty().mapNotNull {
@@ -361,6 +460,8 @@ class BbsGuest(
         /** File areas and session notes a caller keeps (INV-606); the host's own caps bound chat and boards. */
         const val MAX_AREAS = 64
         const val MAX_NOTES = 100
+        private const val MAX_EARLY_CHUNKS = 8
+        private const val MAX_EARLY_BYTES = MAX_EARLY_CHUNKS * SessionProtocol.Bulk.CHUNK
         /** The reasons a BBS gives in BYE ([BbsHost]); anything else is taken as [CLOSED]. Each has its own words on screen. */
         const val KICKED = "kicked"
         const val TIME_UP = "time-up"

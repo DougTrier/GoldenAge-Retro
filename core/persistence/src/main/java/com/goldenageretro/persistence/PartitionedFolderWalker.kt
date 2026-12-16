@@ -147,6 +147,27 @@ internal class PartitionedFolderWalker(
             "images", "media", "manuals", "snaps", "snap",
         )
 
+        /**
+         * Decides whether an ambiguous contextual media directory (`images`, `media`, `manuals`, `snaps`, `snap`)
+         * beside scraper sidecars (`gamelist.xml` / `videos/`) must be kept (INV-FA-01).
+         * Keeps the directory whenever it contains at least one eligible game candidate or non-media subdirectory;
+         * prunes it only when every observed child is confirmed artwork/media/non-game.
+         */
+        internal fun shouldKeepContextualMediaDir(
+            fileNames: List<String>,
+            subDirNames: List<String>,
+            ancestors: List<String>,
+        ): Boolean {
+            if (fileNames.any { PlatformRecognition.nonGame(it, ancestors) == null }) return true
+            return subDirNames.any { name ->
+                val lower = name.lowercase(Locale.ROOT)
+                lower !in PRUNED_OS_DIRS &&
+                    lower !in PRUNED_GAME_DATA_DIRS &&
+                    lower !in PRUNED_MEDIA_DIRS &&
+                    lower !in PRUNED_CONTEXTUAL_MEDIA_DIRS
+            }
+        }
+
         /** OS/filesystem metadata and trash folders that never hold games. */
         internal val PRUNED_OS_DIRS: Set<String> = setOf(
             ".git", ".thumbs", ".thumbnails", "lost.dir",
@@ -640,24 +661,35 @@ internal class PartitionedFolderWalker(
 
         val visitedDirs = HashSet<String>().apply { add(folderDocId) }
         val baseAncestors = (listOf(folderName) + rootAncestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
-        var frontier: List<Triple<String, List<String>, Int>> = listOf(Triple(folderDocId, baseAncestors, 0))
+        var frontier: List<FrontierNode> = listOf(FrontierNode(folderDocId, baseAncestors, 0))
 
         while (frontier.isNotEmpty()) {
             if (isStopped()) { signal.cancel(); throw CancellationException("Stopped") }
             val waveResults = if (frontier.size == 1) {
-                val (parentId, ancestors, depth) = frontier[0]
-                listOf(readSingleDir(root, parentId, ancestors, depth, permits, signal, queries, isStopped))
+                val node = frontier[0]
+                listOf(node to readSingleDir(root, node.parentId, node.ancestors, node.depth, permits, signal, queries, isStopped))
             } else {
-                frontier.map { (parentId, ancestors, depth) ->
+                frontier.map { node ->
                     async(Dispatchers.IO) {
-                        readSingleDir(root, parentId, ancestors, depth, permits, signal, queries, isStopped)
+                        node to readSingleDir(root, node.parentId, node.ancestors, node.depth, permits, signal, queries, isStopped)
                     }
                 }.awaitAll()
             }
 
-            val nextFrontier = mutableListOf<Triple<String, List<String>, Int>>()
-            for (res in waveResults) {
+            val nextFrontier = mutableListOf<FrontierNode>()
+            for ((node, res) in waveResults) {
                 if (!res.complete) return@coroutineScope null
+                if (node.contextualMediaCandidate) {
+                    // INV-FA-01: Never prune an ambiguous media folder (`images`, `media`, `snaps`, etc.)
+                    // before verifying it holds no eligible game candidates or non-media subdirectories.
+                    val keep = shouldKeepContextualMediaDir(
+                        fileNames = res.files.map { it.displayName },
+                        subDirNames = res.subDirs.mapNotNull { it.displayName },
+                        ancestors = res.ancestors,
+                    )
+                    if (!keep) continue
+                    node.pendingDir?.let { directories += it }
+                }
                 files.addAll(res.files)
                 if (res.subDirs.isEmpty() || res.depth >= MAX_SUBTREE_DEPTH) continue
 
@@ -683,22 +715,32 @@ internal class PartitionedFolderWalker(
                 for (obs in res.subDirs) {
                     val name = obs.displayName ?: continue
                     val lower = name.lowercase(Locale.ROOT)
+                    var contextualCandidate = false
                     if (!isProtectedDir(obs.documentId, protectedDirDocIds)) {
                         if (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS) continue
                         if (isWiiULoadiineRoot && (lower == "content" || lower == "meta")) continue
                         if (!pico8Context && lower in PRUNED_MEDIA_DIRS) continue
-                        if (!pico8Context && hasScraperLayout && lower in PRUNED_CONTEXTUAL_MEDIA_DIRS) continue
+                        if (!pico8Context && hasScraperLayout && lower in PRUNED_CONTEXTUAL_MEDIA_DIRS) {
+                            contextualCandidate = true
+                        }
                     }
                     if (visitedDirs.size < MAX_DIRECTORIES_PER_PARTITION && visitedDirs.add(obs.documentId)) {
-                        directories += PartitionObservedDir(
+                        val observedDir = PartitionObservedDir(
                             documentId = obs.documentId,
                             parentDocumentId = obs.parentDocumentId ?: res.parentId,
                             displayName = name,
                             lastModifiedMillis = obs.lastModifiedMillis ?: 0L,
                             flags = obs.flags ?: 0L,
                         )
+                        if (!contextualCandidate) directories += observedDir
                         val nextAncestors = (listOf(name) + res.ancestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
-                        nextFrontier += Triple(obs.documentId, nextAncestors, res.depth + 1)
+                        nextFrontier += FrontierNode(
+                            parentId = obs.documentId,
+                            ancestors = nextAncestors,
+                            depth = res.depth + 1,
+                            contextualMediaCandidate = contextualCandidate,
+                            pendingDir = if (contextualCandidate) observedDir else null,
+                        )
                     }
                 }
             }
@@ -720,6 +762,14 @@ internal class PartitionedFolderWalker(
             descriptorCount = descriptors,
         )
     }
+
+    private data class FrontierNode(
+        val parentId: String,
+        val ancestors: List<String>,
+        val depth: Int,
+        val contextualMediaCandidate: Boolean = false,
+        val pendingDir: PartitionObservedDir? = null,
+    )
 
     private suspend fun readSingleDir(
         root: PartitionRootSpec,

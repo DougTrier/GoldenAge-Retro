@@ -115,8 +115,8 @@ el('service').onchange = function () {
   var own = el('service').value === 'Kick' || el('service').value === 'Custom';
   el('server').hidden = !own;
 };
-el('server').oninput = function () { streamRev++; };
-el('streamKey').oninput = function () { streamRev++; };
+el('server').oninput = function () { streamRev++; streamReq++; el('sendKey').disabled = false; };
+el('streamKey').oninput = function () { streamRev++; streamReq++; el('sendKey').disabled = false; };
 el('showKey').onclick = function () {
   var hidden = el('streamKey').type === 'password';
   el('streamKey').type = hidden ? 'text' : 'password'; el('showKey').textContent = hidden ? 'Hide' : 'Show';
@@ -164,7 +164,8 @@ var nasPath = [], nasSavedShare = null;
 function accountStatus(text, cls) { el('accountStatus').textContent = text; el('accountStatus').className = cls || ''; }
 function hideAccountSecret() { el('accountSecret').type = 'password'; el('showSecret').textContent = 'Show'; }
 function invalidateNasBrowse() {
-  nasBrowseRev++; nasPath = []; nasBrowseHost = ''; nasSavedShare = null;
+  nasBrowseRev++; nasUseReq++; nasPath = []; nasBrowseHost = ''; nasSavedShare = null;
+  el('findShares').disabled = false;
   el('nasBrowser').hidden = true; el('nasUse').hidden = true; el('nasUse').disabled = true;
   el('nasWhere').textContent = '';
   var list = el('nasFolders'); while (list.firstChild) list.removeChild(list.firstChild);
@@ -185,10 +186,10 @@ function clearAccount() {
 }
 el('account').onchange = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; el('findShares').disabled = false; invalidateNasBrowse(); clearAccount(); accountStatus(''); accountFields(); };
 ['accountUser', 'accountSecret'].forEach(function (id) {
-  el(id).oninput = function () { accountRev++; if (el('account').value === 'nas') invalidateNasBrowse(); };
+  el(id).oninput = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; if (el('account').value === 'nas') invalidateNasBrowse(); };
 });
 ['accountHost', 'accountDomain'].forEach(function (id) {
-  el(id).oninput = function () { accountRev++; invalidateNasBrowse(); };
+  el(id).oninput = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; invalidateNasBrowse(); };
 });
 accountFields();
 el('showSecret').onclick = function () {
@@ -306,19 +307,28 @@ el('sendAccount').onclick = function () {
   }, function () { if (rev === accountRev) accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
     .finally(function () { if (req === accountReq) el('sendAccount').disabled = false; });
 };
-// The Hop Network Music Libraries (INV-HOP-NET-001, INV-HOP-NET-008, INV-HOP-NET-011): paired + CSRF only, zero credential echo.
+// The Hop Network Music Libraries (INV-HOP-NET-001, INV-HOP-NET-008, INV-HOP-NET-011, INV-FA-13): paired + CSRF only, zero credential echo.
 var hopBrowsePath = [], hopBrowseProfileId = '', hopBrowseMinDepth = 0, hopBusy = false;
+var hopBrowseRev = 0, hopBrowseState = null;
 function hopMsg(t, cls) { var e = el('hopStatus'); if (e) { e.textContent = t; e.className = cls || ''; } }
 function hopClearForm() {
   ['hopSecret', 'hopHost', 'hopShare', 'hopSubfolder', 'hopUser', 'hopDomain', 'hopName'].forEach(function (id) {
     if (el(id)) el(id).value = '';
   });
 }
+function hopResetBrowser() {
+  hopBrowseRev++; hopBrowseState = null; hopBrowsePath = []; hopBrowseProfileId = ''; hopBrowseMinDepth = 0;
+  if (el('hopBrowser')) el('hopBrowser').hidden = true;
+  if (el('hopUseFolder')) { el('hopUseFolder').hidden = true; el('hopUseFolder').disabled = true; }
+  if (el('hopWhere')) el('hopWhere').textContent = '';
+  var ul = el('hopFolders'); if (ul) while (ul.firstChild) ul.removeChild(ul.firstChild);
+}
 function hopSetBusy(v) {
   hopBusy = v;
-  ['hopTest', 'hopBrowse', 'hopSave', 'hopUseFolder'].forEach(function (id) {
+  ['hopTest', 'hopBrowse', 'hopSave'].forEach(function (id) {
     if (el(id)) el(id).disabled = v;
   });
+  if (el('hopUseFolder')) el('hopUseFolder').disabled = v || !hopBrowseState || !hopBrowseState.path.length;
 }
 function hopParseJson(r) {
   return r.json().catch(function () { return {}; }).then(function (o) {
@@ -326,41 +336,58 @@ function hopParseJson(r) {
     return o;
   });
 }
-function hopPost(payload, onDone) {
+function hopPost(payload, onDone, onError) {
   if (hopBusy) return Promise.resolve({});
   hopSetBusy(true);
   return json('POST', '/hop-library', payload)
     .then(hopParseJson)
     .then(function (o) { if (onDone) onDone(o); return o; })
-    .catch(function () { hopMsg('Could not reach handheld. Check that Local Hub is open.', 'bad'); })
+    .catch(function () { if (onError) onError(); hopMsg('Could not reach handheld. Check that Local Hub is open.', 'bad'); })
     .finally(function () { hopSetBusy(false); });
 }
-function hopShowDirs(path, folders) {
-  hopBrowsePath = path;
+function hopShowDirs(state, folders) {
+  hopBrowseState = state;
+  hopBrowsePath = state.path.slice();
+  hopBrowseProfileId = state.profileId;
+  hopBrowseMinDepth = state.minDepth;
   el('hopBrowser').hidden = false;
-  el('hopWhere').textContent = (hopBrowseProfileId ? 'Saved server / ' : el('hopHost').value.trim() + ' / ') + path.join('/');
-  el('hopUp').hidden = path.length <= hopBrowseMinDepth;
-  el('hopUseFolder').hidden = path.length === 0;
+  el('hopWhere').textContent = (state.profileId ? 'Saved server / ' : state.host + ' / ') + state.path.join('/');
+  el('hopUp').hidden = state.path.length <= state.minDepth;
+  el('hopUseFolder').hidden = state.path.length === 0;
+  el('hopUseFolder').disabled = state.path.length === 0;
   var ul = el('hopFolders'); while (ul.firstChild) ul.removeChild(ul.firstChild);
   folders.forEach(function (name) {
     var li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button'; b.textContent = name;
-    b.onclick = function () { hopDoBrowse(path.concat([name]), hopBrowseProfileId, hopBrowseMinDepth); };
+    b.onclick = function () { hopDoBrowse(state.path.concat([name]), state.profileId, state.minDepth); };
     li.appendChild(b); ul.appendChild(li);
   });
 }
 function hopDoBrowse(path, profileId, minDepth) {
-  hopBrowseProfileId = profileId || '';
-  hopBrowseMinDepth = typeof minDepth === 'number' ? minDepth : 0;
-  var payload = hopBrowseProfileId
-    ? { action: 'browse', profileId: hopBrowseProfileId, share: path[0] || '', subfolder: path.slice(1).join('/') }
-    : { action: 'browse', host: el('hopHost').value, path: path.join('/'), user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value };
+  var targetProfileId = profileId || '';
+  var targetMinDepth = typeof minDepth === 'number' ? minDepth : 0;
+  var targetHost = el('hopHost') ? el('hopHost').value.trim() : '';
+  var targetPath = path.slice();
+  hopResetBrowser();
+  var rev = ++hopBrowseRev;
+  var payload = targetProfileId
+    ? { action: 'browse', profileId: targetProfileId, share: targetPath[0] || '', subfolder: targetPath.slice(1).join('/') }
+    : { action: 'browse', host: el('hopHost').value, path: targetPath.join('/'), user: el('hopUser').value, domain: el('hopDomain').value, secret: el('hopSecret').value };
   hopMsg('Browsing via encrypted SMB 3.1.1...');
   hopPost(payload, function (o) {
-    if (o.folders) { hopShowDirs(path, o.folders); hopMsg('Select a folder or click Use This Folder.', 'ok'); }
-    else hopMsg(o.message || 'Could not browse.', 'bad');
-  });
+    if (rev !== hopBrowseRev) return;
+    if (o.folders) {
+      hopShowDirs({ profileId: targetProfileId, host: targetHost, path: targetPath, minDepth: targetMinDepth }, o.folders);
+      hopMsg('Select a folder or click Use This Folder.', 'ok');
+    } else {
+      hopResetBrowser();
+      hopMsg(o.message || 'Could not browse.', 'bad');
+    }
+  }, function () { if (rev === hopBrowseRev) hopResetBrowser(); });
 }
+['hopHost', 'hopUser', 'hopDomain', 'hopSecret'].forEach(function (id) {
+  if (el(id)) el(id).oninput = function () { if (!hopBrowseState || !hopBrowseState.profileId) hopResetBrowser(); };
+});
 function loadHopLibraries() {
   if (!el('hopList')) return;
   call('GET', '/hop-libraries').then(hopParseJson).then(function (o) {
@@ -419,18 +446,23 @@ if (el('hopTest')) el('hopTest').onclick = function () {
 };
 if (el('hopBrowse')) el('hopBrowse').onclick = function () { hopDoBrowse([], '', 0); };
 if (el('hopUp')) el('hopUp').onclick = function () {
-  if (hopBrowsePath.length <= hopBrowseMinDepth) return;
-  hopDoBrowse(hopBrowsePath.slice(0, -1), hopBrowseProfileId, hopBrowseMinDepth);
+  if (!hopBrowseState || hopBrowseState.path.length <= hopBrowseState.minDepth) return;
+  hopDoBrowse(hopBrowseState.path.slice(0, -1), hopBrowseState.profileId, hopBrowseState.minDepth);
 };
 if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
-  if (hopBrowseProfileId) {
-    hopPost({ action: 'add_root', profileId: hopBrowseProfileId, share: hopBrowsePath[0], subfolder: hopBrowsePath.slice(1).join('/'), recursive: true }, function (o) {
-      el('hopBrowser').hidden = true;
+  if (!hopBrowseState || !hopBrowseState.path.length) {
+    hopMsg('Browse a server first before choosing a folder.', 'bad');
+    return;
+  }
+  var active = hopBrowseState;
+  if (active.profileId) {
+    hopPost({ action: 'add_root', profileId: active.profileId, share: active.path[0], subfolder: active.path.slice(1).join('/'), recursive: true }, function (o) {
+      hopResetBrowser();
       hopMsg(o.message || (o.ok ? 'Folder added.' : 'Failed.'), o.ok ? 'ok' : 'bad');
       loadHopLibraries();
     });
   } else {
-    el('hopShare').value = hopBrowsePath[0] || ''; el('hopSubfolder').value = hopBrowsePath.slice(1).join('/'); el('hopBrowser').hidden = true; hopMsg('Selected folder ready to save.', 'ok');
+    el('hopShare').value = active.path[0] || ''; el('hopSubfolder').value = active.path.slice(1).join('/'); hopResetBrowser(); hopMsg('Selected folder ready to save.', 'ok');
   }
 };
 if (el('hopSave')) el('hopSave').onclick = function () {

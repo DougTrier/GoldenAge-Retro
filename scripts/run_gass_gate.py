@@ -213,6 +213,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Force manifest/package/SBOM built-artifact gates even if APK is missing (will fail if absent)",
     )
+    parser.add_argument(
+        "--require-full",
+        action="store_true",
+        help="Exit non-zero if any gate is SKIPPED (prevents PARTIAL_PASS from satisfying release automation)",
+    )
     parser.add_argument("--json", type=Path, help="Optional JSON report output path")
     args = parser.parse_args() if argv is None else parser.parse_args(argv)
 
@@ -231,7 +236,9 @@ def main(argv: list[str] | None = None) -> int:
 
     skipped_count = sum(1 for r in results if r.status == "SKIPPED")
     blocking = tier_failures["P0"] + tier_failures["P1"] + tier_failures["P2"]
-    verdict = "FAIL" if blocking > 0 else ("PARTIAL_PASS" if skipped_count > 0 else "PASS")
+    verdict = "FAIL" if (blocking > 0 or (args.require_full and skipped_count > 0)) else (
+        "PARTIAL_PASS" if skipped_count > 0 else "PASS"
+    )
     skip_note = f" ({skipped_count} release-surface gates skipped)" if skipped_count else ""
     print(
         f"\nGASS v1.0 Deterministic Gate {verdict}{skip_note} in {total_sec:.2f}s — "
@@ -253,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         args.json.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
-    return 0 if blocking == 0 else 1
+    return 0 if (blocking == 0 and (not args.require_full or skipped_count == 0)) else 1
 
 
 if __name__ == "__main__":

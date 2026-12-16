@@ -83,32 +83,89 @@ internal object GameEditsBackup {
         return list.length()
     }
 
+    internal data class EditPayload(
+        val title: String?,
+        val description: String?,
+        val coverHash: String?,
+        val overlayHash: String?,
+    )
+
+    internal data class EditEntry(val gameId: String?, val malformed: Boolean, val payload: EditPayload?)
+
+    internal data class PreflightEditPlan(
+        val writes: List<Pair<String, EditPayload>>,
+        val notFound: Int,
+        val failed: Int,
+    )
+
+    /**
+     * Preflights an entire game-edits restore section before mutating any game (INV-FA-06).
+     * Identical duplicate entries targeting the same game coalesce to one write; conflicting edits targeting the same
+     * game are all refused without writing so reversing archive order never changes the outcome.
+     */
+    internal fun preflightRestore(entries: List<EditEntry>): PreflightEditPlan {
+        var notFound = 0
+        var failed = 0
+        val byGame = LinkedHashMap<String, MutableList<EditPayload>>()
+        for (entry in entries) {
+            if (entry.malformed || entry.payload == null) { failed++; continue }
+            val gameId = entry.gameId
+            if (gameId == null) { notFound++; continue }
+            byGame.getOrPut(gameId) { ArrayList() }.add(entry.payload)
+        }
+        val writes = ArrayList<Pair<String, EditPayload>>()
+        for ((gameId, payloads) in byGame) {
+            val distinct = payloads.distinct()
+            if (distinct.size == 1) {
+                writes.add(gameId to distinct.single())
+            } else {
+                failed += payloads.size
+            }
+        }
+        return PreflightEditPlan(writes, notFound, failed)
+    }
+
     /**
      * Restores [list] onto this device's games, each found by [find] (platform and title, the file name deciding between
-     * copies; IMP-11.03). A game not found is counted as not found, never guessed. Each game is applied when everything
-     * its entry names came back; a cover missing from the backup or refused by the cover limits counts it as failed,
-     * its text still restored (INV-688). [changed] is told each game written, so its cards read it again.
+     * copies; IMP-11.03). Preflights the entire section first so conflicting edits targeting the same game never
+     * overwrite one another in archive order (INV-FA-06). A game not found is counted as not found, never guessed. Each
+     * game is applied when everything its entry names came back; a cover missing from the backup or refused by the cover
+     * limits counts it as failed, its text still restored (INV-688). [changed] is told each game written, so its cards
+     * read it again.
      */
     suspend fun restore(edits: GameEdits, list: JSONArray, pictures: Map<String, ByteArray>,
         find: suspend (GameRef) -> String?, changed: (String) -> Unit): SectionResult {
-        var applied = 0; var notFound = 0; var failed = 0
-        for (index in 0 until list.length()) {
+        val entries = (0 until list.length()).map { index ->
             val item = list.getJSONObject(index)
             val ref = GameRef.of(item.getJSONObject(GAME))
-            if (ref == null) { failed++; continue }
-            val gameId = find(ref)
-            if (gameId == null) { notFound++; continue }
-            val coverHash = if (item.has(COVER)) item.getString(COVER) else null
-            val cover = coverHash?.let { pictures[it] }
-            val overlayHash = if (item.has(OVERLAY)) item.getString(OVERLAY) else null
-            val overlay = overlayHash?.let { pictures[it] }
+            if (ref == null) {
+                EditEntry(gameId = null, malformed = true, payload = null)
+            } else {
+                val payload = EditPayload(
+                    title = if (item.has(TITLE)) item.getString(TITLE) else null,
+                    description = if (item.has(DESCRIPTION)) item.getString(DESCRIPTION) else null,
+                    coverHash = if (item.has(COVER)) item.getString(COVER) else null,
+                    overlayHash = if (item.has(OVERLAY)) item.getString(OVERLAY) else null,
+                )
+                EditEntry(gameId = find(ref), malformed = false, payload = payload)
+            }
+        }
+        val plan = preflightRestore(entries)
+        var applied = 0
+        var failed = plan.failed
+        for ((gameId, payload) in plan.writes) {
+            val cover = payload.coverHash?.let { pictures[it] }
+            val overlay = payload.overlayHash?.let { pictures[it] }
             val kept = try {
-                edits.restore(gameId, if (item.has(TITLE)) item.getString(TITLE) else null,
-                    if (item.has(DESCRIPTION)) item.getString(DESCRIPTION) else null, cover, overlay)
+                edits.restore(gameId, payload.title, payload.description, cover, overlay)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { false }
             changed(gameId)
-            if (kept && (coverHash == null || cover != null) && (overlayHash == null || overlay != null)) applied++ else failed++
+            if (kept && (payload.coverHash == null || cover != null) && (payload.overlayHash == null || overlay != null)) {
+                applied++
+            } else {
+                failed++
+            }
         }
-        return SectionResult(BackupSection.GAME_EDITS, applied, notFound, failed)
+        return SectionResult(BackupSection.GAME_EDITS, applied, plan.notFound, failed)
     }
 }

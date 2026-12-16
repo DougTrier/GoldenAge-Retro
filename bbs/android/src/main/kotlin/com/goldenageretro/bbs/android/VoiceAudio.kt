@@ -32,10 +32,12 @@ interface PcmSource : AutoCloseable {
     fun read(into: ShortArray): Int
 }
 
-/** The microphone, open only from [open] to [close] (INV-295). */
+/** The microphone, open only from [open] to [close] (INV-295, INV-FA-20). */
 class MicrophoneSource private constructor(private val record: AudioRecord) : PcmSource {
     override fun read(into: ShortArray): Int = record.read(into, 0, into.size)
-    override fun close() { record.stop(); record.release() }
+    override fun close() {
+        try { runCatching { record.stop() } } finally { runCatching { record.release() } }
+    }
 
     companion object {
         /** Needs RECORD_AUDIO granted (already approved for push-to-talk); null if Android refuses the microphone. */
@@ -44,9 +46,14 @@ class MicrophoneSource private constructor(private val record: AudioRecord) : Pc
             val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE / 5 * 2)
             val record = try { AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size) }
                 catch (_: RuntimeException) { return null }
-            if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return null }
-            record.startRecording()
-            return MicrophoneSource(record)
+            if (record.state != AudioRecord.STATE_INITIALIZED) { runCatching { record.release() }; return null }
+            return try {
+                record.startRecording()
+                MicrophoneSource(record)
+            } catch (_: RuntimeException) {
+                runCatching { record.release() }
+                null
+            }
         }
     }
 }
@@ -132,13 +139,19 @@ class VoiceRecorder(private val cache: File, private val maxMs: Int = MAX_RECORD
             setInteger(MediaFormat.KEY_BIT_RATE, 12_000)
             setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         }
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
-        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
         val chunk = ShortArray(RATE / 50)
         val muxerGuard = VoiceMuxerGuard(file)
+        var codec: MediaCodec? = null
+        var codecStarted = false
+        var muxer: MediaMuxer? = null
         try {
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec.start()
+            val createdCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
+            codec = createdCodec
+            val createdMuxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
+            muxer = createdMuxer
+            createdCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            createdCodec.start()
+            codecStarted = true
             // A little under the limit, so the encoder's own padding never takes the file over it.
             val total = RATE.toLong() * (maxMs - 200) / 1000
             var fed = 0L
@@ -147,12 +160,12 @@ class VoiceRecorder(private val cache: File, private val maxMs: Int = MAX_RECORD
             val info = MediaCodec.BufferInfo()
             while (true) {
                 if (!inputDone) {
-                    val index = codec.dequeueInputBuffer(10_000)
+                    val index = createdCodec.dequeueInputBuffer(10_000)
                     if (index >= 0) {
-                        val buffer = codec.getInputBuffer(index)
+                        val buffer = createdCodec.getInputBuffer(index)
                         if (buffer == null) {
                             inputDone = true
-                            codec.queueInputBuffer(index, 0, 0, fed * 1_000_000L / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            createdCodec.queueInputBuffer(index, 0, 0, fed * 1_000_000L / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         } else {
                             val want = minOf(chunk.size.toLong(), buffer.remaining() / 2L, total - fed).toInt()
                             // Exactly as many samples as the encoder takes now, so none read are dropped.
@@ -163,39 +176,40 @@ class VoiceRecorder(private val cache: File, private val maxMs: Int = MAX_RECORD
                             fed += maxOf(n, 0)
                             elapsedMs = fed * 1000 / RATE
                             inputDone = n <= 0 || fed >= total || stopping.get()
-                            codec.queueInputBuffer(index, 0, maxOf(n, 0) * 2, timeUs, if (inputDone) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                            createdCodec.queueInputBuffer(index, 0, maxOf(n, 0) * 2, timeUs, if (inputDone) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                         }
                     }
                 }
-                val out = codec.dequeueOutputBuffer(info, 10_000)
+                val out = createdCodec.dequeueOutputBuffer(info, 10_000)
                 when {
                     out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         if (!muxerGuard.started) {
-                            track = muxer.addTrack(codec.outputFormat)
-                            muxer.start()
+                            track = createdMuxer.addTrack(createdCodec.outputFormat)
+                            createdMuxer.start()
                             muxerGuard.onStarted()
                         }
                     }
                     out >= 0 -> {
                         try {
-                            val data = codec.getOutputBuffer(out)
+                            val data = createdCodec.getOutputBuffer(out)
                             if (data != null && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 &&
                                 info.size > 0 && track >= 0 && muxerGuard.started) {
-                                muxer.writeSampleData(track, data, info)
+                                createdMuxer.writeSampleData(track, data, info)
                                 muxerGuard.onSampleWritten()
                             }
                         } finally {
-                            codec.releaseOutputBuffer(out, false)
+                            createdCodec.releaseOutputBuffer(out, false)
                         }
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                     }
                 }
             }
-            return muxerGuard.finish(muxer::stop)
+            return muxerGuard.finish(createdMuxer::stop)
         } finally {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            runCatching { muxer.release() }
+            // INV-FA-20: Every acquired encoder or muxer handle is released even on partial init failure.
+            if (codecStarted) runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { muxer?.release() }
             if (!muxerGuard.committed) file.delete()
         }
     }
@@ -253,19 +267,24 @@ class VoicePlayer(private val cache: File) {
             val runId = ++generation
             val f = File(cache, VoiceLeftovers.PLAYING)
             file = f
+            var created: MediaPlayer? = null
             try {
                 f.writeBytes(audio)
-                player = MediaPlayer().apply {
-                    setDataSource(f.path)
-                    setOnCompletionListener {
-                        if (stopIfCurrent(runId)) onDone()
-                    }
-                    prepare()
-                    start()
+                val nextPlayer = MediaPlayer()
+                created = nextPlayer
+                nextPlayer.setDataSource(f.path)
+                nextPlayer.setOnCompletionListener {
+                    if (stopIfCurrent(runId)) onDone()
                 }
+                nextPlayer.prepare()
+                nextPlayer.start()
+                // Transfer ownership only once prepare() and start() have both succeeded (INV-FA-20).
+                player = nextPlayer
+                created = null
                 started++
                 true
             } catch (_: Exception) {
+                created?.let { runCatching { it.stop() }; runCatching { it.release() } }
                 stopLocked()
                 false
             }

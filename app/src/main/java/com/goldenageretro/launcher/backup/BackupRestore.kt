@@ -125,16 +125,21 @@ internal object BackupRestoreHandlers {
         var notFound = 0
         var failed = 0
         var full = 0
-        // Restoring again adds to the collection of the same name, never a duplicate (INV-598).
         val existing = existingCollections(context)
             ?: return SectionResult(BackupSection.COLLECTIONS, 0, 0, list.length())
+        val entries = (0 until list.length()).map { index ->
+            val item = list.getJSONObject(index)
+            val portableId = if (item.has("id")) runCatching { UUID.fromString(item.getString("id")) }.getOrNull() else null
+            Backups.ExportedCollectionIdentity(portableId, item.getString("name"))
+        }
+        val plan = Backups.planCollectionRestore(existing, entries) { UUID.randomUUID() }
         for (index in 0 until list.length()) {
             val item = list.getJSONObject(index)
             val name = item.getString("name")
-            val (id, create) = Backups.collectionTarget(existing, name) { UUID.randomUUID() }
-            if (create) {
-                when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), id)) {
-                    BackupCollectionWrites.Created.YES -> existing[name] = id
+            val target = plan[index]
+            if (target.create) {
+                when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), target.id)) {
+                    BackupCollectionWrites.Created.YES -> Unit
                     // At the device's limit the rest are named as such, not as failures (INV-614).
                     BackupCollectionWrites.Created.FULL -> { full++; continue }
                     BackupCollectionWrites.Created.NO -> { failed++; continue }
@@ -144,22 +149,22 @@ internal object BackupRestoreHandlers {
             for (m in 0 until members.length()) {
                 val game = GameRef.of(members.getJSONObject(m))?.let { local.find(it) }
                 if (game == null) { notFound++; continue }
-                if (BackupCollectionWrites.member(context, id, game)) applied++ else failed++
+                if (BackupCollectionWrites.member(context, target.id, game)) applied++ else failed++
             }
         }
         return SectionResult(BackupSection.COLLECTIONS, applied, notFound, failed, full)
     }
 
-    private suspend fun existingCollections(context: Context): MutableMap<String, UUID>? {
+    private suspend fun existingCollections(context: Context): List<Backups.ExistingCollectionIdentity>? {
         repeat(2) {
             val reads = BackupCollectionReads.open(context)
-            val found = HashMap<String, UUID>()
+            val found = ArrayList<Backups.ExistingCollectionIdentity>()
             var cursor: CollectionListCursor? = null
             var whole = true
             do {
                 val page = reads.list(cursor) as? CollectionListRead.Ready
                 if (page == null) { whole = false; break }
-                page.items.forEach { found.putIfAbsent(it.name, it.collectionId) }
+                page.items.forEach { found.add(Backups.ExistingCollectionIdentity(it.collectionId, it.name)) }
                 cursor = page.next
             } while (cursor != null)
             if (whole) return found
@@ -334,7 +339,12 @@ internal class LocalGames(private val context: Context) {
             coarseCandidates = candidates,
             titleOf = { it.title.orEmpty() },
             fileOf = { game ->
-                (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/')
+                val docId = when (val src = launches.source(game.gameId.toString())) {
+                    is LaunchSource.Ready -> src.documentId
+                    is LaunchSource.FolderAway -> src.documentId
+                    else -> null
+                }
+                docId?.substringAfterLast('/')
             },
         )
     }

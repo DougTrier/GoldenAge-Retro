@@ -18,7 +18,6 @@ import android.provider.DocumentsContract
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.goldenageretro.launcher.launch.ConvertedJavaGames
 import com.goldenageretro.launcher.launch.RetroArchSystemFolder
@@ -300,7 +299,8 @@ internal object HopCrate {
         val resolver = app.contentResolver
         val previous = savedFolder(app)
         val activeLibraryUris: Set<Uri>? = try {
-            LibraryFolderSelection.open(app).folders().mapNotNull { it.location?.toUri() }.toSet()
+            // INV-FA-07: strict folder read returns null on DB/store failure so unknown ownership blocks grant release.
+            LibraryFolderSelection.open(app).foldersStrict()?.mapNotNull { it.location?.toUri() }?.toSet()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -355,14 +355,24 @@ internal object HopCrate {
                 }
             }
 
-            override fun saveSelection(uri: Uri): Boolean = runCatching {
-                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
-                    putString(KEY_FOLDER, uri.toString())
-                }
-                true
-            }.getOrDefault(false)
+            override fun saveSelection(uri: Uri): Boolean =
+                commitSelectionPreference(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), uri.toString())
         }
         HopFolderGrantCoordinator.switchFolder(previous, folder, ledger) is HopFolderGrantCoordinator.SwitchResult.Committed
+    }
+
+    /**
+     * Persists the selected music folder URI synchronously and returns the actual `SharedPreferences.Editor.commit()`
+     * boolean rather than discarding it (INV-FA-11).
+     */
+    internal fun commitSelectionPreference(
+        prefs: android.content.SharedPreferences,
+        uriText: String,
+    ): Boolean = try {
+        val saved = prefs.edit().putString(KEY_FOLDER, uriText).commit()
+        saved
+    } catch (_: Exception) {
+        false
     }
 
     private fun hasExternalWriteOwner(app: Context, uri: Uri): Boolean {
@@ -370,9 +380,9 @@ internal object HopCrate {
         val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
         val prefFiles = prefsDir.listFiles { _, name ->
             name.endsWith(".xml") && name != "$PREFS.xml"
-        } ?: return false
+        } ?: return true // Conservative: unreadable shared_prefs directory blocks release (INV-FA-07).
         return prefFiles.any { file ->
-            runCatching { file.length() <= 512_000L && file.readText().contains(raw) }.getOrDefault(false)
+            runCatching { file.length() > 512_000L || file.readText().contains(raw) }.getOrDefault(true)
         }
     }
 

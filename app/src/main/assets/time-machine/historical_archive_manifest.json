@@ -4,9 +4,9 @@
   "dataset_revision": "2026-12-14-r1",
   "built_utc": "2026-12-14T20:06:36.899856+00:00",
   "database_file": "historical_archive.db",
-  "database_bytes": 31068160,
+  "database_bytes": 31072256,
   "database_deflate_bytes": 7029612,
-  "database_sha256": "99cacf14894d770f025abbb3cecab2e31faa813da120f8ec7cfb2283ff96f484",
+  "database_sha256": "b91994cf1d3c1c64bdb3b7da08aa0c29f51f53698b5e11e8a443804a152e655e",
   "sqlite_checks": {
     "integrity_check": "ok",
     "quick_check": "ok",

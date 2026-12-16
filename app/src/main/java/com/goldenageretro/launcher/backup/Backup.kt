@@ -56,6 +56,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -421,7 +422,12 @@ internal object Backups {
         // A game with no platform or title cannot be named portably, and staging refuses an empty one (16-03).
         val platform = game.platformId?.takeIf { it.isNotEmpty() } ?: return null
         val title = game.title?.takeIf { it.isNotEmpty() } ?: return null
-        val file = (launches.source(game.gameId.toString()) as? LaunchSource.Ready)?.documentId?.substringAfterLast('/')
+        val docId = when (val src = launches.source(game.gameId.toString())) {
+            is LaunchSource.Ready -> src.documentId
+            is LaunchSource.FolderAway -> src.documentId
+            else -> null
+        }
+        val file = docId?.substringAfterLast('/')
         return GameRef(SearchLibrary.canonicalSystem(platform), title, file)
     }
 
@@ -446,8 +452,8 @@ internal object Backups {
                     memberCursor = read.next
                 } while (memberCursor != null)
                 result.put(
-                    JSONObject().put("name", collection.name).put("position", collection.position)
-                        .put("members", members),
+                    JSONObject().put("id", collection.collectionId.toString()).put("name", collection.name)
+                        .put("position", collection.position).put("members", members),
                 )
             }
             listCursor = page.next
@@ -621,8 +627,14 @@ internal object Backups {
                 refs.length()
             }
             BackupSection.COLLECTIONS -> ScreenScraperJson.parseArray(text).let { collections ->
+                val seenIds = HashSet<UUID>()
                 for (index in 0 until collections.length()) {
                     val item = collections.getJSONObject(index)
+                    if (item.has("id")) {
+                        val rawId = item.opt("id") as? String ?: return null
+                        val parsed = runCatching { UUID.fromString(rawId) }.getOrNull() ?: return null
+                        if (!seenIds.add(parsed)) return null
+                    }
                     if (item.opt("name") !is String) return null
                     if (item.has("position") && (integer(item, "position")?.let { it >= 0 } != true)) return null
                     if (item.has("members") && !validRefs(item.getJSONArray("members"))) return null
@@ -738,6 +750,51 @@ internal object Backups {
         name: String,
         fresh: () -> java.util.UUID,
     ): Pair<java.util.UUID, Boolean> = existing[name]?.let { it to false } ?: (fresh() to true)
+
+    internal data class ExistingCollectionIdentity(val id: UUID, val name: String)
+
+    internal data class ExportedCollectionIdentity(val id: UUID?, val name: String)
+
+    internal data class PlannedCollectionTarget(val id: UUID, val create: Boolean)
+
+    /**
+     * Resolves collection restore targets without collapsing distinct same-name collections (INV-FA-05).
+     * Collections exported with portable UUIDs match only by UUID (preserving separate same-name collections and
+     * exact replay idempotence); legacy unkeyed exports match by name only when both archive and existing store contain
+     * a single unambiguous collection of that name.
+     */
+    internal fun planCollectionRestore(
+        existing: List<ExistingCollectionIdentity>,
+        entries: List<ExportedCollectionIdentity>,
+        fresh: () -> UUID = UUID::randomUUID,
+    ): List<PlannedCollectionTarget> {
+        val existingIds = existing.map { it.id }.toHashSet()
+        val existingByName = existing.groupBy { it.name }
+        val legacyArchiveNameCounts = entries.filter { it.id == null }.groupingBy { it.name }.eachCount()
+        val plannedIds = HashSet<UUID>(existingIds)
+        return entries.map { entry ->
+            val portableId = entry.id
+            if (portableId != null) {
+                if (portableId in existingIds) {
+                    PlannedCollectionTarget(portableId, create = false)
+                } else {
+                    plannedIds.add(portableId)
+                    PlannedCollectionTarget(portableId, create = true)
+                }
+            } else {
+                val archiveCount = legacyArchiveNameCounts[entry.name] ?: 0
+                val localMatches = existingByName[entry.name].orEmpty()
+                if (archiveCount == 1 && localMatches.size == 1) {
+                    PlannedCollectionTarget(localMatches.single().id, create = false)
+                } else {
+                    var generated = fresh()
+                    while (generated in plannedIds) generated = fresh()
+                    plannedIds.add(generated)
+                    PlannedCollectionTarget(generated, create = true)
+                }
+            }
+        }
+    }
 
     fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

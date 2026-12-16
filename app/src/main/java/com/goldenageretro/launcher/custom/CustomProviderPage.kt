@@ -60,65 +60,165 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings, Custom art source (IMP-09.04): a person's own provider as a data-only definition, an optional key kept in
- * the protected vault and sent only to the source's own origin, Check, Test one game and Save. A test shows the request,
- * the answer and the first picture, and saves nothing; saving a source never rewrites the library.
+ * Revision-bound transient form state for [CustomProviderPage] (INV-FA-14).
+ * Ensures a slow initial load never overwrites user edits, a late Test result never attaches to a modified draft,
+ * changing provider identity clears stale key drafts, and a pending Remove never wipes newer user edits.
+ */
+internal class CustomProviderFormState {
+    var name by mutableStateOf("")
+        private set
+    var header by mutableStateOf("")
+        private set
+    var key by mutableStateOf("")
+        private set
+    var text by mutableStateOf("")
+        private set
+    var check by mutableStateOf<CustomCheck?>(null)
+    var test by mutableStateOf<CustomTest?>(null)
+    var status by mutableStateOf<Int?>(null)
+    var editRevision: Long = 0L
+        private set
+    private var touched = false
+
+    fun applyInitialLoad(savedName: String, savedHeader: String, savedText: String): Boolean {
+        if (touched) return false
+        name = savedName
+        header = savedHeader
+        text = savedText
+        return true
+    }
+
+    fun editName(value: String) {
+        if (value != name) key = ""
+        name = value
+        markEdited()
+    }
+
+    fun editHeader(value: String) {
+        if (value.isBlank() || value != header) key = ""
+        header = value
+        markEdited()
+    }
+
+    fun editDefinition(value: String) {
+        val oldOrigin = extractOrigin(text)
+        val newOrigin = extractOrigin(value)
+        if (oldOrigin != null && newOrigin != null && oldOrigin != newOrigin) key = ""
+        text = value
+        markEdited()
+    }
+
+    fun editKey(value: String) {
+        key = value
+        touched = true
+        editRevision++
+        test = null
+    }
+
+    private fun markEdited() {
+        touched = true
+        editRevision++
+        check = null
+        test = null
+    }
+
+    fun captureTicket(): Long = editRevision
+
+    fun applyTestResult(ticket: Long, result: CustomTest): Boolean {
+        if (ticket != editRevision) return false
+        test = result
+        return true
+    }
+
+    fun applySaveOutcome(ticket: Long, outcome: CustomProviders.Saving, statusRes: Int): Boolean {
+        if (outcome == CustomProviders.Saving.SAVED && ticket == editRevision) {
+            key = ""
+        }
+        status = statusRes
+        return ticket == editRevision
+    }
+
+    fun applyRemoved(ticket: Long, removed: Boolean, removedRes: Int, notRemovedRes: Int): Boolean {
+        if (!removed) {
+            status = notRemovedRes
+            return false
+        }
+        status = removedRes
+        if (ticket != editRevision) return false
+        name = ""
+        header = ""
+        key = ""
+        text = ""
+        check = null
+        test = null
+        return true
+    }
+
+    private fun extractOrigin(raw: String): String? {
+        val match = ORIGIN_RE.find(raw) ?: return null
+        return match.groupValues[1].lowercase()
+    }
+
+    private companion object {
+        val ORIGIN_RE = Regex("https://([^/\"'\\s]+)", RegexOption.IGNORE_CASE)
+    }
+}
+
+/**
+ * Settings, Custom art source (IMP-09.04, INV-FA-14): a person's own provider as a data-only definition, an optional
+ * key kept in the protected vault and sent only to the source's own origin, Check, Test one game and Save. A test shows
+ * the request, the answer and the first picture, and saves nothing; saving a source never rewrites the library.
  */
 @Composable
 internal fun CustomProviderPage(theme: Theme) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var header by remember { mutableStateOf("") }
-    var key by remember { mutableStateOf("") }
-    var text by remember { mutableStateOf("") }
-    var check by remember { mutableStateOf<CustomCheck?>(null) }
-    var test by remember { mutableStateOf<CustomTest?>(null) }
+    val form = remember { CustomProviderFormState() }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     // One Remove at a time: a second press while one runs is ignored, never a second forget.
     var removing by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { CustomProviders.saved(context) }?.let { (savedName, savedHeader, savedText) ->
-            name = savedName; header = savedHeader; text = savedText
+            form.applyInitialLoad(savedName, savedHeader, savedText)
         }
     }
     fun checked(): CustomSource? {
-        val result = CustomProviders.check(name, header, text)
-        check = result
+        val result = CustomProviders.check(form.name, form.header, form.text)
+        form.check = result
         return (result as? CustomCheck.Ready)?.source
     }
     var area by remember { mutableStateOf(CustomArea875.Source) }
     CustomProviderLayout875(theme, area, { area = it }, information = {
-        check?.let { Copy(checkLine(it), theme, MetricRole.CAPTION,
+        form.check?.let { Copy(checkLine(it), theme, MetricRole.CAPTION,
             if (it is CustomCheck.Ready) ColorRole.MUTED else ColorRole.ACCENT) }
         if (busy) Copy(stringResource(R.string.custom_testing), theme, MetricRole.CAPTION, ColorRole.MUTED)
-        status?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT) }
-        test?.let { TestResult(theme, it) }
+        form.status?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT) }
+        form.test?.let { TestResult(theme, it) }
     }) {
         when (area) {
             CustomArea875.Source -> {
-                SignInField(theme, stringResource(R.string.custom_name), name, secret = false) { name = it; check = null }
-                SignInField(theme, stringResource(R.string.custom_header), header, secret = false) { header = it; check = null }
+                SignInField(theme, stringResource(R.string.custom_name), form.name, secret = false) { form.editName(it) }
+                SignInField(theme, stringResource(R.string.custom_header), form.header, secret = false) { form.editHeader(it) }
             }
-            CustomArea875.Definition -> DefinitionField(theme, text) { text = it; check = null; test = null }
+            CustomArea875.Definition -> DefinitionField(theme, form.text) { form.editDefinition(it) }
             CustomArea875.Key -> {
-                if (header.isNotBlank()) SignInField(theme, stringResource(R.string.custom_key), key, secret = true) { key = it }
+                if (form.header.isNotBlank()) SignInField(theme, stringResource(R.string.custom_key), form.key, secret = true) { form.editKey(it) }
                 else Copy(stringResource(R.string.connected875_no_header), theme, MetricRole.CAPTION, ColorRole.MUTED)
             }
         }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight()), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-                Action(stringResource(R.string.custom_check), theme, compact = true) { checked(); status = null }
+                Action(stringResource(R.string.custom_check), theme, compact = true) { checked(); form.status = null }
                 Action(stringResource(R.string.custom_test), theme, compact = true) {
                     val source = checked() ?: return@Action
                     if (busy) return@Action
-                    busy = true; test = null
+                    val ticket = form.captureTicket()
+                    val typed = form.key.trim().ifEmpty { null }
+                    busy = true; form.test = null
                     scope.launch {
                         try {
                             val https = AppProviderPauses.client(context)
-                            val typed = key.trim().ifEmpty { null }
-                            test = withContext(Dispatchers.IO) {
+                            val outcome = withContext(Dispatchers.IO) {
                                 try {
                                     if (source.keyHeader == null || typed != null) CustomProviders.test(context, https, source, typed)
                                     else CustomProviders.withKey(context, source) { saved -> CustomProviders.test(context, https, source, saved) }
@@ -127,6 +227,7 @@ internal fun CustomProviderPage(theme: Theme) {
                                     throw cancelled
                                 } catch (_: Exception) { CustomTest.Unreachable }
                             }
+                            form.applyTestResult(ticket, outcome)
                         } finally {
                             busy = false
                         }
@@ -136,18 +237,19 @@ internal fun CustomProviderPage(theme: Theme) {
                     val source = checked() ?: return@Action
                     if (saving) return@Action
                     saving = true
-                    val typed = key
+                    val ticket = form.captureTicket()
+                    val typed = form.key
                     scope.launch {
                         try {
                             // The key is kept only beside a saved definition (13-01).
                             val savedOutcome = CustomProviders.saveWithKey(context, source, typed)
-                            if (savedOutcome == CustomProviders.Saving.SAVED && key == typed) key = ""
-                            status = when (savedOutcome) {
+                            val statusRes = when (savedOutcome) {
                                 CustomProviders.Saving.SAVED -> R.string.custom_saved
                                 CustomProviders.Saving.KEY_UNCONFIRMED -> R.string.custom_saved_key_unconfirmed
                                 CustomProviders.Saving.NOT_SAVED -> R.string.custom_not_saved
                                 CustomProviders.Saving.UNCONFIRMED -> R.string.custom_unconfirmed
                             }
+                            form.applySaveOutcome(ticket, savedOutcome, statusRes)
                         } finally {
                             saving = false
                         }
@@ -156,13 +258,13 @@ internal fun CustomProviderPage(theme: Theme) {
                 Action(stringResource(R.string.custom_remove), theme, compact = true) {
                     if (removing) return@Action
                     removing = true
+                    val ticket = form.captureTicket()
+                    val checkedSource = (form.check as? CustomCheck.Ready)?.source
                     scope.launch {
                         try {
                             // The saved source's own key is forgotten, whether or not the page checked it (INV-113).
-                            if (CustomProviders.removeWithKey(context, (check as? CustomCheck.Ready)?.source)) {
-                                name = ""; header = ""; key = ""; text = ""; check = null; test = null
-                                status = R.string.custom_removed
-                            } else status = R.string.custom_not_removed
+                            val removed = CustomProviders.removeWithKey(context, checkedSource)
+                            form.applyRemoved(ticket, removed, R.string.custom_removed, R.string.custom_not_removed)
                         } finally {
                             removing = false
                         }

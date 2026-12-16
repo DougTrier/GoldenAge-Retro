@@ -164,8 +164,14 @@ class LibraryFolderSelection private constructor(
     suspend fun refresh(): Boolean = guarded(false) { scopes?.refreshCoverage() ?: true }
 
     /** The selected folders, in a stable order; removed folders are not listed. */
-    suspend fun folders(): List<LibraryFolder> = guarded(emptyList()) {
-        val s = scopes ?: return@guarded emptyList()
+    suspend fun folders(): List<LibraryFolder> = foldersStrict().orEmpty()
+
+    /**
+     * Authoritative folder list for ownership checks (INV-FA-07): returns null whenever the database or provider cannot
+     * be read cleanly, so callers never mistake a storage read failure for zero game-folder owners.
+     */
+    suspend fun foldersStrict(): List<LibraryFolder>? = guarded(null) {
+        val s = scopes ?: return@guarded null
         val all = s.roots()
         all.filter { it.availability != LibraryFolderScopeQueries.REMOVED }.map { root ->
             val state = when (root.availability) {

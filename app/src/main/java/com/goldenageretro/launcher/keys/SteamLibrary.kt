@@ -82,12 +82,20 @@ internal object SteamClient {
             return if (count == 0L && response.size == 1) RaResult.Ok(emptyList()) else RaResult.Unavailable
         }
         val rawGames = response["games"] as? List<*> ?: return RaResult.Unavailable
+        // INV-FA-15: Reject contradictory declared game_count vs actual array length (allowing MAX_GAMES truncation).
+        if (count != null) {
+            if (rawGames.size < MAX_GAMES && count != rawGames.size.toLong()) return RaResult.Unavailable
+            if (rawGames.size >= MAX_GAMES && count < MAX_GAMES.toLong()) return RaResult.Unavailable
+        }
         val limit = minOf(rawGames.size, MAX_GAMES)
         val parsed = ArrayList<SteamGame>(limit)
+        val seenIds = HashSet<Int>(limit)
         for (index in 0 until limit) {
             val game = rawGames[index] as? Map<*, *> ?: return RaResult.Unavailable
             val id = (game["appid"] as? Long)?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
                 ?: return RaResult.Unavailable
+            // INV-FA-15: Duplicate app IDs indicate a contradictory/corrupted collection response.
+            if (!seenIds.add(id)) return RaResult.Unavailable
             val rawName = game["name"]
             if (rawName != null && rawName !is String) return RaResult.Unavailable
             val name = rawName?.ifBlank { "App $id" }?.take(160) ?: "App $id"

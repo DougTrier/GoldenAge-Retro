@@ -108,7 +108,23 @@ internal class SmbShares private constructor(context: Context,
     private val registrationWrites = Mutex()
     private val retiring = mutableSetOf<String>()
 
+    /** Authoritative presence of a share ID in the registry (INV-FA-09): never conflates unreadable with absent. */
+    enum class SharePresence { PRESENT, ABSENT, RETIRING, UNREADABLE }
+
     fun all(): List<SmbShare> = synchronized(this) { read().filterNot { it.id in retiring } }
+
+    /**
+     * Reports whether [id] is actively present, retiring, authoritatively absent, or unknown because the share registry
+     * is unreadable (INV-FA-09). Callers retiring credentials must only treat [SharePresence.ABSENT] as already gone.
+     */
+    fun presence(id: String): SharePresence = synchronized(this) {
+        if (id in retiring) return@synchronized SharePresence.RETIRING
+        when (val current = registry()) {
+            Registry.Missing -> SharePresence.ABSENT
+            is Registry.Ready -> if (current.shares.any { it.id == id }) SharePresence.PRESENT else SharePresence.ABSENT
+            Registry.Unreadable -> SharePresence.UNREADABLE
+        }
+    }
 
     /** What the share list holds: none yet, its shares, or something that cannot all be read. */
     private sealed interface Registry {
