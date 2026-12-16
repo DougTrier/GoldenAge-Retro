@@ -66,22 +66,32 @@ internal object HopSounds {
             crackle(0.02, 0.16, 0.12, seed = 62))
         HopSound.ARM_REST -> mix(0.24, thump(0.0, 120.0, 0.04, 0.7), click(0.0, 0.007, 3_400.0, 0.6, seed = 71),
             click(0.11, 0.006, 3_000.0, 0.3, seed = 72))
-        // Synthesized 1992 portable CD player foley — subtle, crisp, zero vinyl crackle (`HOP-CD-SFX-001`).
+        // Tactile ASMR 1992 portable CD player mechanical foley — crisp micro-springs, 3-ball spindle snap, zero vinyl crackle (`HOP-CD-SFX-001`).
         HopSound.CD_LID_UNLATCH -> mix(
-            0.14,
-            click(0.0, 0.005, 5_600.0, 0.85, seed = 81),
-            thump(0.004, 290.0, 0.018, 0.48),
-            click(0.032, 0.014, 2_200.0, 0.32, seed = 82),
+            0.18,
+            // Crisp ABS latch button tick -> damped hollow shell pop -> soft spring-loaded hinge sigh
+            click(0.0, 0.0038, 6_400.0, 0.88, seed = 81),
+            thump(0.004, 340.0, 0.016, 0.42),
+            click(0.022, 0.014, 2_900.0, 0.36, seed = 82),
+            thump(0.036, 480.0, 0.018, 0.22),
+            click(0.058, 0.020, 1_850.0, 0.20, seed = 181),
         )
         HopSound.CD_LID_CLOSE -> mix(
-            0.11,
-            thump(0.0, 185.0, 0.022, 0.65),
-            click(0.003, 0.0045, 6_200.0, 0.90, seed = 83),
+            0.15,
+            // Soft hollow polycarbonate cover settle -> crisp positive dual-click latch catch
+            thump(0.0, 175.0, 0.022, 0.58),
+            thump(0.003, 440.0, 0.012, 0.32),
+            click(0.018, 0.0042, 6_800.0, 0.92, seed = 83),
+            click(0.032, 0.0055, 3_600.0, 0.44, seed = 183),
         )
         HopSound.CD_DISC_SEAT -> mix(
-            0.09,
-            click(0.0, 0.004, 4_800.0, 0.78, seed = 84),
-            thump(0.002, 410.0, 0.014, 0.45),
+            0.13,
+            // Iconic ASMR CD snap: crystal polycarbonate ring tap -> 3-ball chrome spindle detent SNAP -> soft tray settle
+            click(0.0, 0.0032, 7_200.0, 0.56, seed = 84),
+            thump(0.002, 2_450.0, 0.008, 0.24),
+            click(0.016, 0.0038, 5_600.0, 0.92, seed = 184),
+            thump(0.018, 520.0, 0.012, 0.52),
+            thump(0.034, 260.0, 0.016, 0.30),
         )
         HopSound.CD_OPTICAL_SEEK -> mix(
             0.056,
@@ -92,36 +102,50 @@ internal object HopSounds {
             },
         )
         HopSound.CD_SPIN_UP -> mix(
-            0.34,
-            click(0.0, 0.005, 3_800.0, 0.36, seed = 86),
-            Layer(0.01, 0.31) { t ->
-                val f = 140.0 + 340.0 * (t / 0.31)
-                val env = sin(PI * (t / 0.31).coerceIn(0.0, 1.0)) * 0.24
-                env * (sin(2 * PI * f * t) + 0.35 * sin(2 * PI * f * 2.0 * t))
+            0.40,
+            // Whisper-quiet brushless spindle ramp + two crisp micro-focus lens ticks
+            click(0.0, 0.004, 4_200.0, 0.34, seed = 86),
+            Layer(0.012, 0.36) { t ->
+                val f = 135.0 + 290.0 * (t / 0.36)
+                val env = sin(PI * (t / 0.36).coerceIn(0.0, 1.0)) * 0.20
+                env * (sin(2 * PI * f * t) + 0.28 * sin(2 * PI * f * 2.0 * t))
             },
+            click(0.115, 0.0035, 3_400.0, 0.28, seed = 186),
+            click(0.195, 0.0032, 3_900.0, 0.24, seed = 187),
         )
-        // Synthesized 1980s portable cassette transport foley (`HOP-TAPE-SFX-001`, slots 12..15 within kSfxSlots=16).
+        // Tactile ASMR 1980s portable cassette Walkman foley (`HOP-TAPE-SFX-001`, slots 12..15 within kSfxSlots=16).
         HopSound.TAPE_DOOR_LATCH -> mix(
-            0.13,
-            thump(0.0, 165.0, 0.025, 0.62),
-            click(0.004, 0.006, 4_600.0, 0.78, seed = 91),
+            0.17,
+            // Acrylic cassette door catch -> hollow well resonance thump -> crisp spring detent click
+            click(0.0, 0.0042, 4_800.0, 0.68, seed = 91),
+            thump(0.008, 195.0, 0.024, 0.64),
+            thump(0.010, 510.0, 0.014, 0.30),
+            click(0.034, 0.0048, 5_900.0, 0.78, seed = 191),
         )
         HopSound.TAPE_PLAY_CLUNK -> mix(
-            0.16,
-            click(0.0, 0.005, 3_800.0, 0.70, seed = 92),
-            thump(0.008, 125.0, 0.032, 0.78),
-            click(0.026, 0.007, 5_100.0, 0.65, seed = 93),
+            0.22,
+            // Heavy tactile piano-key press -> spring-loaded head-carriage & pinch-roller CLUNK -> metallic cam lock + gentle capstan hum
+            click(0.0, 0.004, 4_100.0, 0.62, seed = 92),
+            thump(0.016, 132.0, 0.032, 0.84),
+            thump(0.018, 360.0, 0.016, 0.44),
+            click(0.028, 0.0055, 5_600.0, 0.74, seed = 93),
+            hum(0.055, 0.14, 185.0, 0.12),
         )
         HopSound.TAPE_STOP_RELEASE -> mix(
-            0.14,
-            click(0.0, 0.005, 5_400.0, 0.85, seed = 94),
-            thump(0.004, 210.0, 0.022, 0.60),
-            click(0.028, 0.005, 3_100.0, 0.38, seed = 95),
+            0.17,
+            // Snappy spring-ejected piano-key pop-up: metallic trip -> upward spring recoil bounce
+            click(0.0, 0.004, 6_100.0, 0.86, seed = 94),
+            thump(0.005, 240.0, 0.020, 0.56),
+            click(0.024, 0.005, 3_500.0, 0.52, seed = 95),
+            thump(0.026, 610.0, 0.012, 0.28),
         )
         HopSound.TAPE_WIND_CLICK -> mix(
-            0.18,
-            click(0.0, 0.005, 4_200.0, 0.68, seed = 96),
-            hum(0.012, 0.14, 310.0, 0.24),
+            0.19,
+            // Crisp cassette spindle engagement / gear-mesh lever click (doubles cleanly for 3D tape drop onto hubs!)
+            click(0.0, 0.004, 4_900.0, 0.78, seed = 96),
+            thump(0.005, 310.0, 0.016, 0.46),
+            click(0.022, 0.005, 2_800.0, 0.42, seed = 196),
+            hum(0.030, 0.12, 290.0, 0.18),
         )
     }
 

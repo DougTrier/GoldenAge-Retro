@@ -153,6 +153,38 @@ class HopTapePlayerTest {
     }
 
     @Test
+    fun solid3DCassetteFlipRetainsSubstantialPhysicalThicknessEdgeOn() {
+        val body = HopCdBodyRect(left = 100f, top = 200f, width = 1040f, height = 690f)
+        val edgePx = HopTapeCassette3D.projectedEdgeThicknessPx(body, 0.50f)
+        assertTrue(
+            "Edge-on 3D cassette must retain authentic Philips Compact Cassette thickness (>60px on Thor, got $edgePx)",
+            edgePx > 60f,
+        )
+        val midPose = HopTapeCassette3D.computeFlipPose(body, 0.50f)
+        assertEquals(90f, midPose.yawDeg, 0.5f)
+        assertTrue("Cassette must lift substantially out of well during flip", midPose.lift > 0.95f)
+    }
+
+    @Test
+    fun choreographed3DCassetteLoadOpensDoorDescendsOntoSpindlesAndLatchesShut() {
+        val m = HopTapeMachine()
+        m.startCassetteLoadAnimation("tape-1986", HopTapeSide.SIDE_A)
+        assertTrue(m.isLoadingCassette)
+        var sawOpen = false
+        var sawDropClick = false
+        repeat(150) {
+            m.step(1f / 60f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 600.0)
+            if (m.doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 1f) sawOpen = true
+            if (HopSound.TAPE_WIND_CLICK in m.drainSfx()) sawDropClick = true
+        }
+        assertTrue(sawOpen)
+        assertTrue(sawDropClick)
+        assertFalse(m.isLoadingCassette)
+        assertEquals(HopTapeDoorState.CLOSED_LATCHED, m.doorState)
+        assertEquals(HopTapeOwner.SEATED, m.tapeOwner)
+    }
+
+    @Test
     fun thousandStepSeededFuzzMaintainsValidConservationAndBounds() {
         val m = HopTapeMachine()
         m.seatCassette("fuzz-tape", HopTapeSide.SIDE_A)

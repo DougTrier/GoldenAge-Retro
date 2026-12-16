@@ -221,6 +221,63 @@ internal fun DrawScope.drawHopDeckOnly(scene: HopScene) {
     drawFocus(scene)
 }
 
+/**
+ * Big vertical-stacked live stereo analog VU meters (`L` stacked directly above `R`) so each backlit amber dial
+ * renders ~2x larger and hypnotically legible on the bottom control console!
+ */
+internal fun DrawScope.drawHopVuMetersVerticalStack(art: HopArt, state: VinylState, text: TextMeasurer) {
+    val manifest = art.manifest
+    val housing = art.sprite("vu-housing.webp") ?: return
+    val halfSrcW = housing.width / 2
+    val halfUnitsW = halfSrcW / manifest.pixelsPerUnit
+    val fullUnitsH = housing.height / manifest.pixelsPerUnit
+    val gapPx = 6f
+    val slotH = ((size.height - gapPx) * 0.5f).coerceAtLeast(1f)
+    val scale = minOf(size.width / halfUnitsW, slotH / fullUnitsH)
+    val drawW = halfUnitsW * scale
+    val drawH = fullUnitsH * scale
+    val left = (size.width - drawW) * 0.5f
+    val totalH = drawH * 2f + gapPx
+    val startTop = (size.height - totalH) * 0.5f
+    val levels = listOf(state.vuLeft, state.vuRight)
+
+    for (index in 0..1) {
+        val top = startTop + index * (drawH + gapPx)
+        val srcX = index * halfSrcW
+        drawImage(
+            housing,
+            srcOffset = IntOffset(srcX, 0),
+            srcSize = IntSize(halfSrcW, housing.height),
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
+        )
+        val face = manifest.vuFaces[index]
+        val localOffsetUnits = if (index == 1) halfUnitsW else 0f
+        val window = Rect(
+            Offset(left + (face.left - localOffsetUnits) * scale, top + face.top * scale),
+            Size(face.width * scale, face.height * scale),
+        )
+        val pivot = Offset(
+            left + (manifest.vuPivots[index].x - localOffsetUnits) * scale,
+            top + manifest.vuPivots[index].y * scale,
+        )
+        val reach = manifest.vuNeedleLength * scale
+        clipRect(window.left, window.top, window.right, window.bottom) {
+            drawStandaloneMeterScale(manifest, text, pivot, reach, scale)
+            val needle = meterPoint(pivot, reach, manifest.vuSweepDegrees, VuScale.deflection(levels[index]))
+            drawLine(
+                Ink.copy(alpha = 0.25f),
+                pivot + Offset(1.5f, 1.5f) * scale,
+                needle + Offset(1.5f, 1.5f) * scale,
+                1.1f * scale,
+                StrokeCap.Round,
+            )
+            drawLine(NeedleRed, pivot, needle, 1.2f * scale, StrokeCap.Round)
+            drawCircle(Color(0xFF1A1512), 11f * scale, pivot)
+        }
+    }
+}
+
 /** Standalone live stereo analog VU meters drawn to fill a dedicated meter box on the dual-screen upper console. */
 internal fun DrawScope.drawHopVuMetersBox(art: HopArt, state: VinylState, text: TextMeasurer) {
     val manifest = art.manifest

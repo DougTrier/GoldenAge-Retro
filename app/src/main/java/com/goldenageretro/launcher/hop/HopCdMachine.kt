@@ -311,10 +311,21 @@ internal class HopCdMachine {
         private set
     var pressedButton: HopCdButton? = null
         private set
+    /** Persistent CD Shelf scroll position so inspecting or loading a CD NEVER jumps back to the start. */
+    var shelfScrollIndex: Int = 0
+    var shelfScrollOffset: Int = 0
+
     var discFlipShowingDataSide: Boolean = false
         private set
     var discTransferProgress: Float = 0f
         private set
+
+    /** Choreographed 2.25s tactile 3D polycarbonate CD loading ritual (`0f` = idle, `0f..1f` = lid open -> 3D disc drop & snap -> lid close). */
+    var loadProgress: Float = 0f
+        private set
+    val isLoadingDisc: Boolean get() = loadActive
+    private var loadActive: Boolean = false
+    private var loadSeatedSfxFired: Boolean = false
 
     private var pendingEjectAfterSpinDown: Boolean = false
     private var tocTimerSec: Float = 0f
@@ -424,6 +435,28 @@ internal class HopCdMachine {
     }
 
     /**
+     * Starts the full 2.25s tactile 3D polycarbonate CD loading ritual:
+     * lid unlatches & springs open -> solid 3D CD glides down over the open bay -> snaps onto 3-ball chrome spindle ->
+     * brushed-metal lid swings shut, latches, and spins up TOC!
+     */
+    fun startDiscLoadAnimation(albumKey: String): Boolean {
+        if (holdLocked) return false
+        seatedAlbumKey = albumKey
+        caseAlbumKey = albumKey
+        discOwner = HopCdDiscOwner.SEATED_IN_PLAYER
+        discFlipShowingDataSide = false
+        discTransferProgress = 1f
+        loadActive = true
+        loadProgress = 0f
+        loadSeatedSfxFired = false
+        pendingEjectAfterSpinDown = false
+        visualRpm = 0f
+        opticalState = HopCdOpticalState.IDLE
+        sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+        return true
+    }
+
+    /**
      * Seats a chosen album's CD cleanly onto the center spindle (single owner!).
      * Automatically opens the lid if closed & idle, seats label-up, and closes lid ready for explicit playback.
      */
@@ -520,6 +553,43 @@ internal class HopCdMachine {
 
     private fun stepOnce(h: Float, enginePlaying: Boolean, enginePaused: Boolean, trackProgress: Float): Boolean {
         var active = false
+
+        // 0. Choreographed 2.25s tactile 3D polycarbonate CD loading ritual (open lid -> 3D glide & 3-ball spindle snap -> close lid + spin up)
+        if (loadActive) {
+            loadProgress = (loadProgress + h / LOAD_DURATION_SEC).coerceAtMost(1f)
+            visualRpm = 0f
+            when {
+                loadProgress < 0.20f -> {
+                    val u = (loadProgress / 0.20f).coerceIn(0f, 1f)
+                    lidAngleDeg = u * HopCdOptics.LID_OPEN_DEG
+                    lidState = HopCdLidState.OPENING
+                }
+                loadProgress < 0.78f -> {
+                    lidAngleDeg = HopCdOptics.LID_OPEN_DEG
+                    lidState = HopCdLidState.OPEN
+                    if (loadProgress >= 0.70f && !loadSeatedSfxFired) {
+                        loadSeatedSfxFired = true
+                        sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+                    }
+                }
+                else -> {
+                    val u = ((loadProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                    lidAngleDeg = (1f - u) * HopCdOptics.LID_OPEN_DEG
+                    lidState = HopCdLidState.CLOSING
+                }
+            }
+            if (loadProgress >= 1f) {
+                loadActive = false
+                loadProgress = 0f
+                lidAngleDeg = 0f
+                lidState = HopCdLidState.CLOSED_LATCHED
+                opticalState = HopCdOpticalState.SPIN_UP
+                tocTimerSec = 0.55f
+                sfxQueue.addLast(HopSound.CD_LID_CLOSE)
+                sfxQueue.addLast(HopSound.CD_SPIN_UP)
+            }
+            return true
+        }
 
         // 1. Button press visual release timer
         if (buttonPressTimerSec > 0f) {
@@ -667,5 +737,6 @@ internal class HopCdMachine {
     companion object {
         private const val SUBSTEP_DT = 1f / 120f
         private const val MAX_FRAME_DT = 0.05f
+        private const val LOAD_DURATION_SEC = 2.25f
     }
 }

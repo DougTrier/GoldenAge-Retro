@@ -24,8 +24,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -67,13 +69,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.goldenageretro.launcher.CompanionWall
 import com.goldenageretro.launcher.HapticCue
 import com.goldenageretro.launcher.HapticFeedbackEngine
 import com.goldenageretro.launcher.LibraryDialogInput
+import com.goldenageretro.launcher.LocalCompanionSurface
 import com.goldenageretro.launcher.LocalReducedMotion
 import com.goldenageretro.launcher.LocalThorDeckBus
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.RegisterLocalCompanionInput
+import com.goldenageretro.launcher.isCompanionDeckInteractiveReady
 import com.goldenageretro.vinyl.Rpm
 import com.goldenageretro.vinyl.VinylState
 import kotlin.math.abs
@@ -184,10 +189,12 @@ private fun loadTrackIntoTurntable(
     val sideCount = if (isSideB) album?.sideB?.size ?: 1 else album?.sideA?.size ?: 1
 
     // Enforce physical lid/door interlock (`HOP-TAPE-MECH-007` & `HOP-CD-MECH-002`):
-    // NEVER start music playback from the upper tracklist while the cassette door or CD lid is open!
+    // NEVER start music playback from the upper tracklist while the cassette door or CD lid is open or loading!
     val doorBlocked = when (table.settings.deckMode) {
-        HopDeckMode.TAPE -> table.tapeMachine.doorState != HopTapeDoorState.CLOSED_LATCHED || table.tapeMachine.isFlipping
-        HopDeckMode.CD -> table.cdMachine.lidState != HopCdLidState.CLOSED_LATCHED
+        HopDeckMode.TAPE -> table.tapeMachine.doorState != HopTapeDoorState.CLOSED_LATCHED ||
+            table.tapeMachine.isFlipping ||
+            table.tapeMachine.isLoadingCassette
+        HopDeckMode.CD -> table.cdMachine.lidState != HopCdLidState.CLOSED_LATCHED || table.cdMachine.isLoadingDisc
         HopDeckMode.VINYL -> false
     }
     val effectivePlay = play && !doorBlocked
@@ -204,6 +211,16 @@ private fun loadTrackIntoTurntable(
             }
         }
         sameAlbum && isSideB == prevIsSideB -> table.cueToTrackOnSameSide(track, sideIdx, sideCount, isSideB, effectivePlay)
+        !sameAlbum && album != null && table.settings.deckMode == HopDeckMode.CD -> {
+            table.stop()
+            table.cdMachine.startDiscLoadAnimation(album.key)
+            table.load(track, play = false, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+        }
+        !sameAlbum && album != null && table.settings.deckMode == HopDeckMode.TAPE -> {
+            table.stop()
+            table.tapeMachine.startCassetteLoadAnimation(album.key, if (isSideB) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A)
+            table.load(track, play = false, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
+        }
         else -> table.load(track, effectivePlay, sideTrackIndex = sideIdx, sideTrackCount = sideCount, isSideB = isSideB)
     }
     val sideList = if (album != null) (if (isSideB) album.sideB else album.sideA) else emptyList()
@@ -395,64 +412,60 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
         runCatching { focusRequester.requestFocus() }
     }
     HopLifecycle(table, stick, view)
-    val dualScreen = deckBus != null
+    val companion = LocalCompanionSurface.current
+    val coverWallOn = CompanionWall.rememberOn()
+    val dualScreen = deckBus != null &&
+        companion != null &&
+        isCompanionDeckInteractiveReady(
+            hasDisplay = companion.display != null,
+            reservedForGames = companion.reservedForGames,
+            coverWallOn = coverWallOn,
+            detailsCount = companion.occupation.details,
+            restingShown = companion.occupation.restingShown,
+            restingRefused = companion.occupation.restingRefused,
+        )
+    var playerOnTopScreen by remember { mutableStateOf(true) }
     BindHopDualDeck(
-        deckBus = deckBus,
+        deckBus = deckBus.takeIf { dualScreen },
         art = art,
         table = table,
         words = words,
         crate = crate,
         focus = focus.takeIf { showFocus },
+        playerOnTopScreen = playerOnTopScreen,
         onDeckControl = currentPress,
         onSelectTrack = { idx -> put(idx, play = true) },
+        onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
+        onClose = onClose,
+        onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
     )
 
     HopFrameLoop(table, stick, mediaSession, reduced, latest) { tick = it }
 
     val keyModifier = Modifier.fillMaxSize()
         .focusRequester(focusRequester)
-        .onPreviewKeyEvent { event ->
-            val native = event.nativeKeyEvent
-            if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-            val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()), deckOnly = dualScreen)
-            val handled = when (native.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> { focus = layout.neighbour(focus, -1, 0); true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { focus = layout.neighbour(focus, 1, 0); true }
-                KeyEvent.KEYCODE_DPAD_UP -> { focus = layout.neighbour(focus, 0, -1); true }
-                KeyEvent.KEYCODE_DPAD_DOWN -> { focus = layout.neighbour(focus, 0, 1); true }
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { press(focus); true }
-                KeyEvent.KEYCODE_BUTTON_X -> { table.cue(); true }
-                KeyEvent.KEYCODE_BUTTON_L1 -> { step(-1); true }
-                KeyEvent.KEYCODE_BUTTON_R1 -> { step(1); true }
-                KeyEvent.KEYCODE_BUTTON_L2 -> { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT); true }
-                KeyEvent.KEYCODE_BUTTON_R2 -> { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT); true }
-                else -> false
-            }
-            if (handled) showFocus = true
-            handled
-        }
+        .hopDeckKeyControls(art, view, table, dualScreen, { focus }, { focus = it; showFocus = true }, { press(it) }, { step(it) })
         .focusable()
 
     Box(keyModifier) {
         val currentState = latest[0] ?: table.engine.state()
         if (dualScreen) {
-            // Dual-screen handhelds (Thor / RG DS): Top screen = Album Crate + VU Meters + Pitch Console;
-            // Bottom touchscreen = full-screen edge-to-edge interactive GoldenAge Records turntable!
-            val _redraw = tick
-            HopUpperDualScreen(
+            HopDualPrimaryContent(
                 art = art,
                 table = table,
-                state = currentState,
-                tracks = crate.tracks,
-                albums = crate.albums,
-                activeIndex = crate.index,
-                folderLabel = crate.folderLabel,
-                scanning = crate.scanning,
+                crate = crate,
+                words = words,
+                currentState = currentState,
+                tick = tick,
+                focus = focus.takeIf { showFocus },
+                playerOnTopScreen = playerOnTopScreen,
+                onDeckControl = currentPress,
                 onSelectTrack = { idx -> put(idx, play = true) },
+                onStepTrack = { step(it) },
                 onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
                 onClose = onClose,
+                onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
             )
-            if (_redraw == Long.MIN_VALUE) Unit
         } else {
             HopSingleScreenStage(
                 art = art,
@@ -469,9 +482,125 @@ private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: 
                 onSelectTrack = { idx -> put(idx, play = true) },
                 onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
                 onDismissCrate = { crateDrawerOpen = false },
+                onClose = onClose,
             )
         }
     }
+}
+
+private fun Modifier.hopDeckKeyControls(
+    art: HopArt,
+    view: View,
+    table: HopTurntable,
+    dualScreen: Boolean,
+    getFocus: () -> HopControl,
+    onFocusMoved: (HopControl) -> Unit,
+    onPress: (HopControl) -> Unit,
+    onStep: (Int) -> Unit,
+): Modifier = onPreviewKeyEvent { event ->
+    val native = event.nativeKeyEvent
+    if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+    val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()), deckOnly = dualScreen)
+    val focus = getFocus()
+    when (native.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> { onFocusMoved(layout.neighbour(focus, -1, 0)); true }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> { onFocusMoved(layout.neighbour(focus, 1, 0)); true }
+        KeyEvent.KEYCODE_DPAD_UP -> { onFocusMoved(layout.neighbour(focus, 0, -1)); true }
+        KeyEvent.KEYCODE_DPAD_DOWN -> { onFocusMoved(layout.neighbour(focus, 0, 1)); true }
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onPress(focus); true }
+        KeyEvent.KEYCODE_BUTTON_X -> { table.cue(); true }
+        KeyEvent.KEYCODE_BUTTON_L1 -> { onStep(-1); true }
+        KeyEvent.KEYCODE_BUTTON_R1 -> { onStep(1); true }
+        KeyEvent.KEYCODE_BUTTON_L2 -> { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT); true }
+        KeyEvent.KEYCODE_BUTTON_R2 -> { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT); true }
+        else -> false
+    }
+}
+
+@Composable
+private fun HopDualPrimaryContent(
+    art: HopArt,
+    table: HopTurntable,
+    crate: CrateState,
+    words: HopWords,
+    currentState: VinylState,
+    tick: Long,
+    focus: HopControl?,
+    playerOnTopScreen: Boolean,
+    onDeckControl: (HopControl) -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onStepTrack: (Int) -> Unit,
+    onChooseFolder: () -> Unit,
+    onClose: () -> Unit,
+    onSwapScreens: () -> Unit,
+) {
+    val _redraw = tick
+    val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
+    val flipTapeSide = {
+        val alb = discPos.album
+        if (alb != null) {
+            val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+            val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+            val first = targetSide.firstOrNull()
+            val gIdx = first?.let { f -> crate.tracks.indexOfFirst { it.uri == f.uri } } ?: -1
+            if (gIdx >= 0) onSelectTrack(gIdx)
+        }
+    }
+    if (playerOnTopScreen) {
+        val useAlbumScope = table.settings.deckMode == HopDeckMode.CD && discPos.album != null
+        HopDeckPlayerSurface(
+            art = art,
+            table = table,
+            words = words,
+            vinylState = currentState,
+            frameTick = tick,
+            crateCount = if (useAlbumScope) discPos.albumTrackCount else crate.tracks.size,
+            crateIndex = if (useAlbumScope) discPos.trackIndexInAlbum else crate.index,
+            activeAlbum = discPos.album,
+            focus = focus,
+            onDeckControl = onDeckControl,
+            onPrevTrack = {
+                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, -1)
+                if (idx >= 0) onSelectTrack(idx)
+            },
+            onNextTrack = {
+                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, +1)
+                if (idx >= 0) onSelectTrack(idx) else table.stopAndResetDigital()
+            },
+            onFlipTapeSide = flipTapeSide,
+            onCommitTapeWindSeek = { sideProg ->
+                val alb = discPos.album ?: return@HopDeckPlayerSurface
+                val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+                val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+                val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
+                val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
+                val target = targetSide.getOrNull(sideIdx) ?: return@HopDeckPlayerSurface
+                val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
+                table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
+            },
+        )
+    } else {
+        HopZoomableStage(resetKey = table.settings.deckMode) {
+            HopUpperDualScreen(
+                art = art,
+                table = table,
+                state = currentState,
+                tracks = crate.tracks,
+                albums = crate.albums,
+                activeIndex = crate.index,
+                folderLabel = crate.folderLabel,
+                scanning = crate.scanning,
+                onSelectTrack = onSelectTrack,
+                onChooseFolder = onChooseFolder,
+                onClose = onClose,
+                onSwapScreens = onSwapScreens,
+                onPrevTrack = { onStepTrack(-1) },
+                onNextTrack = { onStepTrack(1) },
+                onFlipTapeSide = flipTapeSide,
+            )
+        }
+    }
+    if (_redraw == Long.MIN_VALUE) Unit
 }
 
 @Composable
@@ -533,36 +662,39 @@ private fun HopSingleScreenStage(
     onSelectTrack: (Int) -> Unit,
     onChooseFolder: () -> Unit,
     onDismissCrate: () -> Unit,
+    onClose: () -> Unit,
 ) {
     if (table.settings.deckMode == HopDeckMode.TAPE) {
         val state = latest[0] ?: table.engine.state()
         val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
         Box(Modifier.fillMaxSize()) {
-            HopTapePlayerStage(
-                art = art,
-                table = table,
-                vinylState = state,
-                machine = table.tapeMachine,
-                onFlipSide = {
-                    val alb = discPos.album ?: return@HopTapePlayerStage
-                    val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
-                    val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
-                    val first = targetSide.firstOrNull() ?: return@HopTapePlayerStage
-                    val gIdx = crate.tracks.indexOfFirst { it.uri == first.uri }
-                    if (gIdx >= 0) onSelectTrack(gIdx)
-                },
-                onCommitWindSeek = { sideProg ->
-                    val alb = discPos.album ?: return@HopTapePlayerStage
-                    val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
-                    val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
-                    val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
-                    val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
-                    val target = targetSide.getOrNull(sideIdx) ?: return@HopTapePlayerStage
-                    val gIdx = crate.tracks.indexOfFirst { it.uri == target.uri }
-                    val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
-                    if (gIdx >= 0) table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
-                },
-            )
+            HopZoomableStage(resetKey = HopDeckMode.TAPE) {
+                HopTapePlayerStage(
+                    art = art,
+                    table = table,
+                    vinylState = state,
+                    machine = table.tapeMachine,
+                    onFlipSide = {
+                        val alb = discPos.album ?: return@HopTapePlayerStage
+                        val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+                        val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+                        val first = targetSide.firstOrNull() ?: return@HopTapePlayerStage
+                        val gIdx = crate.tracks.indexOfFirst { it.uri == first.uri }
+                        if (gIdx >= 0) onSelectTrack(gIdx)
+                    },
+                    onCommitWindSeek = { sideProg ->
+                        val alb = discPos.album ?: return@HopTapePlayerStage
+                        val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
+                        val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
+                        val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
+                        val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
+                        val target = targetSide.getOrNull(sideIdx) ?: return@HopTapePlayerStage
+                        val gIdx = crate.tracks.indexOfFirst { it.uri == target.uri }
+                        val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
+                        if (gIdx >= 0) table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
+                    },
+                )
+            }
             Row(
                 Modifier.align(Alignment.TopEnd).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -571,28 +703,32 @@ private fun HopSingleScreenStage(
                 CratePill("CD", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.CD)) }
                 CratePill("Tape", active = true) {}
                 CratePill("Tapes", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
+                CratePill("Done", active = false, onClick = onClose)
             }
         }
     } else if (table.settings.deckMode == HopDeckMode.CD) {
         val state = latest[0] ?: table.engine.state()
         val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
         Box(Modifier.fillMaxSize()) {
-            HopCdPlayerStage(
-                art = art,
-                table = table,
-                vinylState = state,
-                machine = table.cdMachine,
-                activeTrackIndex = discPos.trackIndexInAlbum,
-                trackCount = discPos.albumTrackCount,
-                onPrevTrack = {
-                    val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, -1)
-                    if (idx >= 0) onSelectTrack(idx)
-                },
-                onNextTrack = {
-                    val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, +1)
-                    if (idx >= 0) onSelectTrack(idx) else table.stopAndResetDigital()
-                },
-            )
+            HopZoomableStage(resetKey = HopDeckMode.CD) {
+                HopCdPlayerStage(
+                    art = art,
+                    table = table,
+                    vinylState = state,
+                    machine = table.cdMachine,
+                    activeTrackIndex = discPos.trackIndexInAlbum,
+                    trackCount = discPos.albumTrackCount,
+                    activeAlbum = discPos.album,
+                    onPrevTrack = {
+                        val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, -1)
+                        if (idx >= 0) onSelectTrack(idx)
+                    },
+                    onNextTrack = {
+                        val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, +1)
+                        if (idx >= 0) onSelectTrack(idx) else table.stopAndResetDigital()
+                    },
+                )
+            }
             Row(
                 Modifier.align(Alignment.TopEnd).padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -601,44 +737,50 @@ private fun HopSingleScreenStage(
                 CratePill("CD", active = true) {}
                 CratePill("Tape", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.TAPE)) }
                 CratePill("CD Shelf", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
+                CratePill("Done", active = false, onClick = onClose)
             }
         }
     } else {
-        Box(Modifier.fillMaxSize()) {
-            Canvas(
-                Modifier.fillMaxSize().pointerInput(art, table) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val layout = HopLayout(art.manifest, size.toSize())
-                        val point = layout.deck(down.position)
-                        val control = layout.controlAt(point)
-                        when {
-                            onArm(table, art.manifest, point) -> dragArm(table, layout, down)
-                            control == HopControl.PITCH -> {
-                                onControlFocus(HopControl.PITCH)
-                                dragPitch(table, layout, down)
-                            }
-                            control != null -> {
-                                onControlFocus(control)
-                                onPress(control)
-                            }
-                            else -> scratch(table, layout, down)
-                        }
-                    }
-                },
-            ) {
-                val now = tick
-                val state = latest[0] ?: return@Canvas
-                val layout = HopLayout(art.manifest, size)
-                drawHop(HopScene(art, layout, table, state, now, words, measurer, focus, crate.tracks.size, crate.index))
-            }
+        Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.align(Alignment.TopEnd).padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 CratePill("Vinyl", active = true) {}
                 CratePill("CD", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.CD)) }
                 CratePill("Tape", active = false) { table.updateSettings(table.settings.copy(deckMode = HopDeckMode.TAPE)) }
+                CratePill("Crate", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
+                CratePill("Done", active = false, onClick = onClose)
+            }
+            HopZoomableStage(resetKey = HopDeckMode.VINYL, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Canvas(
+                    Modifier.fillMaxSize().pointerInput(art, table) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            val layout = HopLayout(art.manifest, size.toSize())
+                            val point = layout.deck(down.position)
+                            val control = layout.controlAt(point)
+                            when {
+                                onArm(table, art.manifest, point) -> dragArm(table, layout, down)
+                                control == HopControl.PITCH -> {
+                                    onControlFocus(HopControl.PITCH)
+                                    dragPitch(table, layout, down)
+                                }
+                                control != null -> {
+                                    onControlFocus(control)
+                                    onPress(control)
+                                }
+                                else -> scratch(table, layout, down)
+                            }
+                        }
+                    },
+                ) {
+                    val now = tick
+                    val state = latest[0] ?: return@Canvas
+                    val layout = HopLayout(art.manifest, size)
+                    drawHop(HopScene(art, layout, table, state, now, words, measurer, focus, crate.tracks.size, crate.index))
+                }
             }
         }
     }
@@ -666,8 +808,12 @@ private fun BindHopDualDeck(
     words: HopWords,
     crate: CrateState,
     focus: HopControl?,
+    playerOnTopScreen: Boolean,
     onDeckControl: (HopControl) -> Unit,
     onSelectTrack: (Int) -> Unit = {},
+    onChooseFolder: () -> Unit = {},
+    onClose: () -> Unit = {},
+    onSwapScreens: () -> Unit = {},
 ) {
     if (deckBus == null) return
     val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
@@ -679,7 +825,17 @@ private fun BindHopDualDeck(
         crateCount = if (useAlbumScope) discPos.albumTrackCount else crate.tracks.size,
         crateIndex = if (useAlbumScope) discPos.trackIndexInAlbum else crate.index,
         focus = focus,
+        playerOnTopScreen = playerOnTopScreen,
+        tracks = crate.tracks,
+        albums = crate.albums,
+        activeAlbum = discPos.album,
+        folderLabel = crate.folderLabel,
+        scanning = crate.scanning,
         onDeckControl = onDeckControl,
+        onSelectTrack = onSelectTrack,
+        onChooseFolder = onChooseFolder,
+        onClose = onClose,
+        onSwapScreens = onSwapScreens,
         onPrevTrack = {
             val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, -1)
             if (idx >= 0) onSelectTrack(idx)

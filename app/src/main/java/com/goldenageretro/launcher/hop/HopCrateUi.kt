@@ -19,7 +19,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -104,7 +107,17 @@ internal data class ThorHopDeckState(
     val crateCount: Int,
     val crateIndex: Int,
     val focus: HopControl?,
+    val playerOnTopScreen: Boolean = true,
+    val tracks: List<HopTrack> = emptyList(),
+    val albums: List<HopAlbum> = emptyList(),
+    val activeAlbum: HopAlbum? = null,
+    val folderLabel: String? = null,
+    val scanning: Boolean = false,
     val onDeckControl: (HopControl) -> Unit,
+    val onSelectTrack: (Int) -> Unit = {},
+    val onChooseFolder: () -> Unit = {},
+    val onClose: () -> Unit = {},
+    val onSwapScreens: () -> Unit = {},
     val onPrevTrack: () -> Unit = {},
     val onNextTrack: () -> Unit = {},
     val onFlipTapeSide: () -> Unit = {},
@@ -113,16 +126,19 @@ internal data class ThorHopDeckState(
     fun sameData(other: ThorHopDeckState): Boolean =
         art === other.art && table === other.table &&
             crateCount == other.crateCount && crateIndex == other.crateIndex &&
-            focus == other.focus
+            focus == other.focus && playerOnTopScreen == other.playerOnTopScreen &&
+            tracks.size == other.tracks.size && albums.size == other.albums.size &&
+            activeAlbum?.key == other.activeAlbum?.key &&
+            scanning == other.scanning && folderLabel == other.folderLabel
 }
 
 /**
- * Full-screen edge-to-edge interactive GoldenAge Records turntable (or GoldenAge Digital CD player in CD mode)
- * hosted on the lower touchscreen of dual-screen handhelds (AYN Thor 1240x1080 & Anbernic RG DS 640x480).
+ * Dual-screen lower touchscreen host (AYN Thor 1240×1080 & Anbernic RG DS 640×480).
+ * Defaults to Browser + Crate/CD Shelf/Tapes + Tracklist + VU Meters + Touch Transport Controls on the lower
+ * touchscreen while showcasing Vinyl / CD / Tape full-screen on the big 16:9 top OLED (swappable 1-tap!).
  */
 @Composable
 internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
-    val measurer = rememberTextMeasurer(cacheSize = 48)
     var frameTick by remember { mutableLongStateOf(0L) }
     val latest = remember { arrayOfNulls<VinylState>(1) }
     val currentOnControl by rememberUpdatedState(state.onDeckControl)
@@ -140,80 +156,137 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
         }
     }
 
-    if (state.table.settings.deckMode == HopDeckMode.TAPE) {
-        @Suppress("UNUSED_EXPRESSION")
-        frameTick
-        val vinylState = latest[0] ?: state.table.engine.state()
-        HopTapePlayerStage(
-            art = state.art,
-            table = state.table,
-            vinylState = vinylState,
-            machine = state.table.tapeMachine,
-            onFlipSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
-            onCommitWindSeek = { prog -> bus.hopSlot.act { state.onCommitTapeWindSeek(prog) } },
-        )
+    @Suppress("UNUSED_EXPRESSION")
+    frameTick
+    val vinylState = latest[0] ?: state.table.engine.state()
+
+    if (state.playerOnTopScreen) {
+        HopZoomableStage(resetKey = state.table.settings.deckMode) {
+            HopUpperDualScreen(
+                art = state.art,
+                table = state.table,
+                state = vinylState,
+                tracks = state.tracks,
+                albums = state.albums,
+                activeIndex = state.crateIndex,
+                folderLabel = state.folderLabel,
+                scanning = state.scanning,
+                onSelectTrack = { idx -> bus.hopSlot.act { state.onSelectTrack(idx) } },
+                onChooseFolder = { bus.hopSlot.act { state.onChooseFolder() } },
+                onClose = { bus.hopSlot.act { state.onClose() } },
+                onSwapScreens = { bus.hopSlot.act { state.onSwapScreens() } },
+                onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
+                onNextTrack = { bus.hopSlot.act { state.onNextTrack() } },
+                onFlipTapeSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
+            )
+        }
         return
     }
 
-    if (state.table.settings.deckMode == HopDeckMode.CD) {
-        @Suppress("UNUSED_EXPRESSION")
-        frameTick
-        val vinylState = latest[0] ?: state.table.engine.state()
-        HopCdPlayerStage(
-            art = state.art,
-            table = state.table,
-            vinylState = vinylState,
-            machine = state.table.cdMachine,
-            activeTrackIndex = state.crateIndex,
-            trackCount = state.crateCount,
-            onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
-            onNextTrack = { bus.hopSlot.act { state.onNextTrack() } },
-        )
-        return
-    }
+    HopDeckPlayerSurface(
+        art = state.art,
+        table = state.table,
+        words = state.words,
+        vinylState = vinylState,
+        frameTick = frameTick,
+        crateCount = state.crateCount,
+        crateIndex = state.crateIndex,
+        activeAlbum = state.activeAlbum,
+        focus = state.focus,
+        onDeckControl = { ctrl -> bus.hopSlot.act { currentOnControl(ctrl) } },
+        onPrevTrack = { bus.hopSlot.act { state.onPrevTrack() } },
+        onNextTrack = { bus.hopSlot.act { state.onNextTrack() } },
+        onFlipTapeSide = { bus.hopSlot.act { state.onFlipTapeSide() } },
+        onCommitTapeWindSeek = { prog -> bus.hopSlot.act { state.onCommitTapeWindSeek(prog) } },
+    )
+}
 
-    Canvas(
-        Modifier.fillMaxSize().background(Color(0xFF0C0A08))
-            .pointerInput(state.art, state.table) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    if (state.table.settings.lowAngleView) {
-                        val hit = HopLowAngleStage.hitControl(size.toSize(), down.position)
-                        if (hit != null) bus.hopSlot.act { currentOnControl(hit) }
-                        else scratch(state.table, HopLayout(state.art.manifest, size.toSize(), deckOnly = true), down)
-                        return@awaitEachGesture
-                    }
-                    val layout = HopLayout(state.art.manifest, size.toSize(), deckOnly = true)
-                    val point = layout.deck(down.position)
-                    val control = layout.controlAt(point)
-                    when {
-                        onArm(state.table, state.art.manifest, point) -> dragArm(state.table, layout, down)
-                        control == HopControl.PITCH -> dragDeckPitch(state.table, layout, down)
-                        control != null -> bus.hopSlot.act { currentOnControl(control) }
-                        else -> scratch(state.table, layout, down)
-                    }
-                }
-            },
-    ) {
-        val now = frameTick
-        val vinylState = latest[0] ?: state.table.engine.state()
-        val layout = HopLayout(state.art.manifest, size, deckOnly = true)
-        val scene = HopScene(
-            art = state.art,
-            layout = layout,
-            table = state.table,
-            state = vinylState,
-            nowNanos = now,
-            words = state.words,
-            text = measurer,
-            focus = state.focus?.takeIf { it in HopLayout.DECK_ONLY_CONTROLS },
-            crateCount = state.crateCount,
-            crateIndex = state.crateIndex,
-        )
-        if (state.table.settings.lowAngleView) {
-            with(HopLowAngleStage) { draw(scene, dustCoverClosed = state.table.settings.dustCoverClosed) }
+/** Shared full-screen interactive Vinyl / GoldenAge Digital CD / GoldenAge Tape deck surface (top OR bottom display). */
+@Composable
+internal fun HopDeckPlayerSurface(
+    art: HopArt,
+    table: HopTurntable,
+    words: HopWords,
+    vinylState: VinylState,
+    frameTick: Long,
+    crateCount: Int,
+    crateIndex: Int,
+    activeAlbum: HopAlbum?,
+    focus: HopControl?,
+    onDeckControl: (HopControl) -> Unit,
+    onPrevTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    onFlipTapeSide: () -> Unit,
+    onCommitTapeWindSeek: (Float) -> Unit,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 48)
+    val currentOnControl by rememberUpdatedState(onDeckControl)
+
+    HopZoomableStage(resetKey = table.settings.deckMode) {
+        if (table.settings.deckMode == HopDeckMode.TAPE) {
+            HopTapePlayerStage(
+                art = art,
+                table = table,
+                vinylState = vinylState,
+                machine = table.tapeMachine,
+                onFlipSide = onFlipTapeSide,
+                onCommitWindSeek = onCommitTapeWindSeek,
+            )
+        } else if (table.settings.deckMode == HopDeckMode.CD) {
+            HopCdPlayerStage(
+                art = art,
+                table = table,
+                vinylState = vinylState,
+                machine = table.cdMachine,
+                activeTrackIndex = crateIndex,
+                trackCount = crateCount,
+                activeAlbum = activeAlbum,
+                onPrevTrack = onPrevTrack,
+                onNextTrack = onNextTrack,
+            )
         } else {
-            drawHopDeckOnly(scene)
+            Canvas(
+                Modifier.fillMaxSize().background(Color(0xFF0C0A08))
+                    .pointerInput(art, table) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            if (table.settings.lowAngleView) {
+                                val hit = HopLowAngleStage.hitControl(size.toSize(), down.position)
+                                if (hit != null) currentOnControl(hit)
+                                else scratch(table, HopLayout(art.manifest, size.toSize(), deckOnly = true), down)
+                                return@awaitEachGesture
+                            }
+                            val layout = HopLayout(art.manifest, size.toSize(), deckOnly = true)
+                            val point = layout.deck(down.position)
+                            val control = layout.controlAt(point)
+                            when {
+                                onArm(table, art.manifest, point) -> dragArm(table, layout, down)
+                                control == HopControl.PITCH -> dragDeckPitch(table, layout, down)
+                                control != null -> currentOnControl(control)
+                                else -> scratch(table, layout, down)
+                            }
+                        }
+                    },
+            ) {
+                val layout = HopLayout(art.manifest, size, deckOnly = true)
+                val scene = HopScene(
+                    art = art,
+                    layout = layout,
+                    table = table,
+                    state = vinylState,
+                    nowNanos = frameTick,
+                    words = words,
+                    text = measurer,
+                    focus = focus?.takeIf { it in HopLayout.DECK_ONLY_CONTROLS },
+                    crateCount = crateCount,
+                    crateIndex = crateIndex,
+                )
+                if (table.settings.lowAngleView) {
+                    with(HopLowAngleStage) { draw(scene, dustCoverClosed = table.settings.dustCoverClosed) }
+                } else {
+                    drawHopDeckOnly(scene)
+                }
+            }
         }
     }
 }
@@ -238,6 +311,10 @@ internal fun HopUpperDualScreen(
     onSelectTrack: (Int) -> Unit,
     onChooseFolder: () -> Unit,
     onClose: () -> Unit,
+    onSwapScreens: () -> Unit = {},
+    onPrevTrack: () -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    onFlipTapeSide: () -> Unit = {},
 ) {
     var viewMode by remember { mutableStateOf(CrateViewMode.ALBUMS) }
     var userPickedTab by remember { mutableStateOf(false) }
@@ -267,6 +344,9 @@ internal fun HopUpperDualScreen(
             onBackToCrate = { openAlbumKey = null },
             onChooseFolder = onChooseFolder,
             onClose = onClose,
+            onPrevTrack = onPrevTrack,
+            onNextTrack = onNextTrack,
+            onFlipTapeSide = onFlipTapeSide,
         )
         return
     }
@@ -277,18 +357,15 @@ internal fun HopUpperDualScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Crate Header Bar on top
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Crate Header Bar on top (horizontally scrollable so 1240×1080 bottom touchscreen & 640×480 RG DS never clip pills!)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             BasicText(
-                stringResource(R.string.hop_crate_title),
-                style = TextStyle(color = CrateGold, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-            )
-            BasicText(
-                folderLabel?.let { "· $it (${tracks.size} records)" } ?: "(${tracks.size} records)",
-                Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = CrateGoldDim, fontSize = 12.sp),
+                "The Hop",
+                style = TextStyle(color = CrateGold, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
             )
             CratePill("Vinyl", active = table.settings.deckMode == HopDeckMode.VINYL) {
                 table.updateSettings(table.settings.copy(deckMode = HopDeckMode.VINYL))
@@ -338,7 +415,8 @@ internal fun HopUpperDualScreen(
                 viewMode = CrateViewMode.LIST
                 openAlbumKey = null
             }
-            CratePill(stringResource(R.string.hop_crate_choose_folder), active = false, onClick = onChooseFolder)
+            CratePill("⇅ Swap", active = false, onClick = onSwapScreens)
+            CratePill("Folder", active = false, onClick = onChooseFolder)
             CratePill(stringResource(R.string.hop_crate_close), active = true, onClick = onClose)
         }
 
@@ -367,7 +445,17 @@ internal fun HopUpperDualScreen(
             val discPos = HopDiscQueue.resolvePosition(albums, tracks, table.record?.track, activeIndex)
             val consoleIdx = if (table.settings.deckMode == HopDeckMode.CD && discPos.trackIndexInAlbum >= 0) discPos.trackIndexInAlbum else activeIndex
             val consoleCount = if (table.settings.deckMode == HopDeckMode.CD && discPos.albumTrackCount > 0) discPos.albumTrackCount else tracks.size
-            HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = consoleIdx, trackCount = consoleCount, compact = false)
+            HopHiFiConsoleBar(
+                art = art,
+                table = table,
+                state = state,
+                activeIndex = consoleIdx,
+                trackCount = consoleCount,
+                compact = false,
+                onPrevTrack = onPrevTrack,
+                onNextTrack = onNextTrack,
+                onFlipTapeSide = onFlipTapeSide,
+            )
         }
     }
 }
@@ -388,6 +476,9 @@ private fun HopUpperAlbumHeroLayout(
     onBackToCrate: () -> Unit,
     onChooseFolder: () -> Unit,
     onClose: () -> Unit,
+    onPrevTrack: () -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    onFlipTapeSide: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
@@ -524,7 +615,17 @@ private fun HopUpperAlbumHeroLayout(
             val displayIdx = if (table.settings.deckMode == HopDeckMode.CD && discPos.trackIndexInAlbum >= 0) discPos.trackIndexInAlbum else activeIndex
             val displayTotal = if (table.settings.deckMode == HopDeckMode.CD && discPos.albumTrackCount > 0) discPos.albumTrackCount else tracks.size
             // Control Panel + Full-Width Analog Stereo VU Meters anchored right along the bottom edge closest to the player!
-            HopHiFiConsoleBar(art = art, table = table, state = state, activeIndex = displayIdx, trackCount = displayTotal, compact = true)
+            HopHiFiConsoleBar(
+                art = art,
+                table = table,
+                state = state,
+                activeIndex = displayIdx,
+                trackCount = displayTotal,
+                compact = true,
+                onPrevTrack = onPrevTrack,
+                onNextTrack = onNextTrack,
+                onFlipTapeSide = onFlipTapeSide,
+            )
         }
     }
 }
@@ -538,6 +639,9 @@ private fun HopHiFiConsoleBar(
     activeIndex: Int,
     trackCount: Int,
     compact: Boolean,
+    onPrevTrack: () -> Unit = {},
+    onNextTrack: () -> Unit = {},
+    onFlipTapeSide: () -> Unit = {},
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val playingRecord = table.record
@@ -592,49 +696,28 @@ private fun HopHiFiConsoleBar(
                     CratePill("+", active = false) { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (table.settings.deckMode == HopDeckMode.CD) {
-                    CratePill("GOLDENAGE DIGITAL · CD", active = true) {}
-                    CratePill(if (table.cdMachine.holdLocked) "HOLD ON" else "HOLD OFF", active = table.cdMachine.holdLocked) {
-                        table.cdMachine.toggleHold()
-                    }
-                } else if (table.settings.deckMode == HopDeckMode.TAPE) {
-                    val sideLbl = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
-                    CratePill("GOLDENAGE TAPE · $sideLbl", active = true) {}
-                    CratePill("CNT ${table.tapeMachine.counterDigits}", active = false) { table.tapeMachine.resetCounter() }
-                } else {
-                    CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
-                    CratePill("REV", active = table.reverse) { table.chooseReverse(!table.reverse) }
-                    CratePill("7\"", active = table.format == HopFormat.SINGLE) {
-                        table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
-                    }
-                    CratePill(if (table.settings.crackleEnabled) "Crackle" else "Clean", active = table.settings.crackleEnabled) {
-                        table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled))
-                    }
-                    CratePill(if (table.settings.lowAngleView) "Close-Up" else "Overhead", active = table.settings.lowAngleView) {
-                        table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView))
-                    }
-                    if (table.settings.lowAngleView) {
-                        CratePill(if (table.settings.dustCoverClosed) "Lid" else "Open", active = table.settings.dustCoverClosed) {
-                            table.updateSettings(table.settings.copy(dustCoverClosed = !table.settings.dustCoverClosed))
-                        }
-                    }
-                }
-            }
-            // Full-width Live Analog Stereo VU Meters spanning the remaining horizontal area right above the turntable!
-            Canvas(Modifier.fillMaxWidth().height(108.dp)) {
-                drawHopVuMetersBox(art, state, measurer)
+            HopTransportControlsRow(
+                table = table,
+                state = state,
+                onPrevTrack = onPrevTrack,
+                onNextTrack = onNextTrack,
+                onFlipTapeSide = onFlipTapeSide,
+            )
+            // Big stacked vertical stereo VU meters (L over R) — 2x larger glowing amber analog dials!
+            Canvas(Modifier.fillMaxWidth().height(172.dp)) {
+                drawHopVuMetersVerticalStack(art, state, measurer)
             }
         } else {
             Row(
-                Modifier.fillMaxWidth().height(84.dp),
+                Modifier.fillMaxWidth().height(166.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Canvas(Modifier.width(230.dp).fillMaxHeight()) {
-                    drawHopVuMetersBox(art, state, measurer)
+                // Big stacked vertical L / R glowing backlit amber VU meter tower!
+                Canvas(Modifier.width(170.dp).fillMaxHeight()) {
+                    drawHopVuMetersVerticalStack(art, state, measurer)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BasicText(
                             nowTitle.ifBlank { stringResource(R.string.hop_deck_idle) },
@@ -664,38 +747,104 @@ private fun HopHiFiConsoleBar(
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(color = CrateCream, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (table.settings.deckMode == HopDeckMode.CD) {
-                            CratePill("GOLDENAGE DIGITAL · CD AUDIO", active = true) {}
-                            CratePill(if (table.cdMachine.holdLocked) "HOLD ON" else "HOLD OFF", active = table.cdMachine.holdLocked) {
-                                table.cdMachine.toggleHold()
-                            }
-                        } else if (table.settings.deckMode == HopDeckMode.TAPE) {
-                            val sideLbl = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
-                            CratePill("GOLDENAGE TAPE · $sideLbl", active = true) {}
-                            CratePill("CNT ${table.tapeMachine.counterDigits}", active = false) { table.tapeMachine.resetCounter() }
-                        } else {
-                            CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
-                            CratePill(stringResource(R.string.hop_reverse), active = table.reverse) { table.chooseReverse(!table.reverse) }
-                            CratePill(stringResource(R.string.hop_single), active = table.format == HopFormat.SINGLE) {
-                                table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
-                            }
-                            CratePill(
-                                stringResource(if (table.settings.crackleEnabled) R.string.hop_deck_crackle_on else R.string.hop_deck_crackle_off),
-                                active = table.settings.crackleEnabled,
-                            ) { table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled)) }
-                            CratePill(
-                                if (table.settings.lowAngleView) "Close-Up" else "Overhead",
-                                active = table.settings.lowAngleView,
-                            ) { table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView)) }
-                            if (table.settings.lowAngleView) {
-                                CratePill(
-                                    if (table.settings.dustCoverClosed) "Lid Closed" else "Lid Open",
-                                    active = table.settings.dustCoverClosed,
-                                ) { table.updateSettings(table.settings.copy(dustCoverClosed = !table.settings.dustCoverClosed)) }
-                            }
-                        }
+                    HopTransportControlsRow(
+                        table = table,
+                        state = state,
+                        onPrevTrack = onPrevTrack,
+                        onNextTrack = onNextTrack,
+                        onFlipTapeSide = onFlipTapeSide,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HopTransportControlsRow(
+    table: HopTurntable,
+    state: VinylState,
+    onPrevTrack: () -> Unit,
+    onNextTrack: () -> Unit,
+    onFlipTapeSide: () -> Unit,
+) {
+    val isPlaying = table.motor && state.rate > 0.05 && table.armMode == ArmMode.DOWN
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CratePill(if (isPlaying) "❚❚ Pause" else "▶ Play", active = isPlaying) {
+            when (table.settings.deckMode) {
+                HopDeckMode.CD -> {
+                    if (isPlaying) {
+                        if (table.cdMachine.onTransportButton(HopCdButton.PAUSE)) table.toggleDigitalPause()
+                    } else if (table.cdMachine.onTransportButton(HopCdButton.PLAY)) {
+                        table.startCleanDigitalPlayback()
                     }
+                }
+                HopDeckMode.TAPE -> {
+                    if (isPlaying) {
+                        if (table.tapeMachine.pressTransport(HopTapeButton.PAUSE)) table.toggleDigitalPause()
+                    } else if (table.tapeMachine.pressTransport(HopTapeButton.PLAY)) {
+                        table.startCleanDigitalPlayback()
+                    }
+                }
+                HopDeckMode.VINYL -> if (isPlaying) table.stop() else table.start()
+            }
+        }
+        CratePill("■", active = false) {
+            when (table.settings.deckMode) {
+                HopDeckMode.CD -> if (table.cdMachine.onTransportButton(HopCdButton.STOP)) table.stopAndResetDigital()
+                HopDeckMode.TAPE -> if (table.tapeMachine.pressTransport(HopTapeButton.STOP)) table.stop()
+                HopDeckMode.VINYL -> table.stop()
+            }
+        }
+        CratePill("⏮", active = false, onClick = onPrevTrack)
+        CratePill("⏭", active = false, onClick = onNextTrack)
+        when (table.settings.deckMode) {
+            HopDeckMode.CD -> {
+                CratePill("⏏ Lid", active = table.cdMachine.lidState == HopCdLidState.OPEN) {
+                    if (table.cdMachine.requestEjectOrToggleLid(isPlaying)) table.stop()
+                }
+                CratePill("⊙ Load", active = table.cdMachine.isLoadingDisc) {
+                    val key = table.cdMachine.seatedAlbumKey ?: table.record?.track?.uri?.toString() ?: "disc"
+                    table.stop()
+                    table.cdMachine.startDiscLoadAnimation(key)
+                }
+                CratePill(if (table.cdMachine.holdLocked) "HOLD ON" else "HOLD", active = table.cdMachine.holdLocked) {
+                    table.cdMachine.toggleHold()
+                }
+            }
+            HopDeckMode.TAPE -> {
+                val sideLbl = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
+                CratePill("⏏ Door", active = table.tapeMachine.doorState == HopTapeDoorState.OPEN) {
+                    if (table.tapeMachine.requestEjectOrToggleDoor(isPlaying)) table.stop()
+                }
+                CratePill("↻ Flip $sideLbl", active = table.tapeMachine.activeSide == HopTapeSide.SIDE_B, onClick = onFlipTapeSide)
+                CratePill(table.tapeMachine.shellStyle.label, active = false) { table.tapeMachine.cycleShellStyle() }
+                CratePill("CNT ${table.tapeMachine.counterDigits}", active = false) { table.tapeMachine.resetCounter() }
+            }
+            HopDeckMode.VINYL -> {
+                CratePill("Cue", active = table.lift > 0.5f) { table.cue() }
+                CratePill(stringResource(R.string.hop_vinyl), active = table.authentic) { table.chooseAuthentic(!table.authentic) }
+                CratePill(stringResource(R.string.hop_reverse), active = table.reverse) { table.chooseReverse(!table.reverse) }
+                CratePill(stringResource(R.string.hop_single), active = table.format == HopFormat.SINGLE) {
+                    table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
+                }
+                CratePill(
+                    stringResource(if (table.settings.crackleEnabled) R.string.hop_deck_crackle_on else R.string.hop_deck_crackle_off),
+                    active = table.settings.crackleEnabled,
+                ) { table.updateSettings(table.settings.copy(crackleEnabled = !table.settings.crackleEnabled)) }
+                CratePill(
+                    if (table.settings.lowAngleView) "Close-Up" else "Overhead",
+                    active = table.settings.lowAngleView,
+                ) { table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView)) }
+                if (table.settings.lowAngleView) {
+                    CratePill(
+                        if (table.settings.dustCoverClosed) "Lid Closed" else "Lid Open",
+                        active = table.settings.dustCoverClosed,
+                    ) { table.updateSettings(table.settings.copy(dustCoverClosed = !table.settings.dustCoverClosed)) }
                 }
             }
         }
@@ -800,6 +949,8 @@ private fun CrateBrowserBody(
     onPickTrack: (Int) -> Unit,
     onCrateInspectingChanged: (Boolean) -> Unit = {},
 ) {
+    val albumsListState = rememberLazyListState()
+    val recordsListState = rememberLazyListState()
     when {
         scanning && tracks.isEmpty() -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -855,6 +1006,7 @@ private fun CrateBrowserBody(
         viewMode == CrateViewMode.ALBUMS && selectedAlbum == null -> {
             LazyRow(
                 Modifier.fillMaxSize(),
+                state = albumsListState,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -887,6 +1039,7 @@ private fun CrateBrowserBody(
         viewMode == CrateViewMode.RECORDS -> {
             LazyRow(
                 Modifier.fillMaxSize(),
+                state = recordsListState,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

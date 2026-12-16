@@ -43,8 +43,9 @@ internal enum class HopTapeSide {
 }
 
 internal enum class HopTapeShellStyle(val spriteName: String, val label: String) {
-    CREAM("tape-player/cassette-cream.webp", "Cream Shell"),
+    REEL_GOLD("tape-player/cassette-clear.webp", "Reel Gold"),
     CLEAR("tape-player/cassette-clear.webp", "Clear Shell"),
+    CREAM("tape-player/cassette-cream.webp", "Cream Shell"),
     CHARCOAL("tape-player/cassette-charcoal.webp", "Charcoal Shell"),
 }
 
@@ -177,7 +178,7 @@ internal class HopTapeMachine {
         private set
     var activeSide: HopTapeSide = HopTapeSide.SIDE_A
         private set
-    var shellStyle: HopTapeShellStyle = HopTapeShellStyle.CREAM
+    var shellStyle: HopTapeShellStyle = HopTapeShellStyle.REEL_GOLD
 
     /** Canonical physical tape coordinate `x in [0, 1]` preserved faithfully across Side A/B flips! */
     var canonicalX: Float = 0.06f
@@ -197,18 +198,29 @@ internal class HopTapeMachine {
     private var counterRevolutions: Double = 0.0
     private var counterZeroOffset: Double = 0.0
 
+    /** Persistent Tape Shelf scroll position so inspecting or loading a cassette NEVER jumps back to the start. */
+    var shelfScrollIndex: Int = 0
+    var shelfScrollOffset: Int = 0
+
     var seatedAlbumKey: String? = null
         private set
     var pressedButton: HopTapeButton? = null
         private set
 
-    /** Choreographed 1.8s physical 3D Side A <-> Side B flip progress (`0f` = idle, `0f..1f` = flipping). */
+    /** Choreographed 2.0s physical 3D Side A <-> Side B flip progress (`0f` = idle, `0f..1f` = flipping). */
     var flipProgress: Float = 0f
         private set
     val isFlipping: Boolean get() = flipActive
     private var flipActive: Boolean = false
     private var flipSwappedMidpoint: Boolean = false
     private var flipWasPlaying: Boolean = false
+
+    /** Choreographed 2.1s physical 3D cassette insertion ritual (`0f` = idle, `0f..1f` = door open -> 3D load -> latch). */
+    var loadProgress: Float = 0f
+        private set
+    val isLoadingCassette: Boolean get() = loadActive
+    private var loadActive: Boolean = false
+    private var loadSeatedSoundFired: Boolean = false
 
     private var buttonTimerSec: Float = 0f
     private var pendingDoorOpenAfterStop: Boolean = false
@@ -283,6 +295,24 @@ internal class HopTapeMachine {
         return true
     }
     private var flipCompletedPending: Boolean = false
+
+    /**
+     * Starts the full 2.1s tactile 3D cassette loading ritual (door unlatches & swings open -> solid 3D cassette
+     * descends into the recessed well and clicks onto both chrome spindles -> optical-glass door swings shut & latches).
+     */
+    fun startCassetteLoadAnimation(albumKey: String, side: HopTapeSide = HopTapeSide.SIDE_A) {
+        flipActive = false
+        flipProgress = 0f
+        loadActive = true
+        loadProgress = 0f
+        loadSeatedSoundFired = false
+        transport = HopTapeTransport.STOPPED
+        seatedAlbumKey = albumKey
+        activeSide = side
+        tapeOwner = HopTapeOwner.SEATED
+        canonicalX = HopTapePhysics.sideProgressToCanonicalX(0f, side)
+        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+    }
 
     /** Seats a cassette into the well and closes the smoked acrylic door (`HOP-TAPE-MECH-009`). */
     fun seatCassette(albumKey: String, side: HopTapeSide = HopTapeSide.SIDE_A): Boolean {
@@ -396,17 +426,51 @@ internal class HopTapeMachine {
             active = true
         }
 
-        // 0. Choreographed 1.8s physical 3D cassette flip (open door -> lift & 180° flip -> seat -> latch door)
+        // 0a. Choreographed 2.1s tactile 3D cassette loading ritual (door open -> 3D cassette descends onto spindles -> door shut)
+        if (loadActive) {
+            loadProgress = (loadProgress + h / LOAD_DURATION_SEC).coerceAtMost(1f)
+            headEngagement = (headEngagement - 10f * h).coerceAtLeast(0f)
+            when {
+                loadProgress < 0.20f -> {
+                    val u = (loadProgress / 0.20f).coerceIn(0f, 1f)
+                    doorAngleDeg = u * HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.OPENING
+                }
+                loadProgress < 0.78f -> {
+                    doorAngleDeg = HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.OPEN
+                    if (loadProgress >= 0.70f && !loadSeatedSoundFired) {
+                        loadSeatedSoundFired = true
+                        sfxQueue.addLast(HopSound.TAPE_WIND_CLICK)
+                    }
+                }
+                else -> {
+                    val u = ((loadProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                    doorAngleDeg = (1f - u) * HopTapePhysics.DOOR_OPEN_DEG
+                    doorState = HopTapeDoorState.CLOSING
+                }
+            }
+            if (loadProgress >= 1f) {
+                loadActive = false
+                loadProgress = 0f
+                doorAngleDeg = 0f
+                doorState = HopTapeDoorState.CLOSED_LATCHED
+                sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+            }
+            return true
+        }
+
+        // 0b. Choreographed 2.0s physical 3D cassette flip (open door -> lift & solid 3D 180° flip -> seat -> latch door)
         if (flipActive) {
             flipProgress = (flipProgress + h / FLIP_DURATION_SEC).coerceAtMost(1f)
             headEngagement = (headEngagement - 10f * h).coerceAtLeast(0f)
             when {
-                flipProgress < 0.22f -> {
-                    val u = (flipProgress / 0.22f).coerceIn(0f, 1f)
+                flipProgress < 0.18f -> {
+                    val u = (flipProgress / 0.18f).coerceIn(0f, 1f)
                     doorAngleDeg = u * HopTapePhysics.DOOR_OPEN_DEG
                     doorState = HopTapeDoorState.OPENING
                 }
-                flipProgress < 0.78f -> {
+                flipProgress < 0.82f -> {
                     doorAngleDeg = HopTapePhysics.DOOR_OPEN_DEG
                     doorState = HopTapeDoorState.OPEN
                     if (flipProgress >= 0.50f && !flipSwappedMidpoint) {
@@ -415,7 +479,7 @@ internal class HopTapeMachine {
                     }
                 }
                 else -> {
-                    val u = ((flipProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                    val u = ((flipProgress - 0.82f) / 0.18f).coerceIn(0f, 1f)
                     doorAngleDeg = (1f - u) * HopTapePhysics.DOOR_OPEN_DEG
                     doorState = HopTapeDoorState.CLOSING
                 }
@@ -526,6 +590,7 @@ internal class HopTapeMachine {
     companion object {
         private const val SUBSTEP_DT = 1f / 120f
         private const val MAX_FRAME_DT = 0.05f
-        private const val FLIP_DURATION_SEC = 1.8f
+        private const val FLIP_DURATION_SEC = 2.0f
+        private const val LOAD_DURATION_SEC = 2.1f
     }
 }

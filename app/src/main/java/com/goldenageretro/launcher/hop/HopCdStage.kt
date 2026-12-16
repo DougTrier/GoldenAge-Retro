@@ -11,13 +11,15 @@ package com.goldenageretro.launcher.hop
 
 import android.graphics.Camera
 import android.graphics.Matrix
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -42,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,12 +128,12 @@ internal object HopCdAnchors {
         // Fill almost edge-to-edge when closed for large effortless button tapping; smoothly zoom back as lid opens to 95 deg.
         val openFrac = (lidAngleDeg / HopCdOptics.LID_OPEN_DEG).coerceIn(0f, 1f)
         val maxW = canvasSize.width * (0.96f - 0.14f * openFrac)
-        val maxH = canvasSize.height * (0.78f - 0.25f * openFrac)
+        val maxH = canvasSize.height * (0.78f - 0.30f * openFrac)
         val bodyW = minOf(maxW, maxH * BODY_ASPECT)
         val bodyH = bodyW / BODY_ASPECT
         val left = (canvasSize.width - bodyW) * 0.5f
         val closedTop = (canvasSize.height - bodyH) * 0.56f
-        val openTop = canvasSize.height - bodyH - canvasSize.height * 0.03f
+        val openTop = canvasSize.height - bodyH - canvasSize.height * 0.02f
         val top = closedTop + (openTop - closedTop) * openFrac
         return HopCdBodyRect(left, top, bodyW, bodyH)
     }
@@ -165,12 +169,22 @@ internal fun HopCdPlayerStage(
     machine: HopCdMachine,
     activeTrackIndex: Int,
     trackCount: Int,
+    activeAlbum: HopAlbum? = null,
     onPrevTrack: () -> Unit,
     onNextTrack: () -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val measurer = rememberTextMeasurer(cacheSize = 24)
+    val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer by repo.version.collectAsState()
+    val resolvedDiscArt by produceState(initialValue = HopResolvedArt(), key1 = activeAlbum?.key, key2 = artVer) {
+        value = activeAlbum?.let { repo.resolveLocalFirst(context, it, detail = true) } ?: HopResolvedArt()
+    }
+    LaunchedEffect(activeAlbum?.key) {
+        activeAlbum?.let { repo.requestOnlineEnrichment(context, it) }
+    }
+    val discCoverArt = resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
     val latestState = remember { arrayOf(vinylState) }
@@ -265,32 +279,28 @@ internal fun HopCdPlayerStage(
             Modifier
                 .fillMaxSize()
                 .pointerInput(machine, table, enginePlaying) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val body = HopCdAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.lidAngleDeg)
-                        val hit = HopCdAnchors.hitButton(body, down.position)
-                        if (hit != null) {
-                            down.consume()
-                            handleButton(hit)
-                        } else if (body.rect(0.06f, 0.00f, 0.94f, 0.72f).contains(down.position) ||
-                            (machine.lidState == HopCdLidState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.04f).contains(down.position))
-                        ) {
-                            down.consume()
-                            if (machine.lidState == HopCdLidState.OPEN) {
-                                // Tap open well to close lid or re-seat disc
-                                if (machine.discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) {
+                    detectTapGestures(
+                        onTap = { pos ->
+                            val body = HopCdAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.lidAngleDeg)
+                            val hit = HopCdAnchors.hitButton(body, pos)
+                            if (hit != null) handleButton(hit)
+                        },
+                        onDoubleTap = { pos ->
+                            val body = HopCdAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.lidAngleDeg)
+                            val onLid = body.rect(0.06f, 0.00f, 0.94f, 0.72f).contains(pos) ||
+                                (machine.lidState == HopCdLidState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.04f).contains(pos))
+                            if (onLid) {
+                                if (machine.lidState == HopCdLidState.OPEN && machine.discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) {
                                     val rec = table.record
                                     machine.seatDiscInPlayer(rec?.info?.album ?: rec?.track?.title.orEmpty())
                                 } else {
                                     handleButton(HopCdButton.EJECT)
                                 }
-                            } else {
-                                handleButton(HopCdButton.EJECT)
+                                uiRev++
+                                frameTick++
                             }
-                            uiRev++
-                            frameTick++
-                        }
-                    }
+                        },
+                    )
                 },
         ) {
             @Suppress("UNUSED_EXPRESSION")
@@ -319,8 +329,8 @@ internal fun HopCdPlayerStage(
                 body = body,
                 machine = machine,
                 lcd = lcd,
-                albumArt = table.record?.info?.art,
-                titleText = table.record?.info?.title ?: table.record?.track?.title.orEmpty(),
+                albumArt = discCoverArt,
+                titleText = activeAlbum?.title ?: table.record?.info?.title ?: table.record?.track?.title.orEmpty(),
                 measurer = measurer,
             )
         }
@@ -329,6 +339,13 @@ internal fun HopCdPlayerStage(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp),
             machine = machine,
             nonCanonicalVinyl = nonCanonicalVinyl,
+            onLoadDiscAnim = {
+                val key = machine.seatedAlbumKey ?: table.record?.track?.uri?.toString() ?: "disc"
+                table.stop()
+                machine.startDiscLoadAnimation(key)
+                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                uiRev++
+            },
             onReturnToDigital = {
                 table.chooseReverse(false)
                 table.resetPitch()
@@ -343,13 +360,15 @@ private fun HopCdStatusOverlay(
     modifier: Modifier,
     machine: HopCdMachine,
     nonCanonicalVinyl: Boolean,
+    onLoadDiscAnim: () -> Unit,
     onReturnToDigital: () -> Unit,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val lidHint = when {
+            machine.isLoadingDisc -> "GoldenAge Digital · Loading Disc..."
             machine.holdLocked -> "HOLD LOCKED · Unlock switch to control"
-            machine.lidState == HopCdLidState.OPEN -> "Lid Open · Tap lid or Eject to latch shut"
-            else -> "GoldenAge Digital · Tap lid or Eject to open"
+            machine.lidState == HopCdLidState.OPEN -> "Lid Open · Double-tap lid or tap Eject to close"
+            else -> "GoldenAge Digital · Double-tap lid or tap Eject"
         }
         Box(
             Modifier
@@ -360,6 +379,7 @@ private fun HopCdStatusOverlay(
         ) {
             BasicText(lidHint, style = TextStyle(color = CdChampagne, fontSize = 10.5.sp))
         }
+        CratePill("⊙ Load Disc", active = machine.isLoadingDisc, onClick = onLoadDiscAnim)
         if (nonCanonicalVinyl) {
             CratePill("Return to 1.0× Digital", active = true, onClick = onReturnToDigital)
         }
@@ -405,11 +425,20 @@ private fun DrawScope.drawCdPlayerHardware(
         )
     }
 
+    val loadingInAir = machine.isLoadingDisc && machine.loadProgress in 0.20f..0.78f
+    val loadingBeforeEntry = machine.isLoadingDisc && machine.loadProgress < 0.20f
+
     // 4. Inside-out optical pickup sled + seated Compact Disc (ONLY drawn when lid is not occluding well — `HOP-CD-GFX-001`!)
     if (!pose.discOccluded) {
         drawOpticalPickupSled(art, body, machine.pickupRailNorm)
-        if (machine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER) {
-            drawSeatedCompactDisc(art, body, machine.discAngleDeg, albumArt, titleText)
+        if (machine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER && !loadingInAir && !loadingBeforeEntry) {
+            with(HopCdDisc3D) {
+                drawSeatedCompactDisc3D(art, body, machine.discAngleDeg, albumArt, titleText)
+            }
+        } else if (loadingBeforeEntry) {
+            with(HopCdDisc3D) {
+                drawCenterSpindleCap(art, body)
+            }
         }
     }
 
@@ -462,6 +491,14 @@ private fun DrawScope.drawCdPlayerHardware(
             cornerRadius = CornerRadius(5f, 5f),
         )
     }
+
+    // 8. Floating 3D solid polycarbonate Compact Disc gliding down & snapping onto the 3-ball spindle (drawn ON TOP of chassis!)
+    if (loadingInAir) {
+        val u = ((machine.loadProgress - 0.20f) / 0.58f).coerceIn(0f, 1f)
+        with(HopCdDisc3D) {
+            drawLoadingCompactDisc3D(art, body, u, albumArt, titleText)
+        }
+    }
 }
 
 private fun DrawScope.drawOpticalPickupSled(art: HopArt, body: HopCdBodyRect, railNorm: Float) {
@@ -478,87 +515,6 @@ private fun DrawScope.drawOpticalPickupSled(art: HopArt, body: HopCdBodyRect, ra
         IntOffset((cx - pw * 0.5f).roundToInt(), (cy - ph * 0.5f).roundToInt()),
         IntSize(pw.roundToInt(), ph.roundToInt()),
     )
-}
-
-private fun DrawScope.drawSeatedCompactDisc(
-    art: HopArt,
-    body: HopCdBodyRect,
-    discAngleDeg: Float,
-    albumArt: ImageBitmap?,
-    titleText: String,
-) {
-    val cx = body.left + HopCdAnchors.SPINDLE_X * body.width
-    val cy = body.top + HopCdAnchors.WELL_Y * body.height
-    val rx = body.width * (HopCdAnchors.WELL_RX * 0.96f)
-    val ry = body.height * (HopCdAnchors.WELL_RY * 0.96f)
-    val discBmp = art.sprite("cd-player/cd-disc-label.webp")
-    val spindleBmp = art.sprite("cd-player/cd-spindle.webp")
-    val squashY = ry / rx.coerceAtLeast(1f)
-    val r = rx
-
-    // Project rotating circular CD onto the fixed perspective ellipse of the recessed well (`HOP-CD-GEO-005`).
-    withTransform({
-        translate(cx, cy)
-        scale(1f, squashY, Offset.Zero)
-    }) {
-        // Clip out outer circle and transparent center spindle hole (`r_hole = 0.125 * r`)
-        val discPath = Path().apply {
-            addOval(Rect(-r, -r, r, r))
-            addOval(Rect(-r * 0.135f, -r * 0.135f, r * 0.135f, r * 0.135f))
-            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-        }
-        clipPath(discPath) {
-            withTransform({ rotate(discAngleDeg % 360f, Offset.Zero) }) {
-                if (discBmp != null) {
-                    val ri = r.roundToInt()
-                    drawImage(discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2))
-                }
-                if (albumArt != null) {
-                    val ri = (r * 0.965f).roundToInt()
-                    drawImage(albumArt, IntOffset.Zero, IntSize(albumArt.width, albumArt.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.88f)
-                }
-                // Metallic inner clamping hub ring
-                drawCircle(Color(0xFFD8D6D0), r * 0.28f, Offset.Zero, style = Stroke(width = r * 0.055f))
-                drawCircle(Color(0xFF908C84).copy(alpha = 0.55f), r * 0.21f, Offset.Zero, style = Stroke(width = 2f))
-                // Subtle printed label accent ring so rotation is visibly legible even on minimal artwork
-                if (titleText.isNotBlank()) {
-                    drawArc(
-                        CdGold.copy(alpha = 0.72f),
-                        startAngle = -55f,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(-r * 0.86f, -r * 0.86f),
-                        size = Size(r * 1.72f, r * 1.72f),
-                        style = Stroke(width = r * 0.032f),
-                    )
-                }
-            }
-            // Stationary overhead listening-room specular gloss sheen over the spinning label
-            drawCircle(
-                Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.28f), Color.Transparent, Color.Black.copy(alpha = 0.20f)),
-                    start = Offset(-r, -r),
-                    end = Offset(r, r),
-                ),
-                radius = r,
-                center = Offset.Zero,
-            )
-        }
-    }
-
-    // Center metallic spindle cap emerging cleanly THROUGH the transparent CD center hole!
-    if (spindleBmp != null) {
-        val sw = body.width * 0.145f
-        val sh = sw * (spindleBmp.height.toFloat() / spindleBmp.width.toFloat())
-        val spPos = body.px(HopCdAnchors.SPINDLE_X, HopCdAnchors.SPINDLE_Y)
-        drawImage(
-            spindleBmp,
-            IntOffset.Zero,
-            IntSize(spindleBmp.width, spindleBmp.height),
-            IntOffset((spPos.x - sw * 0.5f).roundToInt(), (spPos.y - sh * 0.48f).roundToInt()),
-            IntSize(sw.roundToInt(), sh.roundToInt()),
-        )
-    }
 }
 
 private fun DrawScope.drawHingedLidOuter(art: HopArt, body: HopCdBodyRect, pose: HopCdLidPose) {
@@ -679,6 +635,17 @@ internal fun HopCdJewelCaseView(
     var showDataSide by remember { mutableStateOf(false) }
     var caseOpen by remember { mutableStateOf(false) }
     var phaseDeg by remember { mutableIntStateOf(18) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = machine.shelfScrollIndex,
+        initialFirstVisibleItemScrollOffset = machine.shelfScrollOffset,
+    )
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                machine.shelfScrollIndex = idx
+                machine.shelfScrollOffset = off
+            }
+    }
 
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
     if (inspected != null) {
@@ -704,7 +671,7 @@ internal fun HopCdJewelCaseView(
                 HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
             },
             onLoadDisc = {
-                machine.seatDiscInPlayer(inspected.key)
+                machine.startDiscLoadAnimation(inspected.key)
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                 onLoadAlbumToCd(inspected)
                 inspectedKey = null
@@ -722,6 +689,7 @@ internal fun HopCdJewelCaseView(
 
     LazyRow(
         Modifier.fillMaxSize(),
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -818,7 +786,13 @@ private fun HopCdJewelInspector(
     val cover = resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-1.webp")
     val jewelOpen = art.sprite("cd-player/cd-jewel-open.webp")
     val jewelClosed = art.sprite("cd-player/cd-jewel-closed.webp")
-    val discSprite = art.sprite(if (showDataSide) "cd-player/cd-disc-rainbow.webp" else "cd-player/cd-disc-label.webp")
+    val flipDeg by animateFloatAsState(
+        targetValue = if (showDataSide) 180f else 0f,
+        animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+        label = "cdJewelDiscFlip3D",
+    )
+    val showingBack = flipDeg > 90f
+    val discSprite = art.sprite(if (showingBack) "cd-player/cd-disc-rainbow.webp" else "cd-player/cd-disc-label.webp")
 
     Row(
         Modifier
@@ -862,27 +836,66 @@ private fun HopCdJewelInspector(
                         val bH = (actualH * 0.84f).roundToInt()
                         drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(bL, bT), IntSize(bW, bH), alpha = 0.84f)
                     }
-                    // Compact Disc seated cleanly on right-hand tray rosette (label or iridescent AGSL data side!)
+                    // Compact Disc seated cleanly on right-hand tray rosette — smooth 3D extruded flip between Label & Rainbow Data side!
                     val discCx = lx + cw * 0.742f
                     val discCy = ty + actualH * 0.505f
                     val discR = actualH * 0.41f
-                    if (discSprite != null) {
-                        val ri = discR.roundToInt()
-                        drawImage(discSprite, IntOffset.Zero, IntSize(discSprite.width, discSprite.height), IntOffset((discCx - ri).roundToInt(), (discCy - ri).roundToInt()), IntSize(ri * 2, ri * 2))
+                    val flipLift = kotlin.math.sin(Math.toRadians(flipDeg.toDouble())).toFloat().coerceIn(0f, 1f)
+                    val equivYaw = if (showingBack) flipDeg - 180f else flipDeg
+                    if (flipLift > 0.02f) {
+                        drawOval(
+                            Color.Black.copy(alpha = 0.42f * flipLift),
+                            Offset(discCx - discR * (0.95f - flipLift * 0.35f), discCy - discR * 0.90f + flipLift * 14f),
+                            Size(discR * 2f * (0.95f - flipLift * 0.35f), discR * 1.85f),
+                        )
                     }
-                    if (showDataSide) {
-                        with(HopVinylShader) {
-                            drawCdDiffractionOverlay(Offset(discCx, discCy), discR * 0.98f, phaseDeg, intensity = 0.60f)
+                    val edgeSlices = if (flipLift > 0.04f) 8 else 0
+                    for (s in edgeSlices downTo 1) {
+                        val xOff = (s - edgeSlices * 0.5f) * 2.2f * flipLift
+                        drawIntoCanvas { c ->
+                            c.nativeCanvas.withSave {
+                                CdCamera.save()
+                                CdCamera.setLocation(0f, 0f, -38f)
+                                CdCamera.rotateY(equivYaw)
+                                CdCamera.getMatrix(CdMatrix)
+                                CdCamera.restore()
+                                CdMatrix.postScale(1f + flipLift * 0.08f, 1f + flipLift * 0.08f)
+                                CdMatrix.postTranslate(discCx + xOff, discCy - flipLift * 14f)
+                                concat(CdMatrix)
+                                val edgeCol = if (s % 2 == 0) Color(0xFFE6F4FF) else Color(0xFF8AA8C0)
+                                drawCircle(edgeCol.copy(alpha = 0.92f), discR, Offset.Zero, style = Stroke(width = 4.5f))
+                            }
                         }
-                    } else if (cover != null) {
-                        val clip = Path().apply {
-                            addOval(Rect(discCx - discR * 0.95f, discCy - discR * 0.95f, discCx + discR * 0.95f, discCy + discR * 0.95f))
-                            addOval(Rect(discCx - discR * 0.20f, discCy - discR * 0.20f, discCx + discR * 0.20f, discCy + discR * 0.20f))
-                            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                        }
-                        clipPath(clip) {
-                            val ri = (discR * 0.95f).roundToInt()
-                            drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset((discCx - ri).roundToInt(), (discCy - ri).roundToInt()), IntSize(ri * 2, ri * 2), alpha = 0.85f)
+                    }
+                    drawIntoCanvas { c ->
+                        c.nativeCanvas.withSave {
+                            CdCamera.save()
+                            CdCamera.setLocation(0f, 0f, -38f)
+                            CdCamera.rotateY(equivYaw)
+                            CdCamera.getMatrix(CdMatrix)
+                            CdCamera.restore()
+                            CdMatrix.postScale(1f + flipLift * 0.08f, 1f + flipLift * 0.08f)
+                            CdMatrix.postTranslate(discCx, discCy - flipLift * 14f)
+                            concat(CdMatrix)
+                            if (discSprite != null) {
+                                val ri = discR.roundToInt()
+                                drawImage(discSprite, IntOffset.Zero, IntSize(discSprite.width, discSprite.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2))
+                            }
+                            if (showingBack) {
+                                with(HopVinylShader) {
+                                    drawCdDiffractionOverlay(Offset.Zero, discR * 0.98f, phaseDeg + flipDeg, intensity = 0.65f)
+                                }
+                            } else if (cover != null) {
+                                val clip = Path().apply {
+                                    addOval(Rect(-discR * 0.95f, -discR * 0.95f, discR * 0.95f, discR * 0.95f))
+                                    addOval(Rect(-discR * 0.28f, -discR * 0.28f, discR * 0.28f, discR * 0.28f))
+                                    fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                                }
+                                clipPath(clip) {
+                                    val ri = (discR * 0.95f).roundToInt()
+                                    drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.90f)
+                                }
+                            }
                         }
                     }
                 }

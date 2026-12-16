@@ -209,6 +209,33 @@ class HopCdPlayerTest {
     }
 
     @Test
+    fun choreographed3DDiscLoadOpensLidProjectsThickPolycarbonateRimAndLatchesShut() {
+        val m = HopCdMachine()
+        assertTrue(m.startDiscLoadAnimation("cd-1992"))
+        assertTrue(m.isLoadingDisc)
+        val body = HopCdBodyRect(left = 100f, top = 160f, width = 1040f, height = 727f)
+        val rimPx = HopCdDisc3D.extrudedRimThicknessPx(body, 0.35f)
+        assertTrue("3D loading CD must retain visible polycarbonate edge thickness (>6px, got $rimPx)", rimPx > 6f)
+
+        var sawOpenLid = false
+        var sawSeatSfx = false
+        var sawCloseAndSpin = false
+        repeat(160) {
+            m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f)
+            if (m.lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 1f) sawOpenLid = true
+            val sfx = m.drainSfx()
+            if (HopSound.CD_DISC_SEAT in sfx) sawSeatSfx = true
+            if (HopSound.CD_LID_CLOSE in sfx && HopSound.CD_SPIN_UP in sfx) sawCloseAndSpin = true
+        }
+        assertTrue(sawOpenLid)
+        assertTrue(sawSeatSfx)
+        assertTrue(sawCloseAndSpin)
+        assertFalse(m.isLoadingDisc)
+        assertEquals(HopCdLidState.CLOSED_LATCHED, m.lidState)
+        assertEquals(HopCdDiscOwner.SEATED_IN_PLAYER, m.discOwner)
+    }
+
+    @Test
     fun thousandStepSeededFuzzMaintainsValidBoundsAndSingleDiscOwnership() {
         val m = HopCdMachine()
         m.bindSeatedAlbum("album-0")

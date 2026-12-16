@@ -16,8 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +97,8 @@ private val TapeCounterDigit = Color(0xFFE7DFCE)
 
 private val TapeCamera = Camera()
 private val TapeMatrix = Matrix()
+private val TapeSrcQuad = FloatArray(8)
+private val TapeDstQuad = FloatArray(8)
 
 /** Calibrated body coordinate box matching `app/src/main/assets/the-hop/tape-player/manifest.json`. */
 internal object HopTapeAnchors {
@@ -250,30 +253,28 @@ internal fun HopTapePlayerStage(
             Modifier
                 .fillMaxSize()
                 .pointerInput(machine, table, enginePlaying) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
-                        val hit = HopTapeAnchors.hitButton(body, down.position)
-                        when {
-                            hit != null -> {
-                                down.consume()
-                                handleButton(hit)
+                    detectTapGestures(
+                        onTap = { pos ->
+                            val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
+                            val hit = HopTapeAnchors.hitButton(body, pos)
+                            when {
+                                hit != null -> handleButton(hit)
+                                body.rect(0.810f, 0.640f, 0.960f, 0.765f).contains(pos) -> {
+                                    machine.resetCounter()
+                                    for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+                                    HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
+                                    uiRev++
+                                    frameTick++
+                                }
                             }
-                            body.rect(0.810f, 0.640f, 0.960f, 0.765f).contains(down.position) -> {
-                                down.consume()
-                                machine.resetCounter()
-                                for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                                HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
-                                uiRev++
-                                frameTick++
-                            }
-                            body.rect(0.06f, 0.02f, 0.94f, 0.62f).contains(down.position) ||
-                                (machine.doorState == HopTapeDoorState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.06f).contains(down.position)) -> {
-                                down.consume()
-                                handleButton(HopTapeButton.EJECT)
-                            }
-                        }
-                    }
+                        },
+                        onDoubleTap = { pos ->
+                            val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
+                            val onDoor = body.rect(0.06f, 0.02f, 0.94f, 0.62f).contains(pos) ||
+                                (machine.doorState == HopTapeDoorState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.06f).contains(pos))
+                            if (onDoor) handleButton(HopTapeButton.EJECT)
+                        },
+                    )
                 },
         ) {
             @Suppress("UNUSED_EXPRESSION")
@@ -336,6 +337,7 @@ private fun HopTapeStatusOverlay(
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val sideTag = if (machine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
         val stateTag = when {
+            machine.isLoadingCassette -> "LOADING"
             machine.isFlipping -> "FLIPPING"
             doorOpen -> "DOOR OPEN"
             machine.transport == HopTapeTransport.PLAYING -> "PLAY"
@@ -397,55 +399,42 @@ private fun DrawScope.drawTapePlayerHardware(
         )
     }
 
-    // 3. Seated physical cassette with exact conservation-of-tape dynamic packs & spinning hubs (`HOP-TAPE-GFX-001`)!
-    //    During a Side A <-> Side B flip, lifts cleanly out of the well and rotates 180 deg in 3D without distortion!
-    if (machine.tapeOwner == HopTapeOwner.SEATED) {
-        val baseWell = body.rect(0.088f, 0.095f, 0.912f, 0.555f)
-        if (machine.isFlipping && machine.flipProgress in 0.22f..0.78f) {
-            val u = ((machine.flipProgress - 0.22f) / 0.56f).coerceIn(0f, 1f)
-            val lift = kotlin.math.sin(Math.PI * u).toFloat()
-            val yawDeg = u * 180f
-            val equivYaw = if (yawDeg > 90f) yawDeg - 180f else yawDeg
-            val cx = baseWell.center.x
-            val cy = baseWell.center.y - lift * body.height * 0.34f
-            val scaleUp = 1f + 0.16f * lift
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.withSave {
-                    TapeCamera.save()
-                    TapeCamera.setLocation(0f, 0f, -42f)
-                    TapeCamera.rotateY(equivYaw)
-                    TapeCamera.getMatrix(TapeMatrix)
-                    TapeCamera.restore()
-                    TapeMatrix.preScale(scaleUp, scaleUp)
-                    TapeMatrix.preTranslate(-baseWell.width * 0.5f, -baseWell.height * 0.5f)
-                    TapeMatrix.postTranslate(cx, cy)
-                    concat(TapeMatrix)
-                    drawSeatedCassetteWithConservedReels(
-                        art = art,
-                        wellRect = Rect(0f, 0f, baseWell.width, baseWell.height),
-                        machine = machine,
-                        labelTitle = labelTitle,
-                        measurer = measurer,
-                    )
-                }
+    val flippingInAir = machine.isFlipping && machine.flipProgress in 0.18f..0.82f
+    val loadingInAir = machine.isLoadingCassette && machine.loadProgress in 0.20f..0.78f
+    val loadingBeforeEntry = machine.isLoadingCassette && machine.loadProgress < 0.20f
+
+    // 3. Seated physical cassette projected FLAT onto the 3D perspective well floor via exact 4-point homography
+    //    (`HOP-TAPE-GEO-002`): both cassette hubs land dead-center on the chassis spindles and every circle foreshortens naturally!
+    if (machine.tapeOwner == HopTapeOwner.SEATED && !flippingInAir && !loadingInAir && !loadingBeforeEntry) {
+        val localW = 294f
+        val localH = 180f
+        // Exact 4-point perspective trapezoid of the recessed cassette well floor (calibrated against `tape-body-empty.webp`)
+        TapeSrcQuad[0] = 0f; TapeSrcQuad[1] = 0f
+        TapeSrcQuad[2] = localW; TapeSrcQuad[3] = 0f
+        TapeSrcQuad[4] = localW; TapeSrcQuad[5] = localH
+        TapeSrcQuad[6] = 0f; TapeSrcQuad[7] = localH
+
+        TapeDstQuad[0] = body.left + body.width * 0.118f; TapeDstQuad[1] = body.top + body.height * 0.082f
+        TapeDstQuad[2] = body.left + body.width * 0.892f; TapeDstQuad[3] = body.top + body.height * 0.082f
+        TapeDstQuad[4] = body.left + body.width * 0.928f; TapeDstQuad[5] = body.top + body.height * 0.522f
+        TapeDstQuad[6] = body.left + body.width * 0.082f; TapeDstQuad[7] = body.top + body.height * 0.522f
+
+        TapeMatrix.reset()
+        TapeMatrix.setPolyToPoly(TapeSrcQuad, 0, TapeDstQuad, 0, 4)
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.withSave {
+                concat(TapeMatrix)
+                drawSeatedCassetteLocalFlat(art, localW, localH, machine, labelTitle, measurer)
             }
-        } else {
-            drawSeatedCassetteWithConservedReels(
-                art = art,
-                wellRect = baseWell,
-                machine = machine,
-                labelTitle = labelTitle,
-                measurer = measurer,
-            )
         }
     }
 
-    // 4. Translucent smoked-acrylic cassette door pivoting around rear hinge so spools stay visible through glass!
+    // 4. Crystal-clear optical glass cassette door pivoting around rear hinge with etched 100-50-0 tape gauge & studio sheen!
     if (!showingInnerDoor) {
-        drawTapeDoorClosedOuter(art, body, machine.doorAngleDeg)
+        drawTapeDoorClosedOuter(art, body, machine.doorAngleDeg, measurer)
     }
 
-    // 5. Glowing amber transport LED + 3-digit mechanical rolling counter + depressed latch feedback
+    // 5. Glowing amber transport LED + 3-digit mechanical rolling counter + depressed latch feedback (on chassis, behind air-lifted tape!)
     val ledOn = enginePlaying || machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
     art.sprite(if (ledOn) "tape-player/tape-led-on.webp" else "tape-player/tape-led-off.webp")?.let { led ->
         val pos = body.px(0.728f, 0.680f)
@@ -462,50 +451,74 @@ private fun DrawScope.drawTapePlayerHardware(
 
     drawMechanicalCounter(body, machine.counterDigits, measurer)
     drawLatchedKeyHighlight(body, machine)
+
+    // 6. Floating 3D extruded solid cassette during flip OR tactile load ritual — rendered ON TOP of the entire chassis!
+    if (machine.tapeOwner == HopTapeOwner.SEATED) {
+        if (flippingInAir) {
+            val u = ((machine.flipProgress - 0.18f) / 0.64f).coerceIn(0f, 1f)
+            with(HopTapeCassette3D) {
+                drawFlippingCassette3D(art, body, machine, u, labelTitle, measurer)
+            }
+        } else if (loadingInAir) {
+            val u = ((machine.loadProgress - 0.20f) / 0.58f).coerceIn(0f, 1f)
+            with(HopTapeCassette3D) {
+                drawLoadingCassette3D(art, body, machine, u, labelTitle, measurer)
+            }
+        }
+    }
 }
 
-private fun DrawScope.drawSeatedCassetteWithConservedReels(
+/** Draws the complete cassette in true undistorted circular 294x180 local coordinates (projected by 3D homography). */
+internal fun DrawScope.drawSeatedCassetteLocalFlat(
     art: HopArt,
-    wellRect: Rect,
+    w: Float,
+    h: Float,
     machine: HopTapeMachine,
     labelTitle: String,
     measurer: TextMeasurer,
 ) {
     val spools = HopTapePhysics.computeSpools(machine.canonicalX, machine.activeSide, 0f)
-    val leftHubCenter = Offset(wellRect.left + wellRect.width * 0.285f, wellRect.top + wellRect.height * 0.485f)
-    val rightHubCenter = Offset(wellRect.left + wellRect.width * 0.715f, wellRect.top + wellRect.height * 0.485f)
-    // Scale physical mm -> pixels inside cassette well so constant hub matches exact shell hub hole!
-    val pxPerMm = (wellRect.width * 0.088f) / HopTapePhysics.HUB_RADIUS_MM
+    val leftHubCenter = Offset(w * 0.285f, h * 0.485f)
+    val rightHubCenter = Offset(w * 0.715f, h * 0.485f)
+    // True circular local geometry (`squashY = 1f`): the 4-point perspective homography handles foreshortening naturally!
+    val pxPerMm = (w * 0.088f) / HopTapePhysics.HUB_RADIUS_MM
     val hubRadiusPx = HopTapePhysics.HUB_RADIUS_MM * pxPerMm
-    val leftPackRx = spools.screenLeftMm * pxPerMm
-    val rightPackRx = spools.screenRightMm * pxPerMm
-    val packSquashY = (wellRect.height / wellRect.width) * (294f / 180f)
+    val leftPackR = spools.screenLeftMm * pxPerMm
+    val rightPackR = spools.screenRightMm * pxPerMm
 
-    clipRect(wellRect.left, wellRect.top, wellRect.right, wellRect.bottom) {
-        // Dark neutral interior cavity behind the transparent window & hub cutouts
+    clipRect(0f, 0f, w, h) {
+        // Deep rich dark obsidian cavity behind the window so spinning reels, tape packs & chrome pins pop cleanly
         drawRoundRect(
-            Color(0xFF151210),
-            topLeft = Offset(wellRect.left + wellRect.width * 0.06f, wellRect.top + wellRect.height * 0.14f),
-            size = Size(wellRect.width * 0.88f, wellRect.height * 0.72f),
+            Color(0xFF0A0908),
+            topLeft = Offset(w * 0.05f, h * 0.12f),
+            size = Size(w * 0.90f, h * 0.76f),
             cornerRadius = CornerRadius(6f, 6f),
         )
 
-        // Dynamic brown magnetic oxide tape packs (exact area conservation: left shrinks as right grows!)
-        drawMagneticTapePack(leftHubCenter, leftPackRx, hubRadiusPx, packSquashY)
-        drawMagneticTapePack(rightHubCenter, rightPackRx, hubRadiusPx, packSquashY)
+        // True circular brown magnetic oxide tape packs (exact area conservation: left shrinks as right grows!)
+        drawMagneticTapePack(leftHubCenter, leftPackR, hubRadiusPx, 1f)
+        drawMagneticTapePack(rightHubCenter, rightPackR, hubRadiusPx, 1f)
 
-        // Continuous magnetic oxide tape ribbon running between both reels
+        // Continuous magnetic oxide tape ribbon running taut between both reels
         drawLine(
             TapeOxideMid,
-            Offset(leftHubCenter.x, leftHubCenter.y + leftPackRx * packSquashY * 0.85f),
-            Offset(rightHubCenter.x, rightHubCenter.y + rightPackRx * packSquashY * 0.85f),
-            strokeWidth = 3.5f,
+            Offset(leftHubCenter.x, leftHubCenter.y + leftPackR * 0.85f),
+            Offset(rightHubCenter.x, rightHubCenter.y + rightPackR * 0.85f),
+            strokeWidth = 2.8f,
         )
 
-        // Rotating constant-diameter beige hubs (`cassette-hub.webp`) at exact differential speeds omega = |v|/r!
+        // Rotating brushed champagne-gold mini reel-to-reel flanges (Reel Gold) + toothed hubs + glinting chrome spindles!
         val hubBmp = art.sprite("tape-player/cassette-hub.webp")
-        drawSpinningCassetteHub(hubBmp, leftHubCenter, hubRadiusPx, packSquashY, machine.leftHubAngleDeg)
-        drawSpinningCassetteHub(hubBmp, rightHubCenter, hubRadiusPx, packSquashY, machine.rightHubAngleDeg)
+        val showGoldFlanges = machine.shellStyle == HopTapeShellStyle.REEL_GOLD
+        val flangeR = w * 0.185f
+        if (showGoldFlanges) {
+            drawStudioGoldReelFlange(leftHubCenter, flangeR, hubRadiusPx, 1f, machine.leftHubAngleDeg)
+            drawStudioGoldReelFlange(rightHubCenter, flangeR, hubRadiusPx, 1f, machine.rightHubAngleDeg)
+        }
+        drawSpinningCassetteHub(hubBmp, leftHubCenter, hubRadiusPx, 1f, machine.leftHubAngleDeg)
+        drawSpinningCassetteHub(hubBmp, rightHubCenter, hubRadiusPx, 1f, machine.rightHubAngleDeg)
+        drawChromeDriveSpindlePin(leftHubCenter, hubRadiusPx * 0.52f, 1f, machine.leftHubAngleDeg)
+        drawChromeDriveSpindlePin(rightHubCenter, hubRadiusPx * 0.52f, 1f, machine.rightHubAngleDeg)
 
         // Window-masked cassette shell cleanly OVER packs & hubs (ZERO double-baked reels — `HOP-TAPE-GFX-001`!)
         art.sprite(machine.shellStyle.spriteName)?.let { shell ->
@@ -513,24 +526,115 @@ private fun DrawScope.drawSeatedCassetteWithConservedReels(
                 shell,
                 IntOffset.Zero,
                 IntSize(shell.width, shell.height),
-                IntOffset(wellRect.left.roundToInt(), wellRect.top.roundToInt()),
-                IntSize(wellRect.width.roundToInt(), wellRect.height.roundToInt()),
+                IntOffset.Zero,
+                IntSize(w.roundToInt(), h.roundToInt()),
             )
         }
 
-        // Crisp album title + Side A/B indicator printed on the cassette's upper cream label area
+        // Crisp album title + Side A/B indicator printed on the cassette's upper cream label strip (local-px DPI-independent!)
         val sideChar = if (machine.activeSide == HopTapeSide.SIDE_A) "A" else "B"
-        val labelFontSp = (wellRect.height * 0.105f).coerceIn(8f, 14f).sp
+        val labelFontSp = (h * 0.068f).toSp()
         val layout = measurer.measure(
-            "$sideChar · $labelTitle",
-            style = TextStyle(color = Color(0xFF282018), fontSize = labelFontSp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+            "SIDE $sideChar  ·  $labelTitle",
+            style = TextStyle(color = Color(0xFF282018), fontSize = labelFontSp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            constraints = Constraints(maxWidth = (wellRect.width * 0.68f).toInt().coerceAtLeast(32)),
+            constraints = Constraints(maxWidth = (w * 0.68f).toInt().coerceAtLeast(32)),
         )
         drawText(
             layout,
-            topLeft = Offset(wellRect.left + wellRect.width * 0.16f, wellRect.top + wellRect.height * 0.165f),
+            topLeft = Offset(
+                (w - layout.size.width) * 0.5f,
+                h * 0.175f + (h * 0.125f - layout.size.height) * 0.5f,
+            ),
+        )
+    }
+}
+
+/** Brushed champagne-gold studio mini reel-to-reel flange with 3 curved 120° cutouts revealing the conserved tape pack below. */
+private fun DrawScope.drawStudioGoldReelFlange(
+    center: Offset,
+    outerR: Float,
+    hubR: Float,
+    squashY: Float,
+    angleDeg: Float,
+) {
+    withTransform({
+        translate(center.x, center.y)
+        scale(1f, squashY, Offset.Zero)
+        rotate(angleDeg % 360f, Offset.Zero)
+    }) {
+        // Outer metallic rim ring + 3 radial brushed-gold spokes at 120° intervals leaving 3 wide windows showing tape underneath
+        val midR = (outerR + hubR) * 0.5f
+        val ringWidth = (outerR - hubR) * 0.24f
+        drawCircle(
+            Brush.linearGradient(
+                listOf(Color(0xFFE7CE8F), Color(0xFFB59254), Color(0xFFF3DEAA), Color(0xFF8C6E3B)),
+                start = Offset(-outerR, -outerR),
+                end = Offset(outerR, outerR),
+            ),
+            radius = outerR - ringWidth * 0.5f,
+            center = Offset.Zero,
+            style = Stroke(width = ringWidth),
+        )
+        drawCircle(
+            Color(0xFFD6B572),
+            radius = hubR * 1.18f,
+            center = Offset.Zero,
+            style = Stroke(width = ringWidth * 0.72f),
+        )
+        for (spoke in 0 until 3) {
+            val startDeg = spoke * 120f - 22f
+            drawArc(
+                Brush.linearGradient(
+                    listOf(Color(0xFFEBD294), Color(0xFFA98648), Color(0xFFF1DBA3)),
+                    start = Offset(-outerR, -outerR),
+                    end = Offset(outerR, outerR),
+                ),
+                startAngle = startDeg,
+                sweepAngle = 44f,
+                useCenter = false,
+                topLeft = Offset(-midR, -midR),
+                size = Size(midR * 2f, midR * 2f),
+                style = Stroke(width = (outerR - hubR) * 0.68f),
+            )
+        }
+        drawCircle(Color(0xFF3E2F1A).copy(alpha = 0.55f), outerR, Offset.Zero, style = Stroke(width = 1.6f))
+    }
+}
+
+/** Glossy black collar + glinting metallic chrome drive spindle protruding right inside each spinning cassette hub. */
+private fun DrawScope.drawChromeDriveSpindlePin(
+    center: Offset,
+    pinR: Float,
+    squashY: Float,
+    angleDeg: Float,
+) {
+    withTransform({
+        translate(center.x, center.y)
+        scale(1f, squashY, Offset.Zero)
+    }) {
+        drawCircle(Color(0xFF141312), pinR * 1.25f, Offset.Zero)
+        // Rotating 6-tooth dark splined drive collar
+        withTransform({ rotate(angleDeg % 360f, Offset.Zero) }) {
+            for (tooth in 0 until 6) {
+                val a = Math.toRadians(tooth * 60.0)
+                val x0 = (kotlin.math.cos(a) * pinR * 0.55f).toFloat()
+                val y0 = (kotlin.math.sin(a) * pinR * 0.55f).toFloat()
+                val x1 = (kotlin.math.cos(a) * pinR * 1.18f).toFloat()
+                val y1 = (kotlin.math.sin(a) * pinR * 1.18f).toFloat()
+                drawLine(Color(0xFFE0D9C8).copy(alpha = 0.85f), Offset(x0, y0), Offset(x1, y1), strokeWidth = 2.6f)
+            }
+        }
+        // Stationary chrome center shaft with pinpoint studio highlight (matches real Walkman spindle reflection!)
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFFF7F8FA), Color(0xFF8C929A), Color(0xFF232528)),
+                center = Offset(-pinR * 0.18f, -pinR * 0.22f),
+                radius = pinR * 0.65f,
+            ),
+            radius = pinR * 0.52f,
+            center = Offset.Zero,
         )
     }
 }
@@ -584,25 +688,90 @@ private fun DrawScope.drawSpinningCassetteHub(
     }
 }
 
-private fun DrawScope.drawTapeDoorClosedOuter(art: HopArt, body: HopCdBodyRect, doorAngleDeg: Float) {
+private fun DrawScope.drawTapeDoorClosedOuter(art: HopArt, body: HopCdBodyRect, doorAngleDeg: Float, measurer: TextMeasurer) {
     val door = art.sprite("tape-player/tape-door-outer.webp") ?: return
-    // Pixel-calibrated against `tape-player-closed.webp` reference: sits flush on champagne chassis rim!
-    val dw = body.width * 0.952f
-    val dh = body.height * 0.715f
-    val hingeX = body.left + body.width * 0.50f
-    val hingeY = body.top - body.height * 0.115f
+    // Exact 4-point 3D perspective trapezoid calibrated to `tape-player-closed.webp` so the closed lid lies
+    // 100% flat & flush along the tapered chassis walls (never lifted at the back!) and pivots cleanly on open.
+    val dw = 326f
+    val dh = 156f
+    val openFrac = (doorAngleDeg / 44f).coerceIn(0f, 1f)
+    val backY = body.top - body.height * 0.035f
+    val frontY = body.top + body.height * (0.585f - openFrac * 0.56f)
+    val backInset = 0.068f
+    val frontInset = 0.024f + openFrac * 0.030f
+
+    TapeSrcQuad[0] = 0f; TapeSrcQuad[1] = 0f
+    TapeSrcQuad[2] = dw; TapeSrcQuad[3] = 0f
+    TapeSrcQuad[4] = dw; TapeSrcQuad[5] = dh
+    TapeSrcQuad[6] = 0f; TapeSrcQuad[7] = dh
+
+    TapeDstQuad[0] = body.left + body.width * backInset; TapeDstQuad[1] = backY
+    TapeDstQuad[2] = body.left + body.width * (1f - backInset); TapeDstQuad[3] = backY
+    TapeDstQuad[4] = body.left + body.width * (1f - frontInset); TapeDstQuad[5] = frontY
+    TapeDstQuad[6] = body.left + body.width * frontInset; TapeDstQuad[7] = frontY
+
+    TapeMatrix.reset()
+    TapeMatrix.setPolyToPoly(TapeSrcQuad, 0, TapeDstQuad, 0, 4)
+
     drawIntoCanvas { canvas ->
         canvas.nativeCanvas.withSave {
-            TapeCamera.save()
-            TapeCamera.setLocation(0f, 0f, -34f)
-            TapeCamera.rotateX(doorAngleDeg * 1.15f)
-            TapeCamera.getMatrix(TapeMatrix)
-            TapeCamera.restore()
-            TapeMatrix.preTranslate(-dw * 0.5f, 0f)
-            TapeMatrix.postTranslate(hingeX, hingeY)
             concat(TapeMatrix)
-            // Keep smoked acrylic door gently translucent so moving tape packs stay crisp & legible through glass!
-            drawImage(door, IntOffset.Zero, IntSize(door.width, door.height), IntOffset.Zero, IntSize(dw.roundToInt(), dh.roundToInt()), alpha = 0.72f)
+
+            // Draw solid frame + crystal-clear tinted acrylic glass at full crisp alpha = 1f!
+            drawImage(door, IntOffset.Zero, IntSize(door.width, door.height), IntOffset.Zero, IntSize(dw.roundToInt(), dh.roundToInt()))
+
+            // Silk-screened white-champagne `100  | | |  50  | | |  0` tape progress scale + directional arrow etched on glass!
+            val gx0 = dw * 0.21f
+            val gx1 = dw * 0.79f
+            val scaleY = dh * 0.728f
+            val ink = Color(0xC8F2EDE0)
+            val tickStyle = TextStyle(color = ink, fontSize = (dh * 0.068f).toSp(), fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace)
+            drawLine(ink.copy(alpha = 0.68f), Offset(gx0, scaleY + dh * 0.044f), Offset(gx1 - 5f, scaleY + dh * 0.044f), strokeWidth = 0.9f)
+            drawLine(ink.copy(alpha = 0.80f), Offset(gx1 - 7.5f, scaleY + dh * 0.028f), Offset(gx1, scaleY + dh * 0.044f), strokeWidth = 1.1f)
+            drawLine(ink.copy(alpha = 0.80f), Offset(gx1 - 7.5f, scaleY + dh * 0.060f), Offset(gx1, scaleY + dh * 0.044f), strokeWidth = 1.1f)
+            for (i in 0..8) {
+                val tx = gx0 + (gx1 - gx0) * (i / 8f)
+                val major = i == 0 || i == 4 || i == 8
+                val tickH = if (major) dh * 0.036f else dh * 0.020f
+                drawLine(ink.copy(alpha = if (major) 0.85f else 0.50f), Offset(tx, scaleY - tickH), Offset(tx, scaleY), strokeWidth = if (major) 1.2f else 0.85f)
+                if (major) {
+                    val num = when (i) {
+                        0 -> "100"
+                        4 -> "50"
+                        else -> "0"
+                    }
+                    val tl = measurer.measure(num, style = tickStyle, maxLines = 1)
+                    drawText(tl, topLeft = Offset(tx - tl.size.width * 0.5f, scaleY - tickH - tl.size.height - 1.5f))
+                }
+            }
+
+            // Stationary studio optical glass diagonal glare + crisp hairline inner rim specular highlight
+            val glassRect = Rect(dw * 0.065f, dh * 0.145f, dw * 0.935f, dh * 0.815f)
+            drawRoundRect(
+                Brush.linearGradient(
+                    0.00f to Color.White.copy(alpha = 0.16f),
+                    0.28f to Color.White.copy(alpha = 0.03f),
+                    0.55f to Color.Transparent,
+                    0.82f to Color.White.copy(alpha = 0.07f),
+                    1.00f to Color.Transparent,
+                    start = glassRect.topLeft,
+                    end = glassRect.bottomRight,
+                ),
+                topLeft = glassRect.topLeft,
+                size = glassRect.size,
+                cornerRadius = CornerRadius(6f, 6f),
+            )
+            drawRoundRect(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.34f), Color.Transparent, Color.White.copy(alpha = 0.18f)),
+                    start = glassRect.topLeft,
+                    end = glassRect.bottomRight,
+                ),
+                topLeft = glassRect.topLeft,
+                size = glassRect.size,
+                cornerRadius = CornerRadius(6f, 6f),
+                style = Stroke(width = 1.2f),
+            )
         }
     }
 }
@@ -686,6 +855,17 @@ internal fun HopTapeCaseShelfView(
     val artVer by repo.version.collectAsState()
     var inspectedKey by remember { mutableStateOf<String?>(null) }
     var showJCard by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = machine.shelfScrollIndex,
+        initialFirstVisibleItemScrollOffset = machine.shelfScrollOffset,
+    )
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                machine.shelfScrollIndex = idx
+                machine.shelfScrollOffset = off
+            }
+    }
 
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
     if (inspected != null) {
@@ -703,7 +883,7 @@ internal fun HopTapeCaseShelfView(
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
             },
             onInsertSide = { side ->
-                machine.seatCassette(inspected.key, side)
+                machine.startCassetteLoadAnimation(inspected.key, side)
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                 onInsertAlbumTape(inspected, side)
                 inspectedKey = null
@@ -719,6 +899,7 @@ internal fun HopTapeCaseShelfView(
 
     LazyRow(
         Modifier.fillMaxSize(),
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
