@@ -278,13 +278,15 @@ internal class HopTapeMachine {
      */
     fun startCassetteFlipAnimation(audioCurrentlyPlaying: Boolean): Boolean {
         if (flipActive || tapeOwner != HopTapeOwner.SEATED) return false
+        val alreadyOpen = doorState == HopTapeDoorState.OPEN && doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 4f
         flipActive = true
-        flipProgress = 0f
+        // If door is already open, jump cleanly to the 3D lift-and-flip phase (`0.18f`) with zero door snap!
+        flipProgress = if (alreadyOpen) 0.18f else 0f
         flipSwappedMidpoint = false
         flipWasPlaying = audioCurrentlyPlaying
         transport = HopTapeTransport.STOPPED
         if (audioCurrentlyPlaying) sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
-        sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        if (!alreadyOpen) sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
         return audioCurrentlyPlaying
     }
 
@@ -353,6 +355,21 @@ internal class HopTapeMachine {
         doorState = HopTapeDoorState.OPENING
         sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
         return false
+    }
+
+    /** One-tap unload from any state: stops transport, springs door open, and returns cassette cleanly to its case. */
+    fun unloadCassetteToCase(): Boolean {
+        if (tapeOwner != HopTapeOwner.SEATED) return false
+        flipActive = false
+        loadActive = false
+        transport = HopTapeTransport.STOPPED
+        seatedAlbumKey = null
+        tapeOwner = HopTapeOwner.IN_CASE
+        if (doorState != HopTapeDoorState.OPEN) {
+            doorState = HopTapeDoorState.OPENING
+            sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        }
+        return true
     }
 
     /** Exclusive mechanical transport key actions (no simultaneous FF + RW — `HOP-TAPE-INP-003`). */

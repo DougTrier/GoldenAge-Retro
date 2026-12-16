@@ -364,6 +364,11 @@ internal class HopArtworkStore(
         const val ART_TYPE_BACK = "BACK"
         const val ART_TYPE_LABEL_A = "LABEL_A"
         const val ART_TYPE_LABEL_B = "LABEL_B"
+        const val ART_TYPE_CD_DISC = "CD_DISC"
+        const val ART_TYPE_CASSETTE_CASE_FRONT = "CASSETTE_CASE_FRONT"
+        const val ART_TYPE_CASSETTE_CASE_BACK = "CASSETTE_CASE_BACK"
+        const val ART_TYPE_CASSETTE_A = "CASSETTE_A"
+        const val ART_TYPE_CASSETTE_B = "CASSETTE_B"
         private const val APPLICATION_ID = 0x47414850 // "GAHP" GoldenAge Hop
         private const val MIN_FREE_DISK_BYTES = 32L * 1024 * 1024 // keep >= 32 MB free headroom
 

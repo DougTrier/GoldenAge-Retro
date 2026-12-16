@@ -111,6 +111,8 @@ internal class HopTurntable(
     val cdMachine = HopCdMachine()
     /** Single shared GoldenAge Tape portable cassette player state owner across dual/single screens (`HOP-TAPE-AUD-001`). */
     val tapeMachine = HopTapeMachine()
+    /** Adaptive frame-pacing & visual fidelity governor with hysteresis (`HOP-PERF-001..002`). */
+    val performanceGovernor = HopPerformanceGovernor(settings.qualityMode)
     /** Normalized optical stroboscopic dot phases [0, 1) for the 4 authentic beveled platter bands (+6%, +3.3%, 0%, -3.3%). */
     var strobePhase = 0.0
         private set
@@ -145,6 +147,9 @@ internal class HopTurntable(
         private set
     /** 0 while a record is still in its sleeve, 1 once it lies on the platter. */
     var arrival = 1f
+        private set
+    /** True while physically pulling the loaded vinyl off the platter and sliding it back into its sleeve (`1 -> 0`). */
+    var unloading by mutableStateOf(false)
         private set
     /** 0..1 animation progress while flipping the vinyl disc over from Side A to Side B (1 = flat on platter). */
     var flipProgress by mutableFloatStateOf(1f)
@@ -250,11 +255,21 @@ internal class HopTurntable(
         }
         // The engine parks the platter at the end of the audio. With the stylus up there is no end: keep it turning.
         if (armMode != ArmMode.DOWN && motor && (state.atEnd || state.atStart)) engine.seekTo(totalFrames / 2.0)
-        if (arrival < 1f) arrival = (arrival + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else ARRIVAL_SECONDS)
-            .coerceAtMost(1f)
+        if (unloading) {
+            arrival = (arrival - elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else UNLOAD_SECONDS).coerceAtLeast(0f)
+            if (arrival <= 0f) {
+                unloading = false
+                record = null
+                arrival = 1f
+                runMotor(false)
+                engine.setStylusDown(false)
+            }
+        } else if (arrival < 1f) {
+            arrival = (arrival + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else ARRIVAL_SECONDS).coerceAtMost(1f)
+        }
         if (flipProgress < 1f) flipProgress = (flipProgress + elapsed / if (reducedMotion) REDUCED_ARRIVAL_SECONDS else FLIP_SECONDS)
             .coerceAtMost(1f)
-        if (playWhenReady && arrival >= 1f && flipProgress >= 1f && totalFrames > 0) {
+        if (!unloading && playWhenReady && arrival >= 1f && flipProgress >= 1f && totalFrames > 0) {
             playWhenReady = false
             start()
         }
@@ -484,6 +499,7 @@ internal class HopTurntable(
 
     fun updateSettings(next: HopSettings) {
         settings = next
+        performanceGovernor.mode = next.qualityMode
         HopSettingsStore.save(app, next)
         applySettingsToEngine()
     }
@@ -689,6 +705,7 @@ internal class HopTurntable(
         pendingContinuousPlay = false
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
+        unloading = false
         failed = false
         decodeFailed = false
         val name = track.fileName.hashCode()
@@ -707,6 +724,22 @@ internal class HopTurntable(
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
+    }
+
+    /** Pulls the vinyl smoothly off the turntable platter and slides it back into its album sleeve. */
+    fun unloadToSleeve() {
+        if (record == null || unloading) return
+        playWhenReady = false
+        sideEnding = false
+        pendingContinuousPlay = false
+        raiseStylus()
+        if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
+        runMotor(false)
+        engine.setStylusDown(false)
+        flipProgress = 1f
+        arrival = arrival.coerceAtLeast(0.01f)
+        unloading = true
+        feel(HopFeel.ARM_LIFT)
     }
 
     /**
@@ -792,6 +825,7 @@ internal class HopTurntable(
         pendingContinuousPlay = false
         if (armMode != ArmMode.REST) send(manifest.arm.restRadius, ArmMode.REST)
         runMotor(false)
+        unloading = false
         failed = false
         decodeFailed = false
         record = HopNowPlaying(
@@ -882,6 +916,7 @@ internal class HopTurntable(
         const val TRAVEL_CLEARANCE = 0.85f
         const val TRAVEL_UNITS_PER_SECOND = 210f
         const val ARRIVAL_SECONDS = 1.6f
+        const val UNLOAD_SECONDS = 1.15f
         const val FLIP_SECONDS = 2.0f
         const val REDUCED_ARRIVAL_SECONDS = 0.12f
         const val SETTLE_NANOS = 150_000_000L

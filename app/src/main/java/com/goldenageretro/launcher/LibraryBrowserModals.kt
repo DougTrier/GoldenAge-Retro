@@ -327,6 +327,7 @@ private fun sidebarMenuItemTitle(
 ): String = when (id) {
     SidebarMenuKeys.HIDDEN -> stringResource(R.string.browser_hidden_row)
     SidebarMenuKeys.ALL -> theme.label(ThemeLabel.ALL_PLATFORMS) ?: stringResource(R.string.browser_all_platforms)
+    SidebarMenuKeys.THE_HOP -> stringResource(R.string.hop_title)
     SidebarMenuKeys.DEVICE_SETUP -> stringResource(R.string.device_setup_title)
     SidebarMenuKeys.RANDOM -> stringResource(R.string.reel_title)
     SidebarMenuKeys.ANDROID -> stringResource(R.string.android_games_title)

@@ -9,13 +9,17 @@
 
 package com.goldenageretro.launcher.hop
 
+import android.content.Context
 import android.graphics.Camera
 import android.graphics.Matrix
+import android.media.AudioManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +86,9 @@ import com.goldenageretro.launcher.HapticCue
 import com.goldenageretro.launcher.HapticFeedbackEngine
 import com.goldenageretro.vinyl.VinylState
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 private val TapeDeskTop = Color(0xFF201A15)
@@ -154,8 +162,13 @@ internal fun HopTapePlayerStage(
     val measurer = rememberTextMeasurer(cacheSize = 24)
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
-    val latestState = remember { arrayOf(vinylState) }
+        val latestState = remember { arrayOf(vinylState) }
     latestState[0] = vinylState
+    val audioMgr = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    var volumeNorm by remember(audioMgr) { mutableFloatStateOf(readMusicVolumeNorm(audioMgr)) }
+    var wheelPhase by remember { mutableFloatStateOf(volumeNorm * 14f) }
+    var wheelDragging by remember { mutableStateOf(false) }
+    var volumeHudUntilMs by remember { mutableLongStateOf(0L) }
 
     val enginePlaying = table.motor && vinylState.rate > 0.05 && table.armMode == ArmMode.DOWN
     val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f
@@ -168,82 +181,31 @@ internal fun HopTapePlayerStage(
         }
     }
 
-    // Monotonic conservation-of-tape stepper synchronized to authoritative engine playback (`HOP-TAPE-MECH-006`).
-    LaunchedEffect(machine, table) {
-        var lastNs = 0L
-        while (true) {
-            var moving = false
-            withFrameNanos { now ->
-                val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
-                lastNs = now
-                val st = latestState[0]
-                val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
-                val rec = table.record
-                val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
-                val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 180.0
-                val sideDurs = rec?.sideDurations?.takeIf { it.isNotEmpty() }
-                    ?: List((rec?.sideTrackCount ?: 1).coerceAtLeast(1)) { durSec }
-                val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
-                val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
-                moving = machine.step(dt, playing, sideProg, sideTotal)
-                if (machine.consumeFlipCompleted()) {
-                    onFlipSide()
-                }
-                for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                if (moving || playing) frameTick = now
-            }
-            if (!moving) {
-                lastNs = 0L
-                delay(32L)
-            }
+    LaunchedEffect(volumeHudUntilMs) {
+        val remaining = volumeHudUntilMs - android.os.SystemClock.uptimeMillis()
+        if (remaining > 0L) {
+            delay(remaining + 20L)
+            uiRev++
         }
     }
 
+    // Monotonic conservation-of-tape stepper synchronized to authoritative engine playback (`HOP-TAPE-MECH-006`).
+    LaunchedEffect(machine, table) {
+        runTapeStepperLoop(machine, table, latestState, onFlipSide) { now -> frameTick = now }
+    }
+
+    val applyVolumeNorm: (Float) -> Unit = { targetNorm ->
+        val clamped = targetNorm.coerceIn(0f, 1f)
+        val stepped = setMusicVolumeNorm(audioMgr, clamped)
+        volumeNorm = clamped
+        volumeHudUntilMs = android.os.SystemClock.uptimeMillis() + 1800L
+        if (stepped) HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
+        uiRev++
+        frameTick++
+    }
+
     val handleButton: (HopTapeButton) -> Unit = { btn ->
-        when (btn) {
-            HopTapeButton.EJECT -> {
-                val mustStop = machine.requestEjectOrToggleDoor(enginePlaying)
-                if (mustStop) table.stop()
-                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-            }
-            HopTapeButton.PLAY -> {
-                val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
-                if (machine.pressTransport(HopTapeButton.PLAY)) {
-                    if (wasWinding) {
-                        val targetSideProg = HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide)
-                        onCommitWindSeek(targetSideProg)
-                    } else {
-                        table.startCleanDigitalPlayback()
-                    }
-                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                }
-            }
-            HopTapeButton.PAUSE -> {
-                if (machine.pressTransport(HopTapeButton.PAUSE)) {
-                    table.toggleDigitalPause()
-                    HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
-                }
-            }
-            HopTapeButton.STOP -> {
-                val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
-                if (machine.pressTransport(HopTapeButton.STOP)) {
-                    if (wasWinding) {
-                        val targetSideProg = HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide)
-                        onCommitWindSeek(targetSideProg)
-                    }
-                    table.stop()
-                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                }
-            }
-            HopTapeButton.FAST_FORWARD, HopTapeButton.REWIND -> {
-                if (machine.pressTransport(btn)) {
-                    // Authentic tape fast-wind pauses music cleanly without ever reversing audio (`HOP-TAPE-AUD-004`).
-                    if (enginePlaying) table.stop()
-                    HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
-                }
-            }
-        }
-        for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+        dispatchTapeButton(btn, machine, table, enginePlaying, view, context, onCommitWindSeek)
         uiRev++
         frameTick++
     }
@@ -252,13 +214,33 @@ internal fun HopTapePlayerStage(
         Canvas(
             Modifier
                 .fillMaxSize()
-                .pointerInput(machine, table, enginePlaying) {
+                .tapeVolumeWheelDrag(
+                    machine = machine,
+                    audioMgr = audioMgr,
+                    onDraggingChanged = { wheelDragging = it },
+                    onSpinDelta = { deltaPhase, nextNorm ->
+                        wheelPhase += deltaPhase
+                        applyVolumeNorm(nextNorm)
+                    },
+                )
+                .pointerInput(machine, table, enginePlaying, audioMgr) {
                     detectTapGestures(
                         onTap = { pos ->
                             val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
                             val hit = HopTapeAnchors.hitButton(body, pos)
+                            val wheelHit = body.rect(0.785f, 0.765f, 0.975f, 0.985f)
                             when {
                                 hit != null -> handleButton(hit)
+                                wheelHit.contains(pos) -> {
+                                    val dir = if (pos.x >= wheelHit.center.x) 1 else -1
+                                    val next = stepMusicVolumeBy(audioMgr, dir)
+                                    wheelPhase += dir * 0.95f
+                                    volumeNorm = next
+                                    volumeHudUntilMs = android.os.SystemClock.uptimeMillis() + 1800L
+                                    HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
+                                    uiRev++
+                                    frameTick++
+                                }
                                 body.rect(0.810f, 0.640f, 0.960f, 0.765f).contains(pos) -> {
                                     machine.resetCounter()
                                     for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
@@ -270,9 +252,24 @@ internal fun HopTapePlayerStage(
                         },
                         onDoubleTap = { pos ->
                             val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
-                            val onDoor = body.rect(0.06f, 0.02f, 0.94f, 0.62f).contains(pos) ||
-                                (machine.doorState == HopTapeDoorState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.06f).contains(pos))
-                            if (onDoor) handleButton(HopTapeButton.EJECT)
+                            if (machine.doorState == HopTapeDoorState.OPEN) {
+                                val onRaisedDoor = body.rect(0.06f, -0.78f, 0.94f, 0.05f).contains(pos)
+                                val onExposedCassette = body.rect(0.08f, 0.06f, 0.92f, 0.58f).contains(pos)
+                                when {
+                                    onRaisedDoor -> handleButton(HopTapeButton.EJECT)
+                                    onExposedCassette -> {
+                                        // INV-HOP-TAPE-010: Start exactly ONE choreographed 3D flip; `runTapeStepperLoop`
+                                        // syncs the track side once on `consumeFlipCompleted()` so flipping NEVER loops.
+                                        if (machine.startCassetteFlipAnimation(enginePlaying)) table.stop()
+                                        for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+                                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                                        uiRev++
+                                        frameTick++
+                                    }
+                                }
+                            } else if (body.rect(0.06f, 0.02f, 0.94f, 0.62f).contains(pos)) {
+                                handleButton(HopTapeButton.EJECT)
+                            }
                         },
                     )
                 },
@@ -291,6 +288,9 @@ internal fun HopTapePlayerStage(
                 enginePlaying = enginePlaying,
                 labelTitle = labelTitle,
                 measurer = measurer,
+                volumeNorm = volumeNorm,
+                wheelPhase = wheelPhase,
+                wheelActive = wheelDragging,
             )
         }
 
@@ -298,11 +298,13 @@ internal fun HopTapePlayerStage(
         frameTick
         @Suppress("UNUSED_EXPRESSION")
         uiRev
+        val showVolHud = wheelDragging || android.os.SystemClock.uptimeMillis() < volumeHudUntilMs
         HopTapeStatusOverlay(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp),
             machine = machine,
             doorOpen = machine.doorState == HopTapeDoorState.OPEN,
             nonCanonicalVinyl = nonCanonicalVinyl,
+            volumePercent = if (showVolHud) (volumeNorm * 100f).roundToInt() else null,
             onFlipSide = {
                 val mustStop = machine.startCassetteFlipAnimation(enginePlaying)
                 if (mustStop) table.stop()
@@ -324,12 +326,164 @@ internal fun HopTapePlayerStage(
     }
 }
 
+private fun Modifier.tapeVolumeWheelDrag(
+    machine: HopTapeMachine,
+    audioMgr: AudioManager?,
+    onDraggingChanged: (Boolean) -> Unit,
+    onSpinDelta: (deltaPhase: Float, nextNorm: Float) -> Unit,
+): Modifier = pointerInput(machine, audioMgr) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val body = HopTapeAnchors.bodyRect(Size(size.width.toFloat(), size.height.toFloat()), machine.doorAngleDeg)
+        val wheelHit = body.rect(0.785f, 0.765f, 0.975f, 0.985f)
+        if (!wheelHit.contains(down.position)) return@awaitEachGesture
+        var lastX = down.position.x
+        var accumDrag = 0f
+        var dragged = false
+        var workingVol = readMusicVolumeNorm(audioMgr)
+        while (true) {
+            val ev = awaitPointerEvent()
+            if (ev.changes.size > 1) {
+                onDraggingChanged(false)
+                break
+            }
+            val ch = ev.changes.firstOrNull() ?: break
+            if (!ch.pressed) {
+                onDraggingChanged(false)
+                break
+            }
+            val dx = ch.position.x - lastX
+            lastX = ch.position.x
+            accumDrag += abs(dx)
+            if (accumDrag > 8f) {
+                dragged = true
+                onDraggingChanged(true)
+            }
+            if (dragged && abs(dx) > 0.25f) {
+                ch.consume()
+                val span = (body.width * 0.14f).coerceAtLeast(36f)
+                workingVol = (workingVol + dx / (span * 1.65f)).coerceIn(0f, 1f)
+                onSpinDelta((dx / span) * 4.5f, workingVol)
+            }
+        }
+    }
+}
+
+private suspend fun runTapeStepperLoop(
+    machine: HopTapeMachine,
+    table: HopTurntable,
+    latestState: Array<VinylState>,
+    onFlipSide: () -> Unit,
+    onFrameTick: (Long) -> Unit,
+) {
+    var lastNs = 0L
+    while (true) {
+        var moving = false
+        withFrameNanos { now ->
+            val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
+            lastNs = now
+            val st = latestState[0]
+            val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val rec = table.record
+            val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
+            val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 180.0
+            val sideDurs = rec?.sideDurations?.takeIf { it.isNotEmpty() }
+                ?: List((rec?.sideTrackCount ?: 1).coerceAtLeast(1)) { durSec }
+            val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
+            val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
+            moving = machine.step(dt, playing, sideProg, sideTotal)
+            if (machine.consumeFlipCompleted()) onFlipSide()
+            for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+            if (moving || playing) onFrameTick(now)
+        }
+        if (!moving) {
+            lastNs = 0L
+            delay(32L)
+        }
+    }
+}
+
+private fun dispatchTapeButton(
+    btn: HopTapeButton,
+    machine: HopTapeMachine,
+    table: HopTurntable,
+    enginePlaying: Boolean,
+    view: android.view.View,
+    context: Context,
+    onCommitWindSeek: (sideProgress: Float) -> Unit,
+) {
+    when (btn) {
+        HopTapeButton.EJECT -> {
+            if (machine.requestEjectOrToggleDoor(enginePlaying)) table.stop()
+            HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+        }
+        HopTapeButton.PLAY -> {
+            val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
+            if (machine.pressTransport(HopTapeButton.PLAY)) {
+                if (wasWinding) {
+                    onCommitWindSeek(HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide))
+                } else {
+                    table.startCleanDigitalPlayback()
+                }
+                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+            }
+        }
+        HopTapeButton.PAUSE -> {
+            if (machine.pressTransport(HopTapeButton.PAUSE)) {
+                table.toggleDigitalPause()
+                HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
+            }
+        }
+        HopTapeButton.STOP -> {
+            val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
+            if (machine.pressTransport(HopTapeButton.STOP)) {
+                if (wasWinding) onCommitWindSeek(HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide))
+                table.stop()
+                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+            }
+        }
+        HopTapeButton.FAST_FORWARD, HopTapeButton.REWIND -> {
+            if (machine.pressTransport(btn)) {
+                if (enginePlaying) table.stop()
+                HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
+            }
+        }
+    }
+    for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+}
+
+private fun readMusicVolumeNorm(audioMgr: AudioManager?): Float {
+    audioMgr ?: return 0.5f
+    val max = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    return (audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max).coerceIn(0f, 1f)
+}
+
+private fun setMusicVolumeNorm(audioMgr: AudioManager?, norm: Float): Boolean {
+    audioMgr ?: return false
+    val max = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val target = (norm.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
+    val current = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+    if (target == current) return false
+    audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    return true
+}
+
+private fun stepMusicVolumeBy(audioMgr: AudioManager?, deltaSteps: Int): Float {
+    audioMgr ?: return 0.5f
+    val max = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    val current = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val target = (current + deltaSteps).coerceIn(0, max)
+    if (target != current) audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    return target.toFloat() / max
+}
+
 @Composable
 private fun HopTapeStatusOverlay(
     modifier: Modifier,
     machine: HopTapeMachine,
     doorOpen: Boolean,
     nonCanonicalVinyl: Boolean,
+    volumePercent: Int? = null,
     onFlipSide: () -> Unit,
     onCycleShell: () -> Unit,
     onReturnToNormalSpeed: () -> Unit,
@@ -356,6 +510,17 @@ private fun HopTapeStatusOverlay(
         ) {
             BasicText("GoldenAge Tape · $sideTag · $stateTag", style = TextStyle(color = TapeCream, fontSize = 10.5.sp))
         }
+        if (volumePercent != null) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xE0261D12))
+                    .border(1.dp, TapeGold, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                BasicText("VOL $volumePercent%", style = TextStyle(color = TapeGold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold))
+            }
+        }
         CratePill("↻ Flip $sideTag", active = machine.activeSide == HopTapeSide.SIDE_B, onClick = onFlipSide)
         CratePill(machine.shellStyle.label, active = false, onClick = onCycleShell)
         if (nonCanonicalVinyl) {
@@ -371,6 +536,9 @@ private fun DrawScope.drawTapePlayerHardware(
     enginePlaying: Boolean,
     labelTitle: String,
     measurer: TextMeasurer,
+    volumeNorm: Float = 0.5f,
+    wheelPhase: Float = 0f,
+    wheelActive: Boolean = false,
 ) {
     // 1. Soft tabletop contact shadow under chassis
     drawOval(
@@ -450,6 +618,7 @@ private fun DrawScope.drawTapePlayerHardware(
     }
 
     drawMechanicalCounter(body, machine.counterDigits, measurer)
+    drawVolumeThumbwheelOverlay(body, volumeNorm, wheelPhase, wheelActive)
     drawLatchedKeyHighlight(body, machine)
 
     // 6. Floating 3D extruded solid cassette during flip OR tactile load ritual — rendered ON TOP of the entire chassis!
@@ -817,25 +986,172 @@ private fun DrawScope.drawMechanicalCounter(body: HopCdBodyRect, digits: String,
     )
 }
 
-private fun DrawScope.drawLatchedKeyHighlight(body: HopCdBodyRect, machine: HopTapeMachine) {
-    val latchedBtn = when (machine.transport) {
-        HopTapeTransport.PLAYING -> HopTapeButton.PLAY
-        HopTapeTransport.PAUSED -> HopTapeButton.PAUSE
-        HopTapeTransport.FAST_FORWARD -> HopTapeButton.FAST_FORWARD
-        HopTapeTransport.REWIND -> HopTapeButton.REWIND
-        else -> machine.pressedButton
-    } ?: return
-    val xSpan = when (latchedBtn) {
-        HopTapeButton.PLAY -> 0.195f to 0.286f
-        HopTapeButton.PAUSE -> 0.290f to 0.382f
-        HopTapeButton.STOP -> 0.386f to 0.478f
-        HopTapeButton.REWIND -> 0.482f to 0.576f
-        HopTapeButton.FAST_FORWARD -> 0.580f to 0.672f
-        HopTapeButton.EJECT -> 0.676f to 0.768f
+private fun DrawScope.drawVolumeThumbwheelOverlay(
+    body: HopCdBodyRect,
+    volumeNorm: Float,
+    wheelPhase: Float,
+    active: Boolean,
+) {
+    val slot = body.rect(0.818f, 0.798f, 0.930f, 0.934f)
+    val bandTop = body.top + body.height * 0.840f
+    val bandBottom = body.top + body.height * 0.878f
+    val halfW = slot.width * 0.5f
+    val cx = slot.center.x
+    clipRect(slot.left, slot.top, slot.right, slot.bottom) {
+        // Animated rolling cylindrical knurling ridges projected across the curved front face of the thumbwheel
+        val toothSpacing = 0.24f
+        val offset = ((wheelPhase % toothSpacing) + toothSpacing) % toothSpacing
+        var theta = -1.36f + offset
+        while (theta <= 1.36f) {
+            val x = cx + sin(theta) * halfW
+            val facing = cos(theta).coerceIn(0f, 1f)
+            val stroke = (slot.width * 0.022f).coerceAtLeast(1f)
+            drawLine(
+                Color.Black.copy(alpha = 0.42f * facing),
+                Offset(x, slot.top + 1f),
+                Offset(x, slot.bottom - 1f),
+                strokeWidth = stroke,
+            )
+            drawLine(
+                Color(0xFFF3DEAA).copy(alpha = (0.28f + if (active) 0.16f else 0f) * facing),
+                Offset(x + stroke * 0.8f, slot.top + 2f),
+                Offset(x + stroke * 0.8f, slot.bottom - 2f),
+                strokeWidth = stroke * 0.6f,
+            )
+            theta += toothSpacing
+        }
+        // Subtle painted brass volume index notch gliding across the brass equator from 0% (left) to 100% (right)
+        val markerX = slot.left + slot.width * (0.12f + volumeNorm.coerceIn(0f, 1f) * 0.76f)
+        val bandH = (bandBottom - bandTop).coerceAtLeast(2f)
+        drawRoundRect(
+            Color(0xFFE07A2E).copy(alpha = if (active) 0.95f else 0.78f),
+            topLeft = Offset(markerX - bandH * 0.26f, bandTop + bandH * 0.14f),
+            size = Size(bandH * 0.52f, bandH * 0.72f),
+            cornerRadius = CornerRadius(2f, 2f),
+        )
     }
-    val rect = body.rect(xSpan.first, 0.788f, xSpan.second, 0.925f)
-    drawRoundRect(Color.Black.copy(alpha = 0.26f), rect.topLeft, rect.size, CornerRadius(4f, 4f))
-    drawRoundRect(TapeGold.copy(alpha = 0.55f), rect.topLeft, rect.size, CornerRadius(4f, 4f), style = Stroke(width = 2f))
+    if (active) {
+        drawRoundRect(
+            TapeGold.copy(alpha = 0.72f),
+            topLeft = slot.topLeft,
+            size = slot.size,
+            cornerRadius = CornerRadius(5f, 5f),
+            style = Stroke(width = 2f),
+        )
+    }
+}
+
+private val TapeLedGreen = Color(0xFF34F274)
+private val TapeLedRed = Color(0xFFFF3E3E)
+private val TapeLedAmber = Color(0xFFFFBE3B)
+private val tapeIconPath = androidx.compose.ui.graphics.Path()
+
+private fun DrawScope.drawLatchedKeyHighlight(body: HopCdBodyRect, machine: HopTapeMachine) {
+    val activeBtn = when {
+        machine.doorState == HopTapeDoorState.OPEN && machine.pressedButton == HopTapeButton.EJECT -> HopTapeButton.EJECT
+        machine.transport == HopTapeTransport.PLAYING -> HopTapeButton.PLAY
+        machine.transport == HopTapeTransport.PAUSED -> HopTapeButton.PAUSE
+        machine.transport == HopTapeTransport.FAST_FORWARD -> HopTapeButton.FAST_FORWARD
+        machine.transport == HopTapeTransport.REWIND -> HopTapeButton.REWIND
+        machine.pressedButton != null -> machine.pressedButton
+        machine.doorState == HopTapeDoorState.OPEN -> HopTapeButton.EJECT
+        machine.tapeOwner == HopTapeOwner.SEATED -> HopTapeButton.STOP
+        else -> null
+    } ?: return
+    drawTapeIlluminatedButton(body, activeBtn)
+    if (machine.doorState == HopTapeDoorState.OPEN && activeBtn != HopTapeButton.EJECT) {
+        drawTapeIlluminatedButton(body, HopTapeButton.EJECT)
+    }
+}
+
+private fun DrawScope.drawTapeIlluminatedButton(body: HopCdBodyRect, btn: HopTapeButton) {
+    val (cxNorm, cyNorm, iwNorm, ihNorm) = when (btn) {
+        HopTapeButton.PLAY -> floatArrayOf(0.2444f, 0.8611f, 0.0315f, 0.0565f)
+        HopTapeButton.PAUSE -> floatArrayOf(0.3394f, 0.8636f, 0.0255f, 0.0510f)
+        HopTapeButton.STOP -> floatArrayOf(0.4344f, 0.8636f, 0.0305f, 0.0505f)
+        HopTapeButton.REWIND -> floatArrayOf(0.5293f, 0.8611f, 0.0425f, 0.0460f)
+        HopTapeButton.FAST_FORWARD -> floatArrayOf(0.6243f, 0.8611f, 0.0425f, 0.0460f)
+        HopTapeButton.EJECT -> floatArrayOf(0.7193f, 0.8611f, 0.0365f, 0.0560f)
+    }
+    val ledColor = when (btn) {
+        HopTapeButton.PLAY, HopTapeButton.REWIND, HopTapeButton.FAST_FORWARD -> TapeLedGreen
+        HopTapeButton.STOP -> TapeLedRed
+        HopTapeButton.PAUSE, HopTapeButton.EJECT -> TapeLedAmber
+    }
+    val cx = body.left + cxNorm * body.width
+    val cy = body.top + cyNorm * body.height
+    val iw = iwNorm * body.width
+    val ih = ihNorm * body.height
+    val haloR = maxOf(iw, ih) * 0.95f
+    // Subtle tight LED halo localized strictly to the engraved icon (never washing over the metal button cap!)
+    drawCircle(
+        Brush.radialGradient(
+            listOf(ledColor.copy(alpha = 0.52f), ledColor.copy(alpha = 0.16f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = haloR,
+        ),
+        radius = haloR,
+        center = Offset(cx, cy),
+    )
+    drawIlluminatedTransportGlyph(btn.name, cx, cy, iw, ih, ledColor, tapeIconPath)
+}
+
+internal fun DrawScope.drawIlluminatedTransportGlyph(
+    kind: String,
+    cx: Float,
+    cy: Float,
+    w: Float,
+    h: Float,
+    color: Color,
+    path: androidx.compose.ui.graphics.Path,
+) {
+    val core = Color.White.copy(alpha = 0.55f)
+    val hw = w * 0.5f
+    val hh = h * 0.5f
+    when (kind) {
+        "PLAY" -> {
+            path.reset()
+            path.moveTo(cx - hw, cy - hh)
+            path.lineTo(cx + hw, cy)
+            path.lineTo(cx - hw, cy + hh)
+            path.close()
+            drawPath(path, color)
+            drawPath(path, core, style = Stroke(width = 1.4f))
+        }
+        "PAUSE" -> {
+            val barW = w * 0.34f
+            drawRect(color, Offset(cx - hw, cy - hh), Size(barW, h))
+            drawRect(color, Offset(cx + hw - barW, cy - hh), Size(barW, h))
+            drawRect(core, Offset(cx - hw + barW * 0.25f, cy - hh + 1f), Size(barW * 0.5f, (h - 2f).coerceAtLeast(1f)))
+            drawRect(core, Offset(cx + hw - barW * 0.75f, cy - hh + 1f), Size(barW * 0.5f, (h - 2f).coerceAtLeast(1f)))
+        }
+        "STOP" -> {
+            drawRect(color, Offset(cx - hw, cy - hh), Size(w, h))
+            drawRect(core, Offset(cx - hw * 0.6f, cy - hh * 0.6f), Size(w * 0.6f, h * 0.6f))
+        }
+        "REWIND", "PREV" -> {
+            path.reset()
+            path.moveTo(cx, cy - hh); path.lineTo(cx - hw, cy); path.lineTo(cx, cy + hh); path.close()
+            path.moveTo(cx + hw, cy - hh); path.lineTo(cx, cy); path.lineTo(cx + hw, cy + hh); path.close()
+            drawPath(path, color)
+            drawPath(path, core, style = Stroke(width = 1.2f))
+        }
+        "FAST_FORWARD", "NEXT" -> {
+            path.reset()
+            path.moveTo(cx - hw, cy - hh); path.lineTo(cx, cy); path.lineTo(cx - hw, cy + hh); path.close()
+            path.moveTo(cx, cy - hh); path.lineTo(cx + hw, cy); path.lineTo(cx, cy + hh); path.close()
+            drawPath(path, color)
+            drawPath(path, core, style = Stroke(width = 1.2f))
+        }
+        "EJECT" -> {
+            val triBot = cy + hh * 0.22f
+            path.reset()
+            path.moveTo(cx, cy - hh); path.lineTo(cx + hw, triBot); path.lineTo(cx - hw, triBot); path.close()
+            drawPath(path, color)
+            drawRect(color, Offset(cx - hw, cy + hh * 0.52f), Size(w, (hh * 0.46f).coerceAtLeast(2f)))
+            drawPath(path, core, style = Stroke(width = 1.1f))
+        }
+    }
 }
 
 /**
@@ -847,7 +1163,14 @@ internal fun HopTapeCaseShelfView(
     albums: List<HopAlbum>,
     art: HopArt,
     machine: HopTapeMachine,
+    vertical: Boolean = false,
+    enginePlaying: Boolean = false,
+    enginePaused: Boolean = false,
+    onInspectingChanged: (Boolean) -> Unit = {},
     onInsertAlbumTape: (HopAlbum, HopTapeSide) -> Unit,
+    onQuickLoadTape: (HopAlbum) -> Unit = { alb -> onInsertAlbumTape(alb, HopTapeSide.SIDE_A) },
+    onQuickUnloadTape: () -> Unit = {},
+    onExpandTape: ((HopAlbum) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -868,6 +1191,7 @@ internal fun HopTapeCaseShelfView(
     }
 
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
+    LaunchedEffect(inspected != null) { onInspectingChanged(inspected != null) }
     if (inspected != null) {
         val resolved by produceState(initialValue = HopResolvedArt(), key1 = inspected.key, key2 = artVer) {
             value = repo.resolveLocalFirst(context, inspected, detail = true)
@@ -897,24 +1221,80 @@ internal fun HopTapeCaseShelfView(
         return
     }
 
-    LazyRow(
-        Modifier.fillMaxSize(),
-        state = listState,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
-            HopTapeCaseShelfCard(
-                album = album,
-                art = art,
-                active = machine.seatedAlbumKey == album.key,
-                artVer = artVer,
-                onClick = {
-                    inspectedKey = album.key
-                    showJCard = true
-                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                },
-            )
+    val statusFor: (HopAlbum) -> HopMediaCardStatus = { album ->
+        val seated = machine.tapeOwner == HopTapeOwner.SEATED && machine.seatedAlbumKey == album.key
+        when {
+            !seated -> HopMediaCardStatus.CASED
+            enginePlaying -> HopMediaCardStatus.PLAYING
+            enginePaused -> HopMediaCardStatus.PAUSED
+            else -> HopMediaCardStatus.LOADED
+        }
+    }
+    if (vertical) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
+                val st = statusFor(album)
+                HopTapeCaseShelfCard(
+                    album = album,
+                    art = art,
+                    active = st != HopMediaCardStatus.CASED,
+                    status = st,
+                    artVer = artVer,
+                    fullWidth = true,
+                    onQuickLoad = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickLoadTape(album)
+                    },
+                    onQuickUnload = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickUnloadTape()
+                    },
+                    onExpand = onExpandTape?.let { fn -> { fn(album) } },
+                    onClick = {
+                        inspectedKey = album.key
+                        showJCard = true
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    },
+                )
+            }
+        }
+    } else {
+        LazyRow(
+            Modifier.fillMaxSize(),
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
+                val st = statusFor(album)
+                HopTapeCaseShelfCard(
+                    album = album,
+                    art = art,
+                    active = st != HopMediaCardStatus.CASED,
+                    status = st,
+                    artVer = artVer,
+                    fullWidth = false,
+                    onQuickLoad = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickLoadTape(album)
+                    },
+                    onQuickUnload = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickUnloadTape()
+                    },
+                    onExpand = onExpandTape?.let { fn -> { fn(album) } },
+                    onClick = {
+                        inspectedKey = album.key
+                        showJCard = true
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    },
+                )
+            }
         }
     }
 }
@@ -924,7 +1304,12 @@ private fun HopTapeCaseShelfCard(
     album: HopAlbum,
     art: HopArt,
     active: Boolean,
+    status: HopMediaCardStatus,
     artVer: Long,
+    fullWidth: Boolean = false,
+    onQuickLoad: () -> Unit,
+    onQuickUnload: () -> Unit,
+    onExpand: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -933,13 +1318,11 @@ private fun HopTapeCaseShelfCard(
         value = repo.resolveLocalFirst(context, album, detail = false)
     }
     LaunchedEffect(album.key) { repo.requestOnlineEnrichment(context, album) }
-    val cover = resolved.frontThumb ?: resolved.frontDetail ?: art.sprite("sleeve-goldenage-2.webp")
+    val cover = resolved.cassetteCaseFront ?: resolved.frontThumb ?: resolved.frontDetail ?: art.sprite("sleeve-goldenage-2.webp")
     val caseClosed = art.sprite("tape-player/cassette-case-closed.webp")
 
     Column(
-        Modifier
-            .width(230.dp)
-            .fillMaxHeight()
+        (if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(230.dp).fillMaxHeight())
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) Color(0xFF2D241C) else TapePanelBg)
             .border(if (active) 2.dp else 1.dp, if (active) TapeGold else TapeBorder, RoundedCornerShape(10.dp))
@@ -947,7 +1330,10 @@ private fun HopTapeCaseShelfCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            if (fullWidth) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(Modifier.fillMaxWidth().aspectRatio(279f / 145f)) {
                 if (caseClosed != null) {
                     Image(caseClosed, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -959,6 +1345,7 @@ private fun HopTapeCaseShelfCard(
                 }
             }
         }
+        HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
         BasicText(
             album.title,
             maxLines = 1,
@@ -984,7 +1371,8 @@ private fun HopTapeCaseInspector(
     onInsertSide: (HopTapeSide) -> Unit,
     onBack: () -> Unit,
 ) {
-    val cover = resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-2.webp")
+    val cover = resolved.cassetteCaseFront ?: resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-2.webp")
+    val backJCard = resolved.cassetteCaseBack ?: resolved.backDetail
     val jcard = art.sprite("tape-player/cassette-jcard.webp")
     val caseOpen = art.sprite("tape-player/cassette-case-open.webp")
 
@@ -999,7 +1387,11 @@ private fun HopTapeCaseInspector(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            if (showJCard && jcard != null) {
+            if (showJCard && backJCard != null) {
+                Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f).clip(RoundedCornerShape(6.dp)).border(1.dp, TapeBorder, RoundedCornerShape(6.dp))) {
+                    Image(backJCard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            } else if (showJCard && jcard != null) {
                 Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f)) {
                     Image(jcard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

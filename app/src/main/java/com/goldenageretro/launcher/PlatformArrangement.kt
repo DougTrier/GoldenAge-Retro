@@ -129,6 +129,7 @@ internal object SidebarMenuKeys {
     const val PREFIX = "menu:"
     const val HIDDEN = "menu:hidden"
     const val ALL = "menu:all"
+    const val THE_HOP = "menu:the-hop"
     const val DEVICE_SETUP = "menu:device-setup"
     const val RANDOM = "menu:random"
     const val ANDROID = "menu:android"

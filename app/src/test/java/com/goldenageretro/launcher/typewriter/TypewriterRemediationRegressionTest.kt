@@ -140,4 +140,13 @@ class TypewriterRemediationRegressionTest {
             }
         }
     }
+
+    @Test fun invVoiceTypewriter001_yButtonPassesThroughToVoiceSearchInsteadOfAdvancingTypewriter() {
+        assertFalse(
+            "INV-VOICE-TYPEWRITER-001: KEYCODE_BUTTON_Y must NOT be swallowed by TypewriterController (reserved for Hold Y Voice Search)",
+            TypewriterController.isControllerKeyReservedByTypewriter(android.view.KeyEvent.KEYCODE_BUTTON_Y),
+        )
+        assertTrue(TypewriterController.isControllerKeyReservedByTypewriter(android.view.KeyEvent.KEYCODE_BUTTON_A))
+        assertTrue(TypewriterController.isControllerKeyReservedByTypewriter(android.view.KeyEvent.KEYCODE_BUTTON_X))
+    }
 }

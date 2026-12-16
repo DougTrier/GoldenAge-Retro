@@ -74,6 +74,9 @@ internal data class CaaArtInventory(
     val labelSideAUrl: String? = null,
     val labelSideBUrl: String? = null,
     val labelVerifiedVinyl: Boolean = false,
+    val cdDiscUrl: String? = null,
+    val cassetteAUrl: String? = null,
+    val cassetteBUrl: String? = null,
 )
 
 /**
@@ -303,6 +306,9 @@ internal object HopMusicBrainzMatcher {
         var back500: String? = null
         var labelA: String? = null
         var labelB: String? = null
+        var cdDisc: String? = null
+        var cassetteA: String? = null
+        var cassetteB: String? = null
         for (item in images) {
             val img = HopJson.obj(item) ?: continue
             if (!HopJson.bool(img, "approved", true)) continue
@@ -321,19 +327,29 @@ internal object HopMusicBrainzMatcher {
             if (back500 == null && (HopJson.bool(img, "back", false) || "back" in types)) {
                 back500 = t500 ?: t250
             }
-            if (releaseIsVerifiedVinyl && "medium" in types && t500 != null && !comment.contains("cd") && !comment.contains("cassette")) {
-                val mentionsLabel = comment.contains("label") || comment.contains("side a") || comment.contains("side b") ||
-                    comment.contains("side 1") || comment.contains("side 2") || comment.contains("vinyl")
-                if (mentionsLabel) {
-                    if (labelA == null && (comment.contains("side a") || comment.contains("side 1") || comment.contains("a-side"))) {
-                        labelA = t500
-                    } else if (labelB == null && (comment.contains("side b") || comment.contains("side 2") || comment.contains("b-side"))) {
-                        labelB = t500
+            if ("medium" in types && t500 != null) {
+                if (releaseIsVerifiedVinyl && !comment.contains("cd") && !comment.contains("cassette")) {
+                    val mentionsLabel = comment.contains("label") || comment.contains("side a") || comment.contains("side b") ||
+                        comment.contains("side 1") || comment.contains("side 2") || comment.contains("vinyl")
+                    if (mentionsLabel) {
+                        if (labelA == null && (comment.contains("side a") || comment.contains("side 1") || comment.contains("a-side"))) {
+                            labelA = t500
+                        } else if (labelB == null && (comment.contains("side b") || comment.contains("side 2") || comment.contains("b-side"))) {
+                            labelB = t500
+                        }
+                    }
+                } else if (!releaseIsVerifiedVinyl && !comment.contains("vinyl") && !comment.contains("cassette") && cdDisc == null) {
+                    cdDisc = t500
+                } else if (comment.contains("cassette") || comment.contains("tape")) {
+                    if (cassetteA == null && !comment.contains("side b") && !comment.contains("side 2")) {
+                        cassetteA = t500
+                    } else if (cassetteB == null && (comment.contains("side b") || comment.contains("side 2"))) {
+                        cassetteB = t500
                     }
                 }
             }
         }
-        if (front250 == null && front500 == null && back500 == null && labelA == null && labelB == null) return null
+        if (front250 == null && front500 == null && back500 == null && labelA == null && labelB == null && cdDisc == null && cassetteA == null) return null
         return CaaArtInventory(
             releaseMbid = releaseMbid,
             front250Url = front250,
@@ -342,6 +358,9 @@ internal object HopMusicBrainzMatcher {
             labelSideAUrl = labelA,
             labelSideBUrl = labelB,
             labelVerifiedVinyl = releaseIsVerifiedVinyl && (labelA != null || labelB != null),
+            cdDiscUrl = cdDisc,
+            cassetteAUrl = cassetteA,
+            cassetteBUrl = cassetteB,
         )
     }
 

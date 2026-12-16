@@ -202,6 +202,7 @@ internal fun sidebarShownArrangeKeys(
     data: LibraryPlatformPanelData,
     actions: LibraryPlatformPanelActions,
     hasNativePorts: Boolean = actions.onOpenNativePorts != null,
+    hasTheHop: Boolean = true,
 ): List<String> {
     val choiceView = data.choiceView
     val hidView = PlatformLibraryView(LibraryBrowseScope.LOCAL_HIDDEN, null, choiceView.collection)
@@ -211,6 +212,7 @@ internal fun sidebarShownArrangeKeys(
         keys.add(SidebarMenuKeys.HIDDEN)
     }
     keys.add(SidebarMenuKeys.ALL)
+    if (hasTheHop) keys.add(SidebarMenuKeys.THE_HOP)
     if (actions.onDeviceSetup != null) keys.add(SidebarMenuKeys.DEVICE_SETUP)
     if (actions.onRandomGame != null) keys.add(SidebarMenuKeys.RANDOM)
     if (actions.onAndroidGames != null) keys.add(SidebarMenuKeys.ANDROID)
@@ -275,8 +277,21 @@ internal fun LibraryPlatformPanel(
     val choiceView = data.choiceView
     val inlineShelfActive = data.nativePortsSelected || data.pcSteamSelected
     val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
-    val allRows = buildSidebarRows(theme, data, actions, openNativePorts)
-    val arranged = PlatformArrangement.arrange(allRows, { it.arrangeKey }, data.arrangement)
+    val openHopTrack = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
+    val openTheHop: (() -> Unit)? = openHopTrack?.let { fn -> { fn(null) } }
+    val allRows = buildSidebarRows(theme, data, actions, openNativePorts, openTheHop)
+    val baseArranged = PlatformArrangement.arrange(allRows, { it.arrangeKey }, data.arrangement)
+    // Ensure newly added "The Hop" sidebar entry is immediately visible under Library even on devices with a
+    // pre-existing saved platform order (until the user explicitly reorders or hides `SidebarMenuKeys.THE_HOP`).
+    val arranged = if (SidebarMenuKeys.THE_HOP !in data.arrangement.order && SidebarMenuKeys.THE_HOP !in data.arrangement.hidden) {
+        val hopRow = baseArranged.shown.firstOrNull { it.arrangeKey == SidebarMenuKeys.THE_HOP }
+        if (hopRow != null) {
+            val rest = baseArranged.shown.filterNot { it.arrangeKey == SidebarMenuKeys.THE_HOP }
+            val allIdx = rest.indexOfFirst { it.arrangeKey == SidebarMenuKeys.ALL }
+            val insertAt = if (allIdx >= 0) allIdx + 1 else 0
+            baseArranged.copy(shown = rest.take(insertAt) + hopRow + rest.drop(insertAt))
+        } else baseArranged
+    } else baseArranged
     Column(
         modifier.background(
             if (sheet) theme.ink(ColorRole.SURFACE).copy(alpha = SHEET_GLASS) else theme.glass(),
@@ -340,6 +355,7 @@ private fun buildSidebarRows(
     data: LibraryPlatformPanelData,
     actions: LibraryPlatformPanelActions,
     openNativePorts: (() -> Unit)?,
+    openTheHop: (() -> Unit)?,
 ): List<SidebarRowItem> {
     val choiceView = data.choiceView
     val inlineShelfActive = data.nativePortsSelected || data.pcSteamSelected
@@ -378,6 +394,20 @@ private fun buildSidebarRows(
             onClick = { actions.onPick(null) },
         ),
     )
+    openTheHop?.let { open ->
+        rows.add(
+            SidebarRowItem(
+                listKey = ROW_PLACES + SidebarMenuKeys.THE_HOP,
+                arrangeKey = SidebarMenuKeys.THE_HOP,
+                name = stringResource(R.string.hop_title),
+                games = null,
+                selected = false,
+                accentKey = "the-hop",
+                onMore = { actions.onOpenPlatformMenu(SidebarMenuKeys.THE_HOP) },
+                onClick = open,
+            ),
+        )
+    }
     actions.onDeviceSetup?.let { open ->
         rows.add(
             SidebarRowItem(

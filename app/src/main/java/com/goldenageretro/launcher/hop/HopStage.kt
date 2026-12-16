@@ -18,11 +18,15 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -41,8 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import com.goldenageretro.vinyl.Rpm
 import com.goldenageretro.vinyl.VinylState
 import kotlin.math.cos
@@ -196,10 +202,58 @@ private val StrobeCore = Color(0xFFFFF0C4)
 private val SyncGreen = Color(0xFF42E87F)
 private val OverheadFlipCamera = Camera()
 private val OverheadFlipMatrix = Matrix()
+private val OverheadHolePath = Path()
+
+internal object HopOverheadDeckCache {
+    private var cachedKey: String? = null
+    private var cachedBmp: ImageBitmap? = null
+
+    fun getOrBake(
+        w: Int,
+        h: Int,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        scene: HopScene,
+        deckOnly: Boolean,
+    ): ImageBitmap? {
+        if (w <= 2 || h <= 2) return null
+        val key = "${w}x${h}_${deckOnly}_${System.identityHashCode(scene.art)}"
+        if (cachedKey == key && cachedBmp != null) return cachedBmp
+        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+        CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
+            if (deckOnly) {
+                drawRect(Color(0xFF0C0A08))
+            } else {
+                drawRect(Brush.radialGradient(listOf(Color(0xFF2A2019), Color(0xFF0C0A08)), radius = size.maxDimension * 0.75f))
+            }
+            val layout = scene.layout
+            val manifest = layout.manifest
+            val deckBox = layout.rect(DeckRect(0f, 0f, manifest.deckWidth, manifest.deckHeight))
+            scene.art.sprite("deck.webp")?.let { sprite(it, deckBox) }
+            drawPrecisionPlatter(scene)
+        }
+        cachedKey = key
+        cachedBmp = bmp
+        return bmp
+    }
+
+    fun clear() {
+        cachedKey = null
+        cachedBmp = null
+    }
+}
 
 internal fun DrawScope.drawHop(scene: HopScene) {
-    drawRect(Brush.radialGradient(listOf(Color(0xFF2A2019), Color(0xFF0C0A08)), radius = size.maxDimension * 0.75f))
-    drawDeck(scene)
+    val cached = HopOverheadDeckCache.getOrBake(
+        size.width.roundToInt(), size.height.roundToInt(), Density(density, fontScale), layoutDirection, scene, deckOnly = false,
+    )
+    if (cached != null) {
+        drawImage(cached, topLeft = Offset.Zero)
+        drawDeckLenses(scene)
+    } else {
+        drawRect(Brush.radialGradient(listOf(Color(0xFF2A2019), Color(0xFF0C0A08)), radius = size.maxDimension * 0.75f))
+        drawDeck(scene)
+    }
     drawPlatterStrobeAndSheen(scene)
     drawRecord(scene)
     drawTonearm(scene)
@@ -212,13 +266,171 @@ internal fun DrawScope.drawHop(scene: HopScene) {
 
 /** Full-screen turntable-only canvas used on the lower touchscreen of dual-screen handhelds (Thor / RG DS). */
 internal fun DrawScope.drawHopDeckOnly(scene: HopScene) {
-    drawRect(Color(0xFF0C0A08))
-    drawDeck(scene)
+    val cached = HopOverheadDeckCache.getOrBake(
+        size.width.roundToInt(), size.height.roundToInt(), Density(density, fontScale), layoutDirection, scene, deckOnly = true,
+    )
+    if (cached != null) {
+        drawImage(cached, topLeft = Offset.Zero)
+        drawDeckLenses(scene)
+    } else {
+        drawRect(Color(0xFF0C0A08))
+        drawDeck(scene)
+    }
     drawPlatterStrobeAndSheen(scene)
     drawRecord(scene)
     drawTonearm(scene)
     drawDeckPitchSlider(scene)
     drawFocus(scene)
+}
+
+/**
+ * Bounded 2-slot static plate cache for the vertical-stacked stereo analog VU meters (`HOP-PERF-003`).
+ * Pre-renders BOTH symmetrical 4-screw brass bezels, mirrored seam strips, rounded clips, scale arcs, ticks,
+ * and all 14 dB numerals ONCE per `(w, h)` so each live frame draws ONLY 1 cached blit + 2 moving needles
+ * (zero per-frame `Path`, `clipPath` GPU stencil, or `TextMeasurer.measure` overhead).
+ */
+internal object HopVuPlateCache {
+    private const val MAX_ENTRIES = 2
+
+    internal class CachedPlate(
+        val key: String,
+        val bitmap: ImageBitmap,
+        val scale: Float,
+        val reach: Float,
+        val windows: Array<Rect>,
+        val pivots: Array<Offset>,
+    )
+
+    private val entries = ArrayList<CachedPlate>(MAX_ENTRIES)
+
+    fun getOrBake(
+        w: Int,
+        h: Int,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        art: HopArt,
+        housing: ImageBitmap,
+        text: TextMeasurer,
+    ): CachedPlate? {
+        if (w <= 2 || h <= 2) return null
+        val key = "${w}x${h}_${System.identityHashCode(housing)}_${density.density.roundToInt()}"
+        synchronized(entries) {
+            for (i in entries.indices) {
+                if (entries[i].key == key) return entries[i]
+            }
+        }
+        val baked = bake(key, w, h, density, layoutDirection, art.manifest, housing, text)
+        synchronized(entries) {
+            if (entries.size >= MAX_ENTRIES) entries.removeAt(0)
+            entries.add(baked)
+        }
+        return baked
+    }
+
+    fun clear() {
+        synchronized(entries) { entries.clear() }
+    }
+
+    private fun bake(
+        key: String,
+        w: Int,
+        h: Int,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        manifest: HopManifest,
+        housing: ImageBitmap,
+        text: TextMeasurer,
+    ): CachedPlate {
+        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+        val halfSrcW = housing.width / 2
+        val halfUnitsW = halfSrcW / manifest.pixelsPerUnit
+        val fullUnitsH = housing.height / manifest.pixelsPerUnit
+        val gapPx = 6f
+        val slotH = ((h - gapPx) * 0.5f).coerceAtLeast(1f)
+        val scale = minOf(w / halfUnitsW, slotH / fullUnitsH)
+        val drawW = halfUnitsW * scale
+        val drawH = fullUnitsH * scale
+        val left = (w - drawW) * 0.5f
+        val totalH = drawH * 2f + gapPx
+        val startTop = (h - totalH) * 0.5f
+        val windows = Array(2) { Rect.Zero }
+        val pivots = Array(2) { Offset.Zero }
+        val reach = manifest.vuNeedleLength * scale
+
+        CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
+            for (index in 0..1) {
+                val top = startTop + index * (drawH + gapPx)
+                val srcX = index * halfSrcW
+                val bezelRect = Rect(left, top, left + drawW, top + drawH)
+                val bezelRadius = (drawH * 0.065f).coerceIn(6f, 18f)
+                val bezelPath = Path().apply {
+                    addRoundRect(androidx.compose.ui.geometry.RoundRect(bezelRect, CornerRadius(bezelRadius, bezelRadius)))
+                }
+                clipPath(bezelPath) {
+                    drawImage(
+                        housing,
+                        srcOffset = IntOffset(srcX, 0),
+                        srcSize = IntSize(halfSrcW, housing.height),
+                        dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                        dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
+                    )
+                    val seamFrac = 0.115f
+                    val seamSrcW = (halfSrcW * seamFrac).roundToInt().coerceAtLeast(4)
+                    val seamDrawW = drawW * seamFrac
+                    if (index == 0) {
+                        withTransform({
+                            translate(left + drawW, top)
+                            scale(-1f, 1f, Offset.Zero)
+                        }) {
+                            drawImage(
+                                housing,
+                                srcOffset = IntOffset(0, 0),
+                                srcSize = IntSize(seamSrcW, housing.height),
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(seamDrawW.roundToInt().coerceAtLeast(1), drawH.roundToInt()),
+                            )
+                        }
+                    } else {
+                        withTransform({
+                            translate(left + seamDrawW, top)
+                            scale(-1f, 1f, Offset.Zero)
+                        }) {
+                            drawImage(
+                                housing,
+                                srcOffset = IntOffset(housing.width - seamSrcW, 0),
+                                srcSize = IntSize(seamSrcW, housing.height),
+                                dstOffset = IntOffset.Zero,
+                                dstSize = IntSize(seamDrawW.roundToInt().coerceAtLeast(1), drawH.roundToInt()),
+                            )
+                        }
+                    }
+                }
+                drawRoundRect(
+                    Color(0xFF4A3824).copy(alpha = 0.72f),
+                    topLeft = bezelRect.topLeft,
+                    size = bezelRect.size,
+                    cornerRadius = CornerRadius(bezelRadius, bezelRadius),
+                    style = Stroke(width = 2.2f),
+                )
+                val face = manifest.vuFaces[index]
+                val localOffsetUnits = if (index == 1) halfUnitsW else 0f
+                val window = Rect(
+                    Offset(left + (face.left - localOffsetUnits) * scale, top + face.top * scale),
+                    Size(face.width * scale, face.height * scale),
+                )
+                val pivot = Offset(
+                    left + (manifest.vuPivots[index].x - localOffsetUnits) * scale,
+                    top + manifest.vuPivots[index].y * scale,
+                )
+                windows[index] = window
+                pivots[index] = pivot
+                clipRect(window.left, window.top, window.right, window.bottom) {
+                    drawStandaloneMeterScale(manifest, text, pivot, reach, scale)
+                }
+            }
+        }
+        return CachedPlate(key, bmp, scale, reach, windows, pivots)
+    }
 }
 
 /**
@@ -228,52 +440,32 @@ internal fun DrawScope.drawHopDeckOnly(scene: HopScene) {
 internal fun DrawScope.drawHopVuMetersVerticalStack(art: HopArt, state: VinylState, text: TextMeasurer) {
     val manifest = art.manifest
     val housing = art.sprite("vu-housing.webp") ?: return
-    val halfSrcW = housing.width / 2
-    val halfUnitsW = halfSrcW / manifest.pixelsPerUnit
-    val fullUnitsH = housing.height / manifest.pixelsPerUnit
-    val gapPx = 6f
-    val slotH = ((size.height - gapPx) * 0.5f).coerceAtLeast(1f)
-    val scale = minOf(size.width / halfUnitsW, slotH / fullUnitsH)
-    val drawW = halfUnitsW * scale
-    val drawH = fullUnitsH * scale
-    val left = (size.width - drawW) * 0.5f
-    val totalH = drawH * 2f + gapPx
-    val startTop = (size.height - totalH) * 0.5f
-    val levels = listOf(state.vuLeft, state.vuRight)
-
+    val plate = HopVuPlateCache.getOrBake(
+        w = size.width.roundToInt(),
+        h = size.height.roundToInt(),
+        density = Density(density, fontScale),
+        layoutDirection = layoutDirection,
+        art = art,
+        housing = housing,
+        text = text,
+    ) ?: return
+    drawImage(plate.bitmap, topLeft = Offset.Zero)
+    val s = plate.scale
     for (index in 0..1) {
-        val top = startTop + index * (drawH + gapPx)
-        val srcX = index * halfSrcW
-        drawImage(
-            housing,
-            srcOffset = IntOffset(srcX, 0),
-            srcSize = IntSize(halfSrcW, housing.height),
-            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-            dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
-        )
-        val face = manifest.vuFaces[index]
-        val localOffsetUnits = if (index == 1) halfUnitsW else 0f
-        val window = Rect(
-            Offset(left + (face.left - localOffsetUnits) * scale, top + face.top * scale),
-            Size(face.width * scale, face.height * scale),
-        )
-        val pivot = Offset(
-            left + (manifest.vuPivots[index].x - localOffsetUnits) * scale,
-            top + manifest.vuPivots[index].y * scale,
-        )
-        val reach = manifest.vuNeedleLength * scale
+        val window = plate.windows[index]
+        val pivot = plate.pivots[index]
+        val level = if (index == 0) state.vuLeft else state.vuRight
         clipRect(window.left, window.top, window.right, window.bottom) {
-            drawStandaloneMeterScale(manifest, text, pivot, reach, scale)
-            val needle = meterPoint(pivot, reach, manifest.vuSweepDegrees, VuScale.deflection(levels[index]))
+            val needle = meterPoint(pivot, plate.reach, manifest.vuSweepDegrees, VuScale.deflection(level))
             drawLine(
                 Ink.copy(alpha = 0.25f),
-                pivot + Offset(1.5f, 1.5f) * scale,
-                needle + Offset(1.5f, 1.5f) * scale,
-                1.1f * scale,
+                pivot + Offset(1.5f, 1.5f) * s,
+                needle + Offset(1.5f, 1.5f) * s,
+                1.1f * s,
                 StrokeCap.Round,
             )
-            drawLine(NeedleRed, pivot, needle, 1.2f * scale, StrokeCap.Round)
-            drawCircle(Color(0xFF1A1512), 11f * scale, pivot)
+            drawLine(NeedleRed, pivot, needle, 1.2f * s, StrokeCap.Round)
+            drawCircle(Color(0xFF1A1512), 11f * s, pivot)
         }
     }
 }
@@ -377,6 +569,13 @@ private fun DrawScope.drawDeck(scene: HopScene) {
     }
     // Precision lathe-turned cast-aluminum platter + rubber mat centered to sub-pixel perfection (0.00px wobble).
     drawPrecisionPlatter(scene)
+    drawDeckLenses(scene)
+}
+
+private fun DrawScope.drawDeckLenses(scene: HopScene) {
+    val layout = scene.layout
+    val manifest = layout.manifest
+    val table = scene.table
     // The power lamp is painted lit. With the motor off a shade goes over it.
     if (!table.motor) drawRect(Color.Black.copy(alpha = 0.62f), layout.rect(manifest.powerLamp).topLeft, layout.rect(manifest.powerLamp).size)
     lens(scene, "speed33", "lens-cue.webp", table.platterRpm == Rpm.RPM_33)
@@ -704,31 +903,20 @@ private fun DrawScope.drawRecord(scene: HopScene) {
         else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
     }
     val discImg = scene.art.sprite(discSprite) ?: scene.art.sprite(shape.sprite)
-    if (usesBakedRings) {
-        // Keep studio-lit vinyl reflections stationary in the room while the center label spins smoothly!
-        discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
-        if (useProportional) {
-            for (divR in band.dividers) {
-                val rPx = divR * layout.scale
-                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, at, style = Stroke(width = 3.0f * layout.scale))
-                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 1.6f * layout.scale, at, style = Stroke(width = 0.7f * layout.scale))
-                drawCircle(Color.White.copy(alpha = 0.14f), rPx - 1.6f * layout.scale, at, style = Stroke(width = 0.6f * layout.scale))
-            }
+    val showSpindle = arrival >= 0.94f
+    val holeR = (if (isSingle) shape.holeRadius else shape.holeRadius.coerceAtLeast(3.8f)) * layout.scale
+    if (!showSpindle) {
+        OverheadHolePath.reset()
+        OverheadHolePath.addOval(Rect(at.x - holeR, at.y - holeR, at.x + holeR, at.y + holeR))
+        clipPath(OverheadHolePath, clipOp = ClipOp.Difference) {
+            drawOverheadDiscBody(scene, playing, shape, at, halfPx, angle, isSingle, useProportional, usesBakedRings, discImg)
+            rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = false) }
         }
+        drawCircle(Color(0xFF14110E).copy(alpha = 0.85f), holeR, at, style = Stroke(width = (1.4f * layout.scale).coerceAtLeast(1f)))
     } else {
-        rotate(angle, at) {
-            discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
-        }
-        for (divR in band.dividers) {
-            drawCircle(
-                Color.White.copy(alpha = 0.085f),
-                radius = divR * layout.scale,
-                center = at,
-                style = Stroke(width = 1.6f * layout.scale),
-            )
-        }
+        drawOverheadDiscBody(scene, playing, shape, at, halfPx, angle, isSingle, useProportional, usesBakedRings, discImg)
+        rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = true) }
     }
-    rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = true) }
     // Subtle micro-shimmer & warm lamp rim catchlight (restraint-tuned when real studio-gloss vinyl sprites are active).
     val sheen = Color.White
     if (!usesBakedRings) {
@@ -832,23 +1020,54 @@ private fun DrawScope.drawOverheadCoinFlip(
     }
 
     val drawCx = center.x
-    val drawCy = center.y - liftNorm * 22f * sc
-    val zoom = 1f + 0.05f * liftNorm
+    val drawCy = center.y - liftNorm * 26f * sc
+    val zoom = 1f + 0.06f * liftNorm
+    val sinFlip = kotlin.math.abs(sin(Math.toRadians(flipDeg.toDouble()))).toFloat()
+    val vinylEdgeDepthPx = (14f * sc * sinFlip).coerceAtLeast(if (liftNorm > 0.05f) 2.5f * sc else 0f)
+    val rimSign = if (showingNewSide) -1f else 1f
+    val edgeSlices = if (vinylEdgeDepthPx > 0.8f) 10 else 0
+
+    // Continuous 10-slice 180-gram extruded solid obsidian vinyl edge thickness throughout the entire 3D flip!
+    for (s in edgeSlices downTo 1) {
+        val frac = s / edgeSlices.toFloat()
+        val yShift = frac * vinylEdgeDepthPx * rimSign
+        val rimCol = when {
+            s == edgeSlices -> Color(0xFF070709)
+            s == edgeSlices - 1 || s == 5 -> Color(0xFF565E6C)
+            s == 2 -> Color(0xFF7B8596)
+            else -> Color(0xFF1A1C21)
+        }
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.withSave {
+                OverheadFlipCamera.save()
+                OverheadFlipCamera.setLocation(0f, 0f, -26f)
+                OverheadFlipCamera.rotateX(flipDeg)
+                OverheadFlipCamera.getMatrix(OverheadFlipMatrix)
+                OverheadFlipCamera.restore()
+                OverheadFlipMatrix.postTranslate(drawCx, drawCy + yShift)
+                concat(OverheadFlipMatrix)
+                withTransform({ scale(scaleX = zoom, scaleY = zoom, pivot = Offset.Zero) }) {
+                    drawCircle(rimCol, halfPx, Offset.Zero, style = Stroke(width = (3.8f * sc).coerceAtLeast(2.4f)))
+                }
+            }
+        }
+    }
+
     drawIntoCanvas { canvas ->
         canvas.nativeCanvas.withSave {
             OverheadFlipCamera.save()
-            OverheadFlipCamera.setLocation(0f, 0f, -22f)
+            OverheadFlipCamera.setLocation(0f, 0f, -26f)
             OverheadFlipCamera.rotateX(flipDeg)
             OverheadFlipCamera.getMatrix(OverheadFlipMatrix)
             OverheadFlipCamera.restore()
             OverheadFlipMatrix.postTranslate(drawCx, drawCy)
 
             if (edgeReveal > 0.02f) {
-                val edgeW = halfPx * 2f * zoom * 0.99f
-                val edgeH = (4f + 8f * edgeReveal) * sc
+                val edgeW = halfPx * 2f * zoom * 0.995f
+                val edgeH = (6f + 11f * edgeReveal) * sc
                 drawOval(
                     Brush.horizontalGradient(
-                        listOf(Color(0xFF0A0A0C), Color(0xFF424752), Color(0xFF0E0F12), Color(0xFF666E7C), Color(0xFF09090B)),
+                        listOf(Color(0xFF0A0A0C), Color(0xFF525A68), Color(0xFF101216), Color(0xFF7B8596), Color(0xFF09090B)),
                         startX = drawCx - edgeW * 0.5f,
                         endX = drawCx + edgeW * 0.5f,
                     ),
@@ -857,29 +1076,48 @@ private fun DrawScope.drawOverheadCoinFlip(
                 )
             }
 
-            concat(OverheadFlipMatrix)
-            val backFlipY = if (showingNewSide) -1f else 1f
-            val isSingle = scene.table.format == HopFormat.SINGLE
-            val flipTrackCount = if (showingNewSide) playing.sideTrackCount else scene.table.flipFromSideTrackCount
-            val flipSpriteName = if (isSingle) shape.sprite else HopSprites.lpSpriteForTrackCount(flipTrackCount)
-            val flipBmp = scene.art.sprite(flipSpriteName) ?: scene.art.sprite(shape.sprite)
-            withTransform({ scale(scaleX = zoom, scaleY = zoom * backFlipY, pivot = Offset.Zero) }) {
-                flipBmp?.let { sprite(it, Rect(-halfPx, -halfPx, halfPx, halfPx)) }
-                if (isSingle || flipTrackCount < 3) {
-                    for (divR in scene.table.grooveBand.dividers) {
-                        drawCircle(Color.White.copy(alpha = 0.09f), divR * sc, Offset.Zero, style = Stroke(1.6f * sc))
+            if (absCos >= 0.055f) {
+                concat(OverheadFlipMatrix)
+                val backFlipY = if (showingNewSide) -1f else 1f
+                val isSingle = scene.table.format == HopFormat.SINGLE
+                val flipTrackCount = if (showingNewSide) playing.sideTrackCount else scene.table.flipFromSideTrackCount
+                val flipSpriteName = if (isSingle) shape.sprite else HopSprites.lpSpriteForTrackCount(flipTrackCount)
+                val flipBmp = scene.art.sprite(flipSpriteName) ?: scene.art.sprite(shape.sprite)
+                val showPin = fp < 0.08f || fp > 0.92f
+                val flipHoleR = (if (isSingle) shape.holeRadius else shape.holeRadius.coerceAtLeast(3.8f)) * sc
+                withTransform({ scale(scaleX = zoom, scaleY = zoom * backFlipY, pivot = Offset.Zero) }) {
+                    if (!showPin) {
+                        OverheadHolePath.reset()
+                        OverheadHolePath.addOval(Rect(-flipHoleR, -flipHoleR, flipHoleR, flipHoleR))
+                        clipPath(OverheadHolePath, clipOp = ClipOp.Difference) {
+                            flipBmp?.let { sprite(it, Rect(-halfPx, -halfPx, halfPx, halfPx)) }
+                            if (isSingle || flipTrackCount < 3) {
+                                for (divR in scene.table.grooveBand.dividers) {
+                                    drawCircle(Color.White.copy(alpha = 0.09f), divR * sc, Offset.Zero, style = Stroke(1.6f * sc))
+                                }
+                            }
+                            drawLabel(scene, playing, shape, Offset.Zero, displaySideB, showSpindle = false)
+                        }
+                        drawCircle(Color(0xFF14110E).copy(alpha = 0.85f), flipHoleR, Offset.Zero, style = Stroke(width = (1.4f * sc).coerceAtLeast(1f)))
+                    } else {
+                        flipBmp?.let { sprite(it, Rect(-halfPx, -halfPx, halfPx, halfPx)) }
+                        if (isSingle || flipTrackCount < 3) {
+                            for (divR in scene.table.grooveBand.dividers) {
+                                drawCircle(Color.White.copy(alpha = 0.09f), divR * sc, Offset.Zero, style = Stroke(1.6f * sc))
+                            }
+                        }
+                        drawLabel(scene, playing, shape, Offset.Zero, displaySideB, showSpindle = true)
                     }
-                }
-                drawLabel(scene, playing, shape, Offset.Zero, displaySideB, showSpindle = fp < 0.08f || fp > 0.92f)
-                with(HopVinylShader) {
-                    drawVinylMaterialLighting(
-                        discRadius = halfPx,
-                        labelRadius = shape.labelRadius * sc,
-                        pitchDeg = flipDeg,
-                        backFlipY = backFlipY,
-                        glossStrength = 0.34f + 0.14f * airArc,
-                        scale = sc,
-                    )
+                    with(HopVinylShader) {
+                        drawVinylMaterialLighting(
+                            discRadius = halfPx,
+                            labelRadius = shape.labelRadius * sc,
+                            pitchDeg = flipDeg,
+                            backFlipY = backFlipY,
+                            glossStrength = 0.38f + 0.16f * airArc,
+                            scale = sc,
+                        )
+                    }
                 }
             }
         }
@@ -931,11 +1169,65 @@ private fun DrawScope.drawLabel(
         drawCircle(Color(0xFF0B0A09), hole, at)
         scene.art.sprite("adapter-45.webp")?.let { sprite(it, Rect(at.x - hole, at.y - hole, at.x + hole, at.y + hole)) }
     }
-    // The spindle shows through the centre hole only when the vinyl is seated on the platter.
-    drawCircle(Color(0xFF0B0A09), shape.holeRadius.coerceAtMost(3.2f) * scale, at)
+    // The spindle shows through the centre hole only when the vinyl is seated on the platter;
+    // when lifted/sliding, the real transparent ClipOp.Difference hole shows the deck underneath.
     if (showSpindle) {
+        drawCircle(Color(0xFF0B0A09), shape.holeRadius.coerceAtMost(3.2f) * scale, at)
         drawCircle(Brush.radialGradient(listOf(Color(0xFFF2E9D8), Color(0xFF8C8273)), at, 2.4f * scale), 2.2f * scale, at)
     }
+}
+
+private fun DrawScope.drawOverheadDiscBody(
+    scene: HopScene,
+    playing: HopNowPlaying,
+    shape: RecordShape,
+    at: Offset,
+    halfPx: Float,
+    angle: Float,
+    isSingle: Boolean,
+    useProportional: Boolean,
+    usesBakedRings: Boolean,
+    discImg: ImageBitmap?,
+) {
+    val layout = scene.layout
+    val band = scene.table.grooveBand
+    if (usesBakedRings) {
+        discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+        if (useProportional) {
+            for (divR in band.dividers) {
+                val rPx = divR * layout.scale
+                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, at, style = Stroke(width = 3.0f * layout.scale))
+                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 1.6f * layout.scale, at, style = Stroke(width = 0.7f * layout.scale))
+                drawCircle(Color.White.copy(alpha = 0.14f), rPx - 1.6f * layout.scale, at, style = Stroke(width = 0.6f * layout.scale))
+            }
+        }
+    } else {
+        rotate(angle, at) {
+            discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+        }
+        for (divR in band.dividers) {
+            drawCircle(
+                Color.White.copy(alpha = 0.085f),
+                radius = divR * layout.scale,
+                center = at,
+                style = Stroke(width = 1.6f * layout.scale),
+            )
+        }
+    }
+    val tier = scene.table.performanceGovernor.activeProfile.reflectionTier
+    if (tier != HopReflectionTier.LOW) {
+        with(HopLowAngleStage) {
+            drawRotatingVinylSurfaceCues(
+                center = at,
+                discRadius = halfPx,
+                labelRadius = shape.labelRadius * layout.scale,
+                angleDeg = angle,
+                strokeScale = layout.scale * 0.48f,
+                includeSpecks = tier == HopReflectionTier.FULL,
+            )
+        }
+    }
+    if (playing.track.title.isEmpty() && isSingle) Unit
 }
 
 private fun DrawScope.drawSleeve(scene: HopScene, playing: HopNowPlaying, centre: DeckPoint, half: Float, alpha: Float) {

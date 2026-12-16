@@ -649,10 +649,9 @@ internal class TypewriterController(
                         ?.let { pressKey(it, view) }
                     return true
                 }
-                KeyEvent.KEYCODE_BUTTON_Y -> {
-                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }?.let { pressKey(it, view) }
-                    return true
-                }
+                // INV-VOICE-TYPEWRITER-001: Never swallow KEYCODE_BUTTON_Y as Space — Y is reserved for global
+                // "Hold Y to talk" Voice Search so holding Y never advances the typewriter carriage!
+                KeyEvent.KEYCODE_BUTTON_Y -> return false
                 KeyEvent.KEYCODE_BUTTON_L1 -> {
                     rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Shift }?.let { pressKey(it, view) }
                     return true
@@ -736,14 +735,8 @@ internal class TypewriterController(
                 }
                 return true
             }
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                if (event.repeatCount == 0) {
-                    activePress = ActivePress(deviceId, activeSessionId, keyCode)
-                } else {
-                    rows.flatten().firstOrNull { it.action == TypewriterKeyAction.Space }?.let { pressKey(it, view) }
-                }
-                return true
-            }
+            // INV-VOICE-TYPEWRITER-001: Pass KEYCODE_BUTTON_Y straight through to global Hold-Y Voice Search.
+            KeyEvent.KEYCODE_BUTTON_Y -> return false
             KeyEvent.KEYCODE_BUTTON_L1,
             KeyEvent.KEYCODE_BUTTON_R1,
             KeyEvent.KEYCODE_BUTTON_B,
@@ -761,19 +754,8 @@ internal class TypewriterController(
     fun handleControllerKey(keyCode: Int, action: Int, rows: List<List<TypewriterKeySpec>>, view: View?): Boolean =
         handleControllerKey(KeyEvent(action, keyCode), rows, view)
 
-    private fun isTypewriterControllerKey(keyCode: Int): Boolean = keyCode in setOf(
-        KeyEvent.KEYCODE_DPAD_UP,
-        KeyEvent.KEYCODE_DPAD_DOWN,
-        KeyEvent.KEYCODE_DPAD_LEFT,
-        KeyEvent.KEYCODE_DPAD_RIGHT,
-        KeyEvent.KEYCODE_BUTTON_A,
-        KeyEvent.KEYCODE_DPAD_CENTER,
-        KeyEvent.KEYCODE_BUTTON_B,
-        KeyEvent.KEYCODE_BUTTON_X,
-        KeyEvent.KEYCODE_BUTTON_Y,
-        KeyEvent.KEYCODE_BUTTON_L1,
-        KeyEvent.KEYCODE_BUTTON_R1,
-    )
+    private fun isTypewriterControllerKey(keyCode: Int): Boolean =
+        isControllerKeyReservedByTypewriter(keyCode)
 
     override fun close() {
         closeSessionInternal(playSound = false)
@@ -783,6 +765,24 @@ internal class TypewriterController(
 
     companion object {
         const val MAX_ACTIVE_STRIKES = 4
+
+        /**
+         * INV-VOICE-TYPEWRITER-001: Returns true only for controller keys owned by typewriter navigation/editing.
+         * `KEYCODE_BUTTON_Y` is explicitly excluded so "Hold Y to talk" Voice Search works even while the
+         * mechanical typewriter is open and never advances the carriage with spaces.
+         */
+        internal fun isControllerKeyReservedByTypewriter(keyCode: Int): Boolean = keyCode in setOf(
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_L1,
+            KeyEvent.KEYCODE_BUTTON_R1,
+        )
         const val STRIKE_LIFETIME_MS = 160L
         private const val DOUBLE_TAP_MS = 380L
         private const val MARGIN_BELL_COLUMN = 26

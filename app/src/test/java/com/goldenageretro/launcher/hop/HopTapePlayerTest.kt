@@ -211,4 +211,35 @@ class HopTapePlayerTest {
             m.drainSfx()
         }
     }
+
+    @Test
+    fun invHopTape010_doubleTapFlipFromOpenDoorExecutesExactlyOnceAndNeverLoops() {
+        val m = HopTapeMachine()
+        m.seatCassette("album-asia", HopTapeSide.SIDE_A)
+        // 1. Double-tap lid to open door cleanly
+        m.requestEjectOrToggleDoor(audioCurrentlyPlaying = false)
+        repeat(60) { m.step(0.02f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 1200.0) }
+        assertEquals(HopTapeDoorState.OPEN, m.doorState)
+
+        // 2. Double-tap exposed cassette -> single 180° flip animation starts
+        m.startCassetteFlipAnimation(audioCurrentlyPlaying = false)
+        assertTrue(m.isFlipping)
+        var completions = 0
+        repeat(200) {
+            m.step(0.02f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 1200.0)
+            if (m.consumeFlipCompleted()) {
+                completions++
+                // Mirror HopScreen.loadCrateTrackIntoDeck guard: target side already matches activeSide!
+                val targetIsSideB = m.activeSide == HopTapeSide.SIDE_B
+                val tapeAlreadyOnTargetSide = (m.activeSide == HopTapeSide.SIDE_B) == targetIsSideB
+                if (!m.isFlipping && !tapeAlreadyOnTargetSide) {
+                    m.startCassetteFlipAnimation(audioCurrentlyPlaying = false)
+                }
+            }
+        }
+        assertEquals("INV-HOP-TAPE-010: flip must complete exactly once without re-triggering", 1, completions)
+        assertFalse("INV-HOP-TAPE-010: flipActive must settle to false", m.isFlipping)
+        assertEquals(HopTapeSide.SIDE_B, m.activeSide)
+        assertEquals(HopTapeDoorState.CLOSED_LATCHED, m.doorState)
+    }
 }

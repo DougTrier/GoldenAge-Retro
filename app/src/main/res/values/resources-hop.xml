@@ -36,7 +36,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="hop_crate_side_b">Side B</string>
     <string name="hop_crate_empty">No supported audio files found in this folder yet. Pick your Music folder to fill the crate.</string>
     <string name="hop_crate_scanning">Scanning record crate…</string>
-    <string name="hop_crate_close">Done</string>
+    <string name="hop_crate_close">Home</string>
     <string name="hop_deck_idle">Pick a record to drop onto the turntable</string>
     <string name="hop_deck_crackle_on">Crackle On</string>
     <string name="hop_deck_crackle_off">Crackle Off</string>

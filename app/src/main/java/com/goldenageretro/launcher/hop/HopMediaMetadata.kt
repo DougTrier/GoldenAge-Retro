@@ -38,9 +38,29 @@ internal object HopMediaMetadata {
     private val YEAR_REGEX = Regex("\\b(19\\d{2}|20\\d{2})\\b")
     private val LUCENE_SPECIAL = setOf('+', '-', '&', '|', '!', '(', ')', '{', '}', '[', ']', '^', '"', '~', '*', '?', ':', '\\', '/')
 
-    /** Front and back local sidecar names checked inside authorized SAF directories. */
+    /** INV-HOP-ART-008: Front, back, vinyl label, CD, and cassette local sidecar names checked inside authorized SAF directories. */
     val FRONT_SIDECARS = setOf("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.jpeg", "front.png", "front.webp", "album.jpg", "album.png")
     val BACK_SIDECARS = setOf("back.jpg", "back.jpeg", "back.png", "back.webp", "backcover.jpg", "backcover.png")
+    val LABEL_A_SIDECARS = setOf("label.jpg", "label.jpeg", "label.png", "label.webp", "label_a.jpg", "label_a.jpeg", "label_a.png", "label_a.webp", "label-a.jpg", "label-a.png", "side_a.jpg", "side_a.png")
+    val LABEL_B_SIDECARS = setOf("label_b.jpg", "label_b.jpeg", "label_b.png", "label_b.webp", "label-b.jpg", "label-b.png", "side_b.jpg", "side_b.png")
+    val CD_FRONT_SIDECARS = setOf("cd_front.jpg", "cd_front.jpeg", "cd_front.png", "cd_front.webp", "cd-front.jpg", "cd-front.png", "cd_cover.jpg", "cd_cover.png")
+    val CD_BACK_SIDECARS = setOf("cd_back.jpg", "cd_back.jpeg", "cd_back.png", "cd_back.webp", "cd-back.jpg", "cd-back.png", "cd_inlay.jpg", "cd_inlay.png")
+    val CD_DISC_SIDECARS = setOf("cd_disc.jpg", "cd_disc.jpeg", "cd_disc.png", "cd_disc.webp", "cd-disc.jpg", "cd-disc.png", "disc.jpg", "disc.jpeg", "disc.png", "disc.webp", "cd.jpg", "cd.jpeg", "cd.png", "cd.webp")
+    val CASSETTE_CASE_FRONT_SIDECARS = setOf("cassette_case.jpg", "cassette_case.jpeg", "cassette_case.png", "cassette_case.webp", "cassette_case_front.jpg", "cassette_case_front.png", "jcard.jpg", "jcard.png", "jcard_front.jpg", "jcard_front.png", "tape_case.jpg", "tape_case.png")
+    val CASSETTE_CASE_BACK_SIDECARS = setOf("cassette_case_back.jpg", "cassette_case_back.jpeg", "cassette_case_back.png", "cassette_case_back.webp", "jcard_back.jpg", "jcard_back.png", "tape_case_back.jpg", "tape_case_back.png")
+    val CASSETTE_A_SIDECARS = setOf("cassette.jpg", "cassette.jpeg", "cassette.png", "cassette.webp", "cassette_a.jpg", "cassette_a.jpeg", "cassette_a.png", "cassette_a.webp", "tape.jpg", "tape.png", "tape_a.jpg", "tape_a.png")
+    val CASSETTE_B_SIDECARS = setOf("cassette_b.jpg", "cassette_b.jpeg", "cassette_b.png", "cassette_b.webp", "tape_b.jpg", "tape_b.png")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp")
+
+    /** Returns true when a lowercased filename is an image ending in one of [suffixes] (e.g. `album-front.jpg`). */
+    fun hasImageSuffix(lowerName: String, vararg suffixes: String): Boolean {
+        val dot = lowerName.lastIndexOf('.')
+        if (dot <= 0) return false
+        val ext = lowerName.substring(dot + 1)
+        if (ext !in IMAGE_EXTS) return false
+        val stem = lowerName.substring(0, dot)
+        return suffixes.any { stem.endsWith(it) }
+    }
 
     /** Returns canonical lowercase UUID if [raw] is a valid MusicBrainz ID, or null otherwise. */
     fun validMbid(raw: String?): String? {

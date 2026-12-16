@@ -36,6 +36,8 @@ internal data class HopSettings(
     val dustCoverClosed: Boolean = false,
     /** Active listening presentation inside The Hop (Vinyl / CD / Tape); all share one single playback engine. */
     val deckMode: HopDeckMode = HopDeckMode.VINYL,
+    /** Graphics quality / adaptive performance governor mode (`AUTO` targets 60fps with hysteresis). */
+    val qualityMode: HopQualityMode = HopQualityMode.AUTO,
 )
 
 internal object HopSettingsStore {
@@ -52,6 +54,7 @@ internal object HopSettingsStore {
     private const val KEY_LOW_ANGLE = "low-angle-view"
     private const val KEY_DUST_COVER = "dust-cover-closed"
     private const val KEY_DECK_MODE = "deck-mode"
+    private const val KEY_QUALITY_MODE = "quality-mode"
     val ART_CACHE_CAP_CHOICES = listOf(50L * 1024 * 1024, 100L * 1024 * 1024, 250L * 1024 * 1024)
 
     fun load(context: Context): HopSettings {
@@ -61,6 +64,9 @@ internal object HopSettingsStore {
         val mode = prefs.getString(KEY_DECK_MODE, HopDeckMode.VINYL.name)
             ?.let { raw -> HopDeckMode.entries.firstOrNull { it.name == raw } }
             ?: HopDeckMode.VINYL
+        val quality = prefs.getString(KEY_QUALITY_MODE, HopQualityMode.AUTO.name)
+            ?.let { raw -> HopQualityMode.entries.firstOrNull { it.name == raw } }
+            ?: HopQualityMode.AUTO
         return HopSettings(
             crackleEnabled = prefs.getBoolean(KEY_CRACKLE_ON, true),
             crackleIntensity = prefs.getFloat(KEY_CRACKLE_LEVEL, 0.30f).coerceIn(0f, 1f),
@@ -74,6 +80,7 @@ internal object HopSettingsStore {
             lowAngleView = prefs.getBoolean(KEY_LOW_ANGLE, false),
             dustCoverClosed = prefs.getBoolean(KEY_DUST_COVER, false),
             deckMode = mode,
+            qualityMode = quality,
         )
     }
 
@@ -92,6 +99,7 @@ internal object HopSettingsStore {
             putBoolean(KEY_LOW_ANGLE, settings.lowAngleView)
             putBoolean(KEY_DUST_COVER, settings.dustCoverClosed)
             putString(KEY_DECK_MODE, settings.deckMode.name)
+            putString(KEY_QUALITY_MODE, settings.qualityMode.name)
         }
     }
 }

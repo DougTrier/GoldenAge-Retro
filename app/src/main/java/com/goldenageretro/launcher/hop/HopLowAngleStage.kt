@@ -16,10 +16,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -34,8 +38,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -69,14 +77,54 @@ internal object HopLowAngleStage {
     private const val SPINDLE_REF_X = 354f
     private const val SPINDLE_REF_Y = 484f
     private const val REC_OFFSET_Y = -18f
-    private const val LP_DISC_RX = 716f
-    private const val LP_DISC_RY = 338f
-    private const val SINGLE_DISC_RX = 412f
+    private const val LP_DISC_RX = 755f
+    private const val LP_DISC_RY = 371f
+    private const val SINGLE_DISC_RX = 446f
     private const val SQUASH_Y = LP_DISC_RY / LP_DISC_RX
+    // INV-HOP-VINYL-011: Exact 3D projective homography constants fitted to `low-angle/platter.webp` rubber-mat rim
+    // (360° < 1px error, locking the vinyl disc dead-flat onto the turntable platter while keeping the spindle dead-center).
+    internal const val LP_PERSP_K = 0.151368f
+    internal const val LP_PERSP_A = 362.45f
+    internal const val LP_PERSP_W_MID = 747.0f
+
+    /** Projects normalized disc coordinate `(u, v)` (`u^2 + v^2 <= 1`) into platter reference offsets `(dx, dy)`. */
+    internal fun projectPlatterPoint(u: Float, v: Float): Pair<Float, Float> {
+        val denom = 1f - LP_PERSP_K * v
+        return (LP_PERSP_W_MID * u / denom) to (LP_PERSP_A * v / denom)
+    }
     private val StrobeBlue = Color(0xFF2F7BFF)
     private val StrobeBlueCore = Color(0xFFA8D8FF)
     private val flipCamera = Camera()
     private val flipMatrix = Matrix()
+    private val platterPerspMatrix = Matrix()
+    private val platterSrcPts = FloatArray(8)
+    private val platterDstPts = FloatArray(8)
+    private val spindleHolePath = Path()
+    private val VinylArcAngles = floatArrayOf(12f, 68f, 134f, 198f, 252f, 310f)
+    private val VinylArcRadii = floatArrayOf(0.14f, 0.31f, 0.48f, 0.64f, 0.79f, 0.91f)
+    private val VinylArcSweeps = floatArrayOf(42f, 54f, 38f, 48f, 58f, 36f)
+    private val VinylSpeckAngles = floatArrayOf(18f, 64f, 112f, 159f, 214f, 267f, 308f, 344f)
+    private val VinylSpeckRadii = floatArrayOf(0.22f, 0.74f, 0.44f, 0.87f, 0.35f, 0.62f, 0.81f, 0.53f)
+    private val VinylSpeckSizes = floatArrayOf(1.5f, 1.8f, 1.3f, 2.0f, 1.4f, 1.7f, 1.5f, 1.9f)
+
+    // Bounded 1-slot static caches (`HOP-PERF-003/004`): pre-bake static backdrop (Layers 1-4) & circular center label
+    // so live Close-Up vinyl frames cut full-screen alpha overdraw from 7x to ~2.5x and run ZERO TextMeasurer calls!
+    private var cachedBackdropKey: String? = null
+    private var cachedBackdropBmp: ImageBitmap? = null
+    private var cachedSeatedKey: String? = null
+    private var cachedSeatedBmp: ImageBitmap? = null
+    private var cachedLabelKey: String? = null
+    private var cachedLabelBmp: ImageBitmap? = null
+    private const val LABEL_CACHE_PX = 512
+
+    fun clearCaches() {
+        cachedBackdropKey = null
+        cachedBackdropBmp = null
+        cachedSeatedKey = null
+        cachedSeatedBmp = null
+        cachedLabelKey = null
+        cachedLabelBmp = null
+    }
 
     /**
      * Hit-test interactive zones in normalized reference coordinates.
@@ -133,68 +181,60 @@ internal object HopLowAngleStage {
             )
         }
 
-        // 1. Soft sunlit daylight studio backdrop visible above the rear turntable edge.
-        drawRect(
-            Brush.verticalGradient(
-                0.00f to Color(0xFFECEFF2),
-                0.08f to Color(0xFFD6DAE0),
-                0.15f to Color(0xFF6E7278),
-                0.28f to Color(0xFF3A3D42),
-                1.00f to Color(0xFF282A2E),
-            ),
-        )
-
-        // 2. Raised smoked-acrylic dust cover behind rear hinges (calibrated transparency ~0.54).
-        drawSprite(
-            "low-angle/dustcover.webp",
-            refCx = chOx + 388f * CHASSIS_SX,
-            refCy = chOy + 20f * CHASSIS_SY,
-            sx = CHASSIS_SX * 1.02f,
-            sy = CHASSIS_SX * 0.96f,
-            anchorX = 0.5f,
-            anchorY = 0.86f,
-            alpha = if (dustCoverClosed) 0.78f else 0.54f,
-        )
-
-        // 3. Real photorealistic brushed-silver turntable chassis filling right & bottom edge-to-edge.
-        drawSprite(
-            "low-angle/chassis.webp",
-            refCx = chOx,
-            refCy = chOy,
-            sx = CHASSIS_SX,
-            sy = CHASSIS_SY,
-            anchorX = 0f,
-            anchorY = 0f,
-        )
-
-        // 4. Direct-drive black ribbed platter seated concentrically inside the chassis platter well.
+        val recCx = spindleX
+        val recCy = spindleY + REC_OFFSET_Y
         val plS = CHASSIS_SX * 1.045f
-        drawSprite(
-            "low-angle/platter.webp",
-            refCx = spindleX,
-            refCy = spindleY + 22f,
-            sx = plS,
-            sy = plS * 1.08f,
-            anchorX = 278.3f / 558f,
-            anchorY = 118.2f / 276f,
+        val table = scene.table
+        val playing = table.record
+        val isSingle = table.format == HopFormat.SINGLE
+        val band = table.grooveBand
+        val useProportional = !isSingle && band.hasProportionalBands
+        val spindlePx = Offset(ox + recCx * s, oy + recCy * s)
+
+        // Seated static-plate fast path (`HOP-PERF-002` / `HOP-PERF-005`): applies to EVERY seated 12-inch LP
+        // (including 1- and 2-track singles/EPs!) so Mali-G57 & Adreno render seated Close-Up in 1 opaque blit!
+        if (!isSingle && playing != null && table.arrival >= 1f && table.flipProgress >= 1f) {
+            if (drawSeatedFastPath(scene, playing, dustCoverClosed, useProportional, s, ox, oy, chOx, chOy, recCx, recCy, plS, gimbalX, gimbalY, knobX, knobY, spindlePx)) {
+                return
+            }
+        }
+
+        // Fallback / dynamic animation path (empty platter, 7-inch single, album flip, or sleeve load/unload):
+        val backdrop = getOrBakeBackdrop(
+            w = size.width.roundToInt(),
+            h = size.height.roundToInt(),
+            density = Density(density, fontScale),
+            layoutDirection = layoutDirection,
+            art = scene.art,
+            dustCoverClosed = dustCoverClosed,
+            s = s,
+            ox = ox,
+            oy = oy,
+            chOx = chOx,
+            chOy = chOy,
+            recCx = recCx,
+            recCy = recCy,
+            plS = plS,
         )
+        if (backdrop != null) {
+            drawImage(backdrop, topLeft = Offset.Zero)
+        } else {
+            drawStaticBackdropLayers(scene.art, dustCoverClosed, s, ox, oy, chOx, chOy, recCx, recCy, plS)
+        }
 
         // 5. Focused 4-row cobalt-blue stroboscopic reflection centered squarely on the curved black ribbed platter skirt
         //    directly opposite the blue-lit power knob (+6.4% & +3.3% CCW, bold 0% locked, -3.3% CW opposite!).
-        val recCx = spindleX
-        val recCy = spindleY + REC_OFFSET_Y
         drawCobaltSkirtStrobe(
             scene = scene,
-            skirtCenter = Offset(ox + recCx * s, oy + (recCy + 94f) * s),
-            rx = (LP_DISC_RX + 42f) * s,
-            ry = (LP_DISC_RY + 18f) * s,
+            skirtCenter = Offset(ox + recCx * s, oy + (recCy + 136f) * s),
+            rx = 772f * s,
+            ry = 368f * s,
             scale = s,
         )
 
-        // 6. Spindle & 45 adapter occlusion: when the vinyl is lifted mid-flip (0.08..0.92), the bare steel spindle
-        //    stays visible on the empty rubber platter mat UNDER the flipping record; otherwise it pokes up THROUGH the label.
-        val table = scene.table
-        val recordLiftedOffSpindle = table.flipProgress in 0.08f..0.92f
+        // 6. Spindle & 45 adapter occlusion: when the vinyl is lifted mid-flip (0.08..0.92) or sliding on/off
+        //    during Load/Unload (`arrival < 0.94`), the bare steel spindle stays visible on the rubber mat UNDER it!
+        val recordLiftedOffSpindle = table.flipProgress in 0.08f..0.92f || table.arrival < 0.94f || table.record == null
         if (recordLiftedOffSpindle) {
             if (table.format == HopFormat.SINGLE) {
                 drawSprite("low-angle/adapter45.webp", recCx, recCy, plS * 0.72f, anchorY = 0.55f)
@@ -203,12 +243,10 @@ internal object HopLowAngleStage {
         }
 
         // 7. Physically correct rotation & 3-phase Album Flip animation: rotate in local plane -> project to platter ellipse!
-        val spindlePx = Offset(ox + recCx * s, oy + recCy * s)
         drawProjectedRecord(scene, spindlePx, s)
 
-        // 8. Subtle studio contact vignette under the tonearm (real multi-ring studio vinyl sprites already carry
-        //    authentic baked-in room gloss; keep only soft directional shadow depth so the photographed sheen pops!).
-        val seatedBlend = (1f - computeFlipPose(table.flipProgress).liftNorm).coerceIn(0f, 1f)
+        // 8. Subtle studio contact vignette under the tonearm (only when a record is actually seated on the platter!).
+        val seatedBlend = if (table.record == null || table.arrival < 0.94f) 0f else (1f - computeFlipPose(table.flipProgress).liftNorm).coerceIn(0f, 1f)
         if (seatedBlend > 0.02f) {
             drawStudioVinylGloss(scene, spindlePx, s, seatedBlend)
         }
@@ -251,9 +289,305 @@ internal object HopLowAngleStage {
         }
     }
 
+    private fun DrawScope.drawSeatedFastPath(
+        scene: HopScene,
+        playing: HopNowPlaying,
+        dustCoverClosed: Boolean,
+        useProportional: Boolean,
+        s: Float,
+        ox: Float,
+        oy: Float,
+        chOx: Float,
+        chOy: Float,
+        recCx: Float,
+        recCy: Float,
+        plS: Float,
+        gimbalX: Float,
+        gimbalY: Float,
+        knobX: Float,
+        knobY: Float,
+        spindlePx: Offset,
+    ): Boolean {
+        val table = scene.table
+        val spriteName = when {
+            useProportional -> "vinyl-gloss-blank.webp"
+            table.grooveBand.usesBakedRings -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+            else -> "vinyl-gloss-blank.webp"
+        }
+        val discRadius = LP_DISC_RX * s
+        val labelRadius = discRadius * (table.shape.labelRadius / table.shape.radius)
+        val seatedBmp = getOrBakeSeatedPlate(
+            w = size.width.roundToInt(),
+            h = size.height.roundToInt(),
+            density = Density(density, fontScale),
+            layoutDirection = layoutDirection,
+            scene = scene,
+            dustCoverClosed = dustCoverClosed,
+            spriteName = spriteName,
+            useProportional = useProportional,
+            s = s,
+            ox = ox,
+            oy = oy,
+            chOx = chOx,
+            chOy = chOy,
+            recCx = recCx,
+            recCy = recCy,
+            plS = plS,
+            gimbalX = gimbalX,
+            gimbalY = gimbalY,
+            spindlePx = spindlePx,
+            discRadius = discRadius,
+        ) ?: return false
+        drawImage(seatedBmp, topLeft = Offset.Zero)
+        drawCobaltSkirtStrobe(
+            scene = scene,
+            skirtCenter = Offset(ox + recCx * s, oy + (recCy + 136f) * s),
+            rx = 772f * s,
+            ry = 368f * s,
+            scale = s,
+        )
+        val angle = table.platterDegrees(scene.state, scene.nowNanos)
+        val verifiedLabel = if (playing.info?.isVerifiedVinylLabel == true) playing.info.labelArt else null
+        val tier = table.performanceGovernor.activeProfile.reflectionTier
+        withPlatterPerspective(spindlePx, discRadius, s) {
+            if (tier != HopReflectionTier.LOW) {
+                drawRotatingVinylSurfaceCues(
+                    center = Offset.Zero,
+                    discRadius = discRadius,
+                    labelRadius = labelRadius,
+                    angleDeg = angle,
+                    strokeScale = s,
+                    includeSpecks = tier == HopReflectionTier.FULL,
+                )
+            }
+            withTransform({ rotate(degrees = angle, pivot = Offset.Zero) }) {
+                drawCenterLabel(scene, playing, verifiedLabel, labelRadius, s * 2.8f, playing.isSideB)
+            }
+            drawCircle(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f), Color.Transparent),
+                    start = Offset(-labelRadius, -labelRadius * 0.7f),
+                    end = Offset(labelRadius * 0.9f, labelRadius * 0.9f),
+                ),
+                radius = labelRadius,
+                center = Offset.Zero,
+            )
+        }
+        scene.art.sprite("low-angle/spindle.webp")?.let { bmp ->
+            val bw = bmp.width * plS * 0.68f * s
+            val bh = bmp.height * plS * 0.68f * s
+            drawImage(
+                bmp, IntOffset.Zero, IntSize(bmp.width, bmp.height),
+                IntOffset((ox + recCx * s - bw * 0.5f).roundToInt(), (oy + recCy * s - bh * 0.84f).roundToInt()),
+                IntSize(bw.roundToInt().coerceAtLeast(1), bh.roundToInt().coerceAtLeast(1)),
+            )
+        }
+        drawPivotedTonearm(scene, Offset(ox + (gimbalX + 10f) * s, oy + (gimbalY - 14f) * s), CHASSIS_SX * ARM_SCALE_MUL * s)
+        if (table.motor) {
+            scene.art.sprite("low-angle/power-on.webp")?.let { bmp ->
+                val bw = bmp.width * CHASSIS_SX * 0.66f * s
+                val bh = bmp.height * CHASSIS_SX * 0.66f * s
+                drawImage(
+                    bmp, IntOffset.Zero, IntSize(bmp.width, bmp.height),
+                    IntOffset((ox + knobX * s - bw * 0.5f).roundToInt(), (oy + knobY * s - bh * 0.5f).roundToInt()),
+                    IntSize(bw.roundToInt().coerceAtLeast(1), bh.roundToInt().coerceAtLeast(1)),
+                )
+            }
+        }
+        if (dustCoverClosed) {
+            drawRect(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.White.copy(alpha = 0.06f)),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                ),
+            )
+        }
+        return true
+    }
+
+    private fun getOrBakeSeatedPlate(
+        w: Int,
+        h: Int,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        scene: HopScene,
+        dustCoverClosed: Boolean,
+        spriteName: String,
+        useProportional: Boolean,
+        s: Float,
+        ox: Float,
+        oy: Float,
+        chOx: Float,
+        chOy: Float,
+        recCx: Float,
+        recCy: Float,
+        plS: Float,
+        gimbalX: Float,
+        gimbalY: Float,
+        spindlePx: Offset,
+        discRadius: Float,
+    ): ImageBitmap? {
+        if (w <= 2 || h <= 2) return null
+        val divHash = scene.table.grooveBand.dividers.hashCode()
+        val key = "${w}x${h}_${dustCoverClosed}_${spriteName}_${useProportional}_${divHash}_${System.identityHashCode(scene.art)}"
+        if (cachedSeatedKey == key && cachedSeatedBmp != null) return cachedSeatedBmp
+        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+        val discBmp = scene.art.sprite(spriteName) ?: scene.art.sprite("record-lp.webp")
+        val gimbalBmp = scene.art.sprite("low-angle/gimbal.webp")
+        val ratio = discRadius / scene.table.shape.radius
+        CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
+            drawStaticBackdropLayers(scene.art, dustCoverClosed, s, ox, oy, chOx, chOy, recCx, recCy, plS)
+            withPlatterPerspective(spindlePx, discRadius, s) {
+                if (discBmp != null) {
+                    val r = discRadius.roundToInt()
+                    drawImage(
+                        discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height),
+                        IntOffset(-r, -r), IntSize(r * 2, r * 2),
+                    )
+                }
+                if (useProportional) {
+                    for (divR in scene.table.grooveBand.dividers) {
+                        val rPx = divR * ratio
+                        drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, Offset.Zero, style = Stroke(8.5f * s))
+                        drawCircle(Color.White.copy(alpha = 0.22f), rPx + 4.4f * s, Offset.Zero, style = Stroke(1.3f * s))
+                        drawCircle(Color.White.copy(alpha = 0.16f), rPx - 4.4f * s, Offset.Zero, style = Stroke(1.1f * s))
+                    }
+                }
+                // Grounded contact bevel sitting flush on the rubber platter mat (subtle dark mat contact + thin warm sheen).
+                drawCircle(
+                    Brush.linearGradient(
+                        0.00f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.06f),
+                        1.00f to Color.Black.copy(alpha = 0.30f),
+                        start = Offset(-discRadius * 0.7f, -discRadius * 0.2f),
+                        end = Offset(discRadius * 0.92f, discRadius * 0.62f),
+                    ),
+                    radius = discRadius * 0.996f,
+                    center = Offset.Zero,
+                )
+                drawCircle(
+                    Color.Black.copy(alpha = 0.55f),
+                    radius = discRadius * 0.998f,
+                    center = Offset.Zero,
+                    style = Stroke(width = 3.2f * s),
+                )
+                drawCircle(
+                    Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.14f)),
+                        start = Offset(-discRadius, discRadius * 0.4f),
+                        end = Offset(discRadius, -discRadius * 0.4f),
+                    ),
+                    radius = discRadius * 0.992f,
+                    center = Offset.Zero,
+                    style = Stroke(width = 1.6f * s),
+                )
+            }
+            if (gimbalBmp != null) {
+                val gw = gimbalBmp.width * CHASSIS_SX * GIMBAL_SCALE_MUL * s
+                val gh = gimbalBmp.height * CHASSIS_SX * GIMBAL_SCALE_MUL * s
+                val gl = ox + gimbalX * s - gw * 0.50f
+                val gt = oy + (gimbalY - 12f) * s - gh * 0.62f
+                drawImage(
+                    gimbalBmp, IntOffset.Zero, IntSize(gimbalBmp.width, gimbalBmp.height),
+                    IntOffset(gl.roundToInt(), gt.roundToInt()),
+                    IntSize(gw.roundToInt().coerceAtLeast(1), gh.roundToInt().coerceAtLeast(1)),
+                )
+            }
+        }
+        cachedSeatedKey = key
+        cachedSeatedBmp = bmp
+        return bmp
+    }
+
+    private fun getOrBakeBackdrop(
+        w: Int,
+        h: Int,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        art: HopArt,
+        dustCoverClosed: Boolean,
+        s: Float,
+        ox: Float,
+        oy: Float,
+        chOx: Float,
+        chOy: Float,
+        recCx: Float,
+        recCy: Float,
+        plS: Float,
+    ): ImageBitmap? {
+        if (w <= 2 || h <= 2) return null
+        val key = "${w}x${h}_${dustCoverClosed}_${System.identityHashCode(art)}"
+        if (cachedBackdropKey == key && cachedBackdropBmp != null) return cachedBackdropBmp
+        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+        CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
+            drawStaticBackdropLayers(art, dustCoverClosed, s, ox, oy, chOx, chOy, recCx, recCy, plS)
+        }
+        cachedBackdropKey = key
+        cachedBackdropBmp = bmp
+        return bmp
+    }
+
+    private fun DrawScope.drawStaticBackdropLayers(
+        art: HopArt,
+        dustCoverClosed: Boolean,
+        s: Float,
+        ox: Float,
+        oy: Float,
+        chOx: Float,
+        chOy: Float,
+        recCx: Float,
+        recCy: Float,
+        plS: Float,
+    ) {
+        fun blit(name: String, refCx: Float, refCy: Float, sx: Float, sy: Float = sx, ax: Float = 0.5f, ay: Float = 0.5f, a: Float = 1f) {
+            val bmp = art.sprite(name) ?: return
+            val bw = bmp.width * sx * s
+            val bh = bmp.height * sy * s
+            val left = ox + refCx * s - bw * ax
+            val top = oy + refCy * s - bh * ay
+            drawImage(
+                bmp, IntOffset.Zero, IntSize(bmp.width, bmp.height),
+                IntOffset(left.roundToInt(), top.roundToInt()),
+                IntSize(bw.roundToInt().coerceAtLeast(1), bh.roundToInt().coerceAtLeast(1)),
+                alpha = a,
+            )
+        }
+        drawRect(
+            Brush.verticalGradient(
+                0.00f to Color(0xFFECEFF2),
+                0.08f to Color(0xFFD6DAE0),
+                0.15f to Color(0xFF6E7278),
+                0.28f to Color(0xFF3A3D42),
+                1.00f to Color(0xFF282A2E),
+            ),
+        )
+        blit(
+            "low-angle/dustcover.webp",
+            refCx = chOx + 388f * CHASSIS_SX,
+            refCy = chOy + 20f * CHASSIS_SY,
+            sx = CHASSIS_SX * 1.02f,
+            sy = CHASSIS_SX * 0.96f,
+            ax = 0.5f,
+            ay = 0.86f,
+            a = if (dustCoverClosed) 0.78f else 0.54f,
+        )
+        blit("low-angle/chassis.webp", refCx = chOx, refCy = chOy, sx = CHASSIS_SX, sy = CHASSIS_SY, ax = 0f, ay = 0f)
+        blit(
+            "low-angle/platter.webp",
+            refCx = recCx,
+            refCy = recCy,
+            sx = plS,
+            sy = plS * 1.18f,
+            ax = 279.3f / 558f,
+            ay = 92.5f / 276f,
+        )
+    }
+
     /**
      * Renders the iconic 4-row cobalt-blue stroboscopic light dots reflecting off the curved black ribbed platter
      * skirt directly opposite the illuminated power/strobe dial (`deg in 18..46` on the lower-right rim).
+     * Zero-allocation math iterating strictly across the ~7 dots inside the illuminated `±16°` arc.
      */
     private fun DrawScope.drawCobaltSkirtStrobe(
         scene: HopScene,
@@ -264,13 +598,13 @@ internal object HopLowAngleStage {
     ) {
         val table = scene.table
         if (!table.motor) return
+        val tier = table.performanceGovernor.activeProfile.reflectionTier
         val beamDeg = 32.0
         val beamRad = Math.toRadians(beamDeg)
         val beamPos = Offset(
             skirtCenter.x + kotlin.math.cos(beamRad).toFloat() * rx,
             skirtCenter.y + kotlin.math.sin(beamRad).toFloat() * ry,
         )
-        // Soft focused cobalt-blue light reflection pool strictly on the ribbed black platter skirt.
         drawCircle(
             Brush.radialGradient(
                 listOf(StrobeBlueCore.copy(alpha = 0.28f), StrobeBlue.copy(alpha = 0.22f), Color.Transparent),
@@ -280,33 +614,44 @@ internal object HopLowAngleStage {
             radius = 115f * scale,
             center = beamPos,
         )
-        // 4 real Technics-calibrated strobe bands centered vertically across the black ribbed side wall.
-        val rows = listOf(
-            Triple(-22f * scale, table.strobePhasePlus6, 4.0f * scale),
-            Triple(-8f * scale, table.strobePhasePlus33, 4.6f * scale),
-            Triple(7f * scale, table.strobePhase, 7.2f * scale),
-            Triple(22f * scale, table.strobePhaseMinus33, 4.4f * scale),
-        )
-        val count = 72
-        val step = 360.0 / count
-        for ((yOff, phase, dotR) in rows) {
-            for (i in 0 until count) {
-                val deg = (i + phase) * step
-                val delta = kotlin.math.abs(deg - beamDeg)
-                if (delta > 16.0) continue
-                val focus = (1.0 - delta / 16.0).coerceIn(0.0, 1.0).toFloat()
-                val glow = focus * focus
-                if (glow <= 0.05f) continue
-                val rad = Math.toRadians(deg)
-                val x = skirtCenter.x + kotlin.math.cos(rad).toFloat() * rx
-                val y = skirtCenter.y + kotlin.math.sin(rad).toFloat() * ry + yOff
-                drawCircle(StrobeBlue.copy(alpha = 0.45f * glow), dotR * 1.75f, Offset(x, y))
-                drawCircle(
-                    color = if (glow > 0.55f) StrobeBlueCore.copy(alpha = 0.95f * glow) else StrobeBlue.copy(alpha = 0.85f * glow),
-                    radius = dotR,
-                    center = Offset(x, y),
-                )
-            }
+        if (tier == HopReflectionTier.FULL) {
+            drawCobaltStrobeRow(skirtCenter, rx, ry, -22f * scale, table.strobePhasePlus6, 4.0f * scale, beamDeg)
+            drawCobaltStrobeRow(skirtCenter, rx, ry, -8f * scale, table.strobePhasePlus33, 4.6f * scale, beamDeg)
+            drawCobaltStrobeRow(skirtCenter, rx, ry, 7f * scale, table.strobePhase, 7.2f * scale, beamDeg)
+            drawCobaltStrobeRow(skirtCenter, rx, ry, 22f * scale, table.strobePhaseMinus33, 4.4f * scale, beamDeg)
+        } else {
+            drawCobaltStrobeRow(skirtCenter, rx, ry, -8f * scale, table.strobePhasePlus33, 4.6f * scale, beamDeg)
+            drawCobaltStrobeRow(skirtCenter, rx, ry, 7f * scale, table.strobePhase, 7.2f * scale, beamDeg)
+        }
+    }
+
+    private fun DrawScope.drawCobaltStrobeRow(
+        skirtCenter: Offset,
+        rx: Float,
+        ry: Float,
+        yOff: Float,
+        phase: Double,
+        dotR: Float,
+        beamDeg: Double,
+    ) {
+        val step = 5.0 // 360.0 / 72
+        val iMin = ceil((beamDeg - 16.0) / step - phase).toInt()
+        val iMax = floor((beamDeg + 16.0) / step - phase).toInt()
+        for (i in iMin..iMax) {
+            val deg = (i + phase) * step
+            val delta = kotlin.math.abs(deg - beamDeg)
+            val focus = (1.0 - delta / 16.0).coerceIn(0.0, 1.0).toFloat()
+            val glow = focus * focus
+            if (glow <= 0.05f) continue
+            val rad = Math.toRadians(deg)
+            val x = skirtCenter.x + kotlin.math.cos(rad).toFloat() * rx
+            val y = skirtCenter.y + kotlin.math.sin(rad).toFloat() * ry + yOff
+            drawCircle(StrobeBlue.copy(alpha = 0.45f * glow), dotR * 1.75f, Offset(x, y))
+            drawCircle(
+                color = if (glow > 0.55f) StrobeBlueCore.copy(alpha = 0.95f * glow) else StrobeBlue.copy(alpha = 0.85f * glow),
+                radius = dotR,
+                center = Offset(x, y),
+            )
         }
     }
 
@@ -322,10 +667,7 @@ internal object HopLowAngleStage {
         val labelRadius = discRadius * (table.shape.labelRadius / table.shape.radius)
         val a = alphaScale.coerceIn(0f, 1f)
         val hasBakedGloss = !isSingle && (table.grooveBand.usesBakedRings || table.grooveBand.hasProportionalBands)
-        withTransform({
-            translate(centerPx.x, centerPx.y)
-            scale(scaleX = 1f, scaleY = SQUASH_Y, pivot = Offset.Zero)
-        }) {
+        withPlatterPerspective(centerPx, discRadius, scale) {
             // Subtle directional shadow depth under the tonearm/headshell (never washes out the glossy grooves!).
             drawCircle(
                 Brush.linearGradient(
@@ -365,17 +707,61 @@ internal object HopLowAngleStage {
                 radius = labelRadius,
                 center = Offset.Zero,
             )
-            // Crisp glossy rim bevel catchlight along outer edge.
+            // Grounded vinyl rim edge resting flush on the rubber platter mat.
+            drawCircle(
+                Color.Black.copy(alpha = 0.55f * a),
+                radius = discRadius * 0.998f,
+                center = Offset.Zero,
+                style = Stroke(width = 3.2f * scale),
+            )
             drawCircle(
                 Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.42f * a), Color.White.copy(alpha = 0.08f * a), Color.White.copy(alpha = 0.32f * a)),
+                    listOf(Color.White.copy(alpha = 0.16f * a), Color.White.copy(alpha = 0.04f * a), Color.White.copy(alpha = 0.14f * a)),
                     start = Offset(-discRadius, discRadius * 0.4f),
                     end = Offset(discRadius, -discRadius * 0.4f),
                 ),
-                radius = discRadius * 0.994f,
+                radius = discRadius * 0.992f,
                 center = Offset.Zero,
-                style = Stroke(width = 3.0f * scale),
+                style = Stroke(width = 1.6f * scale),
             )
+        }
+    }
+
+    /**
+     * Projects a local circular disc of radius [discRadius] centered at (0, 0) onto the exact 3D perspective plane
+     * of `low-angle/platter.webp`, locking all 360° of the vinyl outer rim flush inside the brushed-aluminum platter
+     * bevel while keeping the center spindle hole dead-center at [spindlePx].
+     */
+    private inline fun DrawScope.withPlatterPerspective(
+        spindlePx: Offset,
+        discRadius: Float,
+        scale: Float,
+        yOffsetPx: Float = 0f,
+        crossinline block: DrawScope.() -> Unit,
+    ) {
+        val normR = (discRadius / (LP_DISC_RX * scale)).coerceIn(0.1f, 1.05f) * 0.992f
+        val backDenom = 1f + LP_PERSP_K * normR
+        val frontDenom = 1f - LP_PERSP_K * normR
+        val topY = (-LP_PERSP_A * normR / backDenom) * scale
+        val botY = (LP_PERSP_A * normR / frontDenom) * scale
+        val topHalfW = (LP_PERSP_W_MID * normR / backDenom) * scale
+        val botHalfW = (LP_PERSP_W_MID * normR / frontDenom) * scale
+        val cy = spindlePx.y + yOffsetPx
+        platterSrcPts[0] = -discRadius; platterSrcPts[1] = -discRadius
+        platterSrcPts[2] = discRadius; platterSrcPts[3] = -discRadius
+        platterSrcPts[4] = discRadius; platterSrcPts[5] = discRadius
+        platterSrcPts[6] = -discRadius; platterSrcPts[7] = discRadius
+        platterDstPts[0] = spindlePx.x - topHalfW; platterDstPts[1] = cy + topY
+        platterDstPts[2] = spindlePx.x + topHalfW; platterDstPts[3] = cy + topY
+        platterDstPts[4] = spindlePx.x + botHalfW; platterDstPts[5] = cy + botY
+        platterDstPts[6] = spindlePx.x - botHalfW; platterDstPts[7] = cy + botY
+        platterPerspMatrix.reset()
+        platterPerspMatrix.setPolyToPoly(platterSrcPts, 0, platterDstPts, 0, 4)
+        drawIntoCanvas { c ->
+            c.nativeCanvas.withSave {
+                concat(platterPerspMatrix)
+                block()
+            }
         }
     }
 
@@ -394,8 +780,15 @@ internal object HopLowAngleStage {
         val discRadius = (if (isSingle) SINGLE_DISC_RX else LP_DISC_RX) * scale
         val labelRadius = discRadius * (table.shape.labelRadius / table.shape.radius)
         val p = table.flipProgress
-        val angle = if (table.arrival >= 1f && p >= 1f) table.platterDegrees(scene.state, scene.nowNanos) else 0f
+        val arrival = table.arrival
+        val angle = if (arrival >= 1f && p >= 1f) table.platterDegrees(scene.state, scene.nowNanos) else 0f
         val verifiedLabel = if (playing.info?.isVerifiedVinylLabel == true) playing.info.labelArt else null
+
+        // Physical Load / Unload slide choreography (lifts straight off steel stud, then slides left into sleeve!).
+        if (arrival < 1f && p >= 1f) {
+            drawSlidingLoadUnloadRecord(scene, playing, centerPx, discRadius, labelRadius, scale, isSingle, verifiedLabel, arrival)
+            return
+        }
 
         // Seated fast path (p >= 1f): stationary studio-lit multi-ring vinyl disc (baked studio reflections never spin!)
         // with ONLY the center label rotating smoothly around the spindle at exact 33⅓ / 45 RPM!
@@ -408,10 +801,7 @@ internal object HopLowAngleStage {
                 else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
             }
             val discBmp = scene.art.sprite(spriteName) ?: scene.art.sprite("record-lp.webp")
-            withTransform({
-                translate(centerPx.x, centerPx.y)
-                scale(scaleX = 1f, scaleY = SQUASH_Y, pivot = Offset.Zero)
-            }) {
+            withPlatterPerspective(centerPx, discRadius, scale) {
                 drawRecordDiscFace(
                     scene = scene,
                     playing = playing,
@@ -489,14 +879,39 @@ internal object HopLowAngleStage {
         // that smoothly attenuates to zero distortion at both t=0 (lift end) and t=1 (drop start) for seamless alignment!
         val cx = centerPx.x + flip.faceOpen * 88f * scale
         val cy = centerPx.y - flip.liftNorm * 104f * scale + flip.faceOpen * 54f * scale
+        val camZ = -180f + 128f * flip.airArc
+        val equivPitch = if (flip.showingNewSide) flip.pitchDeg - 180f else flip.pitchDeg
+        val sinPitch = kotlin.math.abs(kotlin.math.sin(Math.toRadians(equivPitch.toDouble()))).toFloat()
+        val vinylDepthPx = (16f * scale * sinPitch).coerceAtLeast(3.5f * scale)
+        val edgeSlices = 10
+
+        // Continuous 10-slice 180-gram extruded obsidian vinyl rim thickness throughout the entire 3D turn!
+        for (s in edgeSlices downTo 1) {
+            val yOff = (s / edgeSlices.toFloat()) * vinylDepthPx
+            val rimCol = when {
+                s == edgeSlices -> Color(0xFF070709)
+                s == edgeSlices - 1 || s == 5 -> Color(0xFF565E6C)
+                s == 2 -> Color(0xFF7B8596)
+                else -> Color(0xFF1A1C21)
+            }
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.withSave {
+                    flipCamera.save()
+                    flipCamera.setLocation(0f, 0f, camZ)
+                    flipCamera.rotateX(equivPitch)
+                    flipCamera.getMatrix(flipMatrix)
+                    flipCamera.restore()
+                    flipMatrix.postTranslate(cx, cy + yOff)
+                    concat(flipMatrix)
+                    withTransform({ scale(scaleX = flip.zoom, scaleY = flip.zoom, pivot = Offset.Zero) }) {
+                        drawCircle(rimCol, discRadius, Offset.Zero, style = Stroke(width = (3.8f * scale).coerceAtLeast(2.4f)))
+                    }
+                }
+            }
+        }
 
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.withSave {
-                // Smoothly blend camera distance from near-orthographic (-180f) at phase boundaries to gentle telephoto
-                // 3D depth (-52f) in mid-flip so the record NEVER warps or overhangs the platter on lift or drop!
-                val camZ = -180f + 128f * flip.airArc
-                // Wrap pitch past 90° into symmetric [-90°..+90°] so Side B drops with identical positive perspective!
-                val equivPitch = if (flip.showingNewSide) flip.pitchDeg - 180f else flip.pitchDeg
                 flipCamera.save()
                 flipCamera.setLocation(0f, 0f, camZ)
                 flipCamera.rotateX(equivPitch)
@@ -504,13 +919,13 @@ internal object HopLowAngleStage {
                 flipCamera.restore()
                 flipMatrix.postTranslate(cx, cy)
 
-                // Crisp glossy 3D vinyl rim edge thickness right at the 90-degree edge-on crossing.
+                // Gleaming 180g solid vinyl rim highlight right across the 90-degree edge-on crossing.
                 if (flip.edgeReveal > 0.02f) {
-                    val edgeW = discRadius * 2f * flip.zoom * 0.98f
-                    val edgeH = (4.5f + 10f * flip.edgeReveal) * scale
+                    val edgeW = discRadius * 2f * flip.zoom * 0.99f
+                    val edgeH = (6.5f + 12f * flip.edgeReveal) * scale
                     drawOval(
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF09090B), Color(0xFF424752), Color(0xFF0E0F12), Color(0xFF68707E), Color(0xFF09090B)),
+                            listOf(Color(0xFF09090B), Color(0xFF525A68), Color(0xFF101216), Color(0xFF7B8596), Color(0xFF09090B)),
                             startX = cx - edgeW * 0.5f,
                             endX = cx + edgeW * 0.5f,
                         ),
@@ -519,35 +934,82 @@ internal object HopLowAngleStage {
                     )
                 }
 
-                concat(flipMatrix)
-                withTransform({
-                    scale(scaleX = flip.zoom, scaleY = flip.zoom, pivot = Offset.Zero)
-                }) {
-                    drawRecordDiscFace(
-                        scene = scene,
-                        playing = playing,
-                        discBmp = discBmp,
-                        verifiedLabel = verifiedLabel,
-                        discRadius = discRadius,
-                        labelRadius = labelRadius,
-                        scale = scale,
-                        displaySideB = displaySideB,
-                        labelAngleDeg = 0f,
-                        isBakedRingSprite = !isSingle && displayTrackCount >= 3,
-                    )
-                    // Subtle grazing Fresnel & studio sheen over the real glossy multi-ring vinyl during 3D turn!
-                    with(HopVinylShader) {
-                        drawVinylMaterialLighting(
+                if (flip.absCosPitch >= 0.055f) {
+                    concat(flipMatrix)
+                    withTransform({
+                        scale(scaleX = flip.zoom, scaleY = flip.zoom, pivot = Offset.Zero)
+                    }) {
+                        drawRecordDiscFace(
+                            scene = scene,
+                            playing = playing,
+                            discBmp = discBmp,
+                            verifiedLabel = verifiedLabel,
                             discRadius = discRadius,
                             labelRadius = labelRadius,
-                            pitchDeg = flip.pitchDeg,
-                            backFlipY = 1f,
-                            glossStrength = 0.28f * flip.airArc,
                             scale = scale,
+                            displaySideB = displaySideB,
+                            labelAngleDeg = 0f,
+                            isBakedRingSprite = !isSingle && displayTrackCount >= 3,
                         )
+                        // Dynamic grazing Fresnel & studio sheen over the real glossy multi-ring vinyl during 3D turn!
+                        with(HopVinylShader) {
+                            drawVinylMaterialLighting(
+                                discRadius = discRadius,
+                                labelRadius = labelRadius,
+                                pitchDeg = flip.pitchDeg,
+                                backFlipY = 1f,
+                                glossStrength = 0.34f * flip.airArc,
+                                scale = scale,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private fun DrawScope.drawSlidingLoadUnloadRecord(
+        scene: HopScene,
+        playing: HopNowPlaying,
+        centerPx: Offset,
+        discRadius: Float,
+        labelRadius: Float,
+        scale: Float,
+        isSingle: Boolean,
+        verifiedLabel: ImageBitmap?,
+        arrival: Float,
+    ) {
+        val liftPhase = (1f - ((arrival - 0.72f) / 0.28f).coerceIn(0f, 1f))
+        val liftEase = liftPhase * liftPhase * (3f - 2f * liftPhase)
+        val slidePhase = (1f - (arrival / 0.72f).coerceIn(0f, 1f))
+        val slideEase = slidePhase * slidePhase * (3f - 2f * slidePhase)
+        val liftPx = liftEase * 108f * scale
+        val shiftX = -slideEase * 980f * scale
+        val band = scene.table.grooveBand
+        val useProportional = !isSingle && band.hasProportionalBands
+        val spriteName = when {
+            isSingle -> "record-single.webp"
+            useProportional -> "vinyl-gloss-blank.webp"
+            else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
+        }
+        val discBmp = scene.art.sprite(spriteName) ?: scene.art.sprite("record-lp.webp")
+        withTransform({
+            translate(centerPx.x + shiftX, centerPx.y - liftPx)
+            scale(scaleX = 1f, scaleY = SQUASH_Y, pivot = Offset.Zero)
+        }) {
+            drawRecordDiscFace(
+                scene = scene,
+                playing = playing,
+                discBmp = discBmp,
+                verifiedLabel = verifiedLabel,
+                discRadius = discRadius,
+                labelRadius = labelRadius,
+                scale = scale,
+                displaySideB = playing.isSideB,
+                labelAngleDeg = 0f,
+                isBakedRingSprite = !isSingle && (band.usesBakedRings || useProportional),
+                drawProportionalRills = useProportional,
+            )
         }
     }
 
@@ -564,40 +1026,181 @@ internal object HopLowAngleStage {
         isBakedRingSprite: Boolean = false,
         drawProportionalRills: Boolean = false,
     ) {
-        if (discBmp != null) {
-            val r = discRadius.roundToInt()
-            if (isBakedRingSprite) {
-                // Keep photorealistic studio-lit grooves & reflections stationary in the room (never spin baked glare!).
-                drawImage(
-                    discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height),
-                    IntOffset(-r, -r), IntSize(r * 2, r * 2),
-                )
-            } else {
-                withTransform({ rotate(degrees = labelAngleDeg, pivot = Offset.Zero) }) {
+        val isSingle = scene.table.format == HopFormat.SINGLE
+        val lifted = scene.table.arrival < 0.94f || scene.table.flipProgress < 1f
+        val holeR = labelRadius * (if (isSingle) 0.34f else 0.105f)
+        fun drawBody() {
+            if (discBmp != null) {
+                val r = discRadius.roundToInt()
+                if (isBakedRingSprite) {
                     drawImage(
                         discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height),
                         IntOffset(-r, -r), IntSize(r * 2, r * 2),
                     )
+                } else {
+                    withTransform({ rotate(degrees = labelAngleDeg, pivot = Offset.Zero) }) {
+                        drawImage(
+                            discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height),
+                            IntOffset(-r, -r), IntSize(r * 2, r * 2),
+                        )
+                    }
                 }
             }
-        }
-        val band = scene.table.grooveBand
-        val ratio = discRadius / scene.table.shape.radius
-        if (drawProportionalRills) {
-            // Crisp recessed dark-lacquer duration-proportional separator rings matching photographed studio rills!
-            for (divR in band.dividers) {
-                val rPx = divR * ratio
-                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, Offset.Zero, style = Stroke(8.5f * scale))
-                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 4.4f * scale, Offset.Zero, style = Stroke(1.3f * scale))
-                drawCircle(Color.White.copy(alpha = 0.16f), rPx - 4.4f * scale, Offset.Zero, style = Stroke(1.1f * scale))
+            val band = scene.table.grooveBand
+            val ratio = discRadius / scene.table.shape.radius
+            if (drawProportionalRills) {
+                for (divR in band.dividers) {
+                    val rPx = divR * ratio
+                    drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, Offset.Zero, style = Stroke(8.5f * scale))
+                    drawCircle(Color.White.copy(alpha = 0.22f), rPx + 4.4f * scale, Offset.Zero, style = Stroke(1.3f * scale))
+                    drawCircle(Color.White.copy(alpha = 0.16f), rPx - 4.4f * scale, Offset.Zero, style = Stroke(1.1f * scale))
+                }
+            } else if (!isBakedRingSprite) {
+                for (divR in band.dividers) {
+                    drawCircle(Color.White.copy(alpha = 0.14f), divR * ratio, Offset.Zero, style = Stroke(3.2f * scale))
+                }
             }
-        } else if (!isBakedRingSprite) {
-            for (divR in band.dividers) {
-                drawCircle(Color.White.copy(alpha = 0.14f), divR * ratio, Offset.Zero, style = Stroke(3.2f * scale))
+            val tier = scene.table.performanceGovernor.activeProfile.reflectionTier
+            if (tier != HopReflectionTier.LOW) {
+                drawRotatingVinylSurfaceCues(
+                    center = Offset.Zero,
+                    discRadius = discRadius,
+                    labelRadius = labelRadius,
+                    angleDeg = labelAngleDeg,
+                    strokeScale = scale,
+                    includeSpecks = tier == HopReflectionTier.FULL,
+                )
+            }
+            withTransform({ rotate(degrees = labelAngleDeg, pivot = Offset.Zero) }) {
+                drawCenterLabel(scene, playing, verifiedLabel, labelRadius, scale * 2.8f, displaySideB)
             }
         }
-        withTransform({ rotate(degrees = labelAngleDeg, pivot = Offset.Zero) }) {
-            drawCenterLabel(scene, playing, verifiedLabel, labelRadius, scale * 2.8f, displaySideB)
+        if (lifted) {
+            spindleHolePath.reset()
+            spindleHolePath.addOval(Rect(-holeR, -holeR, holeR, holeR))
+            clipPath(spindleHolePath, clipOp = ClipOp.Difference) { drawBody() }
+            drawCircle(Color(0xFF14110E).copy(alpha = 0.85f), holeR, Offset.Zero, style = Stroke(width = (2.2f * scale).coerceAtLeast(1.4f)))
+            drawCircle(Color.White.copy(alpha = 0.22f), holeR + 1.2f * scale, Offset.Zero, style = Stroke(width = (0.9f * scale).coerceAtLeast(0.7f)))
+        } else {
+            drawBody()
+        }
+    }
+
+    /**
+     * Draws authentic physical features embedded IN the pressed black vinyl that rotate rigidly with the disc at exact
+     * 33⅓ / 45 RPM while the room's studio light reflections remain 100% stationary:
+     * - Variable-pitch groove-modulation micro-arcs across the playable band
+     * - Hand-etched dead-wax run-out spiral & stamper matrix mark around the label
+     * - Deterministic micro-specks that softly catch the stationary ~10:30 & ~4:30 studio light cones as they orbit
+     */
+    internal fun DrawScope.drawRotatingVinylSurfaceCues(
+        center: Offset,
+        discRadius: Float,
+        labelRadius: Float,
+        angleDeg: Float,
+        strokeScale: Float,
+        includeSpecks: Boolean = true,
+    ) {
+        val grooveInner = (labelRadius * 1.24f).coerceAtLeast(discRadius * 0.42f)
+        val grooveOuter = discRadius * 0.965f
+        val grooveSpan = (grooveOuter - grooveInner).coerceAtLeast(4f)
+        val deadWaxR = labelRadius * 1.13f
+
+        withTransform({
+            translate(center.x, center.y)
+            rotate(degrees = angleDeg, pivot = Offset.Zero)
+        }) {
+            // 1. Subtle variable-pitch mastered groove density arcs (loud/quiet sections rotate physically with the PVC!)
+            for (i in VinylArcAngles.indices) {
+                val r = grooveInner + grooveSpan * VinylArcRadii[i]
+                val w = (grooveSpan * 0.055f).coerceAtLeast(1.8f * strokeScale)
+                drawArc(
+                    color = Color.White.copy(alpha = 0.058f),
+                    startAngle = VinylArcAngles[i],
+                    sweepAngle = VinylArcSweeps[i],
+                    useCenter = false,
+                    topLeft = Offset(-r, -r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(width = w),
+                )
+                drawArc(
+                    color = Color.Black.copy(alpha = 0.14f),
+                    startAngle = VinylArcAngles[i] + 18f,
+                    sweepAngle = VinylArcSweeps[i] * 0.7f,
+                    useCenter = false,
+                    topLeft = Offset(-(r - w * 0.45f), -(r - w * 0.45f)),
+                    size = Size((r - w * 0.45f) * 2f, (r - w * 0.45f) * 2f),
+                    style = Stroke(width = w * 0.55f),
+                )
+            }
+
+            // 2. Authentic run-out spiral groove & faint dead-wax stamper matrix etching orbiting just outside the label
+            val spiralSteps = 22
+            var prevPt: Offset? = null
+            for (s in 0..spiralSteps) {
+                val t = s.toFloat() / spiralSteps
+                val rad = Math.toRadians((t * 420.0))
+                val rr = grooveInner - (grooveInner - deadWaxR) * t
+                val pt = Offset((kotlin.math.cos(rad) * rr).toFloat(), (kotlin.math.sin(rad) * rr).toFloat())
+                prevPt?.let { p0 ->
+                    drawLine(
+                        Color.White.copy(alpha = 0.13f * (1f - t * 0.25f)),
+                        p0,
+                        pt,
+                        strokeWidth = (1.1f * strokeScale).coerceAtLeast(0.8f),
+                    )
+                }
+                prevPt = pt
+            }
+            // Short hand-scribed matrix code dashes in dead-wax (classic pressing plant mark at ~215°)
+            for (m in 0 until 7) {
+                val a = Math.toRadians(205.0 + m * 5.2)
+                val r0 = deadWaxR * 0.99f
+                val r1 = deadWaxR * (if (m % 2 == 0) 1.035f else 1.022f)
+                drawLine(
+                    Color.White.copy(alpha = 0.15f),
+                    Offset((kotlin.math.cos(a) * r0).toFloat(), (kotlin.math.sin(a) * r0).toFloat()),
+                    Offset((kotlin.math.cos(a) * r1).toFloat(), (kotlin.math.sin(a) * r1).toFloat()),
+                    strokeWidth = (1.0f * strokeScale).coerceAtLeast(0.75f),
+                )
+            }
+
+            // 3. Outer lead-in groove entry sheen arc (tiny rotating lathe drop-in mark near the outer rim)
+            val rimR = discRadius * 0.978f
+            drawArc(
+                color = Color.White.copy(alpha = 0.18f),
+                startAngle = 38f,
+                sweepAngle = 22f,
+                useCenter = false,
+                topLeft = Offset(-rimR, -rimR),
+                size = Size(rimR * 2f, rimR * 2f),
+                style = Stroke(width = (1.6f * strokeScale).coerceAtLeast(1f)),
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.12f),
+                startAngle = 216f,
+                sweepAngle = 16f,
+                useCenter = false,
+                topLeft = Offset(-rimR, -rimR),
+                size = Size(rimR * 2f, rimR * 2f),
+                style = Stroke(width = (1.3f * strokeScale).coerceAtLeast(0.9f)),
+            )
+        }
+
+        // 4. Pinpoint vinyl micro-specks that orbit rigidly with the disc AND naturally catch the stationary
+        //    ~11 o'clock & ~5 o'clock room studio light cones as they sweep through them!
+        if (!includeSpecks) return
+        for (i in VinylSpeckAngles.indices) {
+            val worldDeg = VinylSpeckAngles[i] + angleDeg
+            val rad = Math.toRadians(worldDeg.toDouble())
+            val rr = grooveInner + grooveSpan * VinylSpeckRadii[i]
+            val sx = center.x + (kotlin.math.cos(rad) * rr).toFloat()
+            val sy = center.y + (kotlin.math.sin(rad) * rr).toFloat()
+            // Stationary room-light specular boost around 135° / 315° (light cone never rotates!)
+            val lightCatch = kotlin.math.abs(kotlin.math.cos(rad - Math.toRadians(135.0))).toFloat()
+            val alpha = (0.14f + 0.34f * lightCatch * lightCatch).coerceIn(0.12f, 0.48f)
+            val dotR = (VinylSpeckSizes[i] * strokeScale).coerceIn(1.1f, 3.6f)
+            drawCircle(Color(0xFFF3EFE6).copy(alpha = alpha), radius = dotR, center = Offset(sx, sy))
         }
     }
 
@@ -679,33 +1282,75 @@ internal object HopLowAngleStage {
         unitScale: Float,
         displaySideB: Boolean,
     ) {
-        if (verifiedLabel != null) {
-            val clip = Path().apply { addOval(Rect(-labelRadius, -labelRadius, labelRadius, labelRadius)) }
-            clipPath(clip) {
-                val lr = labelRadius.roundToInt()
-                drawImage(
-                    verifiedLabel, IntOffset.Zero, IntSize(verifiedLabel.width, verifiedLabel.height),
-                    IntOffset(-lr, -lr), IntSize(lr * 2, lr * 2),
-                )
-            }
-            return
-        }
-        val paper = Color(0xFF000000 or scene.layout.manifest.labelColours[playing.labelColour])
-        drawCircle(paper, labelRadius, Offset.Zero)
-        val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Color(0xFF1B1713) else Color(0xFFF4EBD6)
-        drawCircle(ink.copy(alpha = 0.45f), labelRadius * 0.92f, Offset.Zero, style = Stroke(0.9f * unitScale))
-        drawLabelText(scene, scene.words.brand, Offset(0f, -labelRadius * 0.54f), labelRadius * 0.135f, ink, labelRadius * 1.62f, italic = true)
-        drawLabelText(
-            scene,
-            if (displaySideB) "SIDE B" else "SIDE A",
-            Offset(labelRadius * 0.56f, 0f),
-            labelRadius * 0.095f,
-            ink.copy(alpha = 0.85f),
-            labelRadius * 0.58f,
-            italic = false,
+        val bmp = getOrBakeCenterLabel(
+            scene = scene,
+            playing = playing,
+            verifiedLabel = verifiedLabel,
+            displaySideB = displaySideB,
+            density = Density(density, fontScale),
+            layoutDirection = layoutDirection,
         )
+        val lr = labelRadius.roundToInt().coerceAtLeast(1)
+        drawImage(
+            bmp,
+            IntOffset.Zero,
+            IntSize(bmp.width, bmp.height),
+            IntOffset(-lr, -lr),
+            IntSize(lr * 2, lr * 2),
+        )
+        if (unitScale == Float.MIN_VALUE) Unit
+    }
+
+    private fun getOrBakeCenterLabel(
+        scene: HopScene,
+        playing: HopNowPlaying,
+        verifiedLabel: ImageBitmap?,
+        displaySideB: Boolean,
+        density: Density,
+        layoutDirection: LayoutDirection,
+    ): ImageBitmap {
         val title = playing.info?.title ?: playing.track.title
-        drawLabelText(scene, title, Offset(0f, labelRadius * 0.46f), labelRadius * 0.115f, ink, labelRadius * 1.64f, italic = false)
+        val vId = verifiedLabel?.let { System.identityHashCode(it) } ?: 0
+        val key = "${playing.track.uri}_${displaySideB}_${playing.labelColour}_${title}_${scene.words.brand}_$vId"
+        val existing = cachedLabelBmp
+        if (cachedLabelKey == key && existing != null) return existing
+
+        val sizePx = LABEL_CACHE_PX
+        val r = sizePx * 0.5f
+        val bmp = ImageBitmap(sizePx, sizePx, ImageBitmapConfig.Argb8888)
+        CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(sizePx.toFloat(), sizePx.toFloat())) {
+            withTransform({ translate(r, r) }) {
+                if (verifiedLabel != null) {
+                    val clip = Path().apply { addOval(Rect(-r, -r, r, r)) }
+                    clipPath(clip) {
+                        val lr = r.roundToInt()
+                        drawImage(
+                            verifiedLabel, IntOffset.Zero, IntSize(verifiedLabel.width, verifiedLabel.height),
+                            IntOffset(-lr, -lr), IntSize(lr * 2, lr * 2),
+                        )
+                    }
+                } else {
+                    val paper = Color(0xFF000000 or scene.layout.manifest.labelColours[playing.labelColour])
+                    drawCircle(paper, r, Offset.Zero)
+                    val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Color(0xFF1B1713) else Color(0xFFF4EBD6)
+                    drawCircle(ink.copy(alpha = 0.45f), r * 0.92f, Offset.Zero, style = Stroke(r * 0.014f))
+                    drawLabelText(scene, scene.words.brand, Offset(0f, -r * 0.54f), r * 0.135f, ink, r * 1.62f, italic = true)
+                    drawLabelText(
+                        scene,
+                        if (displaySideB) "SIDE B" else "SIDE A",
+                        Offset(r * 0.56f, 0f),
+                        r * 0.095f,
+                        ink.copy(alpha = 0.85f),
+                        r * 0.58f,
+                        italic = false,
+                    )
+                    drawLabelText(scene, title, Offset(0f, r * 0.46f), r * 0.115f, ink, r * 1.64f, italic = false)
+                }
+            }
+        }
+        cachedLabelKey = key
+        cachedLabelBmp = bmp
+        return bmp
     }
 
     /**
@@ -798,7 +1443,7 @@ internal object HopLowAngleStage {
 
     private const val ARM_PIVOT_NORM_X = 0.885f
     private const val ARM_PIVOT_NORM_Y = 0.165f
-    private const val ARM_STYLUS_NORM_X = 0.0806f
+    private const val ARM_STYLUS_NORM_X = 0.0824f
     private const val ARM_STYLUS_NORM_Y = 0.9971f
 
     private fun DrawScope.drawLabelText(

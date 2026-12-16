@@ -25,6 +25,31 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Optional local sidecar artwork URIs discovered inside the track's authorized SAF album folder. */
+internal data class HopSidecarUris(
+    val labelA: Uri? = null,
+    val labelB: Uri? = null,
+    val cdFront: Uri? = null,
+    val cdBack: Uri? = null,
+    val cdDisc: Uri? = null,
+    val cassetteCaseFront: Uri? = null,
+    val cassetteCaseBack: Uri? = null,
+    val cassetteA: Uri? = null,
+    val cassetteB: Uri? = null,
+) {
+    fun mergeFallback(parent: HopSidecarUris): HopSidecarUris = HopSidecarUris(
+        labelA = labelA ?: parent.labelA,
+        labelB = labelB ?: parent.labelB,
+        cdFront = cdFront ?: parent.cdFront,
+        cdBack = cdBack ?: parent.cdBack,
+        cdDisc = cdDisc ?: parent.cdDisc,
+        cassetteCaseFront = cassetteCaseFront ?: parent.cassetteCaseFront,
+        cassetteCaseBack = cassetteCaseBack ?: parent.cassetteCaseBack,
+        cassetteA = cassetteA ?: parent.cassetteA,
+        cassetteB = cassetteB ?: parent.cassetteB,
+    )
+}
+
 /** One audio file in the crate, with optional cached folder & tag metadata for album grouping and matching. */
 internal data class HopTrack(
     val uri: Uri,
@@ -41,6 +66,7 @@ internal data class HopTrack(
     val mbReleaseId: String? = null,
     val mbReleaseGroupId: String? = null,
     val durationSeconds: Double = 0.0,
+    val sidecars: HopSidecarUris = HopSidecarUris(),
 )
 
 /** Physical playback medium inferred from verified pressing tags / MusicBrainz metadata (never guessed arbitrarily). */
@@ -81,6 +107,7 @@ internal object HopCrate {
     private const val MAX_SCAN_DEPTH = 4
     private const val MAX_SCAN_FILES = 2000
     private val EXTENSIONS = setOf("mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav")
+    private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "pls", "cue", "xspf", "asx", "wpl")
     private val COVER_NAMES = setOf("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.jpeg",
         "folder.png", "front.jpg", "front.png", "album.jpg", "album.png")
     private val NON_ALNUM = Regex("[^a-z0-9]+")
@@ -124,6 +151,7 @@ internal object HopCrate {
                 val uriStr = obj.optString("uri")
                 val name = obj.optString("name")
                 if (uriStr.isBlank() || name.isBlank()) continue
+                if (name.substringAfterLast('.', "").lowercase(Locale.US) in PLAYLIST_EXTENSIONS) continue
                 val artStr = obj.optString("artUri").takeIf { it.isNotBlank() }
                 out.add(
                     HopTrack(
@@ -141,11 +169,27 @@ internal object HopCrate {
                         mbReleaseId = HopMediaMetadata.validMbid(obj.optString("mbReleaseId")),
                         mbReleaseGroupId = HopMediaMetadata.validMbid(obj.optString("mbReleaseGroupId")),
                         durationSeconds = obj.optDouble("dur", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+                        sidecars = readSidecarsFromJson(obj),
                     ),
                 )
             }
             out
         }.getOrNull()
+    }
+
+    private fun readSidecarsFromJson(obj: JSONObject): HopSidecarUris {
+        fun u(k: String): Uri? = obj.optString(k).takeIf { it.isNotBlank() }?.let(Uri::parse)
+        return HopSidecarUris(
+            labelA = u("labelAUri"),
+            labelB = u("labelBUri"),
+            cdFront = u("cdFrontUri"),
+            cdBack = u("cdBackUri"),
+            cdDisc = u("cdDiscUri"),
+            cassetteCaseFront = u("cassCaseFrontUri"),
+            cassetteCaseBack = u("cassCaseBackUri"),
+            cassetteA = u("cassAUri"),
+            cassetteB = u("cassBUri"),
+        )
     }
 
     private fun saveCachedIndex(context: Context, folder: Uri, tracks: List<HopTrack>) {
@@ -167,7 +211,16 @@ internal object HopCrate {
                         .put("backArtUri", t.backArtUri?.toString().orEmpty())
                         .put("mbReleaseId", t.mbReleaseId.orEmpty())
                         .put("mbReleaseGroupId", t.mbReleaseGroupId.orEmpty())
-                        .put("dur", t.durationSeconds),
+                        .put("dur", t.durationSeconds)
+                        .put("labelAUri", t.sidecars.labelA?.toString().orEmpty())
+                        .put("labelBUri", t.sidecars.labelB?.toString().orEmpty())
+                        .put("cdFrontUri", t.sidecars.cdFront?.toString().orEmpty())
+                        .put("cdBackUri", t.sidecars.cdBack?.toString().orEmpty())
+                        .put("cdDiscUri", t.sidecars.cdDisc?.toString().orEmpty())
+                        .put("cassCaseFrontUri", t.sidecars.cassetteCaseFront?.toString().orEmpty())
+                        .put("cassCaseBackUri", t.sidecars.cassetteCaseBack?.toString().orEmpty())
+                        .put("cassAUri", t.sidecars.cassetteA?.toString().orEmpty())
+                        .put("cassBUri", t.sidecars.cassetteB?.toString().orEmpty()),
                 )
             }
             val payload = JSONObject().put("folder", folder.toString()).put("tracks", arr)
@@ -202,6 +255,10 @@ internal object HopCrate {
         depth: Int,
         parentLabel: String,
         found: MutableList<HopTrack>,
+        parentFront: Uri? = null,
+        parentBack: Uri? = null,
+        parentSidecars: HopSidecarUris = HopSidecarUris(),
+        inheritParentArt: Boolean = false,
     ) {
         if (depth > MAX_SCAN_DEPTH || found.size >= MAX_SCAN_FILES) return
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
@@ -214,26 +271,50 @@ internal object HopCrate {
         val localAudio = ArrayList<Pair<String, String>>()
         var folderArt: Uri? = null
         var backArt: Uri? = null
+        var labelA: Uri? = null
+        var labelB: Uri? = null
+        var cdFront: Uri? = null
+        var cdBack: Uri? = null
+        var cdDisc: Uri? = null
+        var cassCaseFront: Uri? = null
+        var cassCaseBack: Uri? = null
+        var cassA: Uri? = null
+        var cassB: Uri? = null
         context.contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getString(0) ?: continue
                 val name = cursor.getString(1).orEmpty()
                 val mime = cursor.getString(2)
                 val lower = name.lowercase(Locale.US)
+                fun docUri() = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
                 when {
                     mime == DocumentsContract.Document.MIME_TYPE_DIR -> {
                         if (!name.startsWith(".")) subdirs.add(id to name)
                     }
-                    folderArt == null && lower in HopMediaMetadata.FRONT_SIDECARS -> {
-                        folderArt = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                    }
-                    backArt == null && lower in HopMediaMetadata.BACK_SIDECARS -> {
-                        backArt = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                    }
+                    folderArt == null && (lower in HopMediaMetadata.FRONT_SIDECARS || HopMediaMetadata.hasImageSuffix(lower, "-front", "_front")) -> folderArt = docUri()
+                    backArt == null && (lower in HopMediaMetadata.BACK_SIDECARS || HopMediaMetadata.hasImageSuffix(lower, "-back", "_back")) -> backArt = docUri()
+                    labelA == null && lower in HopMediaMetadata.LABEL_A_SIDECARS -> labelA = docUri()
+                    labelB == null && lower in HopMediaMetadata.LABEL_B_SIDECARS -> labelB = docUri()
+                    cdFront == null && lower in HopMediaMetadata.CD_FRONT_SIDECARS -> cdFront = docUri()
+                    cdBack == null && lower in HopMediaMetadata.CD_BACK_SIDECARS -> cdBack = docUri()
+                    cdDisc == null && (lower in HopMediaMetadata.CD_DISC_SIDECARS || HopMediaMetadata.hasImageSuffix(lower, "-cd", "_cd", "-disc", "_disc")) -> cdDisc = docUri()
+                    cassCaseFront == null && lower in HopMediaMetadata.CASSETTE_CASE_FRONT_SIDECARS -> cassCaseFront = docUri()
+                    cassCaseBack == null && lower in HopMediaMetadata.CASSETTE_CASE_BACK_SIDECARS -> cassCaseBack = docUri()
+                    cassA == null && lower in HopMediaMetadata.CASSETTE_A_SIDECARS -> cassA = docUri()
+                    cassB == null && lower in HopMediaMetadata.CASSETTE_B_SIDECARS -> cassB = docUri()
                     isAudio(name, mime) -> localAudio.add(id to name)
                 }
             }
         }
+        val effectiveFront = folderArt ?: if (inheritParentArt) parentFront else null
+        val effectiveBack = backArt ?: if (inheritParentArt) parentBack else null
+        val localSidecars = HopSidecarUris(
+            labelA = labelA, labelB = labelB,
+            cdFront = cdFront, cdBack = cdBack, cdDisc = cdDisc,
+            cassetteCaseFront = cassCaseFront, cassetteCaseBack = cassCaseBack,
+            cassetteA = cassA, cassetteB = cassB,
+        )
+        val effectiveSidecars = if (inheritParentArt) localSidecars.mergeFallback(parentSidecars) else localSidecars
         val parsedLocal = localAudio.map { (id, name) -> Triple(id, name, parseFileName(name, parentLabel)) }
         // Mixed-album folder guard: only attach folder sidecars when the folder does not mix unrelated albums/artists.
         val sidecarSafe = HopMediaMetadata.folderSidecarIsUnambiguous(
@@ -251,16 +332,21 @@ internal object HopCrate {
                     artist = parsed.artist,
                     album = parsed.album,
                     trackNumber = parsed.trackNumber,
-                    folderArtUri = folderArt.takeIf { sidecarSafe },
-                    backArtUri = backArt.takeIf { sidecarSafe },
+                    folderArtUri = effectiveFront.takeIf { sidecarSafe },
+                    backArtUri = effectiveBack.takeIf { sidecarSafe },
+                    sidecars = if (sidecarSafe) effectiveSidecars else HopSidecarUris(),
                 ),
             )
         }
         for ((subId, subName) in subdirs) {
             if (found.size >= MAX_SCAN_FILES) break
-            scanDir(context, treeUri, subId, depth + 1, subName, found)
+            val isDiscChild = DISC_SUBDIR_REGEX.matches(subName.trim())
+            val nextLabel = if (isDiscChild && parentLabel.isNotBlank()) parentLabel else subName
+            scanDir(context, treeUri, subId, depth + 1, nextLabel, found, effectiveFront, effectiveBack, effectiveSidecars, inheritParentArt = isDiscChild)
         }
     }
+
+    private val DISC_SUBDIR_REGEX = Regex("^(?:cd|disc|disk)\\s*\\d+$", RegexOption.IGNORE_CASE)
 
     /** Reads real durations for an album's tracks via [MediaMetadataRetriever] on IO (cached in memory per URI). */
     private val durationCache = java.util.concurrent.ConcurrentHashMap<String, Double>()
@@ -431,8 +517,16 @@ internal object HopCrate {
         NON_ALNUM.replace(raw.lowercase(Locale.US), " ").trim()
             .removePrefix("the ").trim()
 
-    fun isAudio(fileName: String, mime: String?): Boolean =
-        mime?.startsWith("audio/") == true || fileName.substringAfterLast('.', "").lowercase(Locale.US) in EXTENSIONS
+    /**
+     * Permanent audio-track eligibility filter (`HOP-PERF-003`, `HOP-PERF-007`):
+     * Playlist and CUE files (`.m3u`, `.m3u8`, `.pls`, `.cue`, `.xspf`, `.asx`, `.wpl` or playlist MIMEs)
+     * must NEVER be presented as playable audio tracks or passed to the audio decoder.
+     */
+    fun isAudio(fileName: String, mime: String?): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+        if (ext in PLAYLIST_EXTENSIONS) return false
+        return ext in EXTENSIONS || (mime?.startsWith("audio/") == true && !mime.contains("mpegurl", ignoreCase = true) && !mime.contains("scpls", ignoreCase = true))
+    }
 
     /** Resolves tags + local-first/cached artwork cleanly via [HopArtworkRepository] without blocking audio. */
     suspend fun describe(context: Context, track: HopTrack, album: HopAlbum? = null, isSideB: Boolean = false): HopRecordInfo =
@@ -443,18 +537,20 @@ internal object HopCrate {
             val resolved = targetAlbum?.let { HopArtworkRepository.shared(context).resolveLocalFirst(context, it, detail = true) }
             val frontArt = resolved?.frontDetail ?: tags.embeddedArt
                 ?: track.folderArtUri?.let { HopMediaMetadata.decodeSafeUri(context, it, HopMediaMetadata.DETAIL_500) }
-            val verifiedLabel = if (resolved?.isVerifiedVinylLabel == true) {
+            val vinylLabel = if (resolved?.isVerifiedVinylLabel == true) {
                 if (isSideB) resolved.labelSideB ?: resolved.labelSideA else resolved.labelSideA
             } else null
+            // Fall back to the album's CD disc art (or front cover art) sized cleanly to the center paper label!
+            val centerLabel = vinylLabel ?: resolved?.cdDiscArt ?: frontArt
             HopRecordInfo(
                 title = tags.title.ifEmpty { fallback },
                 artist = tags.artist.ifEmpty { tags.albumArtist.ifEmpty { track.artist } },
                 art = frontArt,
                 album = tags.album.ifEmpty { track.album },
                 backArt = resolved?.backDetail,
-                labelArt = verifiedLabel,
+                labelArt = centerLabel,
                 artSourceLabel = resolved?.sourceLabel ?: if (tags.hasEmbeddedArt) "Embedded Tag Art" else "GoldenAge Records",
-                isVerifiedVinylLabel = verifiedLabel != null,
+                isVerifiedVinylLabel = centerLabel != null,
             )
         }
 }

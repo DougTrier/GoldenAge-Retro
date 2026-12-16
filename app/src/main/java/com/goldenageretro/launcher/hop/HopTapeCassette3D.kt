@@ -218,21 +218,38 @@ internal object HopTapeCassette3D {
             visibleDepth[j + 1] = z
         }
 
-        // 4. Render each visible face via guarded 4-point perspective homography + directional studio lighting
-        for (k in 0 until visCount) {
-            val f = visibleIds[k]
-            val v = faceVerts[f]
-            val light = computeFaceLight(f, pitchRad, yawRad, rollRad)
-            for (c in 0 until 4) {
-                dstQuad[c * 2] = projX[v[c]]
-                dstQuad[c * 2 + 1] = projY[v[c]]
+        // 4. Render each visible face via guarded 4-point perspective homography + directional studio lighting.
+        //    As the cassette drops into the recessed bay (`pose.lift < 0.24f`), clip at the inner front brass lip
+        //    (`y = 0.530`) so the bottom tape-head wall sinks cleanly BEHIND the front deck rim instead of clipping over it!
+        val clipToWellRim = pose.lift < 0.24f
+        val drawFaces: DrawScope.() -> Unit = {
+            for (k in 0 until visCount) {
+                val f = visibleIds[k]
+                val v = faceVerts[f]
+                val light = computeFaceLight(f, pitchRad, yawRad, rollRad)
+                for (c in 0 until 4) {
+                    dstQuad[c * 2] = projX[v[c]]
+                    dstQuad[c * 2 + 1] = projY[v[c]]
+                }
+                when (f) {
+                    0, 1 -> drawProjectedCassetteFace(art, machine, labelTitle, measurer, light)
+                    2, 3 -> drawProjectedSideWall(machine.shellStyle, light)
+                    4 -> drawProjectedBottomHeadWall(machine.shellStyle, light)
+                    5 -> drawProjectedTopSpineWall(machine.shellStyle, light)
+                }
             }
-            when (f) {
-                0, 1 -> drawProjectedCassetteFace(art, machine, labelTitle, measurer, light)
-                2, 3 -> drawProjectedSideWall(machine.shellStyle, light)
-                4 -> drawProjectedBottomHeadWall(machine.shellStyle, light)
-                5 -> drawProjectedTopSpineWall(machine.shellStyle, light)
+        }
+        if (clipToWellRim) {
+            clipRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = body.top + body.height * 0.530f,
+            ) {
+                drawFaces()
             }
+        } else {
+            drawFaces()
         }
     }
 

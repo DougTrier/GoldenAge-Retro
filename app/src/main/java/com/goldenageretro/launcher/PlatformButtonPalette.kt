@@ -21,6 +21,7 @@ internal object PlatformButtonPalette {
         // Sidebar utility & special shelves
         "favorites" to 0xFFF5C451L,
         "all" to 0xFF5CE1E6L,
+        "the-hop" to 0xFFE3C16FL,
         "hidden" to 0xFF94A3B8L,
         "random" to 0xFFE879F9L,
         "android" to 0xFF3DDC84L,

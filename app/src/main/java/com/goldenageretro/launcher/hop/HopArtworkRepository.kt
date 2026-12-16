@@ -26,13 +26,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Resolved artwork bundle for one album/record with explicit provenance and rights transparency. */
+/** Live progress of a user-triggered crate-wide artwork scrape (`🎨 Scrape Art`). */
+internal data class HopScrapeStatus(
+    val active: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+/** Resolved artwork bundle for one album/record with explicit provenance and per-medium physical scans. */
 internal data class HopResolvedArt(
     val frontThumb: ImageBitmap? = null,
     val frontDetail: ImageBitmap? = null,
     val backDetail: ImageBitmap? = null,
     val labelSideA: ImageBitmap? = null,
     val labelSideB: ImageBitmap? = null,
+    val cdFrontDetail: ImageBitmap? = null,
+    val cdBackDetail: ImageBitmap? = null,
+    val cdDiscArt: ImageBitmap? = null,
+    val cassetteCaseFront: ImageBitmap? = null,
+    val cassetteCaseBack: ImageBitmap? = null,
+    val cassetteArtA: ImageBitmap? = null,
+    val cassetteArtB: ImageBitmap? = null,
     val sourceLabel: String = "GoldenAge Records",
     val provenance: HopAlbumProvenance? = null,
     val ambiguousCandidates: List<ScoredMbCandidate> = emptyList(),
@@ -59,6 +73,9 @@ internal class HopArtworkRepository(
     private val memCache = LruCache<String, ImageBitmap>(64)
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version
+    private val _scrapeStatus = MutableStateFlow(HopScrapeStatus())
+    val scrapeStatus: StateFlow<HopScrapeStatus> = _scrapeStatus
+    @Volatile private var batchScrapeJob: Job? = null
     private val ambiguousByAlbum = ConcurrentHashMap<String, List<ScoredMbCandidate>>()
 
     /** Immediately returns cached/local artwork without blocking audio or UI; optionally triggers online lookup. */
@@ -66,15 +83,15 @@ internal class HopArtworkRepository(
         val app = context.applicationContext
         val targetPx = if (detail) HopMediaMetadata.DETAIL_500 else HopMediaMetadata.THUMB_250
         val rendition = if (detail) "500" else "250"
+        val extras = resolveMediumExtras(app, album, loadDetail = detail)
 
         // Priority 0A: User-selected manual override (never overwritten automatically!).
         store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.takeIf { it.second.isUserOverride }?.let { (file, _) ->
             val bmp = decodeCachedFile(file, targetPx)
             if (bmp != null) {
-                return@withContext HopResolvedArt(
+                return@withContext extras.copy(
                     frontThumb = bmp,
                     frontDetail = bmp,
-                    backDetail = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500),
                     sourceLabel = "User Override",
                     provenance = store.readProvenance(album.key),
                     isUserOverride = true,
@@ -85,34 +102,25 @@ internal class HopArtworkRepository(
         // Priority 0B: Local embedded tag artwork (ID3 APIC / FLAC PICTURE / MP4 covr).
         val embedded = HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = targetPx)
         if (embedded.embeddedArt != null) {
-            val back = album.coverTrack.backArtUri?.let { HopMediaMetadata.decodeSafeUri(app, it, HopMediaMetadata.DETAIL_500) }
-                ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500)
-            val labelA = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_A, HopMediaMetadata.DETAIL_500)
-            val labelB = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_B, HopMediaMetadata.DETAIL_500)
-            return@withContext HopResolvedArt(
+            return@withContext extras.copy(
                 frontThumb = embedded.embeddedArt,
                 frontDetail = embedded.embeddedArt,
-                backDetail = back,
-                labelSideA = labelA,
-                labelSideB = labelB,
                 sourceLabel = "Embedded Tag Art",
                 provenance = store.readProvenance(album.key),
                 ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
-                isVerifiedVinylLabel = labelA != null || labelB != null,
             )
         }
 
-        // Priority 0C: Unambiguous local sidecar art (cover.jpg / folder.jpg / front.jpg / back.jpg).
+        // Priority 0C: Unambiguous local sidecar art (cover.jpg / folder.jpg / front.jpg / back.jpg / labels / CD / cassette).
         album.coverTrack.folderArtUri?.let { sidecarUri ->
-            val bmp = HopMediaMetadata.decodeSafeUri(app, sidecarUri, targetPx)
+            val bmp = decodeCachedUri(app, sidecarUri, targetPx)
             if (bmp != null) {
-                val back = album.coverTrack.backArtUri?.let { HopMediaMetadata.decodeSafeUri(app, it, HopMediaMetadata.DETAIL_500) }
-                return@withContext HopResolvedArt(
+                return@withContext extras.copy(
                     frontThumb = bmp,
                     frontDetail = bmp,
-                    backDetail = back,
                     sourceLabel = "Local Folder Cover",
                     provenance = store.readProvenance(album.key),
+                    ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
                 )
             }
         }
@@ -123,9 +131,6 @@ internal class HopArtworkRepository(
             val frontRec = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT, rendition)
                 ?: store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)
             val frontBmp = frontRec?.first?.let { decodeCachedFile(it, targetPx) }
-            val backBmp = if (detail) loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500) else null
-            val labelA = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_A, HopMediaMetadata.DETAIL_500)
-            val labelB = loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_B, HopMediaMetadata.DETAIL_500)
             val prov = store.readProvenance(album.key)
             if (frontBmp != null || prov != null) {
                 val label = when {
@@ -134,23 +139,59 @@ internal class HopArtworkRepository(
                     prov?.matchKind == "MANUAL" -> "MusicBrainz · User Confirmed"
                     else -> "Cover Art Archive"
                 }
-                return@withContext HopResolvedArt(
+                return@withContext extras.copy(
                     frontThumb = frontBmp,
                     frontDetail = frontBmp,
-                    backDetail = backBmp,
-                    labelSideA = labelA,
-                    labelSideB = labelB,
                     sourceLabel = label,
                     provenance = prov,
                     ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
-                    isVerifiedVinylLabel = labelA != null || labelB != null,
                 )
             }
         }
 
-        HopResolvedArt(
+        extras.copy(
             provenance = store.readProvenance(album.key),
             ambiguousCandidates = ambiguousByAlbum[album.key].orEmpty(),
+        )
+    }
+
+    private fun resolveMediumExtras(app: Context, album: HopAlbum, loadDetail: Boolean): HopResolvedArt {
+        val sc = album.coverTrack.sidecars
+        val px = if (loadDetail) HopMediaMetadata.DETAIL_500 else HopMediaMetadata.THUMB_250
+        val back = if (loadDetail) {
+            album.coverTrack.backArtUri?.let { decodeCachedUri(app, it, HopMediaMetadata.DETAIL_500) }
+                ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500)
+        } else null
+        val labelA = sc.labelA?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_A, px)
+        val labelB = sc.labelB?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_B, px)
+        val cdFront = sc.cdFront?.let { decodeCachedUri(app, it, px) }
+        val cdBack = if (loadDetail) sc.cdBack?.let { decodeCachedUri(app, it, HopMediaMetadata.DETAIL_500) } else null
+        val cdDisc = sc.cdDisc?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_CD_DISC, px)
+        val cassCaseFront = sc.cassetteCaseFront?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_CASSETTE_CASE_FRONT, px)
+        val cassCaseBack = if (loadDetail) {
+            sc.cassetteCaseBack?.let { decodeCachedUri(app, it, HopMediaMetadata.DETAIL_500) }
+                ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_CASSETTE_CASE_BACK, HopMediaMetadata.DETAIL_500)
+        } else null
+        val cassA = sc.cassetteA?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_CASSETTE_A, px)
+        val cassB = sc.cassetteB?.let { decodeCachedUri(app, it, px) }
+            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_CASSETTE_B, px)
+        return HopResolvedArt(
+            backDetail = back,
+            labelSideA = labelA,
+            labelSideB = labelB,
+            cdFrontDetail = cdFront,
+            cdBackDetail = cdBack,
+            cdDiscArt = cdDisc,
+            cassetteCaseFront = cassCaseFront,
+            cassetteCaseBack = cassCaseBack,
+            cassetteArtA = cassA,
+            cassetteArtB = cassB,
+            isVerifiedVinylLabel = labelA != null || labelB != null,
         )
     }
 
@@ -232,20 +273,67 @@ internal class HopArtworkRepository(
         notifyChanged()
     }
 
+    /**
+     * Triggers a sequential background scrape of Front/Back covers and Vinyl center labels for all albums/CDs/cassettes
+     * in the crate (`🎨 Scrape Art`). Respects user overrides and never touches the audio engine.
+     */
+    fun scrapeCrateArt(context: Context, albums: List<HopAlbum>, force: Boolean = true) {
+        if (albums.isEmpty()) return
+        val app = context.applicationContext
+        val currentSettings = HopSettingsStore.load(app)
+        val settings = if (currentSettings.onlineArtEnabled) currentSettings else {
+            currentSettings.copy(onlineArtEnabled = true).also { HopSettingsStore.save(app, it) }
+        }
+        batchScrapeJob?.cancel()
+        val gen = store.getGeneration()
+        val targets = albums.filter { album ->
+            val isOverride = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true
+            if (isOverride) return@filter false
+            if (force) return@filter true
+            val existing = store.readProvenance(album.key)
+            existing == null || existing.expiresAt <= System.currentTimeMillis()
+        }
+        if (targets.isEmpty()) {
+            _scrapeStatus.value = HopScrapeStatus(active = false, done = albums.size, total = albums.size)
+            return
+        }
+        _scrapeStatus.value = HopScrapeStatus(active = true, done = 0, total = targets.size)
+        batchScrapeJob = scope.launch {
+            var completed = 0
+            try {
+                for (album in targets) {
+                    enrichAlbumOnline(app, album, gen, settings.artCacheCapBytes)
+                    completed++
+                    _scrapeStatus.value = HopScrapeStatus(active = true, done = completed, total = targets.size)
+                }
+            } catch (_: CancellationException) {
+                // Respect cancellation immediately.
+            } finally {
+                _scrapeStatus.value = HopScrapeStatus(active = false, done = completed, total = targets.size)
+            }
+        }
+    }
+
     fun cancelAllInFlight() {
+        batchScrapeJob?.cancel()
+        batchScrapeJob = null
+        _scrapeStatus.value = HopScrapeStatus()
         for ((_, job) in inFlight) job.cancel()
         inFlight.clear()
     }
 
     private suspend fun enrichAlbumOnline(app: Context, album: HopAlbum, gen: Long, capBytes: Long) {
         val tags = HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = 0)
+        val rawTitle = tags.album.ifBlank { album.title }
+        val rawArtist = tags.albumArtist.ifBlank { tags.artist.ifBlank { album.artist } }
+        val (cleanTitle, cleanArtist, cleanYear) = parseFallbackFolderMeta(rawTitle, rawArtist, tags.year)
         val query = HopAlbumQuery(
             albumKey = album.key,
-            albumTitle = tags.album.ifBlank { album.title },
-            albumArtist = tags.albumArtist.ifBlank { tags.artist.ifBlank { album.artist } },
+            albumTitle = cleanTitle,
+            albumArtist = cleanArtist,
             trackCount = album.tracks.size,
             discCount = album.tracks.maxOfOrNull { it.discNumber } ?: 1,
-            year = tags.year,
+            year = cleanYear,
             mbReleaseId = album.coverTrack.mbReleaseId,
             mbReleaseGroupId = album.coverTrack.mbReleaseGroupId,
         )
@@ -312,6 +400,9 @@ internal class HopArtworkRepository(
             downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_A, "500", inventory.labelSideAUrl, gen, capBytes)
             downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_B, "500", inventory.labelSideBUrl, gen, capBytes)
         }
+        downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_CD_DISC, "500", inventory.cdDiscUrl, gen, capBytes)
+        downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_CASSETTE_A, "500", inventory.cassetteAUrl, gen, capBytes)
+        downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_CASSETTE_B, "500", inventory.cassetteBUrl, gen, capBytes)
     }
 
     private suspend fun downloadAndStore(
@@ -336,6 +427,33 @@ internal class HopArtworkRepository(
         }
     }
 
+    /**
+     * Cleans common music-folder prefixes like `! (1986) The Police - Every Breath You Take` when embedded ID3/FLAC
+     * tags are missing, extracting clean `(title, artist, year)` for accurate MusicBrainz & Cover Art Archive matching.
+     */
+    private fun parseFallbackFolderMeta(rawTitle: String, rawArtist: String, rawYear: String): Triple<String, String, String> {
+        var title = rawTitle.trim().removePrefix("!").trim()
+        var artist = rawArtist.trim()
+        var year = rawYear.trim()
+        val yearPrefix = Regex("""^[\[(]((?:19|20)\d{2})[\])]\s*[-–]?\s*(.+)$""").matchEntire(title)
+        if (yearPrefix != null) {
+            if (year.isBlank()) year = yearPrefix.groupValues[1]
+            title = yearPrefix.groupValues[2].trim()
+        }
+        val dashIdx = title.indexOf(" - ")
+        if (dashIdx > 0) {
+            val left = title.substring(0, dashIdx).trim()
+            val right = title.substring(dashIdx + 3).trim()
+            if (artist.isBlank() && left.isNotBlank() && right.isNotBlank()) {
+                artist = left
+                title = right
+            } else if (artist.isNotBlank() && left.equals(artist, ignoreCase = true) && right.isNotBlank()) {
+                title = right
+            }
+        }
+        return Triple(title, artist, year)
+    }
+
     private fun saveNegativeStatus(albumKey: String, status: String, gen: Long, ttlMs: Long) {
         val now = System.currentTimeMillis()
         store.saveProvenance(
@@ -350,6 +468,14 @@ internal class HopArtworkRepository(
 
     private fun loadCachedArt(albumKey: String, artType: String, targetPx: Int): ImageBitmap? =
         store.findAssetFile(albumKey, artType)?.first?.let { decodeCachedFile(it, targetPx) }
+
+    private fun decodeCachedUri(app: Context, uri: Uri, targetPx: Int): ImageBitmap? {
+        val cacheKey = "uri:$uri:$targetPx"
+        synchronized(memCache) { memCache.get(cacheKey) }?.let { return it }
+        val bmp = HopMediaMetadata.decodeSafeUri(app, uri, targetPx) ?: return null
+        synchronized(memCache) { memCache.put(cacheKey, bmp) }
+        return bmp
+    }
 
     private fun decodeCachedFile(file: File, targetPx: Int): ImageBitmap? {
         val cacheKey = "${file.absolutePath}:$targetPx"

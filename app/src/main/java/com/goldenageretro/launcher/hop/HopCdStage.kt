@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -184,7 +185,7 @@ internal fun HopCdPlayerStage(
     LaunchedEffect(activeAlbum?.key) {
         activeAlbum?.let { repo.requestOnlineEnrichment(context, it) }
     }
-    val discCoverArt = resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
+    val discCoverArt = resolvedDiscArt.cdDiscArt ?: resolvedDiscArt.cdFrontDetail ?: resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRev by remember { mutableIntStateOf(0) }
     val latestState = remember { arrayOf(vinylState) }
@@ -473,23 +474,16 @@ private fun DrawScope.drawCdPlayerHardware(
             style = Stroke(width = 2.5f),
         )
     }
-    machine.pressedButton?.let { pressed ->
-        val xSpan = when (pressed) {
-            HopCdButton.PLAY -> 0.458f to 0.540f
-            HopCdButton.PAUSE -> 0.542f to 0.623f
-            HopCdButton.STOP -> 0.625f to 0.706f
-            HopCdButton.PREV -> 0.708f to 0.784f
-            HopCdButton.NEXT -> 0.786f to 0.861f
-            HopCdButton.EJECT -> 0.863f to 0.938f
-            HopCdButton.HOLD -> return@let
-        }
-        val bRect = body.rect(xSpan.first, 0.836f, xSpan.second, 0.942f)
-        drawRoundRect(
-            Color.Black.copy(alpha = 0.28f),
-            topLeft = bRect.topLeft,
-            size = bRect.size,
-            cornerRadius = CornerRadius(5f, 5f),
-        )
+    val activeCdBtn = when {
+        lcd.playing -> HopCdButton.PLAY
+        lcd.paused -> HopCdButton.PAUSE
+        machine.lidState == HopCdLidState.OPEN -> HopCdButton.EJECT
+        machine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER -> HopCdButton.STOP
+        else -> null
+    }
+    if (activeCdBtn != null) drawCdIlluminatedButton(body, activeCdBtn)
+    machine.pressedButton?.takeIf { it != HopCdButton.HOLD && it != activeCdBtn }?.let { pressed ->
+        drawCdIlluminatedButton(body, pressed)
     }
 
     // 8. Floating 3D solid polycarbonate Compact Disc gliding down & snapping onto the 3-ball spindle (drawn ON TOP of chassis!)
@@ -499,6 +493,45 @@ private fun DrawScope.drawCdPlayerHardware(
             drawLoadingCompactDisc3D(art, body, u, albumArt, titleText)
         }
     }
+}
+
+private val CdLedGreen = Color(0xFF34F274)
+private val CdLedRed = Color(0xFFFF3E3E)
+private val CdLedAmber = Color(0xFFFFBE3B)
+private val cdIconPath = androidx.compose.ui.graphics.Path()
+
+private fun DrawScope.drawCdIlluminatedButton(body: HopCdBodyRect, btn: HopCdButton) {
+    val (cxNorm, cyNorm, iwNorm, ihNorm) = when (btn) {
+        HopCdButton.PLAY -> floatArrayOf(0.5016f, 0.8969f, 0.0215f, 0.0305f)
+        HopCdButton.PAUSE -> floatArrayOf(0.5878f, 0.8946f, 0.0180f, 0.0315f)
+        HopCdButton.STOP -> floatArrayOf(0.6661f, 0.8924f, 0.0185f, 0.0285f)
+        HopCdButton.PREV -> floatArrayOf(0.7445f, 0.8857f, 0.0310f, 0.0245f)
+        HopCdButton.NEXT -> floatArrayOf(0.8220f, 0.8857f, 0.0310f, 0.0245f)
+        HopCdButton.EJECT -> floatArrayOf(0.9000f, 0.8834f, 0.0245f, 0.0305f)
+        HopCdButton.HOLD -> return
+    }
+    val ledColor = when (btn) {
+        HopCdButton.PLAY, HopCdButton.PREV, HopCdButton.NEXT -> CdLedGreen
+        HopCdButton.STOP -> CdLedRed
+        HopCdButton.PAUSE, HopCdButton.EJECT -> CdLedAmber
+        HopCdButton.HOLD -> return
+    }
+    val cx = body.left + cxNorm * body.width
+    val cy = body.top + cyNorm * body.height
+    val iw = iwNorm * body.width
+    val ih = ihNorm * body.height
+    val haloR = maxOf(iw, ih) * 0.95f
+    // Subtle tight LED halo localized strictly to the engraved icon symbol (brushed metal key cap stays clean!)
+    drawCircle(
+        Brush.radialGradient(
+            listOf(ledColor.copy(alpha = 0.52f), ledColor.copy(alpha = 0.16f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = haloR,
+        ),
+        radius = haloR,
+        center = Offset(cx, cy),
+    )
+    drawIlluminatedTransportGlyph(btn.name, cx, cy, iw, ih, ledColor, cdIconPath)
 }
 
 private fun DrawScope.drawOpticalPickupSled(art: HopArt, body: HopCdBodyRect, railNorm: Float) {
@@ -625,7 +658,14 @@ internal fun HopCdJewelCaseView(
     albums: List<HopAlbum>,
     art: HopArt,
     machine: HopCdMachine,
+    vertical: Boolean = false,
+    enginePlaying: Boolean = false,
+    enginePaused: Boolean = false,
+    onInspectingChanged: (Boolean) -> Unit = {},
     onLoadAlbumToCd: (HopAlbum) -> Unit,
+    onQuickLoadCd: (HopAlbum) -> Unit = onLoadAlbumToCd,
+    onQuickUnloadCd: () -> Unit = {},
+    onExpandCd: ((HopAlbum) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -648,6 +688,7 @@ internal fun HopCdJewelCaseView(
     }
 
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
+    LaunchedEffect(inspected != null) { onInspectingChanged(inspected != null) }
     if (inspected != null) {
         val resolved by produceState(initialValue = HopResolvedArt(), key1 = inspected.key, key2 = artVer) {
             value = repo.resolveLocalFirst(context, inspected, detail = true)
@@ -687,26 +728,84 @@ internal fun HopCdJewelCaseView(
         return
     }
 
-    LazyRow(
-        Modifier.fillMaxSize(),
-        state = listState,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
-            HopCdJewelShelfCard(
-                album = album,
-                art = art,
-                active = machine.seatedAlbumKey == album.key,
-                artVer = artVer,
-                onClick = {
-                    inspectedKey = album.key
-                    caseOpen = true
-                    showDataSide = false
-                    machine.selectCaseAlbum(album.key)
-                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                },
-            )
+    val statusFor: (HopAlbum) -> HopMediaCardStatus = { album ->
+        val seated = machine.discOwner == HopCdDiscOwner.SEATED_IN_PLAYER && machine.seatedAlbumKey == album.key
+        when {
+            !seated -> HopMediaCardStatus.CASED
+            enginePlaying -> HopMediaCardStatus.PLAYING
+            enginePaused -> HopMediaCardStatus.PAUSED
+            else -> HopMediaCardStatus.LOADED
+        }
+    }
+    if (vertical) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
+                val st = statusFor(album)
+                HopCdJewelShelfCard(
+                    album = album,
+                    art = art,
+                    active = st != HopMediaCardStatus.CASED,
+                    status = st,
+                    artVer = artVer,
+                    fullWidth = true,
+                    onQuickLoad = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickLoadCd(album)
+                    },
+                    onQuickUnload = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickUnloadCd()
+                    },
+                    onExpand = onExpandCd?.let { fn -> { fn(album) } },
+                    onClick = {
+                        inspectedKey = album.key
+                        caseOpen = true
+                        showDataSide = false
+                        machine.selectCaseAlbum(album.key)
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    },
+                )
+            }
+        }
+    } else {
+        LazyRow(
+            Modifier.fillMaxSize(),
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.key }) { _, album ->
+                val st = statusFor(album)
+                HopCdJewelShelfCard(
+                    album = album,
+                    art = art,
+                    active = st != HopMediaCardStatus.CASED,
+                    status = st,
+                    artVer = artVer,
+                    fullWidth = false,
+                    onQuickLoad = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickLoadCd(album)
+                    },
+                    onQuickUnload = {
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                        onQuickUnloadCd()
+                    },
+                    onExpand = onExpandCd?.let { fn -> { fn(album) } },
+                    onClick = {
+                        inspectedKey = album.key
+                        caseOpen = true
+                        showDataSide = false
+                        machine.selectCaseAlbum(album.key)
+                        HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    },
+                )
+            }
         }
     }
 }
@@ -716,7 +815,12 @@ private fun HopCdJewelShelfCard(
     album: HopAlbum,
     art: HopArt,
     active: Boolean,
+    status: HopMediaCardStatus,
     artVer: Long,
+    fullWidth: Boolean = false,
+    onQuickLoad: () -> Unit,
+    onQuickUnload: () -> Unit,
+    onExpand: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -725,13 +829,11 @@ private fun HopCdJewelShelfCard(
         value = repo.resolveLocalFirst(context, album, detail = false)
     }
     LaunchedEffect(album.key) { repo.requestOnlineEnrichment(context, album) }
-    val cover = resolved.frontThumb ?: resolved.frontDetail ?: art.sprite("sleeve-goldenage-1.webp")
+    val cover = resolved.cdFrontDetail ?: resolved.frontThumb ?: resolved.frontDetail ?: art.sprite("sleeve-goldenage-1.webp")
     val jewelClosed = art.sprite("cd-player/cd-jewel-closed.webp")
 
     Column(
-        Modifier
-            .width(210.dp)
-            .fillMaxHeight()
+        (if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(210.dp).fillMaxHeight())
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) Color(0xFF2D241C) else CdPanelBg)
             .border(if (active) 2.dp else 1.dp, if (active) CdGold else CdBorder, RoundedCornerShape(10.dp))
@@ -739,7 +841,10 @@ private fun HopCdJewelShelfCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.weight(1f).fillMaxWidth().aspectRatio(238f / 204f)) {
+        Box(
+            if (fullWidth) Modifier.fillMaxWidth().aspectRatio(238f / 204f)
+            else Modifier.weight(1f).fillMaxWidth().aspectRatio(238f / 204f),
+        ) {
             if (jewelClosed != null) {
                 Image(jewelClosed, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
@@ -755,6 +860,7 @@ private fun HopCdJewelShelfCard(
                 }
             }
         }
+        HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
         BasicText(
             album.title,
             maxLines = 1,
@@ -783,7 +889,8 @@ private fun HopCdJewelInspector(
     onLoadDisc: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val cover = resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-1.webp")
+    val cover = resolved.cdFrontDetail ?: resolved.frontDetail ?: resolved.frontThumb ?: art.sprite("sleeve-goldenage-1.webp")
+    val discFaceArt = resolved.cdDiscArt ?: cover
     val jewelOpen = art.sprite("cd-player/cd-jewel-open.webp")
     val jewelClosed = art.sprite("cd-player/cd-jewel-closed.webp")
     val flipDeg by animateFloatAsState(
@@ -885,7 +992,7 @@ private fun HopCdJewelInspector(
                                 with(HopVinylShader) {
                                     drawCdDiffractionOverlay(Offset.Zero, discR * 0.98f, phaseDeg + flipDeg, intensity = 0.65f)
                                 }
-                            } else if (cover != null) {
+                            } else if (discFaceArt != null) {
                                 val clip = Path().apply {
                                     addOval(Rect(-discR * 0.95f, -discR * 0.95f, discR * 0.95f, discR * 0.95f))
                                     addOval(Rect(-discR * 0.28f, -discR * 0.28f, discR * 0.28f, discR * 0.28f))
@@ -893,7 +1000,7 @@ private fun HopCdJewelInspector(
                                 }
                                 clipPath(clip) {
                                     val ri = (discR * 0.95f).roundToInt()
-                                    drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.90f)
+                                    drawImage(discFaceArt, IntOffset.Zero, IntSize(discFaceArt.width, discFaceArt.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.94f)
                                 }
                             }
                         }

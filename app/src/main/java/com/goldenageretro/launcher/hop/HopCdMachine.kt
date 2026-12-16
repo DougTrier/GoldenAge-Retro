@@ -493,6 +493,24 @@ internal class HopCdMachine {
         return true
     }
 
+    /** One-tap unload from any state: stops playback, opens lid cleanly, and returns disc to its jewel case. */
+    fun unloadDiscToCase(): Boolean {
+        if (holdLocked || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) return false
+        loadActive = false
+        pendingEjectAfterSpinDown = false
+        visualRpm = 0f
+        opticalState = HopCdOpticalState.IDLE
+        seatedAlbumKey = null
+        discOwner = HopCdDiscOwner.IN_CASE
+        discTransferProgress = 0f
+        if (lidState != HopCdLidState.OPEN) {
+            lidState = HopCdLidState.OPENING
+            sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+        }
+        sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+        return true
+    }
+
     /** Validates whether a physical transport button can be forwarded to the authoritative audio engine. */
     fun onTransportButton(button: HopCdButton): Boolean {
         if (holdLocked) return false
