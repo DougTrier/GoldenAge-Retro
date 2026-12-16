@@ -207,6 +207,26 @@ class ScanSourceReadOnlyBoundaryTest {
             "bbs/android/src/main/kotlin/com/goldenageretro/bbs/android/DocumentFolder.kt" to
                 "val moved = try { DocumentsContract.renameDocument(resolver, from, name) } catch (_: Exception) { " +
                     "null } ?: return null",
+            // Reviewed Hop explicit network-to-local music downloads (INV-HOP-DL-001..005, INV-HOP-NET-007):
+            // writes only inside the user's explicitly authorized local Music SAF folder, staging to `.hoppart`
+            // files and promoting without overwriting existing files; never touches game sources or network shares.
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "val created = DocumentsContract.createDocument(app.contentResolver, parentUri, " +
+                    "DocumentsContract.Document.MIME_TYPE_DIR, seg)",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "val created = DocumentsContract.createDocument(app.contentResolver, parentUri, mime, fileName)",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "val outStream = app.contentResolver.openOutputStream(created, \"w\")",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "runCatching { DocumentsContract.deleteDocument(app.contentResolver, created) }",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "val created = DocumentsContract.createDocument(app.contentResolver, parentUri, STAGING_MIME, stagingName)",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "app.contentResolver.openOutputStream(uri, \"w\")",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "val renamed = DocumentsContract.renameDocument(app.contentResolver, uri, finalName) ?: return null",
+            "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkDownloader.kt" to
+                "DocumentsContract.deleteDocument(app.contentResolver, uri)",
         )
 
         val DOCUMENT_WRITE = Regex("\\bopenOutputStream\\s*\\(|\\bDocumentsContract\\s*\\.\\s*" +
