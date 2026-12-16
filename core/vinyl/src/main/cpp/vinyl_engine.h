@@ -101,6 +101,7 @@ private:
 
     // Shared, lock-free.
     std::atomic<uint32_t> epoch_{0};  // Odd while a render is in progress.
+    std::atomic<bool> resetPending_{false};
     std::atomic<Track*> track_{nullptr};
     std::atomic<SfxSample*> sfx_[kSfxSlots] = {};
     std::atomic<uint32_t> commandHead_{0}, commandTail_{0};

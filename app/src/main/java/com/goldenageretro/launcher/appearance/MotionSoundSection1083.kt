@@ -67,6 +67,7 @@ internal fun MotionSoundSection1083(theme: Theme) {
         Copy(stringResource(R.string.intro1085_title), theme, MetricRole.BODY, ColorRole.ACCENT)
         Copy(stringResource(R.string.intro1085_where), theme, MetricRole.CAPTION, ColorRole.MUTED)
     }
+    com.goldenageretro.launcher.hop.HopSettingsPanel(theme)
 }
 
 /** One Motion and sound choice: its title, what it does, and its On or Off, kept at once (baseline 1084). */

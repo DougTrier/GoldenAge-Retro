@@ -89,6 +89,14 @@ internal fun ThorDualDeckContent(theme: Theme, bus: ThorDeckBus) {
     val showLibrary by remember(bus) {
         derivedStateOf(structuralEqualityPolicy()) { bus.libraryActionsAvailable }
     }
+    // The Hop turntable claims the entire lower touchscreen edge-to-edge (exact 586x506 ~ 1240x1080 match!).
+    if (bus.activeModal == ThorDeckModal.HOP) {
+        val hop = bus.hop
+        if (hop != null) {
+            com.goldenageretro.launcher.hop.HopLowerTurntableDeck(hop, bus)
+            return
+        }
+    }
     // Generous horizontal breathing room preserves custom companion wallpaper visibility along edges (INV-640).
     val style = theme.element(ThemeElement.PANEL)
     val shape = elementShape(theme, style.round)

@@ -117,7 +117,7 @@ bool Engine::openTrack(int32_t sampleRate, int64_t totalFrames) {
     ::free(old);
     freeCount_ = slotCount_;
     for (int32_t i = 0; i < slotCount_; ++i) freeSlots_[i] = slotCount_ - 1 - i;
-    while (!post(kCmdReset, 0, 0)) usleep(1000);
+    if (!post(kCmdReset, 0, 0)) resetPending_.store(true, std::memory_order_release);
     return true;
 }
 
@@ -199,6 +199,9 @@ void Engine::snapshot(Snapshot* out) const {
 }
 
 void Engine::drainCommands() {
+    if (resetPending_.exchange(false, std::memory_order_acquire)) {
+        apply(Command{kCmdReset, 0.0, 0.0});
+    }
     uint32_t tail = commandTail_.load(std::memory_order_relaxed);
     const uint32_t head = commandHead_.load(std::memory_order_acquire);
     while (tail != head) {
@@ -463,8 +466,8 @@ void Engine::render(float* out, int32_t frames, double outputRate) {
         }
 
         // ---- Advance the authoritative cursor and clamp it to the record. ----
+        const double beforePos = position_;
         position_ += step;
-        turns_ += rate_ * turnsPerFrame;
         if (position_ <= 0.0 && step < 0) {
             position_ = 0;
             if (!touching_) { rate_ = 0; startLatch_ = true; }
@@ -472,15 +475,16 @@ void Engine::render(float* out, int32_t frames, double outputRate) {
             position_ = last;
             if (!touching_) { rate_ = 0; endLatch_ = true; }
         }
+        if (position_ != beforePos || touching_) turns_ += rate_ * turnsPerFrame;
 
         // ---- Effects channel and output. ----
         float effectLeft, effectRight;
         effects(&effectLeft, &effectRight, outputRate, speed);
-        if (effectLeft != 0.0f || effectRight != 0.0f || musicGain_ > 1.0f) {
-            left += effectLeft; right += effectRight;
-            if (left > 1.0f) { left = 1.0f; ++clipped_; } else if (left < -1.0f) { left = -1.0f; ++clipped_; }
-            if (right > 1.0f) { right = 1.0f; ++clipped_; } else if (right < -1.0f) { right = -1.0f; ++clipped_; }
-        }
+        left += effectLeft;
+        right += effectRight;
+        // Always guard output bounds: Catmull-Rom interpolation can overshoot +-1.0 on 0 dBFS peaks even at 1.0x gain.
+        if (left > 1.0f) { left = 1.0f; ++clipped_; } else if (left < -1.0f) { left = -1.0f; ++clipped_; }
+        if (right > 1.0f) { right = 1.0f; ++clipped_; } else if (right < -1.0f) { right = -1.0f; ++clipped_; }
         out[2 * n] = left;
         out[2 * n + 1] = right;
         squaresLeft += static_cast<double>(left) * left;

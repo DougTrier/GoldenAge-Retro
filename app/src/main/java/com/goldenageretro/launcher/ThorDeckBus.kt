@@ -21,12 +21,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.art.MediaKind
+import com.goldenageretro.launcher.hop.ThorHopDeckState
 
 /** Active top-level modal that owns the companion Lower Deck (prevents stale lower-screen content). */
-internal enum class ThorDeckModal { NONE, UPPER_ONLY, RANDOM, COLLECTIONS, DISCOVER, BROADCAST, TYPEWRITER }
+internal enum class ThorDeckModal { NONE, UPPER_ONLY, RANDOM, COLLECTIONS, DISCOVER, BROADCAST, TYPEWRITER, HOP }
 
 internal fun ShellRouterState.deckModal(): ThorDeckModal = when {
     quickOpen || androidOpen || nativePortsOpen || shortcutsOpen -> ThorDeckModal.UPPER_ONLY
+    hopOpen -> ThorDeckModal.HOP
     randomOpen -> ThorDeckModal.RANDOM
     collectionsOpen -> ThorDeckModal.COLLECTIONS
     discoverOpen -> ThorDeckModal.DISCOVER
@@ -371,6 +373,7 @@ internal class ThorDeckBus(private val shellModal: () -> ThorDeckModal = { ThorD
     )
     internal val settingsSlot = ThorDeckSlot({ settingsActionsAvailable }, ThorSettingsDeckState::sameData)
     internal val broadcastSlot = slot(ThorBroadcastDeckState::sameData, ThorDeckModal.BROADCAST)
+    internal val hopSlot = slot(ThorHopDeckState::sameData, ThorDeckModal.HOP)
 
     var cinemaMedia: ThorCinemaMedia?
         get() = cinemaSlot.value
@@ -402,6 +405,9 @@ internal class ThorDeckBus(private val shellModal: () -> ThorDeckModal = { ThorD
     var broadcast: ThorBroadcastDeckState?
         get() = broadcastSlot.value
         set(v) { broadcastSlot.value = v }
+    var hop: ThorHopDeckState?
+        get() = hopSlot.value
+        set(v) { hopSlot.value = v }
 }
 
 internal val LocalThorDeckBus = compositionLocalOf<ThorDeckBus?> { null }

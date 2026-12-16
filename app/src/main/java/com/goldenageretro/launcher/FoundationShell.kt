@@ -370,6 +370,7 @@ internal fun FoundationShell(
         LocalThorDeckBus provides thorDeckBus,
         LocalReducedMotion provides reducedMotion,
         com.goldenageretro.launcher.catalog.timemachine.LocalOpenTimeMachineForGame provides openTimeMachineForGame,
+        com.goldenageretro.launcher.hop.LocalOpenHopForTrack provides { track -> router.openHop(track) },
     ) {
         TypewriterTextInputInterceptor(typewriter) {
             FoundationShellSurface(
@@ -634,7 +635,7 @@ private fun ShellModalsHost(
         router.quickOpen = false
         when (action) {
             QuickAction.RandomGame -> router.randomOpen = true
-            QuickAction.TheHop -> router.hopOpen = true
+            QuickAction.TheHop -> router.openHop(null)
             QuickAction.Library -> router.openLibraryRoot()
             QuickAction.VoiceSearch -> router.openSettingsSection("voice")
             QuickAction.Apps -> router.selectTab(Page.APPS)
@@ -660,7 +661,10 @@ private fun ShellModalsHost(
         router.discoverLaunch = null
     }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
-    if (router.hopOpen) HopPanel { router.hopOpen = false }
+    if (router.hopOpen) HopPanel(initialTrack = router.hopInitialTrack) {
+        router.hopOpen = false
+        router.hopInitialTrack = null
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

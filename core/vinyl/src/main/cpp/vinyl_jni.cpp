@@ -27,6 +27,7 @@ struct Deck {
     int32_t sampleRate = 0;
     int32_t burst = 0;
     int32_t lastXRuns = 0;                    // Audio thread only.
+    int32_t appliedXRuns = 0;                 // Control thread only.
     std::atomic<int32_t> disconnected{0};
     std::atomic<int32_t> xruns{0};
 };
@@ -34,12 +35,11 @@ struct Deck {
 aaudio_data_callback_result_t onAudio(AAudioStream* stream, void* user, void* data, int32_t frames) {
     auto* deck = static_cast<Deck*>(user);
     deck->engine->render(static_cast<float*>(data), frames, deck->sampleRate);
-    // Adapt to the device: one more burst of buffer each time the mixer reports a new underrun.
+    // Wait-free xrun observation only; buffer growth runs off the audio thread in streamInfo().
     const int32_t xruns = AAudioStream_getXRunCount(stream);
     if (xruns > deck->lastXRuns) {
         deck->lastXRuns = xruns;
         deck->xruns.store(xruns, std::memory_order_relaxed);
-        AAudioStream_setBufferSizeInFrames(stream, AAudioStream_getBufferSizeInFrames(stream) + deck->burst);
     }
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
@@ -184,6 +184,7 @@ Java_com_goldenageretro_vinyl_VinylNative_startStream(JNIEnv*, jobject, jlong ha
     deck->sampleRate = AAudioStream_getSampleRate(stream);
     deck->burst = AAudioStream_getFramesPerBurst(stream);
     deck->lastXRuns = 0;
+    deck->appliedXRuns = 0;
     deck->xruns.store(0, std::memory_order_relaxed);
     deck->disconnected.store(0, std::memory_order_relaxed);
     // Two bursts to start with: measured free of underruns on both a fast path (4 ms bursts) and a normal
@@ -207,11 +208,19 @@ Java_com_goldenageretro_vinyl_VinylNative_streamInfo(JNIEnv* env, jobject, jlong
     if (!out || env->GetArrayLength(out) < 8) return;
     jint values[8] = {0, 0, 0, 0, 0, deck->disconnected.load(std::memory_order_relaxed), -1, 0};
     if (deck->stream) {
+        const int32_t seenXRuns = deck->xruns.load(std::memory_order_relaxed);
+        if (seenXRuns > deck->appliedXRuns && deck->burst > 0) {
+            const int32_t current = AAudioStream_getBufferSizeInFrames(deck->stream);
+            const int32_t capacity = AAudioStream_getBufferCapacityInFrames(deck->stream);
+            const int32_t grown = current + deck->burst <= capacity ? current + deck->burst : capacity;
+            if (grown > current) AAudioStream_setBufferSizeInFrames(deck->stream, grown);
+            deck->appliedXRuns = seenXRuns;
+        }
         values[0] = deck->sampleRate;
         values[1] = deck->burst;
         values[2] = AAudioStream_getBufferSizeInFrames(deck->stream);
         values[3] = AAudioStream_getBufferCapacityInFrames(deck->stream);
-        values[4] = deck->xruns.load(std::memory_order_relaxed);
+        values[4] = seenXRuns;
         // Output latency: when the frame written now will reach the DAC, from the mixer's own timestamp.
         int64_t presentedFrame = 0, presentedNanos = 0;
         if (AAudioStream_getTimestamp(deck->stream, CLOCK_MONOTONIC, &presentedFrame, &presentedNanos) == AAUDIO_OK) {

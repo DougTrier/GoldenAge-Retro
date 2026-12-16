@@ -124,3 +124,39 @@ internal object VuScale {
         return lowAt + (highAt - lowAt) * ((decibels - lowDb) / (highDb - lowDb)).toFloat()
     }
 }
+
+/**
+ * Optical stroboscopic dot physics for a vintage direct-drive platter rim illuminated by a 60 Hz neon strobe lamp.
+ *
+ * When the platter turns at exact nominal RPM (`drift == 0`), the illuminated dots appear optically frozen under the
+ * orange strobe lamp. Running fast drifts them clockwise; running slow, spinning up, or braking drifts them backward.
+ */
+internal object StrobePhysics {
+    const val PITCH_RANGE_PERCENT = 8.0f
+    const val PITCH_STEP_PERCENT = 0.5f
+    const val LOCK_TOLERANCE = 0.004
+    const val MAIN_DOT_COUNT = 72
+    const val FINE_DOT_COUNT = 108
+
+    /** Signed speed mismatch relative to nominal platter speed: 0.0 when locked, positive fast, negative slow. */
+    fun driftRatio(actualRate: Double, nominalRate: Double): Double {
+        if (nominalRate <= 0.0) return 0.0
+        val signedNominal = if (actualRate < 0.0) -nominalRate else nominalRate
+        return (actualRate - signedNominal) / nominalRate
+    }
+
+    /** True when the motor is running and platter speed is locked within strobe-sync tolerance of nominal speed. */
+    fun isLocked(motorOn: Boolean, actualRate: Double, nominalRate: Double): Boolean =
+        motorOn && nominalRate > 0.0 && abs(abs(actualRate) - nominalRate) / nominalRate <= LOCK_TOLERANCE
+
+    /** Advances normalized strobe dot phase (in [0, 1) dot-pitches) over [elapsedSeconds]. */
+    fun advancePhase(currentPhase: Double, drift: Double, elapsedSeconds: Double, dotScale: Double = 1.0): Double {
+        val next = currentPhase + drift * STROBE_DRIFT_DOTS_PER_SEC * dotScale * elapsedSeconds
+        val wrapped = next % 1.0
+        return if (wrapped < 0.0) wrapped + 1.0 else wrapped
+    }
+
+    fun clampPitch(percent: Float): Float = percent.coerceIn(-PITCH_RANGE_PERCENT, PITCH_RANGE_PERCENT)
+
+    private const val STROBE_DRIFT_DOTS_PER_SEC = 18.0
+}

@@ -9,6 +9,9 @@
 
 package com.goldenageretro.vinyl
 
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.withLock
+
 /** One coherent reading of the engine, published by the audio thread once per callback. */
 class VinylState internal constructor(values: DoubleArray) {
     /** The authoritative stylus position, in source frames (fractional). */
@@ -66,7 +69,9 @@ class VinylStreamInfo internal constructor(values: IntArray) {
  */
 class VinylEngine(cacheBytes: Long = DEFAULT_CACHE_BYTES) : AutoCloseable {
     private var handle: Long = VinylNative.create(cacheBytes)
-    private val lock = Any()
+    private val rwLock = ReentrantReadWriteLock()
+    private val postLock = Any()
+    private val streamLock = Any()
 
     init { check(handle != 0L) { "The vinyl engine could not allocate its PCM cache" } }
 
@@ -74,12 +79,14 @@ class VinylEngine(cacheBytes: Long = DEFAULT_CACHE_BYTES) : AutoCloseable {
     val slotCount: Int = VinylNative.slotCount(handle)
 
     private inline fun <T> live(fallback: T, action: (Long) -> T): T =
-        synchronized(lock) { if (handle == 0L) fallback else action(handle) }
+        rwLock.readLock().withLock { if (handle == 0L) fallback else action(handle) }
 
-    private fun post(type: Int, a: Double = 0.0, b: Double = 0.0): Boolean = live(false) { VinylNative.post(it, type, a, b) }
+    private fun post(type: Int, a: Double = 0.0, b: Double = 0.0): Boolean =
+        live(false) { synchronized(postLock) { VinylNative.post(it, type, a, b) } }
 
     // ---- Track and cache (decoder thread). ----
-    fun openTrack(sampleRate: Int, capacityFrames: Long): Boolean = live(false) { VinylNative.openTrack(it, sampleRate, capacityFrames) }
+    fun openTrack(sampleRate: Int, capacityFrames: Long): Boolean =
+        live(false) { synchronized(postLock) { VinylNative.openTrack(it, sampleRate, capacityFrames) } }
     fun setTotalFrames(frames: Long) = live(Unit) { VinylNative.setTotalFrames(it, frames) }
     /** Stores interleaved stereo PCM for [chunk]; [evictChunk] is given up first when the cache is full. */
     fun writeChunk(chunk: Int, stereo: ShortArray, frames: Int, evictChunk: Int = -1): Boolean =
@@ -88,12 +95,14 @@ class VinylEngine(cacheBytes: Long = DEFAULT_CACHE_BYTES) : AutoCloseable {
 
     // ---- Output. ----
     /** Opens the low-latency output. Returns the device sample rate, or a negative AAudio error code. */
-    fun startStream(): Int = live(-1) { VinylNative.startStream(it) }
-    fun stopStream() = live(Unit) { VinylNative.stopStream(it) }
-    fun streamInfo(): VinylStreamInfo = VinylStreamInfo(IntArray(8).also { out -> live(Unit) { VinylNative.streamInfo(it, out) } })
+    fun startStream(): Int = live(-1) { synchronized(streamLock) { VinylNative.startStream(it) } }
+    fun stopStream() = live(Unit) { synchronized(streamLock) { VinylNative.stopStream(it) } }
+    fun streamInfo(): VinylStreamInfo = VinylStreamInfo(IntArray(8).also { out ->
+        live(Unit) { synchronized(streamLock) { VinylNative.streamInfo(it, out) } }
+    })
     /** Renders through the exact callback path into [out] (interleaved stereo). Only while no stream is open. */
     fun renderOffline(out: FloatArray, frames: Int, outputRate: Int): Boolean =
-        live(false) { VinylNative.renderOffline(it, out, frames, outputRate) }
+        live(false) { synchronized(streamLock) { VinylNative.renderOffline(it, out, frames, outputRate) } }
 
     fun state(): VinylState = VinylState(DoubleArray(14).also { out -> live(Unit) { VinylNative.snapshot(it, out) } })
 
@@ -124,7 +133,7 @@ class VinylEngine(cacheBytes: Long = DEFAULT_CACHE_BYTES) : AutoCloseable {
     fun loadSfx(slot: Int, pcm: ShortArray, channels: Int, sampleRate: Int): Boolean =
         live(false) { VinylNative.loadSfx(it, slot, pcm, channels, sampleRate) }
 
-    override fun close() = synchronized(lock) {
+    override fun close() = rwLock.writeLock().withLock {
         if (handle != 0L) { VinylNative.destroy(handle); handle = 0L }
     }
 

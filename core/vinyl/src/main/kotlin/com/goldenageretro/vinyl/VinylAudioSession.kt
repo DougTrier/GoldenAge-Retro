@@ -33,6 +33,7 @@ class VinylAudioSession(context: Context, private val engine: VinylEngine, priva
     private var listening = false
     private var music = 1.0
     private var effects = 1.0
+    private var ducked = false
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -44,7 +45,8 @@ class VinylAudioSession(context: Context, private val engine: VinylEngine, priva
     @Synchronized fun setGains(musicGain: Double, effectsGain: Double) {
         music = musicGain
         effects = effectsGain
-        engine.setGains(music, effects)
+        val scale = if (ducked) DUCK else 1.0
+        engine.setGains(music * scale, effects * scale)
     }
 
     /** Takes focus and opens the output. Returns the device sample rate, or a negative value when refused. */
@@ -79,16 +81,26 @@ class VinylAudioSession(context: Context, private val engine: VinylEngine, priva
 
     @Synchronized fun stop() {
         engine.stopStream()
+        ducked = false
         if (listening) { app.unregisterReceiver(noisy); listening = false }
         request?.let { audio?.abandonAudioFocusRequest(it) }
         request = null
     }
 
-    private fun focusChanged(change: Int) {
+    @Synchronized private fun focusChanged(change: Int) {
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onInterrupted()
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> engine.setGains(music * DUCK, effects * DUCK)
-            AudioManager.AUDIOFOCUS_GAIN -> engine.setGains(music, effects)
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                ducked = false
+                onInterrupted()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                ducked = true
+                engine.setGains(music * DUCK, effects * DUCK)
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                ducked = false
+                engine.setGains(music, effects)
+            }
         }
     }
 

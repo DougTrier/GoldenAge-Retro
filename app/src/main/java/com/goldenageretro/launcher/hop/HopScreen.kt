@@ -67,6 +67,7 @@ import com.goldenageretro.launcher.HapticCue
 import com.goldenageretro.launcher.HapticFeedbackEngine
 import com.goldenageretro.launcher.LibraryDialogInput
 import com.goldenageretro.launcher.LocalReducedMotion
+import com.goldenageretro.launcher.LocalThorDeckBus
 import com.goldenageretro.launcher.R
 import com.goldenageretro.launcher.RegisterLocalCompanionInput
 import com.goldenageretro.vinyl.Rpm
@@ -83,7 +84,7 @@ import kotlinx.coroutines.launch
  * It opens over the launcher like the other signature screens. Back closes it and stops the record.
  */
 @Composable
-internal fun HopPanel(onClose: () -> Unit) {
+internal fun HopPanel(initialTrack: HopTrack? = null, onClose: () -> Unit) {
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -109,7 +110,7 @@ internal fun HopPanel(onClose: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().background(Color(0xFF0C0A08))) {
             val loaded = art
-            if (loaded != null) HopStage(loaded, view) else if (missing) HopMissing()
+            if (loaded != null) HopStage(loaded, view, initialTrack, onClose) else if (missing) HopMissing()
         }
     }
 }
@@ -124,7 +125,10 @@ private fun HopMissing() {
 /** The listener's crate and which record of it is out. */
 private class CrateState {
     var tracks by mutableStateOf<List<HopTrack>>(emptyList())
+    var albums by mutableStateOf<List<HopAlbum>>(emptyList())
     var index by mutableIntStateOf(0)
+    var scanning by mutableStateOf(false)
+    var folderLabel by mutableStateOf<String?>(null)
 }
 
 /** What a thumbstick is asking for. Written by the view's motion listener, read by the frame loop. */
@@ -151,15 +155,18 @@ private fun rememberWords(): HopWords = HopWords(
     ),
     speed33 = stringResource(R.string.hop_speed_33),
     speed45 = stringResource(R.string.hop_speed_45),
+    pitch = stringResource(R.string.hop_pitch),
+    strobeSync = stringResource(R.string.hop_strobe_sync),
 )
 
 @Composable
-private fun HopStage(art: HopArt, view: View) {
+private fun HopStage(art: HopArt, view: View, initialTrack: HopTrack?, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reduced = LocalReducedMotion.current
+    val deckBus = LocalThorDeckBus.current
     val words = rememberWords()
-    val measurer = rememberTextMeasurer(cacheSize = 48)
+    val measurer = rememberTextMeasurer(cacheSize = 64)
     val table = remember(art) {
         HopTurntable(context, art.manifest) { feel -> HapticFeedbackEngine.emit(view, context, cueFor(feel)) }
     }
@@ -167,6 +174,7 @@ private fun HopStage(art: HopArt, view: View) {
     val stick = remember { StickState() }
     var focus by remember { mutableStateOf(HopControl.START) }
     var showFocus by remember { mutableStateOf(false) }
+    var crateDrawerOpen by remember { mutableStateOf(false) }
     var tick by remember { mutableLongStateOf(0L) }
     val latest = remember { arrayOfNulls<VinylState>(1) }
     val focusRequester = remember { FocusRequester() }
@@ -177,10 +185,25 @@ private fun HopStage(art: HopArt, view: View) {
         table.load(track, play)
         scope.launch { table.describe(track, HopCrate.describe(context, track)) }
     }
-    fun open(folder: Uri, play: Boolean) {
+    fun open(folder: Uri, play: Boolean, target: HopTrack? = null) {
+        crate.folderLabel = HopCrate.savedFolderLabel(context)
+        val cached = HopCrate.loadCachedIndex(context, folder)
+        if (!cached.isNullOrEmpty()) {
+            crate.tracks = cached
+            crate.albums = HopCrate.groupAlbums(cached)
+            val targetIdx = target?.let { t -> cached.indexOfFirst { it.uri == t.uri } }?.takeIf { it >= 0 } ?: 0
+            if (table.record == null || target != null) put(targetIdx, play || target != null)
+        }
         scope.launch {
-            crate.tracks = HopCrate.list(context, folder).orEmpty()
-            if (crate.tracks.isNotEmpty()) put(0, play)
+            crate.scanning = true
+            val found = HopCrate.list(context, folder).orEmpty()
+            crate.tracks = found
+            crate.albums = HopCrate.groupAlbums(found)
+            crate.scanning = false
+            if (found.isNotEmpty() && (table.record == null || target != null)) {
+                val idx = target?.let { t -> found.indexOfFirst { it.uri == t.uri } }?.takeIf { it >= 0 } ?: 0
+                put(idx, play || target != null)
+            }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
@@ -202,20 +225,127 @@ private fun HopStage(art: HopArt, view: View) {
             HopControl.CUE, HopControl.LIFT -> table.cue()
             HopControl.START -> if (table.record == null) picker.launch(HopCrate.pickerStart(context)) else table.playPause()
             HopControl.STOP -> table.stop()
-            HopControl.CRATE -> picker.launch(HopCrate.pickerStart(context))
+            HopControl.CRATE -> if (crate.tracks.isEmpty()) picker.launch(HopCrate.pickerStart(context)) else crateDrawerOpen = true
             HopControl.VINYL -> table.chooseAuthentic(!table.authentic)
             HopControl.REVERSE -> table.chooseReverse(!table.reverse)
             HopControl.SINGLE -> table.chooseFormat(if (table.format == HopFormat.LP) HopFormat.SINGLE else HopFormat.LP)
+            HopControl.PITCH -> table.resetPitch()
         }
     }
     val currentPress by rememberUpdatedState(press)
 
-    LaunchedEffect(table) {
+    val mediaSession = remember(table) {
+        HopMediaSession(
+            context = context,
+            onPlay = { table.start() },
+            onPause = { if (table.armMode == ArmMode.DOWN) table.cue() },
+            onStop = { table.stop() },
+            onNext = { step(1) },
+            onPrevious = { step(-1) },
+        )
+    }
+    DisposableEffect(mediaSession) { onDispose { mediaSession.close() } }
+
+    LaunchedEffect(table, initialTrack) {
         table.onSideEnded = { if (crate.index + 1 < crate.tracks.size) put(crate.index + 1, play = true) }
-        HopCrate.savedFolder(context)?.let { open(it, play = false) }
+        val saved = HopCrate.savedFolder(context)
+        if (saved != null) {
+            open(saved, play = initialTrack != null, target = initialTrack)
+        } else if (initialTrack != null) {
+            crate.tracks = listOf(initialTrack)
+            crate.albums = HopCrate.groupAlbums(crate.tracks)
+            put(0, play = true)
+        }
         runCatching { focusRequester.requestFocus() }
     }
     HopLifecycle(table, stick, view)
+    val dualScreen = deckBus != null
+    BindHopDualDeck(
+        deckBus = deckBus,
+        art = art,
+        table = table,
+        words = words,
+        crate = crate,
+        focus = focus.takeIf { showFocus },
+        onDeckControl = currentPress,
+    )
+
+    HopFrameLoop(table, stick, mediaSession, reduced, latest) { tick = it }
+
+    val keyModifier = Modifier.fillMaxSize()
+        .focusRequester(focusRequester)
+        .onPreviewKeyEvent { event ->
+            val native = event.nativeKeyEvent
+            if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+            val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()), deckOnly = dualScreen)
+            val handled = when (native.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { focus = layout.neighbour(focus, -1, 0); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { focus = layout.neighbour(focus, 1, 0); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { focus = layout.neighbour(focus, 0, -1); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { focus = layout.neighbour(focus, 0, 1); true }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { press(focus); true }
+                KeyEvent.KEYCODE_BUTTON_X -> { table.cue(); true }
+                KeyEvent.KEYCODE_BUTTON_L1 -> { step(-1); true }
+                KeyEvent.KEYCODE_BUTTON_R1 -> { step(1); true }
+                KeyEvent.KEYCODE_BUTTON_L2 -> { table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT); true }
+                KeyEvent.KEYCODE_BUTTON_R2 -> { table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT); true }
+                else -> false
+            }
+            if (handled) showFocus = true
+            handled
+        }
+        .focusable()
+
+    Box(keyModifier) {
+        val currentState = latest[0] ?: table.engine.state()
+        if (dualScreen) {
+            // Dual-screen handhelds (Thor / RG DS): Top screen = Album Crate + VU Meters + Pitch Console;
+            // Bottom touchscreen = full-screen edge-to-edge interactive GoldenAge Records turntable!
+            val _redraw = tick
+            HopUpperDualScreen(
+                art = art,
+                table = table,
+                state = currentState,
+                tracks = crate.tracks,
+                albums = crate.albums,
+                activeIndex = crate.index,
+                folderLabel = crate.folderLabel,
+                scanning = crate.scanning,
+                onSelectTrack = { idx -> put(idx, play = true) },
+                onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
+                onClose = onClose,
+            )
+            if (_redraw == Long.MIN_VALUE) Unit
+        } else {
+            HopSingleScreenStage(
+                art = art,
+                table = table,
+                crate = crate,
+                words = words,
+                measurer = measurer,
+                latest = latest,
+                tick = tick,
+                focus = focus.takeIf { showFocus },
+                crateDrawerOpen = crateDrawerOpen,
+                onControlFocus = { focus = it; showFocus = false },
+                onPress = currentPress,
+                onSelectTrack = { idx -> put(idx, play = true) },
+                onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
+                onDismissCrate = { crateDrawerOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HopFrameLoop(
+    table: HopTurntable,
+    stick: StickState,
+    mediaSession: HopMediaSession,
+    reduced: Boolean,
+    latest: Array<VinylState?>,
+    onTick: (Long) -> Unit,
+) {
     LaunchedEffect(table, reduced) {
         var last = 0L
         while (true) {
@@ -224,9 +354,21 @@ private fun HopStage(art: HopArt, view: View) {
                 jog(table, stick, state, if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f))
                 last = now
                 latest[0] = state
-                tick = now
+                onTick(now)
+                val rec = table.record
+                if (rec != null && table.sampleRate > 0) {
+                    val posMs = (state.position / table.sampleRate * 1000.0).toLong()
+                    val durMs = (table.totalFrames.toDouble() / table.sampleRate * 1000.0).toLong()
+                    mediaSession.update(
+                        title = rec.info?.title ?: rec.track.title,
+                        artist = rec.info?.artist ?: rec.track.artist,
+                        album = rec.info?.album ?: rec.track.album,
+                        playing = table.armMode == ArmMode.DOWN && table.motor,
+                        positionMs = posMs,
+                        durationMs = durMs,
+                    )
+                }
             }
-            // Nothing is moving: look again a few times a second instead of on every frame.
             val state = latest[0]
             val still = !table.motor && state != null && state.rate == 0.0 && !state.touching && table.lift == 0f &&
                 table.armMode == ArmMode.REST && table.arrival >= 1f && stick.x == 0f
@@ -236,56 +378,92 @@ private fun HopStage(art: HopArt, view: View) {
             }
         }
     }
+}
+
+@Composable
+private fun HopSingleScreenStage(
+    art: HopArt,
+    table: HopTurntable,
+    crate: CrateState,
+    words: HopWords,
+    measurer: androidx.compose.ui.text.TextMeasurer,
+    latest: Array<VinylState?>,
+    tick: Long,
+    focus: HopControl?,
+    crateDrawerOpen: Boolean,
+    onControlFocus: (HopControl) -> Unit,
+    onPress: (HopControl) -> Unit,
+    onSelectTrack: (Int) -> Unit,
+    onChooseFolder: () -> Unit,
+    onDismissCrate: () -> Unit,
+) {
     Canvas(
-        Modifier.fillMaxSize()
-            .focusRequester(focusRequester)
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()))
-                val handled = when (native.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { focus = layout.neighbour(focus, -1, 0); true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { focus = layout.neighbour(focus, 1, 0); true }
-                    KeyEvent.KEYCODE_DPAD_UP -> { focus = layout.neighbour(focus, 0, -1); true }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> { focus = layout.neighbour(focus, 0, 1); true }
-                    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { press(focus); true }
-                    KeyEvent.KEYCODE_BUTTON_X -> { table.cue(); true }
-                    KeyEvent.KEYCODE_BUTTON_L1 -> { step(-1); true }
-                    KeyEvent.KEYCODE_BUTTON_R1 -> { step(1); true }
-                    else -> false
-                }
-                if (handled) showFocus = true
-                handled
-            }
-            .focusable()
-            .pointerInput(art, table) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    showFocus = false
-                    val layout = HopLayout(art.manifest, size.toSize())
-                    val point = layout.deck(down.position)
-                    val control = layout.controlAt(point)
-                    when {
-                        onArm(table, art.manifest, point) -> dragArm(table, layout, down)
-                        control != null -> {
-                            focus = control
-                            currentPress(control)
-                        }
-                        else -> scratch(table, layout, down)
+        Modifier.fillMaxSize().pointerInput(art, table) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val layout = HopLayout(art.manifest, size.toSize())
+                val point = layout.deck(down.position)
+                val control = layout.controlAt(point)
+                when {
+                    onArm(table, art.manifest, point) -> dragArm(table, layout, down)
+                    control == HopControl.PITCH -> {
+                        onControlFocus(HopControl.PITCH)
+                        dragPitch(table, layout, down)
                     }
+                    control != null -> {
+                        onControlFocus(control)
+                        onPress(control)
+                    }
+                    else -> scratch(table, layout, down)
                 }
-            },
+            }
+        },
     ) {
-        // Reading the frame time first is what redraws this canvas on every frame the loop produces.
         val now = tick
         val state = latest[0] ?: return@Canvas
         val layout = HopLayout(art.manifest, size)
-        drawHop(HopScene(art, layout, table, state, now, words, measurer, focus.takeIf { showFocus },
-            crate.tracks.size, crate.index))
+        drawHop(HopScene(art, layout, table, state, now, words, measurer, focus, crate.tracks.size, crate.index))
+    }
+    if (crateDrawerOpen) {
+        HopCrateDrawer(
+            tracks = crate.tracks,
+            albums = crate.albums,
+            activeIndex = crate.index,
+            folderLabel = crate.folderLabel,
+            scanning = crate.scanning,
+            art = art,
+            onSelectTrack = onSelectTrack,
+            onChooseFolder = onChooseFolder,
+            onDismiss = onDismissCrate,
+        )
     }
 }
 
-/** Stops the record when the app leaves the screen, listens for the thumbstick, and closes the deck with the screen. */
+/** Publishes the full-screen interactive GoldenAge Records turntable to the lower screen on dual-screen devices. */
+@Composable
+private fun BindHopDualDeck(
+    deckBus: com.goldenageretro.launcher.ThorDeckBus?,
+    art: HopArt,
+    table: HopTurntable,
+    words: HopWords,
+    crate: CrateState,
+    focus: HopControl?,
+    onDeckControl: (HopControl) -> Unit,
+) {
+    if (deckBus == null) return
+    val hopDeckState = ThorHopDeckState(
+        art = art,
+        table = table,
+        words = words,
+        crateCount = crate.tracks.size,
+        crateIndex = crate.index,
+        focus = focus,
+        onDeckControl = onDeckControl,
+    )
+    SideEffect { deckBus.hop = hopDeckState }
+    DisposableEffect(deckBus) { onDispose { deckBus.hop = null } }
+}
+
 @Composable
 private fun HopLifecycle(table: HopTurntable, stick: StickState, view: View) {
     val owner = LocalLifecycleOwner.current
@@ -333,7 +511,7 @@ private fun jog(table: HopTurntable, stick: StickState, state: VinylState, secon
 }
 
 /** True when a touch at [point] takes hold of the tonearm: on the headshell, or along the tube away from the pivot. */
-private fun onArm(table: HopTurntable, manifest: HopManifest, point: DeckPoint): Boolean {
+internal fun onArm(table: HopTurntable, manifest: HopManifest, point: DeckPoint): Boolean {
     val arm = manifest.arm
     val stylus = arm.stylusAt(table.armRadius)
     if (point.distanceTo(stylus) <= HEADSHELL_REACH) return true
@@ -344,7 +522,7 @@ private fun onArm(table: HopTurntable, manifest: HopManifest, point: DeckPoint):
     return hypot(point.x - (arm.pivot.x + alongX * t), point.y - (arm.pivot.y + alongY * t)) <= TUBE_REACH
 }
 
-private suspend fun AwaitPointerEventScope.dragArm(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
+internal suspend fun AwaitPointerEventScope.dragArm(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
     val arm = layout.manifest.arm
     val offset = arm.bearingAt(table.armRadius) - arm.bearingTo(layout.deck(down.position))
     table.grabArm()
@@ -360,8 +538,63 @@ private suspend fun AwaitPointerEventScope.dragArm(table: HopTurntable, layout: 
     }
 }
 
+private suspend fun AwaitPointerEventScope.dragPitch(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
+    val panel = layout.rect(HopLayout.PITCH_PANEL)
+    val trackLeft = panel.left + 12f * layout.scale
+    val trackWidth = (panel.width - 24f * layout.scale).coerceAtLeast(1f)
+    fun percentFor(x: Float): Float {
+        val frac = ((x - trackLeft) / trackWidth).coerceIn(0f, 1f)
+        return (frac * 2f - 1f) * StrobePhysics.PITCH_RANGE_PERCENT
+    }
+    var dragged = false
+    val startX = down.position.x
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        if (!change.pressed) break
+        if (abs(change.position.x - startX) > 6f) dragged = true
+        if (dragged) table.setPitch(percentFor(change.position.x), snapCenter = true)
+        change.consume()
+    }
+    if (!dragged) {
+        val rel = (startX - panel.center.x) / (panel.width / 2f)
+        when {
+            abs(rel) <= 0.30f -> table.resetPitch()
+            rel < 0f -> table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT)
+            else -> table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT)
+        }
+    }
+}
+
+/** Horizontal Pitch ±8% strobe-sync fader drag directly on the full-screen lower turntable deck. */
+internal suspend fun AwaitPointerEventScope.dragDeckPitch(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
+    val panel = layout.rect(HopLayout.DECK_PITCH_SLIDER)
+    val trackLeft = panel.left + 14f * layout.scale
+    val trackWidth = (panel.width - 28f * layout.scale).coerceAtLeast(1f)
+    fun percentFor(x: Float): Float {
+        val frac = ((x - trackLeft) / trackWidth).coerceIn(0f, 1f)
+        return (frac * 2f - 1f) * StrobePhysics.PITCH_RANGE_PERCENT
+    }
+    var dragged = false
+    val startX = down.position.x
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        if (!change.pressed) break
+        if (abs(change.position.x - startX) > 6f) dragged = true
+        if (dragged) table.setPitch(percentFor(change.position.x), snapCenter = true)
+        change.consume()
+    }
+    if (!dragged) {
+        val rel = (startX - panel.center.x) / (panel.width / 2f)
+        when {
+            abs(rel) <= 0.25f -> table.resetPitch()
+            rel < 0f -> table.stepPitch(-StrobePhysics.PITCH_STEP_PERCENT)
+            else -> table.stepPitch(StrobePhysics.PITCH_STEP_PERCENT)
+        }
+    }
+}
+
 /** A finger on the record: the audio follows the hand, by the angle it has turned about the spindle. */
-private suspend fun AwaitPointerEventScope.scratch(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
+internal suspend fun AwaitPointerEventScope.scratch(table: HopTurntable, layout: HopLayout, down: PointerInputChange) {
     val spindle = layout.px(layout.manifest.spindle)
     val radius = table.shape.radius * layout.scale
     fun distance(change: PointerInputChange) = hypot(change.position.x - spindle.x, change.position.y - spindle.y)

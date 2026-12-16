@@ -156,4 +156,31 @@ class HopTest {
         }
         assertEquals(null, layout.controlAt(manifest.spindle))
     }
+
+    @Test fun strobePhysicsFreezesAtNominalSpeedAndDriftsOffSync() {
+        assertEquals(0.0, StrobePhysics.driftRatio(1.0, 1.0), 1e-9)
+        assertTrue(StrobePhysics.isLocked(motorOn = true, actualRate = 1.0, nominalRate = 1.0))
+        assertFalse(StrobePhysics.isLocked(motorOn = false, actualRate = 1.0, nominalRate = 1.0))
+        assertFalse(StrobePhysics.isLocked(motorOn = true, actualRate = 1.04, nominalRate = 1.0))
+        val lockedPhase = StrobePhysics.advancePhase(0.25, drift = 0.0, elapsedSeconds = 0.5)
+        assertEquals(0.25, lockedPhase, 1e-9)
+        val fastPhase = StrobePhysics.advancePhase(0.25, drift = 0.05, elapsedSeconds = 0.1)
+        assertTrue(fastPhase > 0.25)
+        val slowPhase = StrobePhysics.advancePhase(0.01, drift = -0.05, elapsedSeconds = 0.1)
+        assertTrue(slowPhase in 0.0..1.0)
+        assertEquals(8.0f, StrobePhysics.clampPitch(12.0f), 0f)
+        assertEquals(-8.0f, StrobePhysics.clampPitch(-12.0f), 0f)
+    }
+
+    @Test fun crateParsesFilenamesAndTrackNumbers() {
+        val numbered = HopCrate.parseFileName("03 - The Beatles - I Want To Hold Your Hand.mp3", "1964 Hits")
+        assertEquals(3, numbered.trackNumber)
+        assertEquals("The Beatles", numbered.artist)
+        assertEquals("I Want To Hold Your Hand", numbered.title)
+        assertEquals("1964 Hits", numbered.album)
+        val simple = HopCrate.parseFileName("Billie Jean.flac", "")
+        assertEquals(0, simple.trackNumber)
+        assertEquals("", simple.artist)
+        assertEquals("Billie Jean", simple.title)
+    }
 }

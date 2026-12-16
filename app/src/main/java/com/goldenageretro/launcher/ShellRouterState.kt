@@ -91,6 +91,7 @@ internal class ShellRouterState(
     var discoverLaunch by mutableStateOf<com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest?>(null)
     var shortcutsOpen by mutableStateOf(false)
     var hopOpen by mutableStateOf(false)
+    var hopInitialTrack by mutableStateOf<com.goldenageretro.launcher.hop.HopTrack?>(null)
 
     // In-memory local-navigation return, tile highlight, Manual topic, and Library handback/platform landing.
     var returnTo by mutableStateOf<LocalLandingReturn?>(null)
@@ -149,6 +150,14 @@ internal class ShellRouterState(
         discoverLaunch = null
         shortcutsOpen = false
         hopOpen = false
+        hopInitialTrack = null
+    }
+
+    /** Opens The Hop turntable overlay cleanly, optionally dropping a specific matched record onto the platter. */
+    fun openHop(track: com.goldenageretro.launcher.hop.HopTrack? = null) {
+        dismissOverlays()
+        hopInitialTrack = track
+        hopOpen = true
     }
 
     fun selectTab(target: Page, targetSection: String = "") {

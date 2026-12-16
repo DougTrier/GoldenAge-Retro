@@ -11,6 +11,7 @@ package com.goldenageretro.launcher.hop
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.goldenageretro.vinyl.PcmDecoder
@@ -88,6 +89,21 @@ internal class HopTurntable(
         private set
     var motor by mutableStateOf(false)
         private set
+    /** Fine pitch trim (-8% .. +8%) controlled by the manual strobe-sync fader; 0% is Quartz-Lock nominal speed. */
+    var pitchPercent by mutableFloatStateOf(0f)
+        private set
+    /** Persisted turntable preferences (crackle, mechanical SFX, auto-drop, auto-return, background playback). */
+    var settings by mutableStateOf(HopSettingsStore.load(context))
+        private set
+    /** Normalized optical stroboscopic dot phase [0, 1) for the primary rim band (freezes still at nominal speed). */
+    var strobePhase = 0.0
+        private set
+    /** Normalized optical stroboscopic dot phase [0, 1) for the fine outer/inner rim bands. */
+    var strobeFinePhase = 0.0
+        private set
+    /** True when the motor is running and platter velocity is locked within stroboscopic sync tolerance. */
+    var strobeLocked by mutableStateOf(false)
+        private set
     /** The record on the platter could not be decoded. */
     var failed by mutableStateOf(false)
         private set
@@ -97,7 +113,7 @@ internal class HopTurntable(
     /** Called when a side has played out and the arm is back on its rest. */
     var onSideEnded: (() -> Unit)? = null
 
-    var armMode = ArmMode.REST
+    var armMode by mutableStateOf(ArmMode.REST)
         private set
     var armRadius = manifest.arm.restRadius
         private set
@@ -124,10 +140,13 @@ internal class HopTurntable(
     init {
         deck.onError = { decodeFailed = true }
         HopSounds.load(engine)
+        authentic = settings.authenticVinylDefault
+        applySettingsToEngine()
     }
 
     val shape: RecordShape get() = if (format == HopFormat.SINGLE) manifest.single else manifest.lp
     private val recordRpm: Rpm get() = if (format == HopFormat.SINGLE) Rpm.RPM_45 else Rpm.RPM_33
+    val nominalRate: Double get() = VinylMath.authenticRate(recordRpm, platterRpm)
     val totalFrames: Long get() = deck.track?.totalFrames ?: 0L
     val sampleRate: Int get() = deck.track?.sampleRate ?: 0
     val armLifted: Boolean get() = armMode == ArmMode.TRAVEL || armMode == ArmMode.HELD || armMode == ArmMode.CUED
@@ -165,6 +184,14 @@ internal class HopTurntable(
             playWhenReady = false
             start()
         }
+        // Optical stroboscopic dot drift under the 60 Hz neon lamp: frozen when locked at nominal RPM.
+        val nominal = nominalRate
+        val drift = StrobePhysics.driftRatio(state.rate, nominal)
+        strobeLocked = StrobePhysics.isLocked(motor, state.rate, nominal)
+        if (elapsed > 0f) {
+            strobePhase = StrobePhysics.advancePhase(strobePhase, drift, elapsed.toDouble(), dotScale = 1.0)
+            strobeFinePhase = StrobePhysics.advancePhase(strobeFinePhase, drift, elapsed.toDouble(), dotScale = 1.5)
+        }
         return state
     }
 
@@ -176,7 +203,7 @@ internal class HopTurntable(
         if (armRadius != travelTarget) return
         armMode = afterTravel
         if (armMode != ArmMode.REST) return
-        HopSounds.play(engine, HopSound.ARM_REST)
+        playSfx(HopSound.ARM_REST)
         feel(HopFeel.ARM_REST)
         if (sideEnding) {
             sideEnding = false
@@ -194,7 +221,7 @@ internal class HopTurntable(
         val frame = if (armMoved) shape.progressAt(armRadius) * (total - 1) else heldFrame
         engine.seekTo(frame.coerceIn(0.0, (total - 1).toDouble()))
         engine.setStylusDown(true)
-        HopSounds.play(engine, HopSound.NEEDLE_DROP)
+        playSfx(HopSound.NEEDLE_DROP)
         feel(HopFeel.NEEDLE_DROP)
         armRadius = shape.radiusAt(frame / total)
         armMode = ArmMode.DOWN
@@ -217,7 +244,7 @@ internal class HopTurntable(
             armMode = ArmMode.RUNOUT
             runoutStartTurns = state.turns
             runoutTicks = 0
-            HopSounds.play(engine, HopSound.RUNOUT)
+            playSfx(HopSound.RUNOUT)
         } else if (ranBack) {
             // Played backward off the front of the record: the arm goes home; there is no groove before the first.
             engine.setStylusDown(false)
@@ -233,11 +260,13 @@ internal class HopTurntable(
         val ticks = floor(turned).toInt()
         if (ticks > runoutTicks) {
             runoutTicks = ticks
-            HopSounds.play(engine, HopSound.RUNOUT)
+            playSfx(HopSound.RUNOUT)
         }
         if (turned >= RUNOUT_TURNS || !motor) {
-            sideEnding = motor
-            send(manifest.arm.restRadius, ArmMode.REST)
+            if (settings.autoReturnTonearm || !motor) {
+                sideEnding = motor
+                send(manifest.arm.restRadius, ArmMode.REST)
+            }
         }
     }
 
@@ -281,7 +310,7 @@ internal class HopTurntable(
             ArmMode.RUNOUT -> send(manifest.arm.restRadius, ArmMode.REST)
             ArmMode.TRAVEL, ArmMode.HELD, ArmMode.LANDING -> return
         }
-        HopSounds.play(engine, HopSound.CUE_LEVER)
+        playSfx(HopSound.CUE_LEVER)
         feel(HopFeel.SWITCH)
     }
 
@@ -320,8 +349,47 @@ internal class HopTurntable(
         click()
     }
 
+    /** Adjusts the manual strobe-sync pitch trim in percent (-8% .. +8%), snapping gently to 0% near center detent. */
+    fun setPitch(percent: Float, snapCenter: Boolean = true) {
+        val clamped = StrobePhysics.clampPitch(percent)
+        val snapped = if (snapCenter && abs(clamped) < 0.25f) 0f else (clamped * 10f).toInt() / 10f
+        if (snapped == pitchPercent) return
+        val crossedZero = (pitchPercent != 0f && snapped == 0f)
+        pitchPercent = snapped
+        applyMode()
+        if (crossedZero) feel(HopFeel.SWITCH)
+    }
+
+    fun stepPitch(deltaPercent: Float) {
+        setPitch(pitchPercent + deltaPercent, snapCenter = true)
+        click()
+    }
+
+    fun resetPitch() {
+        if (pitchPercent == 0f) return
+        pitchPercent = 0f
+        applyMode()
+        click()
+    }
+
+    fun updateSettings(next: HopSettings) {
+        settings = next
+        HopSettingsStore.save(app, next)
+        applySettingsToEngine()
+    }
+
+    private fun applySettingsToEngine() {
+        engine.setCrackle(if (settings.crackleEnabled) settings.crackleIntensity.toDouble() else 0.0)
+        val fxGain = if (settings.mechanicalSfxEnabled || settings.crackleEnabled) 1.0 else 0.0
+        session.setGains(1.0, fxGain)
+    }
+
+    private fun playSfx(sound: HopSound) {
+        if (settings.mechanicalSfxEnabled) HopSounds.play(engine, sound)
+    }
+
     private fun click() {
-        HopSounds.play(engine, HopSound.SWITCH)
+        playSfx(HopSound.SWITCH)
         feel(HopFeel.SWITCH)
     }
 
@@ -330,7 +398,8 @@ internal class HopTurntable(
         engine.setRecordRpm(recordRpm)
         engine.setKeepPitch(!authentic)
         if (authentic) engine.setInertia(SPIN_UP_SECONDS, SPIN_DOWN_SECONDS) else engine.setInertia(0.0, 0.0)
-        engine.setRate(VinylMath.authenticRate(recordRpm, platterRpm) * if (reverse) -1 else 1)
+        val pitchFactor = 1.0 + pitchPercent / 100.0
+        engine.setRate(nominalRate * pitchFactor * if (reverse) -1 else 1)
     }
 
     // ---- The tonearm in the hand. ----
@@ -338,7 +407,7 @@ internal class HopTurntable(
     fun grabArm() {
         if (armMode == ArmMode.DOWN || armMode == ArmMode.RUNOUT) {
             raiseStylus()
-            HopSounds.play(engine, HopSound.NEEDLE_LIFT)
+            playSfx(HopSound.NEEDLE_LIFT)
         }
         feel(HopFeel.ARM_LIFT)
         sideEnding = false
@@ -412,7 +481,7 @@ internal class HopTurntable(
         val name = track.fileName.hashCode()
         record = HopNowPlaying(track, null, Math.floorMod(name, manifest.labelColours.size), Math.floorMod(name / 7, SLEEVES))
         arrival = 0f
-        playWhenReady = play
+        playWhenReady = play && settings.autoDropOnLoad
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
@@ -450,7 +519,7 @@ internal class HopTurntable(
         if (motor == on) return
         motor = on
         engine.setMotor(on)
-        if (on) HopSounds.play(engine, HopSound.MOTOR_START)
+        if (on) playSfx(HopSound.MOTOR_START)
     }
 
     /** Another app took the audio, or the headphones came out: the stylus goes up and the platter stops. */

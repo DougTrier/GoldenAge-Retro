@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -867,6 +868,25 @@ internal fun NewspaperClippingModal(
                             accent = Color(0xFF4CAF50),
                         ) {
                             onPlayLocalGame(local)
+                        }
+                    }
+                    val openHop = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
+                    val ctx = LocalContext.current
+                    val localSong = remember(detail.category, detail.title) {
+                        if (detail.category.startsWith("MUSIC & RECORD STORE")) {
+                            com.goldenageretro.launcher.hop.HopCrate.findLocalMatch(ctx, detail.title)
+                        } else {
+                            null
+                        }
+                    }
+                    if (localSong != null && openHop != null) {
+                        CockpitActionChip(
+                            label = "♪ ${stringResource(R.string.hop_play_in_hop).uppercase()}",
+                            desc = stringResource(R.string.hop_play_in_hop_sub),
+                            accent = Color(0xFFE3C16F),
+                        ) {
+                            onClose()
+                            openHop(localSong)
                         }
                     }
                     detail.actions.forEach { act ->

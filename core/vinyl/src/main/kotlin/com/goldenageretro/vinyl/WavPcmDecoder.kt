@@ -92,7 +92,8 @@ internal class WavPcmDecoder private constructor(
         /**
          * A decoder when the region of [channel] at [offset] is a PCM WAV this class reads; null for anything
          * else (another format, compressed WAV, an unreadable header) so the platform decoder can take it.
-         * [length] below zero means to the end of the file. [owner] is closed with the decoder, or here on null.
+         * [length] below zero means to the end of the file. [owner] is closed when the returned decoder closes;
+         * callers close [owner] if null is returned.
          */
         fun openOrNull(channel: FileChannel, offset: Long, length: Long, owner: Closeable?): WavPcmDecoder? {
             val decoder = try {

@@ -18,9 +18,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -42,7 +44,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Everything a listener can press. The first five are the deck's own buttons; the rest sit beside it. */
-internal enum class HopControl { SPEED_33, SPEED_45, CUE, START, STOP, KNOB, LIFT, CRATE, VINYL, REVERSE, SINGLE }
+internal enum class HopControl { SPEED_33, SPEED_45, CUE, START, STOP, KNOB, LIFT, CRATE, VINYL, REVERSE, SINGLE, PITCH }
 
 /** The words on the stage, already resolved, so drawing never touches resources. */
 internal class HopWords(
@@ -57,6 +59,8 @@ internal class HopWords(
     val hints: List<String>,
     val speed33: String,
     val speed45: String,
+    val pitch: String = "PITCH",
+    val strobeSync: String = "SYNC",
 )
 
 /**
@@ -66,9 +70,11 @@ internal class HopWords(
  * column of instruments on the right. One scale fits that sheet to the screen, so the same numbers place the
  * artwork, find a finger, and tell the tonearm where the record is.
  */
-internal class HopLayout(val manifest: HopManifest, canvas: Size) {
-    val scale: Float = minOf(canvas.width / STAGE_WIDTH, canvas.height / STAGE_HEIGHT)
-    private val origin = Offset((canvas.width - STAGE_WIDTH * scale) / 2, (canvas.height - STAGE_HEIGHT * scale) / 2)
+internal class HopLayout(val manifest: HopManifest, canvas: Size, val deckOnly: Boolean = false) {
+    private val sheetWidth: Float = if (deckOnly) manifest.deckWidth else STAGE_WIDTH
+    private val sheetHeight: Float = if (deckOnly) manifest.deckHeight else STAGE_HEIGHT
+    val scale: Float = minOf(canvas.width / sheetWidth, canvas.height / sheetHeight)
+    private val origin = Offset((canvas.width - sheetWidth * scale) / 2, (canvas.height - sheetHeight * scale) / 2)
 
     fun px(point: DeckPoint): Offset = Offset(origin.x + point.x * scale, origin.y + point.y * scale)
     fun px(x: Float, y: Float): Offset = Offset(origin.x + x * scale, origin.y + y * scale)
@@ -87,6 +93,7 @@ internal class HopLayout(val manifest: HopManifest, canvas: Size) {
         HopControl.VINYL -> lamp(0)
         HopControl.REVERSE -> lamp(1)
         HopControl.SINGLE -> lamp(2)
+        HopControl.PITCH -> if (deckOnly) DECK_PITCH_SLIDER else PITCH_PANEL
     }
 
     private fun button(name: String): DeckRect {
@@ -101,7 +108,10 @@ internal class HopLayout(val manifest: HopManifest, canvas: Size) {
     }
 
     /** The control under [point], if any. The deck's small buttons win over the panels beside them. */
-    fun controlAt(point: DeckPoint): HopControl? = HopControl.entries.firstOrNull { bounds(it).contains(point) }
+    fun controlAt(point: DeckPoint): HopControl? {
+        val candidates = if (deckOnly) DECK_ONLY_CONTROLS else HopControl.entries
+        return candidates.firstOrNull { bounds(it).contains(point) }
+    }
 
     /**
      * The control a D-pad press moves to from [from]: the nearest one mostly in that direction, and when there is
@@ -143,13 +153,16 @@ internal class HopLayout(val manifest: HopManifest, canvas: Size) {
         const val LAMP_GAP = 13f
         const val LAMP_TOP = 340f
         const val CONE = 1.6f
+        val DECK_ONLY_CONTROLS = listOf(HopControl.SPEED_33, HopControl.SPEED_45, HopControl.CUE, HopControl.START, HopControl.STOP, HopControl.PITCH)
+        /** Recessed horizontal brushed-metal Pitch ±8% strobe fader flush-mounted on the aluminum control plate (dual-screen mode). */
+        val DECK_PITCH_SLIDER = DeckRect(446f, 273f, 548f, 301f)
         val METERS = DeckRect(COLUMN_LEFT, 8f, COLUMN_LEFT + COLUMN_WIDTH, 111.3f)
         val PLATE = DeckRect(COLUMN_LEFT, 120f, COLUMN_LEFT + COLUMN_WIDTH, 184f)
         val SPEED_PANEL = DeckRect(COLUMN_LEFT, 194f, COLUMN_LEFT + 117.8f, 308f)
         val LIFT_PANEL = DeckRect(COLUMN_LEFT + 126f, 194f, COLUMN_LEFT + 199.7f, 308f)
         val CRATE = DeckRect(COLUMN_LEFT + 206f, 196f, COLUMN_LEFT + 290f, 266f)
-        val ANTI_SKATE = DeckRect(COLUMN_LEFT, 394f, COLUMN_LEFT + 79f, 498f)
-        val HINTS = DeckRect(COLUMN_LEFT + 92f, 396f, COLUMN_LEFT + COLUMN_WIDTH, 498f)
+        val PITCH_PANEL = DeckRect(COLUMN_LEFT, 392f, COLUMN_LEFT + 92f, 498f)
+        val HINTS = DeckRect(COLUMN_LEFT + 100f, 396f, COLUMN_LEFT + COLUMN_WIDTH, 498f)
     }
 }
 
@@ -172,10 +185,14 @@ private val GoldDim = Color(0xFFB09050)
 private val Ink = Color(0xFF1B1713)
 private val PlateDark = Color(0xFF14110E)
 private val NeedleRed = Color(0xFFC8321E)
+private val StrobeOrange = Color(0xFFFF6D1C)
+private val StrobeCore = Color(0xFFFFF0C4)
+private val SyncGreen = Color(0xFF42E87F)
 
 internal fun DrawScope.drawHop(scene: HopScene) {
     drawRect(Brush.radialGradient(listOf(Color(0xFF2A2019), Color(0xFF0C0A08)), radius = size.maxDimension * 0.75f))
     drawDeck(scene)
+    drawPlatterStrobeAndSheen(scene)
     drawRecord(scene)
     drawTonearm(scene)
     drawMeters(scene)
@@ -183,6 +200,74 @@ internal fun DrawScope.drawHop(scene: HopScene) {
     drawPanels(scene)
     drawLamps(scene)
     drawFocus(scene)
+}
+
+/** Full-screen turntable-only canvas used on the lower touchscreen of dual-screen handhelds (Thor / RG DS). */
+internal fun DrawScope.drawHopDeckOnly(scene: HopScene) {
+    drawRect(Color(0xFF0C0A08))
+    drawDeck(scene)
+    drawPlatterStrobeAndSheen(scene)
+    drawRecord(scene)
+    drawTonearm(scene)
+    drawDeckPitchSlider(scene)
+    drawFocus(scene)
+}
+
+/** Standalone live stereo analog VU meters drawn to fill a dedicated meter box on the dual-screen upper console. */
+internal fun DrawScope.drawHopVuMetersBox(art: HopArt, state: VinylState, text: TextMeasurer) {
+    val manifest = art.manifest
+    val housing = art.sprite("vu-housing.webp") ?: return
+    val wUnits = housing.width / manifest.pixelsPerUnit
+    val hUnits = housing.height / manifest.pixelsPerUnit
+    val scale = minOf(size.width / wUnits, size.height / hUnits)
+    val left = (size.width - wUnits * scale) / 2f
+    val top = (size.height - hUnits * scale) / 2f
+    val target = Rect(Offset(left, top), Size(wUnits * scale, hUnits * scale))
+    sprite(housing, target)
+    val levels = listOf(state.vuLeft, state.vuRight)
+    for (index in 0..1) {
+        val face = manifest.vuFaces[index]
+        val window = Rect(
+            Offset(left + face.left * scale, top + face.top * scale),
+            Size(face.width * scale, face.height * scale),
+        )
+        val pivot = Offset(left + manifest.vuPivots[index].x * scale, top + manifest.vuPivots[index].y * scale)
+        val reach = manifest.vuNeedleLength * scale
+        clipRect(window.left, window.top, window.right, window.bottom) {
+            drawStandaloneMeterScale(manifest, text, pivot, reach, scale)
+            val needle = meterPoint(pivot, reach, manifest.vuSweepDegrees, VuScale.deflection(levels[index]))
+            drawLine(Ink.copy(alpha = 0.25f), pivot + Offset(1.5f, 1.5f) * scale, needle + Offset(1.5f, 1.5f) * scale,
+                1.1f * scale, StrokeCap.Round)
+            drawLine(NeedleRed, pivot, needle, 1.1f * scale, StrokeCap.Round)
+            drawCircle(Color(0xFF1A1512), 11f * scale, pivot)
+        }
+    }
+}
+
+private fun DrawScope.drawStandaloneMeterScale(
+    manifest: HopManifest,
+    text: TextMeasurer,
+    pivot: Offset,
+    reach: Float,
+    scale: Float,
+) {
+    val sweep = manifest.vuSweepDegrees
+    val arc = reach * 0.84f
+    val box = Rect(pivot.x - arc, pivot.y - arc, pivot.x + arc, pivot.y + arc)
+    val zero = VuScale.MARKS.first { it.first == 0 }.second
+    drawArc(Ink, -90f - sweep, 2 * sweep * zero, false, box.topLeft, box.size, style = Stroke(0.9f * scale))
+    drawArc(NeedleRed, -90f - sweep + 2 * sweep * zero, 2 * sweep * (1 - zero), false, box.topLeft, box.size,
+        style = Stroke(3.2f * scale))
+    for ((decibels, at) in VuScale.MARKS) {
+        val colour = if (decibels > 0) NeedleRed else Ink
+        drawLine(colour, meterPoint(pivot, arc, sweep, at), meterPoint(pivot, reach * 0.93f, sweep, at), 1.1f * scale)
+        val words = if (decibels > 0) "+$decibels" else decibels.toString().removePrefix("-")
+        val style = TextStyle(color = colour, fontSize = (7.4f * scale).toSp(), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        val w = (22f * scale).roundToInt().coerceAtLeast(1)
+        val m = text.measure(words, style, maxLines = 1, constraints = Constraints(minWidth = w, maxWidth = w))
+        val c = meterPoint(pivot, reach * 1.03f, sweep, at)
+        drawText(m, topLeft = Offset(c.x - w / 2f, c.y - m.size.height / 2f))
+    }
 }
 
 private fun DrawScope.sprite(image: ImageBitmap, target: Rect, alpha: Float = 1f, filter: ColorFilter? = null) {
@@ -217,8 +302,24 @@ private fun DrawScope.label(
 private fun DrawScope.drawDeck(scene: HopScene) {
     val layout = scene.layout
     val manifest = layout.manifest
-    scene.art.sprite("deck.webp")?.let { sprite(it, layout.rect(DeckRect(0f, 0f, manifest.deckWidth, manifest.deckHeight))) }
+    val deckBox = layout.rect(DeckRect(0f, 0f, manifest.deckWidth, manifest.deckHeight))
+    val deckImg = scene.art.sprite("deck.webp")
     val table = scene.table
+    if (deckImg != null) {
+        sprite(deckImg, deckBox)
+        // Physically spin the ENTIRE platter (cast-aluminum bevel rim + black rubber mat) around the spindle!
+        val spindlePx = layout.px(manifest.spindle)
+        val platterR = manifest.platterRadius * layout.scale
+        val platterAngle = table.platterDegrees(scene.state, scene.nowNanos)
+        val platterClip = Path().apply {
+            addOval(Rect(spindlePx.x - platterR, spindlePx.y - platterR, spindlePx.x + platterR, spindlePx.y + platterR))
+        }
+        clipPath(platterClip) {
+            rotate(platterAngle, spindlePx) {
+                sprite(deckImg, deckBox)
+            }
+        }
+    }
     // The power lamp is painted lit. With the motor off a shade goes over it.
     if (!table.motor) drawRect(Color.Black.copy(alpha = 0.62f), layout.rect(manifest.powerLamp).topLeft, layout.rect(manifest.powerLamp).size)
     lens(scene, "speed33", "lens-cue.webp", table.platterRpm == Rpm.RPM_33)
@@ -235,6 +336,155 @@ private fun DrawScope.lens(scene: HopScene, button: String, spriteName: String, 
     val centre = scene.layout.px(disc.centre)
     val radius = disc.radius * 0.92f * scene.layout.scale
     sprite(image, Rect(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius))
+}
+
+/**
+ * Vintage stroboscopic platter rim dots illuminated by the orange neon strobe beacon, plus a specular metallic rim
+ * reflection. When the platter turns at exact locked nominal RPM (0.0% pitch), the dots appear optically frozen;
+ * pitching fast/slow, spinning up, braking, or scratching drifts them smoothly around the beveled edge.
+ */
+private fun DrawScope.drawPlatterStrobeAndSheen(scene: HopScene) {
+    val layout = scene.layout
+    val manifest = layout.manifest
+    val table = scene.table
+    val scale = layout.scale
+    val spindle = layout.px(manifest.spindle)
+    val platterR = manifest.platterRadius * scale
+
+    // Classic lower-left strobe illuminator tower position (~138 deg, right above the left edge of the nameplate).
+    val lampDeg = 138.0
+    val lampRad = Math.toRadians(lampDeg)
+    val lampPos = Offset(
+        spindle.x + cos(lampRad).toFloat() * (platterR * 1.035f),
+        spindle.y + sin(lampRad).toFloat() * (platterR * 1.035f),
+    )
+
+    // Subtle brushed-aluminum specular rim sheen opposite the strobe tower + warm neon spill on the bevel.
+    val motorGlow = if (table.motor) 1f else 0.12f
+    drawCircle(
+        Brush.sweepGradient(
+            listOf(
+                Color.White.copy(alpha = 0.02f),
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.02f),
+                StrobeOrange.copy(alpha = 0.24f * motorGlow),
+                StrobeCore.copy(alpha = 0.30f * motorGlow),
+                StrobeOrange.copy(alpha = 0.18f * motorGlow),
+                Color.White.copy(alpha = 0.02f),
+                Color.White.copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.02f),
+            ),
+            spindle,
+        ),
+        radius = platterR * 0.955f,
+        center = spindle,
+        style = Stroke(width = 16.5f * scale),
+    )
+
+    // Inside the orange neon strobe beam, softly feather-darken only the rim directly under the beam so the
+    // stroboscopically illuminated optical dot bands read crisply (frozen at 0% sync, drifting when off-speed)
+    // with zero hard arc boundary.
+    if (table.motor) {
+        val rimSpot = Offset(
+            spindle.x + cos(lampRad).toFloat() * (platterR * 0.945f),
+            spindle.y + sin(lampRad).toFloat() * (platterR * 0.945f),
+        )
+        drawCircle(
+            Brush.radialGradient(
+                listOf(
+                    Color(0xFF18110A).copy(alpha = 0.56f),
+                    Color(0xFF18110A).copy(alpha = 0.30f),
+                    Color(0xFF18110A).copy(alpha = 0.08f),
+                    Color.Transparent,
+                ),
+                center = rimSpot,
+                radius = 58f * scale,
+            ),
+            radius = platterR * 0.948f,
+            center = spindle,
+            style = Stroke(width = 17.5f * scale),
+        )
+    }
+
+    // Choose optical stroboscopic phase while motor runs, or direct physical platter angle when coasting/stopped.
+    val physicalTurns = table.platterDegrees(scene.state, scene.nowNanos) / 360.0
+    val mainPhase = if (table.motor) table.strobePhase else (physicalTurns * StrobePhysics.MAIN_DOT_COUNT) % 1.0
+    val finePhase = if (table.motor) table.strobeFinePhase else (physicalTurns * StrobePhysics.FINE_DOT_COUNT) % 1.0
+
+    // Draw primary strobe dots (large pitch-lock row) + upper/lower fine reference rows on the platter bevel.
+    drawStrobeBand(spindle, platterR * 0.950f, StrobePhysics.MAIN_DOT_COUNT, mainPhase, 2.15f * scale, lampDeg, motorGlow)
+    drawStrobeBand(spindle, platterR * 0.916f, StrobePhysics.FINE_DOT_COUNT, finePhase, 1.20f * scale, lampDeg, motorGlow * 0.85f)
+    drawStrobeBand(spindle, platterR * 0.980f, StrobePhysics.FINE_DOT_COUNT, finePhase, 1.15f * scale, lampDeg, motorGlow * 0.80f)
+
+    // Warm orange-amber neon light cone cast from the strobe beacon onto the beveled platter edge.
+    if (table.motor) {
+        val pulse = 0.92f + 0.08f * sin((scene.nowNanos / 1e9) * 36.0).toFloat()
+        drawCircle(
+            Brush.radialGradient(
+                listOf(
+                    StrobeCore.copy(alpha = 0.55f * pulse),
+                    StrobeOrange.copy(alpha = 0.36f * pulse),
+                    StrobeOrange.copy(alpha = 0.08f * pulse),
+                    Color.Transparent,
+                ),
+                center = lampPos,
+                radius = 52f * scale,
+            ),
+            radius = 52f * scale,
+            center = lampPos,
+        )
+    }
+
+    // Physical compact chrome strobe beacon prism housing at the rim edge.
+    drawCircle(Color(0xFF1D1A17), 7.4f * scale, lampPos)
+    drawCircle(Color(0xFF8C857A), 6.2f * scale, lampPos, style = Stroke(1.3f * scale))
+    val bulbColor = if (table.motor) StrobeCore else Color(0xFF5A331C)
+    drawCircle(bulbColor, 3.1f * scale, lampPos)
+    if (table.motor) {
+        drawCircle(StrobeOrange.copy(alpha = 0.75f), 4.8f * scale, lampPos, style = Stroke(1.2f * scale))
+    }
+}
+
+private fun DrawScope.drawStrobeBand(
+    spindle: Offset,
+    bandRadius: Float,
+    count: Int,
+    phase: Double,
+    dotRadius: Float,
+    lampDeg: Double,
+    motorGlow: Float,
+) {
+    val stepDeg = 360.0 / count
+    for (i in 0 until count) {
+        val deg = (i + phase) * stepDeg
+        val rad = Math.toRadians(deg)
+        val dx = cos(rad).toFloat()
+        val dy = sin(rad).toFloat()
+        val pos = Offset(spindle.x + dx * bandRadius, spindle.y + dy * bandRadius)
+
+        // Angular distance to the orange neon strobe beacon (138 deg) and studio reflection (-42 deg).
+        var lampDelta = ((deg - lampDeg + 540.0) % 360.0) - 180.0
+        lampDelta = kotlin.math.abs(lampDelta)
+        val neonFocus = ((1.0 - (lampDelta / 58.0)).coerceIn(0.0, 1.0)).toFloat()
+        val neonBoost = neonFocus * neonFocus * motorGlow
+
+        var studioDelta = ((deg + 42.0 + 540.0) % 360.0) - 180.0
+        studioDelta = kotlin.math.abs(studioDelta)
+        val silverFocus = ((1.0 - (studioDelta / 72.0)).coerceIn(0.0, 1.0)).toFloat()
+
+        val alpha = (0.16f + 0.30f * silverFocus * silverFocus + 0.68f * neonBoost).coerceAtMost(1f)
+        val tint = if (neonBoost > 0.14f) {
+            Color(
+                red = (0.86f + 0.14f * neonBoost).coerceAtMost(1f),
+                green = (0.64f + 0.30f * neonBoost).coerceAtMost(1f),
+                blue = (0.36f + 0.38f * neonBoost * neonBoost).coerceAtMost(1f),
+                alpha = alpha,
+            )
+        } else {
+            Color(0xFFE7DFD0).copy(alpha = alpha)
+        }
+        drawCircle(tint, dotRadius * (1f + 0.25f * neonBoost), pos)
+    }
 }
 
 private fun DrawScope.drawRecord(scene: HopScene) {
@@ -258,10 +508,38 @@ private fun DrawScope.drawRecord(scene: HopScene) {
     rotate(angle, at) {
         scene.art.sprite(shape.sprite)?.let { sprite(it, Rect(at.x - radius, at.y - radius, at.x + radius, at.y + radius)) }
     }
-    // Light on the vinyl stays where the lamp is while the record turns under it.
+    // Authentic anisotropic hourglass light sheen on micro-grooves + subtle studio rim glint.
     val sheen = Color.White
-    drawCircle(Brush.sweepGradient(listOf(sheen.copy(alpha = 0f), sheen.copy(alpha = 0.13f), sheen.copy(alpha = 0f),
-        sheen.copy(alpha = 0f), sheen.copy(alpha = 0.09f), sheen.copy(alpha = 0f), sheen.copy(alpha = 0f)), at), radius * 0.985f, at)
+    val shimmer = 0.015f * sin((scene.nowNanos / 1e9) * 14.0).toFloat() * if (table.motor) 1f else 0f
+    drawCircle(
+        Brush.sweepGradient(
+            listOf(
+                sheen.copy(alpha = 0f),
+                sheen.copy(alpha = 0.16f + shimmer),
+                sheen.copy(alpha = 0.04f),
+                sheen.copy(alpha = 0f),
+                sheen.copy(alpha = 0f),
+                sheen.copy(alpha = 0.12f - shimmer),
+                sheen.copy(alpha = 0.03f),
+                sheen.copy(alpha = 0f),
+                sheen.copy(alpha = 0f),
+            ),
+            at,
+        ),
+        radius * 0.985f,
+        at,
+    )
+    // Subtle outer lead-in rim specular highlight catching the overhead warm lamp.
+    drawCircle(
+        Brush.linearGradient(
+            listOf(sheen.copy(alpha = 0.20f), Color.Transparent, StrobeOrange.copy(alpha = if (table.motor) 0.18f else 0.04f)),
+            start = Offset(at.x - radius, at.y - radius),
+            end = Offset(at.x + radius, at.y + radius),
+        ),
+        radius = radius * 0.985f,
+        center = at,
+        style = Stroke(width = 1.4f * layout.scale),
+    )
     rotate(angle, at) { drawLabel(scene, playing, shape, at) }
     if (arrival < 1f) drawSleeve(scene, playing, DeckPoint(sleeveX, spindle.y), shape.radius * 1.04f, 1f - sleeveOut * 0.6f)
 }
@@ -271,19 +549,22 @@ private fun DrawScope.drawLabel(scene: HopScene, playing: HopNowPlaying, shape: 
     val paper = Color(0xFF000000 or scene.layout.manifest.labelColours[playing.labelColour])
     val radius = (shape.labelRadius + 0.6f) * scale
     drawCircle(paper, radius, at)
-    drawCircle(Ink.copy(alpha = 0.55f), radius * 0.93f, at, style = Stroke(0.5f * scale))
     val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Ink else Color(0xFFF4EBD6)
-    val wide = shape.labelRadius * 1.5f
-    label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.56f * scale), shape.labelRadius * 0.15f, ink,
-        wide * 1.05f, FontWeight.Bold, italic = true, family = FontFamily.Serif)
+    drawCircle(ink.copy(alpha = 0.45f), radius * 0.93f, at, style = Stroke(0.7f * scale))
+    drawCircle(ink.copy(alpha = 0.24f), radius * 0.87f, at, style = Stroke(0.45f * scale))
+    val wide = shape.labelRadius * 1.66f
+    label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.54f * scale), shape.labelRadius * 0.122f, ink,
+        wide, FontWeight.Bold, italic = true, family = FontFamily.Serif)
     val info = playing.info
     label(scene, info?.title ?: playing.track.fileName.substringBeforeLast('.'),
-        Offset(at.x, at.y + shape.labelRadius * 0.46f * scale), shape.labelRadius * 0.125f, ink, wide * 0.8f, lines = 2)
-    label(scene, info?.artist.orEmpty(), Offset(at.x, at.y + shape.labelRadius * 0.74f * scale),
-        shape.labelRadius * 0.1f, ink.copy(alpha = 0.85f), wide * 0.55f, FontWeight.Normal)
+        Offset(at.x, at.y + shape.labelRadius * 0.43f * scale), shape.labelRadius * 0.118f, ink, wide * 0.78f, lines = 2)
+    label(scene, info?.artist.orEmpty(), Offset(at.x, at.y + shape.labelRadius * 0.72f * scale),
+        shape.labelRadius * 0.095f, ink.copy(alpha = 0.85f), wide * 0.54f, FontWeight.Normal)
     val rpm = if (scene.table.format == HopFormat.SINGLE) scene.words.speed45 else scene.words.speed33
-    label(scene, rpm, Offset(at.x - shape.labelRadius * 0.6f * scale, at.y), shape.labelRadius * 0.095f, ink,
-        shape.labelRadius * 0.5f, FontWeight.Bold)
+    label(scene, rpm, Offset(at.x - shape.labelRadius * 0.62f * scale, at.y), shape.labelRadius * 0.092f, ink,
+        shape.labelRadius * 0.46f, FontWeight.Bold)
+    label(scene, "STEREO", Offset(at.x + shape.labelRadius * 0.58f * scale, at.y), shape.labelRadius * 0.072f,
+        ink.copy(alpha = 0.78f), shape.labelRadius * 0.52f, FontWeight.SemiBold)
     if (scene.table.format == HopFormat.SINGLE) {
         val hole = shape.holeRadius * scale
         drawCircle(Color(0xFF0B0A09), hole, at)
@@ -325,11 +606,24 @@ private fun DrawScope.drawTonearm(scene: HopScene) {
     )
     val turn = manifest.arm.rotationAt(table.armRadius)
     val lift = table.lift
-    // A raised arm throws its shadow farther from itself; that is most of what tells the eye it is up.
-    val drop = Offset(3f + 7f * lift, 4f + 10f * lift) * layout.scale
+    // A raised arm throws its shadow farther from itself; keep pivot shadow tight so the gimbal collar stays crisp.
+    val drop = Offset(2.2f + 5.5f * lift, 3.0f + 8.5f * lift) * layout.scale
     rotate(turn, pivot) {
-        sprite(image, box.translate(rotated(drop, -turn)), filter = ColorFilter.tint(Color.Black.copy(alpha = 0.30f), BlendMode.SrcIn))
-        scale(1f + 0.022f * lift, pivot) { sprite(image, box) }
+        sprite(image, box.translate(rotated(drop, -turn)), filter = ColorFilter.tint(Color.Black.copy(alpha = 0.22f), BlendMode.SrcIn))
+        scale(1f + 0.020f * lift, pivot) { sprite(image, box) }
+    }
+    // Warm stylus target lamp highlight illuminating the groove right beside the needle tip when motor runs.
+    if (table.motor && table.shape.covers(table.armRadius)) {
+        val stylusPx = layout.px(manifest.arm.stylusAt(table.armRadius))
+        drawCircle(
+            Brush.radialGradient(
+                listOf(Color(0xFFFFF4D2).copy(alpha = 0.42f), Color(0xFFFFC15E).copy(alpha = 0.14f), Color.Transparent),
+                center = stylusPx,
+                radius = 16f * layout.scale,
+            ),
+            radius = 16f * layout.scale,
+            center = stylusPx,
+        )
     }
 }
 
@@ -452,14 +746,138 @@ private fun DrawScope.drawPanels(scene: HopScene) {
         drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFF4F0E8), Color(0xFF8E877B)), knobTop.y, knobTop.y + size.height),
             knobTop, size, CornerRadius(size.height / 3))
     }
-    scene.art.sprite("panel-anti-skate.webp")?.let { sprite(it, layout.rect(HopLayout.ANTI_SKATE)) }
+    drawPitchPanel(scene)
     scene.art.sprite("crate.webp")?.let { sprite(it, layout.rect(HopLayout.CRATE)) }
     val crate = HopLayout.CRATE
     label(scene, scene.words.crate, layout.px(crate.centre.x, crate.bottom + 9f), 8.5f, Gold, crate.width, FontWeight.Bold)
     val hints = HopLayout.HINTS
     scene.words.hints.forEachIndexed { row, line ->
-        label(scene, line, layout.px(hints.centre.x, hints.top + 9f + row * 15.5f), 8.6f, GoldDim, hints.width, FontWeight.Medium)
+        label(scene, line, layout.px(hints.centre.x, hints.top + 9f + row * 15.5f), 8.2f, GoldDim, hints.width, FontWeight.Medium)
     }
+}
+
+/** Interactive brushed-aluminum manual Pitch ±8% strobe-sync fader with Quartz-Lock center indicator. */
+private fun DrawScope.drawPitchPanel(scene: HopScene) {
+    val layout = scene.layout
+    val table = scene.table
+    val scale = layout.scale
+    val rect = layout.rect(HopLayout.PITCH_PANEL)
+    val corner = CornerRadius(4f * scale)
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color(0xFFD6CBB8), Color(0xFFB5A792), Color(0xFFC9BEA9)), rect.top, rect.bottom),
+        rect.topLeft,
+        rect.size,
+        corner,
+    )
+    drawRoundRect(Color(0xFF473E34), rect.topLeft, rect.size, corner, style = Stroke(1.1f * scale))
+    label(scene, scene.words.pitch, Offset(rect.center.x, rect.top + 11f * scale), 8.2f, Ink, HopLayout.PITCH_PANEL.width - 8f, FontWeight.ExtraBold)
+
+    // Quartz-Lock / Strobe Sync status LED + signed readout.
+    val synced = table.strobeLocked && table.pitchPercent == 0f
+    val ledPos = Offset(rect.left + 16f * scale, rect.top + 25f * scale)
+    val ledColor = when {
+        synced -> SyncGreen
+        table.motor -> StrobeOrange
+        else -> Color(0xFF4C433B)
+    }
+    if (table.motor) {
+        drawCircle(ledColor.copy(alpha = 0.35f), 6.5f * scale, ledPos)
+    }
+    drawCircle(ledColor, 3.2f * scale, ledPos)
+    drawCircle(Ink.copy(alpha = 0.5f), 3.2f * scale, ledPos, style = Stroke(0.7f * scale))
+
+    val pct = table.pitchPercent
+    val sign = if (pct > 0f) "+" else ""
+    val readout = if (synced) scene.words.strobeSync else "$sign${"%.1f".format(pct)}%"
+    label(scene, readout, Offset(rect.center.x + 8f * scale, rect.top + 25f * scale), 8.4f,
+        if (synced) Color(0xFF145C2E) else Ink, HopLayout.PITCH_PANEL.width - 24f, FontWeight.Bold, family = FontFamily.Monospace)
+
+    // Horizontal fader track & engraved -8 / 0 / +8 scale marks.
+    val trackLeft = rect.left + 12f * scale
+    val trackRight = rect.right - 12f * scale
+    val trackY = rect.top + 66f * scale
+    val trackH = 7f * scale
+    drawRoundRect(Color(0xFF211C17), Offset(trackLeft, trackY - trackH / 2), Size(trackRight - trackLeft, trackH), CornerRadius(trackH / 2))
+    val marks = listOf(-8f to "-8", 0f to "0", 8f to "+8")
+    for ((v, text) in marks) {
+        val frac = (v + StrobePhysics.PITCH_RANGE_PERCENT) / (2f * StrobePhysics.PITCH_RANGE_PERCENT)
+        val x = trackLeft + (trackRight - trackLeft) * frac
+        drawLine(Ink.copy(alpha = if (v == 0f) 0.9f else 0.55f), Offset(x, trackY - 12f * scale), Offset(x, trackY - 5f * scale),
+            (if (v == 0f) 1.5f else 0.9f) * scale)
+        label(scene, text, Offset(x, trackY - 19f * scale), 6.8f, Ink, 24f, FontWeight.Bold)
+    }
+
+    // Tactile brushed-chrome fader thumb sliding cleanly across -8% .. +8%.
+    val frac = (pct + StrobePhysics.PITCH_RANGE_PERCENT) / (2f * StrobePhysics.PITCH_RANGE_PERCENT)
+    val thumbX = trackLeft + (trackRight - trackLeft) * frac
+    val thumbW = 13f * scale
+    val thumbH = 22f * scale
+    val thumbTopLeft = Offset(thumbX - thumbW / 2f, trackY - thumbH / 2f)
+    drawRoundRect(Color.Black.copy(alpha = 0.35f), thumbTopLeft + Offset(1.5f, 2f) * scale, Size(thumbW, thumbH), CornerRadius(2.5f * scale))
+    drawRoundRect(
+        Brush.horizontalGradient(listOf(Color(0xFFF6F2EA), Color(0xFF9E9689), Color(0xFFE7E1D5)), thumbTopLeft.x, thumbTopLeft.x + thumbW),
+        thumbTopLeft,
+        Size(thumbW, thumbH),
+        CornerRadius(2.5f * scale),
+    )
+    drawLine(Ink, Offset(thumbX, thumbTopLeft.y + 3f * scale), Offset(thumbX, thumbTopLeft.y + thumbH - 3f * scale), 1.3f * scale)
+    label(scene, "±8% STROBE", Offset(rect.center.x, rect.bottom - 10f * scale), 6.8f, Ink.copy(alpha = 0.75f),
+        HopLayout.PITCH_PANEL.width - 8f, FontWeight.SemiBold)
+}
+
+/**
+ * Recessed horizontal brushed-aluminum Pitch ±8% fader flush-mounted on the aluminum control plate (dual-screen mode)
+ * so the listener can slide pitch left/right with a thumb while watching the illuminated platter strobe dots lock still.
+ */
+private fun DrawScope.drawDeckPitchSlider(scene: HopScene) {
+    val layout = scene.layout
+    val table = scene.table
+    val scale = layout.scale
+    val rect = layout.rect(HopLayout.DECK_PITCH_SLIDER)
+    val corner = CornerRadius(3f * scale)
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color(0xFF9F9483), Color(0xFFC4B9A6), Color(0xFFD8CEBC)), rect.top, rect.bottom),
+        rect.topLeft,
+        rect.size,
+        corner,
+    )
+    drawRoundRect(Color(0xFF473E34), rect.topLeft, rect.size, corner, style = Stroke(0.9f * scale))
+    val synced = table.strobeLocked && table.pitchPercent == 0f
+    val ledColor = when {
+        synced -> SyncGreen
+        table.motor -> StrobeOrange
+        else -> Color(0xFF4C433B)
+    }
+    val ledPos = Offset(rect.left + 8f * scale, rect.top + 7f * scale)
+    if (table.motor) drawCircle(ledColor.copy(alpha = 0.35f), 4.5f * scale, ledPos)
+    drawCircle(ledColor, 2.2f * scale, ledPos)
+    val pct = table.pitchPercent
+    val caption = if (synced) "PITCH · SYNC" else "PITCH ${if (pct > 0f) "+" else ""}${"%.1f".format(pct)}%"
+    label(scene, caption, Offset(rect.center.x + 4f * scale, rect.top + 7f * scale), 5.6f, Ink, 78f, FontWeight.ExtraBold)
+    label(scene, "−", Offset(rect.left + 6.5f * scale, rect.top + 19.5f * scale), 7.2f, Ink, 12f, FontWeight.ExtraBold)
+    label(scene, "+", Offset(rect.right - 6.5f * scale, rect.top + 19.5f * scale), 7.2f, Ink, 12f, FontWeight.ExtraBold)
+
+    val trackLeft = rect.left + 14f * scale
+    val trackRight = rect.right - 14f * scale
+    val trackY = rect.top + 19.5f * scale
+    val trackH = 4.6f * scale
+    drawRoundRect(Color(0xFF211C17), Offset(trackLeft, trackY - trackH / 2f), Size(trackRight - trackLeft, trackH), CornerRadius(trackH / 2f))
+    val midX = (trackLeft + trackRight) / 2f
+    drawLine(Ink.copy(alpha = 0.85f), Offset(midX, trackY - 5.5f * scale), Offset(midX, trackY + 5.5f * scale), 1f * scale)
+
+    val frac = (pct + StrobePhysics.PITCH_RANGE_PERCENT) / (2f * StrobePhysics.PITCH_RANGE_PERCENT)
+    val thumbX = trackLeft + (trackRight - trackLeft) * frac
+    val thumbW = 10f * scale
+    val thumbH = 12.5f * scale
+    val tl = Offset(thumbX - thumbW / 2f, trackY - thumbH / 2f)
+    drawRoundRect(Color.Black.copy(alpha = 0.35f), tl + Offset(1f, 1.2f) * scale, Size(thumbW, thumbH), CornerRadius(1.8f * scale))
+    drawRoundRect(
+        Brush.horizontalGradient(listOf(Color(0xFFF6F2EA), Color(0xFF9C9488), Color(0xFFE7E1D5)), tl.x, tl.x + thumbW),
+        tl,
+        Size(thumbW, thumbH),
+        CornerRadius(1.8f * scale),
+    )
+    drawLine(Ink, Offset(thumbX, tl.y + 2f * scale), Offset(thumbX, tl.y + thumbH - 2f * scale), 1.1f * scale)
 }
 
 private fun DrawScope.drawLamps(scene: HopScene) {
