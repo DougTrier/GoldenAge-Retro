@@ -116,13 +116,16 @@ class BuildDocsAndMetricsTest(unittest.TestCase):
         self.assertIn("suppression", records[864]["summary"].lower())
         self.assertIn("runblocking", records[870]["summary"].lower())
         self.assertIn("pair or triple", records[871]["summary"].lower())
-        # Verify named Hop invariants (INV-HOP-*) and gate-blind invariants (INV-GB-*) are indexed.
+        # Verify named Hop invariants (INV-HOP-*), gate-blind (INV-GB-*), and exploratory (INV-EX-*) are indexed.
         self.assertIn("INV-HOP-NET-001", records)
         self.assertIn("INV-HOP-A11Y-001", records)
         self.assertIn("INV-GB-01", records)
         self.assertIn("INV-GB-20", records)
+        self.assertIn("INV-EX-01", records)
+        self.assertIn("INV-EX-12", records)
         self.assertIn("| `INV-HOP-NET-001` |", rendered)
         self.assertIn("| `INV-GB-01` |", rendered)
+        self.assertIn("| `INV-EX-01` |", rendered)
         self.assertEqual([], generate_invariants_index.check_freshness(root))
 
     def test_package_surface_cross_host_mode_validates_contract(self):

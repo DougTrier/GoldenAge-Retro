@@ -213,9 +213,10 @@ internal fun FoundationShell(
     }
     val appContext = LocalContext.current.applicationContext
     val shellActivity = LocalActivity.current as? MainActivity
-    var captureShortcut by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(appContext, router.pageName, router.section) {
-        captureShortcut = withContext(Dispatchers.IO) { CaptureShortcut(appContext).read() }
+    val captureShortcutStore = remember(appContext) { CaptureShortcut(appContext) }
+    val captureShortcut by captureShortcutStore.flow.collectAsState()
+    LaunchedEffect(captureShortcutStore) {
+        withContext(Dispatchers.IO) { captureShortcutStore.sync() }
     }
     val librarySession = rememberSaveableStateHolder()
     val page = router.page

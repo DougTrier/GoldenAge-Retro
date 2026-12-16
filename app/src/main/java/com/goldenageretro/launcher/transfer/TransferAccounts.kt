@@ -46,8 +46,23 @@ internal class TransferAccounts(context: Context,
 ) {
     private val app = context.applicationContext
 
+    /** Distinct folder-registration outcome when a NAS share is saved with `use = true` (INV-EX-04). */
+    internal enum class FolderAttachState(val wire: String) {
+        NotRequested("not_requested"),
+        Added("added"),
+        AlreadyIncluded("already_included"),
+        ScanRunning("scan_running"),
+        Failed("failed"),
+    }
+
     sealed interface Outcome {
-        data class Kept(val label: String) : Outcome
+        data class Kept(
+            val label: String,
+            val folderState: FolderAttachState = FolderAttachState.NotRequested,
+            val folderLabel: String? = null,
+            val shareId: String? = null,
+            val shareFolder: String? = null,
+        ) : Outcome
         /** Why it was not kept; [reason] is a short code the page turns into words, never what was sent. */
         data class Refused(val reason: String) : Outcome
     }
@@ -57,11 +72,23 @@ internal class TransferAccounts(context: Context,
         // A blocking bridge: File Transfer's server runs each request on its own pool thread, never in a coroutine.
         else when (val outcome = runBlocking {
         if (body == null) Outcome.Refused(BAD_REQUEST)
+        else if (body.optString("account") == NAS && body.optBoolean("attachOnly")) attachSavedFolder(
+            body.optString("shareId"), body.optString("folder"),
+        )
         else if (body.optString("account") == NAS) share(body.optString("host"), body.optString("share"),
             body.optString("domain"), body.optString("user"), body.optString("secret"), body.optBoolean("use"))
         else add(body.optString("account"), body.optString("user"), body.optString("secret"))
     }) {
-        is Outcome.Kept -> Response.json(JSONObject().put("kept", outcome.label))
+        is Outcome.Kept -> Response.json(JSONObject().apply {
+            put("kept", outcome.label)
+            if (outcome.folderState != FolderAttachState.NotRequested) {
+                put("credentialOutcome", "kept")
+                put("folderOutcome", outcome.folderState.wire)
+                outcome.folderLabel?.let { put("folder", it) }
+                outcome.shareId?.let { put("shareId", it) }
+                outcome.shareFolder?.let { put("shareFolder", it) }
+            }
+        })
         is Outcome.Refused -> Response.json(JSONObject().put("refused", outcome.reason), status = 422)
     }
 
@@ -86,7 +113,7 @@ internal class TransferAccounts(context: Context,
         if (host.length > MAX || share.length > MAX || domain.length > MAX || user.length > MAX || password.length > MAX ||
             (host + share + domain + user + password).any { it.isISOControl() }) return Outcome.Refused(ENTRY)
         return SmbShares.get(app).add(host, share, user, domain, password).fold(
-            onSuccess = { added -> Outcome.Kept(withFolder(added, use)).also { AccountArrivals.arrived() } },
+            onSuccess = { added -> withFolder(added, use).also { AccountArrivals.arrived() } },
             onFailure = { failure -> Outcome.Refused(when ((failure as? SmbShares.Refused)?.refusal) {
                 SmbShares.Refusal.Entry -> ENTRY
                 SmbShares.Refusal.SignIn -> SIGN_IN
@@ -132,24 +159,57 @@ internal class TransferAccounts(context: Context,
     }
 
     /**
+     * Retries adding a folder under an already-saved NAS share without re-entering credentials (INV-EX-04).
+     */
+    private suspend fun attachSavedFolder(shareId: String, folderText: String): Outcome {
+        if (!SmbShares.validId(shareId) || folderText.length > MAX || folderText.any { it.isISOControl() }) {
+            return Outcome.Refused(ENTRY)
+        }
+        val clean = cleanRelativeShareFolder(folderText) ?: return Outcome.Refused(ENTRY)
+        val saved = SmbShares.get(app).all().firstOrNull { it.id == shareId } ?: return Outcome.Refused(NO_SHARE)
+        return withFolder(SmbShares.Added(saved, clean), use = true)
+    }
+
+    /**
      * A folder named in the path is added to Game folders through the same admission as a folder picked on the
      * handheld (it is not scanned until the person chooses Scan games); otherwise the share is chosen on the handheld.
+     * Reports credential persistence and folder registration separately so a scan-in-progress or refused folder
+     * addition is never masked as full success (INV-EX-04).
      */
-    private suspend fun withFolder(added: SmbShares.Added, use: Boolean): String {
+    private suspend fun withFolder(added: SmbShares.Added, use: Boolean): Outcome.Kept {
         // Use this folder on the page adds even a share's top folder; a typed share alone only keeps the share.
-        if ((added.folder.isEmpty() && !use) || com.goldenageretro.launcher.ScanSession.running.value) return added.share.label
-        val tree = android.provider.DocumentsContract.buildTreeDocumentUri(app.packageName + ".ownedfolders",
-            com.goldenageretro.persistence.NetworkShares.rootId(added.share.id) + added.folder)
-        val outcome = try {
-            com.goldenageretro.persistence.LibraryFolderSelection.open(app).accept(android.content.Intent().setData(tree))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) { null }
-        val kept = outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.Ready ||
-            outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.AlreadyAdded ||
-            outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.AlreadyIncluded
+        if (added.folder.isEmpty() && !use) {
+            return Outcome.Kept(
+                label = added.share.label,
+                folderState = FolderAttachState.NotRequested,
+                shareId = added.share.id,
+                shareFolder = added.folder,
+            )
+        }
         val folder = if (added.folder.isEmpty()) added.share.label else added.share.label + "\\" + added.folder.replace('/', '\\')
-        return if (kept) app.getString(com.goldenageretro.launcher.R.string.smb_kept_folder, folder) else added.share.label
+        val scanRunning = com.goldenageretro.launcher.ScanSession.running.value
+        val outcome = if (scanRunning) null else {
+            val tree = android.provider.DocumentsContract.buildTreeDocumentUri(app.packageName + ".ownedfolders",
+                com.goldenageretro.persistence.NetworkShares.rootId(added.share.id) + added.folder)
+            try {
+                com.goldenageretro.persistence.LibraryFolderSelection.open(app).accept(android.content.Intent().setData(tree))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
+        }
+        val folderState = classifyFolderAttach(scanRunning, outcome)
+        val label = if (folderState == FolderAttachState.Added || folderState == FolderAttachState.AlreadyIncluded) {
+            app.getString(com.goldenageretro.launcher.R.string.smb_kept_folder, folder)
+        } else {
+            added.share.label
+        }
+        return Outcome.Kept(
+            label = label,
+            folderState = folderState,
+            folderLabel = folder,
+            shareId = added.share.id,
+            shareFolder = added.folder,
+        )
     }
 
     /** As the RetroAchievements page: the summary call proves the username and web API key, then they are kept. */
@@ -230,5 +290,26 @@ internal class TransferAccounts(context: Context,
         const val NAS_KEY_LEFT = "naskeyleft"
         const val NAS_UNCONFIRMED = "nasunconfirmed"
         const val NAS_PENDING = "naspending"
+
+        internal fun classifyFolderAttach(
+            scanRunning: Boolean,
+            outcome: com.goldenageretro.persistence.LibraryFolderSelectionResult?,
+        ): FolderAttachState = when {
+            scanRunning -> FolderAttachState.ScanRunning
+            outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.Ready -> FolderAttachState.Added
+            outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.AlreadyAdded ||
+                outcome is com.goldenageretro.persistence.LibraryFolderSelectionResult.AlreadyIncluded ->
+                FolderAttachState.AlreadyIncluded
+            else -> FolderAttachState.Failed
+        }
+
+        internal fun cleanRelativeShareFolder(raw: String): String? {
+            if (raw.isEmpty()) return ""
+            val normalized = raw.replace('\\', '/').trim('/')
+            if (normalized.isEmpty()) return ""
+            val parts = normalized.split('/')
+            if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
+            return parts.joinToString("/")
+        }
     }
 }

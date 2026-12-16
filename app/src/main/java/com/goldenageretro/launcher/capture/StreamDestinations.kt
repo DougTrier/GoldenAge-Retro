@@ -48,9 +48,42 @@ internal enum class StreamEdit {
 
     /** The list of keys waiting to be removed could not be read or is full, so nothing was kept (16-01). */
     PENDING_UNREADABLE,
+
+    /** More than one saved destination matches the requested service and server without an explicit ID (INV-EX-02). */
+    AMBIGUOUS,
 }
 
 internal data class StreamKeyUpdate(val result: StreamEdit, val replaced: Boolean = false)
+
+/** Resolution of a computer-sent stream key against existing destinations (INV-EX-02). */
+internal sealed interface ComputerDestinationMatch {
+    data object None : ComputerDestinationMatch
+    data class Unique(val destination: StreamDestination) : ComputerDestinationMatch
+    data object Ambiguous : ComputerDestinationMatch
+}
+
+/**
+ * Resolves which destination a computer-sent key may update (INV-EX-02): replaces automatically only when exactly
+ * one saved destination matches `(service, server)` (or matches an explicit [targetId]); multiple matches without an
+ * explicit ID are refused as [ComputerDestinationMatch.Ambiguous] so the wrong destination is never overwritten.
+ */
+internal fun matchComputerDestination(
+    rows: List<StreamDestination>,
+    service: StreamService,
+    server: String,
+    targetId: UUID? = null,
+): ComputerDestinationMatch {
+    if (targetId != null) {
+        val exact = rows.firstOrNull { it.id == targetId && it.service == service && it.server == server }
+        return if (exact != null) ComputerDestinationMatch.Unique(exact) else ComputerDestinationMatch.Ambiguous
+    }
+    val matches = rows.filter { it.service == service && it.server == server }
+    return when (matches.size) {
+        0 -> ComputerDestinationMatch.None
+        1 -> ComputerDestinationMatch.Unique(matches.single())
+        else -> ComputerDestinationMatch.Ambiguous
+    }
+}
 
 /**
  * Adding a destination with its key (INV-855), apart from Android: nothing is written to an unreadable or full list.
@@ -161,19 +194,23 @@ internal class StreamDestinations(context: Context) {
         pending.retry(now.map { it.id }.toSet(), privateLan = false)
     }
 
-    /** Decide and keep the key while concurrent adds and removes are excluded (INV-768, INV-855). */
+    /** Decide and keep the key while concurrent adds and removes are excluded (INV-768, INV-855, INV-EX-02). */
     suspend fun saveFromComputer(service: StreamService, server: String, secret: String): StreamKeyUpdate =
         COMMANDS.withLock {
             retryPending()
             val current = stored()
-            val existing = current.rows.firstOrNull { it.service == service && it.server == server }
-            if (existing == null) {
-                val destination = StreamDestination(UUID.randomUUID(), service, server, selected = false)
-                StreamKeyUpdate(addLocked(current, destination, secret))
-            } else if (saveKey(existing, secret)) {
-                StreamKeyUpdate(StreamEdit.SAVED, replaced = true)
-            } else {
-                StreamKeyUpdate(StreamEdit.KEY_NOT_SAVED)
+            if (current is StoredList.Unreadable) return@withLock StreamKeyUpdate(StreamEdit.UNREADABLE)
+            when (val match = matchComputerDestination(current.rows, service, server)) {
+                ComputerDestinationMatch.None -> {
+                    val destination = StreamDestination(UUID.randomUUID(), service, server, selected = false)
+                    StreamKeyUpdate(addLocked(current, destination, secret))
+                }
+                is ComputerDestinationMatch.Unique -> {
+                    val existing = match.destination
+                    if (saveKey(existing, secret)) StreamKeyUpdate(StreamEdit.SAVED, replaced = true)
+                    else StreamKeyUpdate(StreamEdit.KEY_NOT_SAVED)
+                }
+                ComputerDestinationMatch.Ambiguous -> StreamKeyUpdate(StreamEdit.AMBIGUOUS)
             }
         }
 

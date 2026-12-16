@@ -46,6 +46,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="moonlight1149_quit">Quit it</string>
     <string name="moonlight1149_quitting">Quitting…</string>
     <string name="moonlight1149_quit_done">Closed on your PC.</string>
+    <string name="moonlight1149_already_closed">That game is no longer running on your PC.</string>
+    <string name="moonlight1149_changed_app">A different app is now running on your PC, so nothing was closed. Review the updated title before quitting.</string>
     <string name="moonlight1149_quit_no_answer">Your PC didn’t answer. Close the game on the PC.</string>
     <string name="moonlight1149_quit_refused">Your PC didn’t close it. Close the game on the PC.</string>
     <string name="moonlight1147_refused">Moonlight didn’t take the request. Open Moonlight and try again.</string>

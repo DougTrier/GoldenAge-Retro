@@ -30,6 +30,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -176,23 +179,93 @@ internal class RecordTileService : CaptureTile(live = false)
 internal class GoLiveTileService : CaptureTile(live = true)
 
 /**
- * The person's own controller shortcut for recording (IMP-24.03, CAP-14): none until they assign one, kept at once.
- * Buttons the launcher already uses are refused with a reason, never silently taken; it works only while Goldenage is
- * in front, so a game's buttons are never intercepted.
+ * The person's own controller shortcut for recording (IMP-24.03, CAP-14, INV-EX-11): none until they assign one, kept
+ * at once. Buttons the launcher already uses are refused with a reason, never silently taken; it works only while
+ * Goldenage is in front, so a game's buttons are never intercepted. Every page sharing the same backing file observes
+ * one shared [StateFlow] updated only after persistence succeeds, so removing or reassigning immediately updates the
+ * active shell key handler without leaving the page.
  */
-internal class CaptureShortcut(context: Context) {
-    private val file = KeptAtomicFile(File(context.applicationContext.filesDir, "capture-shortcut"))
+internal class CaptureShortcut internal constructor(
+    private val storeKey: String,
+    private val readBytes: () -> ByteArray?,
+    private val writeBytes: (ByteArray) -> Boolean,
+) {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "capture-shortcut"))
 
-    fun read(): Int? = try { String(file.readFully(), Charsets.UTF_8).trim().toIntOrNull()?.takeIf { it in ASSIGNABLE } }
-        catch (_: IOException) { null }
+    private constructor(file: File) : this(
+        storeKey = try { file.canonicalPath } catch (_: IOException) { file.absolutePath },
+        readBytes = atomicReader(file),
+        writeBytes = atomicWriter(file),
+    )
+
+    private val slot: Slot get() = slotFor(storeKey)
+
+    /** Live binding observed by both `FoundationShell` and `RecordingsPage` (INV-EX-11). */
+    val flow: StateFlow<Int?> get() = slot.state.asStateFlow()
+
+    fun read(): Int? = parseKeyCode(readBytes())
+
+    /**
+     * Synchronizes [flow] from storage without letting an older disk read overwrite a newer committed [save]
+     * (INV-EX-11).
+     */
+    fun sync(): Int? {
+        val currentSlot = slot
+        val revBefore = synchronized(currentSlot) { currentSlot.writeRevision }
+        val disk = read()
+        return synchronized(currentSlot) {
+            if (currentSlot.writeRevision == revBefore) {
+                currentSlot.state.value = disk
+            }
+            currentSlot.state.value
+        }
+    }
 
     fun save(keyCode: Int?): Boolean {
-        val stream = try { file.startWrite() } catch (_: IOException) { return false }
-        return try { stream.write((keyCode?.toString() ?: "").toByteArray(Charsets.UTF_8)); file.finishWrite(stream); true }
-        catch (_: IOException) { file.failWrite(stream); false }
+        if (keyCode != null && keyCode !in ASSIGNABLE) return false
+        val currentSlot = slot
+        return synchronized(currentSlot) {
+            val saved = writeBytes((keyCode?.toString() ?: "").toByteArray(Charsets.UTF_8))
+            if (saved) {
+                currentSlot.writeRevision++
+                currentSlot.state.value = keyCode
+            }
+            saved
+        }
+    }
+
+    private class Slot {
+        val state = MutableStateFlow<Int?>(null)
+        var writeRevision = 0L
     }
 
     companion object {
+        private val slotsLock = Any()
+        private val slots = HashMap<String, Slot>()
+
+        private fun slotFor(key: String): Slot = synchronized(slotsLock) {
+            slots.getOrPut(key) { Slot() }
+        }
+
+        private fun atomicReader(file: File): () -> ByteArray? {
+            val atomic = KeptAtomicFile(file)
+            return { try { atomic.readFully() } catch (_: IOException) { null } }
+        }
+
+        private fun atomicWriter(file: File): (ByteArray) -> Boolean {
+            val atomic = KeptAtomicFile(file)
+            return { bytes ->
+                val stream = try { atomic.startWrite() } catch (_: IOException) { null }
+                if (stream == null) false
+                else try { stream.write(bytes); atomic.finishWrite(stream); true }
+                catch (_: IOException) { atomic.failWrite(stream); false }
+            }
+        }
+
+        private fun parseKeyCode(bytes: ByteArray?): Int? = bytes?.let {
+            String(it, Charsets.UTF_8).trim().toIntOrNull()?.takeIf { code -> code in ASSIGNABLE }
+        }
+
         /** Buttons free for this shortcut: the launcher uses A, B, X, Y, the bumpers, Start, Select, Menu and the pad. */
         val ASSIGNABLE = setOf(KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_THUMBL,
             KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_BUTTON_C, KeyEvent.KEYCODE_BUTTON_Z)

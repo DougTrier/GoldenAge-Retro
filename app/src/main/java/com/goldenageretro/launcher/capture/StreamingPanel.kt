@@ -171,6 +171,7 @@ private fun streamEditWords(edit: StreamEdit): Int? = when (edit) {
     StreamEdit.KEY_LEFT -> R.string.stream_key_left
     StreamEdit.UNCONFIRMED -> R.string.stream_unconfirmed
     StreamEdit.PENDING_UNREADABLE -> R.string.stream_pending_unreadable
+    StreamEdit.AMBIGUOUS -> R.string.stream_ambiguous
 }
 
 private fun streamWords(status: StreamStatus): Int = when (status) {

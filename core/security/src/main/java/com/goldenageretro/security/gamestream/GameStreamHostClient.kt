@@ -56,8 +56,16 @@ class GameStreamHostClient(
     private val host = if (address is Inet6Address) "[${address.hostAddress?.substringBefore('%')}]" else address.hostAddress
 
     /** The host's public description, over plain HTTP; null when it did not answer as a GameStream host. */
-    fun serverInfo(): GameStreamServerInfo? {
-        val reply = plain("serverinfo", "")?.let(GameStreamXml::read)?.takeIf { it.status == OK } ?: return null
+    fun serverInfo(): GameStreamServerInfo? = parseServerInfo(plain("serverinfo", ""))
+
+    /**
+     * The paired host's authenticated description over pinned mutual-TLS HTTPS (INV-EX-12); null when unpinned or when
+     * the host did not answer as a paired GameStream host.
+     */
+    fun authenticatedServerInfo(): GameStreamServerInfo? = pinned?.let { parseServerInfo(secure(it, "serverinfo", "")) }
+
+    private fun parseServerInfo(raw: ByteArray?): GameStreamServerInfo? {
+        val reply = raw?.let(GameStreamXml::read)?.takeIf { it.status == OK } ?: return null
         val major = reply.field("appversion")?.substringBefore('.')?.toIntOrNull() ?: return null
         return GameStreamServerInfo(reply.field("hostname"), reply.field("uniqueid"), major,
             reply.field("PairStatus") == "1", gameStreamRunningApp(reply))

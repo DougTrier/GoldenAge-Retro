@@ -59,16 +59,23 @@ internal object BiosScan {
         identity: BiosIdentity,
         isActive: () -> Boolean,
         progress: (Int) -> Unit,
+        listChildren: (File) -> Array<File>? = File::listFiles,
         save: (Result) -> Boolean,
     ): BiosInventory {
         if (roots.isEmpty() || identity.sizes.isEmpty()) throw IOException("BIOS scan unavailable")
-        val result = scan(roots, identity, System.currentTimeMillis(), isActive, progress)
+        val result = scan(roots, identity, System.currentTimeMillis(), isActive, progress, listChildren)
         if (!isActive()) throw CancellationException("BIOS scan cancelled")
         return BiosInventory(result, saved = result.complete && save(result))
     }
 
+    /**
+     * Walks [roots] read-only (INV-632, INV-EX-06). Intentional policy exclusions (symbolic links and top-level
+     * `Android/data` or `Android/obb`) do not compromise completeness, whereas any unreadable directory at any depth,
+     * depth-cap truncation, or candidate checksum read error marks `complete = false` so a partial scan never replaces
+     * the last complete saved inventory.
+     */
     fun scan(roots: List<File>, identity: BiosIdentity, now: Long, isActive: () -> Boolean,
-        progress: (Int) -> Unit = {}): Result {
+        progress: (Int) -> Unit = {}, listChildren: (File) -> Array<File>? = File::listFiles): Result {
         val found = ArrayList<Found>()
         var files = 0
         var complete = true
@@ -78,9 +85,9 @@ internal object BiosScan {
             while (stack.isNotEmpty()) {
                 if (!isActive() || files >= MAX_FILES) { complete = false; break@volumes }
                 val (dir, depth) = stack.removeLast()
-                val children = dir.listFiles()
+                val children = listChildren(dir)
                 if (children == null) {
-                    if (depth == 0) complete = false
+                    complete = false
                     continue
                 }
                 val inBiosFolder = dir.name.equals("bios", ignoreCase = true)
@@ -88,13 +95,16 @@ internal object BiosScan {
                     if (!isActive() || files >= MAX_FILES) { complete = false; break@volumes }
                     if (Files.isSymbolicLink(child.toPath())) continue
                     if (child.isDirectory) {
-                        if (depth < MAX_DEPTH && !privateFolder(base, child)) stack.add(child to depth + 1)
+                        if (privateFolder(base, child)) continue
+                        if (depth < MAX_DEPTH) stack.add(child to depth + 1) else complete = false
                         continue
                     }
                     if (!child.isFile) continue
                     files++
                     if (files % 500 == 0) progress(files)
-                    check(child, identity, inBiosFolder)?.let { found += it }
+                    val checked = check(child, identity, inBiosFolder)
+                    if (checked.readFailed) complete = false
+                    checked.found?.let { found += it }
                 }
             }
         }
@@ -105,18 +115,23 @@ internal object BiosScan {
     private fun privateFolder(base: File, dir: File): Boolean =
         dir.parentFile?.name == "Android" && dir.parentFile?.parentFile == base && dir.name in setOf("data", "obb")
 
-    private fun check(file: File, identity: BiosIdentity, inBiosFolder: Boolean): Found? {
+    private data class CheckOutcome(val found: Found?, val readFailed: Boolean = false)
+
+    private fun check(file: File, identity: BiosIdentity, inBiosFolder: Boolean): CheckOutcome {
         val size = file.length()
         val name = file.name
         val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val named = namedLikeBios(name, inBiosFolder)
         val read = size in identity.sizes && (size < GAME_SIZE || ext !in GAME_EXTENSIONS)
-        val platforms = if (read) md5(file)?.let { identity.platforms(size, it) }.orEmpty() else emptySet()
-        return when {
+        val hash = if (read) md5(file) else null
+        val readFailed = read && hash == null
+        val platforms = if (hash != null) identity.platforms(size, hash) else emptySet()
+        val found = when {
             platforms.isNotEmpty() -> Found(file.path, name, platforms)
             named -> Found(file.path, name, emptySet())
             else -> null
         }
+        return CheckOutcome(found, readFailed)
     }
 
     private fun md5(file: File): String? = try {

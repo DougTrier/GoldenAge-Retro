@@ -38,20 +38,72 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the Library says about a PC still streaming after a Sunshine title (baseline 1149, INV-838). */
+/** Result of verifying host pairing and running app before issuing a host-wide Sunshine `/cancel` (INV-EX-12). */
+internal sealed interface VerifiedQuitOutcome {
+    data object Closed : VerifiedQuitOutcome
+    data object HostGone : VerifiedQuitOutcome
+    data object AlreadyIdle : VerifiedQuitOutcome
+    data class DifferentAppRunning(val currentHost: GameStreamHost, val currentAppId: Int) : VerifiedQuitOutcome
+    data object NoAnswer : VerifiedQuitOutcome
+    data object Refused : VerifiedQuitOutcome
+}
+
+/** What the Library says about a PC still streaming after a Sunshine title (baseline 1149, INV-838, INV-EX-12). */
 internal object LeftRunning {
     /** The running app's name as the host listed it, or null when it is not one Goldenage found there. */
     fun name(host: GameStreamHost, appId: Int): String? = host.apps[appId]
+
+    /**
+     * Re-verifies that [expectedHost] is still paired with the same address and pinned certificate and is still
+     * streaming [expectedAppId] before sending `/cancel`, then post-verifies that the host returned to idle
+     * (INV-EX-12). Never issues `/cancel` when the host was forgotten, re-paired, already idle, unreachable, or
+     * switched to a different app.
+     */
+    fun executeVerifiedQuit(
+        expectedHost: GameStreamHost,
+        expectedAppId: Int,
+        findPairedHost: (java.util.UUID) -> GameStreamHost?,
+        queryRunningApp: (GameStreamHost) -> Int?,
+        sendQuit: (GameStreamHost) -> Boolean?,
+    ): VerifiedQuitOutcome {
+        val currentHost = findPairedHost(expectedHost.id) ?: return VerifiedQuitOutcome.HostGone
+        if (currentHost.address != expectedHost.address ||
+            !currentHost.certificate.contentEquals(expectedHost.certificate)
+        ) {
+            return VerifiedQuitOutcome.HostGone
+        }
+        val runningBefore = queryRunningApp(currentHost) ?: return VerifiedQuitOutcome.NoAnswer
+        if (runningBefore == 0) return VerifiedQuitOutcome.AlreadyIdle
+        if (runningBefore != expectedAppId) {
+            return VerifiedQuitOutcome.DifferentAppRunning(currentHost, runningBefore)
+        }
+        val cancelled = sendQuit(currentHost) ?: return VerifiedQuitOutcome.NoAnswer
+        if (!cancelled) return VerifiedQuitOutcome.Refused
+        val runningAfter = queryRunningApp(currentHost) ?: return VerifiedQuitOutcome.NoAnswer
+        return if (runningAfter == 0) VerifiedQuitOutcome.Closed else VerifiedQuitOutcome.Refused
+    }
+
+    /** Refreshes the displayed row on resume; clears stale rows whenever the host is gone, unreachable, or idle. */
+    fun resolveResumeRow(
+        lastSentHostId: java.util.UUID?,
+        pairedHosts: List<GameStreamHost>,
+        queryRunningApp: (GameStreamHost) -> Int?,
+    ): Pair<RunningStreamApp?, Boolean> {
+        val hostId = lastSentHostId ?: return null to false
+        val host = pairedHosts.firstOrNull { it.id == hostId } ?: return null to true
+        val app = queryRunningApp(host) ?: return null to false
+        return if (app == 0) null to true else RunningStreamApp(host, app) to false
+    }
 }
 
 /**
  * Back on Goldenage after it sent a Sunshine title to Moonlight (baseline 1149; Doug, 2026-11-05: "it left Steam big
  * picture mode on the PC, I had to exit big picture mode"): Moonlight's Back only disconnects, and the host keeps the app
- * running. The paired host is asked once what it is streaming; while it is, the line names it with Quit it, which asks
- * the host to quit (its own undo steps close the app and put the display back). A host that does not answer says
- * nothing; nothing is asked again until Goldenage sends another title.
+ * running. The paired host is asked once what it is streaming; while it is, the line names it with Quit it, which
+ * re-verifies the paired host and running app before asking the host to quit (INV-EX-12). A host that does not answer
+ * clears stale Quit rows rather than leaving an unverified remote cancellation control on screen.
  */
-private data class RunningStreamApp(val host: GameStreamHost, val appId: Int)
+internal data class RunningStreamApp(val host: GameStreamHost, val appId: Int)
 
 @Composable
 internal fun StreamLeftRunning(theme: Theme) {
@@ -63,17 +115,17 @@ internal fun StreamLeftRunning(theme: Theme) {
     var said by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val hostId = MoonlightStarts.lastSent ?: return@repeatOnLifecycle
-            val host = withContext(Dispatchers.IO) { GameStreamHosts.all(context) }.firstOrNull { it.id == hostId }
-            if (host == null) { MoonlightStarts.lastSent = null; return@repeatOnLifecycle }
-            val app = withContext(Dispatchers.IO) { GameStreamHosts.running(host) } ?: return@repeatOnLifecycle
-            if (app == 0) {
-                MoonlightStarts.lastSent = null
+            val hostId = MoonlightStarts.lastSent
+            if (hostId == null) {
                 shown = null
-            } else {
-                said = null
-                shown = RunningStreamApp(host, app)
+                return@repeatOnLifecycle
             }
+            val (resolved, clearLastSent) = withContext(Dispatchers.IO) {
+                LeftRunning.resolveResumeRow(hostId, GameStreamHosts.all(context), GameStreamHosts::verifiedRunning)
+            }
+            if (clearLastSent) MoonlightStarts.lastSent = null
+            shown = resolved
+            if (resolved != null) said = null
         }
     }
     val current = shown
@@ -92,13 +144,38 @@ internal fun StreamLeftRunning(theme: Theme) {
             if (quitting) return@Action
             quitting = true
             scope.launch {
-                val quit = withContext(Dispatchers.IO) { GameStreamHosts.quit(host) }
-                val after = if (quit == true) withContext(Dispatchers.IO) { GameStreamHosts.running(host) } else null
+                val outcome = withContext(Dispatchers.IO) {
+                    LeftRunning.executeVerifiedQuit(
+                        expectedHost = host,
+                        expectedAppId = app,
+                        findPairedHost = { id -> GameStreamHosts.all(context).firstOrNull { it.id == id } },
+                        queryRunningApp = GameStreamHosts::verifiedRunning,
+                        sendQuit = GameStreamHosts::quit,
+                    )
+                }
                 quitting = false
-                when {
-                    quit == true && after == 0 -> { said = R.string.moonlight1149_quit_done; shown = null; MoonlightStarts.lastSent = null }
-                    quit == null -> said = R.string.moonlight1149_quit_no_answer
-                    else -> said = R.string.moonlight1149_quit_refused
+                when (outcome) {
+                    VerifiedQuitOutcome.Closed -> {
+                        said = R.string.moonlight1149_quit_done
+                        shown = null
+                        MoonlightStarts.lastSent = null
+                    }
+                    VerifiedQuitOutcome.AlreadyIdle -> {
+                        said = R.string.moonlight1149_already_closed
+                        shown = null
+                        MoonlightStarts.lastSent = null
+                    }
+                    VerifiedQuitOutcome.HostGone -> {
+                        said = R.string.moonlight1147_no_host
+                        shown = null
+                        MoonlightStarts.lastSent = null
+                    }
+                    is VerifiedQuitOutcome.DifferentAppRunning -> {
+                        shown = RunningStreamApp(outcome.currentHost, outcome.currentAppId)
+                        said = R.string.moonlight1149_changed_app
+                    }
+                    VerifiedQuitOutcome.NoAnswer -> said = R.string.moonlight1149_quit_no_answer
+                    VerifiedQuitOutcome.Refused -> said = R.string.moonlight1149_quit_refused
                 }
             }
         }

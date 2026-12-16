@@ -23,9 +23,10 @@ SPDX-License-Identifier: Apache-2.0
     <string name="steam_unavailable">Steam could not be reached. Try again later.</string>
     <string name="steam_private">Steam did not share the games. Set Game details to Public in your Steam privacy settings.</string>
     <string name="steam_bad_entry">A Steam ID is 17 digits starting 7656119, and a key is 32 letters and digits.</string>
-    <string name="steam_listed">Games listed: %1$d.</string>
+    <string name="steam_key_required_for_new_id">Enter the Steam Web API key for this Steam ID, or restore your signed-in ID (%1$s) to refresh.</string>
+    <string name="steam_listed">Games listed for %1$s: %2$d.</string>
     <string name="steam_not_cleared">Your Steam games list could not be removed, so you are still signed in. Try again.</string>
-    <string name="steam_not_kept">Games listed: %1$d. They could not be kept on this device, so they show again after the next refresh.</string>
+    <string name="steam_not_kept">Games listed for %1$s: %2$d. They could not be kept on this device, so they show again after the next refresh.</string>
     <string name="steam_no_games">No games listed yet.</string>
     <string name="steam_game_played">%1$s · %2$d h</string>
     <string name="steam_started">Sent to Steam.</string>

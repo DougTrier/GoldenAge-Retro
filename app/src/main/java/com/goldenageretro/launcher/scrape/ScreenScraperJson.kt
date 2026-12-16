@@ -51,6 +51,171 @@ internal object ScreenScraperJson {
         return JSONArray(text)
     }
 
+    /**
+     * Pure-Kotlin strict RFC 8259 JSON object parser bounded to [MAX_DEPTH] containers (INV-EX-07). Preserves exact
+     * JSON value types (`Map`, `List`, `String`, `Long`, `Double`, `Boolean`, `null`) without Android `org.json` type
+     * coercions, and rejects trailing non-whitespace tokens or malformed input by returning null.
+     */
+    fun parseStrictObject(text: String): Map<String, Any?>? {
+        val reader = StrictJsonReader(text, MAX_DEPTH)
+        val value = reader.readObject() ?: return null
+        return if (reader.atEnd()) value else null
+    }
+
+    /** Pure-Kotlin strict RFC 8259 JSON array parser bounded to [MAX_DEPTH] containers (INV-EX-07, INV-EX-08). */
+    fun parseStrictArray(text: String): List<Any?>? {
+        val reader = StrictJsonReader(text, MAX_DEPTH)
+        val value = reader.readArray() ?: return null
+        return if (reader.atEnd()) value else null
+    }
+
+    private class StrictJsonReader(private val s: String, private val maxDepth: Int) {
+        private var i = if (s.isNotEmpty() && s[0] == BOM) 1 else 0
+        private var depth = 0
+        private var failed = false
+
+        fun atEnd(): Boolean {
+            skipWs()
+            return !failed && i == s.length
+        }
+
+        private fun skipWs() {
+            while (i < s.length && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++
+        }
+
+        fun readObject(): Map<String, Any?>? {
+            skipWs()
+            if (i >= s.length || s[i] != '{' || depth >= maxDepth) { failed = true; return null }
+            depth++
+            i++
+            val map = LinkedHashMap<String, Any?>()
+            skipWs()
+            if (i < s.length && s[i] == '}') { i++; depth--; return map }
+            while (true) {
+                val key = readString() ?: return null
+                skipWs()
+                if (i >= s.length || s[i] != ':') { failed = true; return null }
+                i++
+                val value = readValue()
+                if (failed) return null
+                map[key] = value
+                skipWs()
+                if (i >= s.length) { failed = true; return null }
+                when (s[i]) {
+                    ',' -> i++
+                    '}' -> { i++; depth--; return map }
+                    else -> { failed = true; return null }
+                }
+            }
+        }
+
+        fun readArray(): List<Any?>? {
+            skipWs()
+            if (i >= s.length || s[i] != '[' || depth >= maxDepth) { failed = true; return null }
+            depth++
+            i++
+            val list = ArrayList<Any?>()
+            skipWs()
+            if (i < s.length && s[i] == ']') { i++; depth--; return list }
+            while (true) {
+                val value = readValue()
+                if (failed) return null
+                list.add(value)
+                skipWs()
+                if (i >= s.length) { failed = true; return null }
+                when (s[i]) {
+                    ',' -> i++
+                    ']' -> { i++; depth--; return list }
+                    else -> { failed = true; return null }
+                }
+            }
+        }
+
+        private fun readValue(): Any? {
+            skipWs()
+            if (i >= s.length) { failed = true; return null }
+            return when (s[i]) {
+                '{' -> readObject()
+                '[' -> readArray()
+                '"' -> readString()
+                't' -> readLiteral("true", true)
+                'f' -> readLiteral("false", false)
+                'n' -> readLiteral("null", null)
+                '-', in '0'..'9' -> readNumber()
+                else -> { failed = true; null }
+            }
+        }
+
+        private fun readLiteral(token: String, value: Any?): Any? {
+            if (!s.startsWith(token, i)) { failed = true; return null }
+            i += token.length
+            return value
+        }
+
+        private fun readString(): String? {
+            skipWs()
+            if (i >= s.length || s[i] != '"') { failed = true; return null }
+            i++
+            val out = StringBuilder()
+            while (i < s.length) {
+                val c = s[i++]
+                when {
+                    c == '"' -> return out.toString()
+                    c < ' ' -> { failed = true; return null }
+                    c == '\\' -> {
+                        if (i >= s.length) { failed = true; return null }
+                        when (val esc = s[i++]) {
+                            '"', '\\', '/' -> out.append(esc)
+                            'b' -> out.append('\b')
+                            'f' -> out.append('\u000C')
+                            'n' -> out.append('\n')
+                            'r' -> out.append('\r')
+                            't' -> out.append('\t')
+                            'u' -> {
+                                if (i + 4 > s.length) { failed = true; return null }
+                                val code = s.substring(i, i + 4).toIntOrNull(16)
+                                if (code == null) { failed = true; return null }
+                                out.append(code.toChar())
+                                i += 4
+                            }
+                            else -> { failed = true; return null }
+                        }
+                    }
+                    else -> out.append(c)
+                }
+            }
+            failed = true
+            return null
+        }
+
+        private fun readNumber(): Number? {
+            val start = i
+            if (s[i] == '-') i++
+            if (i >= s.length) { failed = true; return null }
+            if (s[i] == '0') i++
+            else if (s[i] in '1'..'9') { while (i < s.length && s[i] in '0'..'9') i++ }
+            else { failed = true; return null }
+            var fractional = false
+            if (i < s.length && s[i] == '.') {
+                fractional = true
+                i++
+                if (i >= s.length || s[i] !in '0'..'9') { failed = true; return null }
+                while (i < s.length && s[i] in '0'..'9') i++
+            }
+            if (i < s.length && (s[i] == 'e' || s[i] == 'E')) {
+                fractional = true
+                i++
+                if (i < s.length && (s[i] == '+' || s[i] == '-')) i++
+                if (i >= s.length || s[i] !in '0'..'9') { failed = true; return null }
+                while (i < s.length && s[i] in '0'..'9') i++
+            }
+            val token = s.substring(start, i)
+            val parsed: Number? = if (!fractional) token.toLongOrNull() ?: token.toDoubleOrNull() else token.toDoubleOrNull()
+            if (parsed == null) failed = true
+            return parsed
+        }
+    }
+
     /** Throws when the first root value of [text] opens more than [MAX_DEPTH] containers at once. */
     private fun admit(text: String) {
         var pos = if (text.isNotEmpty() && text[0] == BOM) 1 else 0

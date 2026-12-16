@@ -408,32 +408,40 @@ private fun RecordingsClipsSection(
     Action(stringResource(R.string.capture_refresh), theme, compact = true, action = onRefresh)
 }
 
-/** The recording shortcut: none by default; Assign takes the next button pressed, refusing the launcher's own. */
+/** The recording shortcut: none by default; Assign takes the next button pressed, refusing the launcher's own (INV-EX-11). */
 @Composable
 private fun rememberShortcut874(theme: Theme, active: Boolean): @Composable () -> Unit {
     val app = LocalContext.current.applicationContext
-    val store = remember { CaptureShortcut(app) }
-    var current by remember { mutableStateOf(store.read()) }
+    val store = remember(app) { CaptureShortcut(app) }
+    val current by store.flow.collectAsState()
+    LaunchedEffect(store) { withContext(Dispatchers.IO) { store.sync() } }
     var listening by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!active) { listening = false; refused = false } }
+    var saveFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) { listening = false; refused = false; saveFailed = false } }
     return {
     val name = current?.let { android.view.KeyEvent.keyCodeToString(it).removePrefix("KEYCODE_BUTTON_").removePrefix("KEYCODE_") }
     Copy(stringResource(R.string.capture_shortcut_line, name ?: stringResource(R.string.capture_shortcut_none)), theme, MetricRole.CAPTION)
     FlowRow(Modifier.onPreviewKeyEvent { event ->
         if (!active || !listening || event.nativeKeyEvent.action != android.view.KeyEvent.ACTION_UP) return@onPreviewKeyEvent false
         val code = event.nativeKeyEvent.keyCode
-        if (code in CaptureShortcut.ASSIGNABLE) { if (store.save(code)) current = code; listening = false; refused = false }
-        else refused = true
+        if (code in CaptureShortcut.ASSIGNABLE) {
+            saveFailed = !store.save(code)
+            listening = false; refused = false
+        } else {
+            refused = true; saveFailed = false
+        }
         true
     }, horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
         Action(stringResource(if (listening) R.string.capture_shortcut_press else R.string.capture_shortcut_assign), theme,
-            compact = true) { listening = !listening; refused = false }
+            compact = true) { listening = !listening; refused = false; saveFailed = false }
         if (current != null) Action(stringResource(R.string.capture_shortcut_remove), theme, compact = true) {
-            if (store.save(null)) current = null
+            refused = false
+            saveFailed = !store.save(null)
         }
     }
     if (refused) Copy(stringResource(R.string.capture_shortcut_refused), theme, MetricRole.CAPTION, ColorRole.ACCENT)
+    if (saveFailed) Copy(stringResource(R.string.capture_shortcut_save_failed), theme, MetricRole.CAPTION, ColorRole.ACCENT)
     }
 }
 

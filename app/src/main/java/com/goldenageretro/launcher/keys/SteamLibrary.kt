@@ -55,17 +55,51 @@ internal object SteamClient {
         val target = HttpsTarget.parse(HOST + path) ?: return RaResult.Unavailable
         return when (val result = https.get(HttpsRequest(target, BodyRole.Api, "GoldenageRetro/${BuildConfig.VERSION_NAME}"))) {
             is HttpsResult.Answered -> when (result.status) {
-                200 -> try {
-                    val response = ScreenScraperJson.parseObject(String(result.body, Charsets.UTF_8)).optJSONObject("response")
-                    val games = response?.optJSONArray("games")
-                    // A private profile answers with an empty response: null says "not shared", not "none owned".
-                    if (games == null) RaResult.Ok(null) else RaResult.Ok(parse(games))
-                } catch (_: JSONException) { RaResult.Unavailable }
+                200 -> parseOwnedResponse(String(result.body, Charsets.UTF_8))
                 401, 403 -> RaResult.WrongKey
                 else -> RaResult.Unavailable
             }
             else -> RaResult.Unavailable
         }
+    }
+
+    /**
+     * Validates and parses a Steam `GetOwnedGames/v1` HTTP 200 payload (INV-EX-07).
+     * Requires a positive `"response"` object envelope; structurally unrelated JSON (e.g. `{"maintenance":true}`),
+     * wrong-typed `"games"`, contradictory `"game_count"`, or malformed game rows return [RaResult.Unavailable] so
+     * callers never authorize credential saves or wipe cached games on unexpected HTTP 200 bodies.
+     */
+    internal fun parseOwnedResponse(body: String): RaResult<List<SteamGame>?> {
+        val root = ScreenScraperJson.parseStrictObject(body) ?: return RaResult.Unavailable
+        val response = root["response"] as? Map<*, *> ?: return RaResult.Unavailable
+        // A genuine private Steam profile returns an empty response object: `{"response":{}}`.
+        if (response.isEmpty()) return RaResult.Ok(null)
+        val count = if (response.containsKey("game_count")) {
+            (response["game_count"] as? Long)?.takeIf { it >= 0L } ?: return RaResult.Unavailable
+        } else null
+        if (!response.containsKey("games")) {
+            // Only an explicit zero-game response (`{"response":{"game_count":0}}`) is a valid empty public library.
+            return if (count == 0L && response.size == 1) RaResult.Ok(emptyList()) else RaResult.Unavailable
+        }
+        val rawGames = response["games"] as? List<*> ?: return RaResult.Unavailable
+        val limit = minOf(rawGames.size, MAX_GAMES)
+        val parsed = ArrayList<SteamGame>(limit)
+        for (index in 0 until limit) {
+            val game = rawGames[index] as? Map<*, *> ?: return RaResult.Unavailable
+            val id = (game["appid"] as? Long)?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+                ?: return RaResult.Unavailable
+            val rawName = game["name"]
+            if (rawName != null && rawName !is String) return RaResult.Unavailable
+            val name = rawName?.ifBlank { "App $id" }?.take(160) ?: "App $id"
+            val rawMinutes = game["playtime_forever"]
+            val minutes = when (rawMinutes) {
+                null -> 0
+                is Long -> rawMinutes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                else -> return RaResult.Unavailable
+            }
+            parsed.add(SteamGame(id, name, minutes))
+        }
+        return RaResult.Ok(parsed.sortedWith(compareByDescending<SteamGame> { it.minutes }.thenBy { it.name.lowercase() }))
     }
 
     internal fun parse(games: JSONArray): List<SteamGame> = (0 until minOf(games.length(), MAX_GAMES)).mapNotNull { index ->

@@ -105,12 +105,18 @@ window.addEventListener('load', async function () {
     }
   }
 }, { once: true });
-// A stream key (IMP-24.07): sent once, never shown back, cleared from the page once kept (INV-767).
+// A stream key (IMP-24.07): sent once, never shown back, cleared from the page once kept (INV-767, INV-EX-01, INV-EX-10).
+var streamRev = 0, streamReq = 0;
 function keyStatus(text, cls) { el('keyStatus').textContent = text; el('keyStatus').className = cls || ''; }
+function resetStreamSecret() { el('streamKey').value = ''; el('streamKey').type = 'password'; el('showKey').textContent = 'Show'; }
 el('service').onchange = function () {
+  streamRev++; streamReq++; el('sendKey').disabled = false;
+  resetStreamSecret(); el('server').value = ''; keyStatus('');
   var own = el('service').value === 'Kick' || el('service').value === 'Custom';
   el('server').hidden = !own;
 };
+el('server').oninput = function () { streamRev++; };
+el('streamKey').oninput = function () { streamRev++; };
 el('showKey').onclick = function () {
   var hidden = el('streamKey').type === 'password';
   el('streamKey').type = hidden ? 'text' : 'password'; el('showKey').textContent = hidden ? 'Hide' : 'Show';
@@ -119,6 +125,7 @@ var KEY_WORDS = {
   service: 'Choose a service.', server: 'Enter the service\'s rtmps:// server address.',
   key: 'That does not look like a stream key. Paste the key alone, with no spaces.',
   full: 'The handheld already has the most stream destinations it keeps. Remove one in Recordings first.',
+  ambiguous: 'More than one saved destination matches this service on the handheld. Remove the extra one in Recordings first so the right key is replaced.',
   vault: 'The handheld could not keep the key. Try again.', request: 'Try again.',
   keyleft: 'The handheld could not keep the destination, and could not remove its key yet. ' +
     'It tries again to remove it the next time a destination is added or removed.',
@@ -128,20 +135,22 @@ var KEY_WORDS = {
     'if it is not there, add it again. Its key is removed the next time a destination is added or removed.'
 };
 el('sendKey').onclick = function () {
+  var rev = streamRev, req = ++streamReq;
   var value = { service: el('service').value, server: el('server').value, key: el('streamKey').value };
   if (!value.key.trim()) { keyStatus('Paste a stream key first.', 'bad'); return; }
   el('sendKey').disabled = true;
   json('POST', '/stream-key', value).then(function (r) {
     return r.json().then(function (o) {
+      if (rev !== streamRev) return;
       if (o.added || o.replaced) {
-        el('streamKey').value = ''; el('streamKey').type = 'password'; el('showKey').textContent = 'Show';
+        resetStreamSecret();
         keyStatus(o.added ? 'Kept: ' + o.added + ' was added. Choose it in Recordings on your handheld before going live.' : 'Kept: the ' + o.replaced + ' key was replaced.', 'ok');
       } else keyStatus(KEY_WORDS[o.refused] || 'Not kept. Try again.', 'bad');
     });
-  }, function () { keyStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
-    .finally(function () { el('sendKey').disabled = false; });
+  }, function () { if (rev === streamRev) keyStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
+    .finally(function () { if (req === streamReq) el('sendKey').disabled = false; });
 };
-// An account (IMP-32.21): checked with its service on the handheld, never shown back, cleared once kept (INV-795).
+// An account (IMP-32.21): checked with its service on the handheld, never shown back, cleared once kept (INV-795, INV-EX-03, INV-EX-04, INV-EX-10).
 var ACCOUNTS = {
   retroachievements: { user: 'Username', second: 'Web API key', help: 'Your web API key is on the Settings page of your retroachievements.org account.' },
   screenscraper: { user: 'Username', second: 'Password', help: 'Your ScreenScraper username and password.' },
@@ -150,7 +159,16 @@ var ACCOUNTS = {
   igdb: { user: 'Twitch client ID', second: 'Twitch client secret', help: 'Register an application at dev.twitch.tv, then paste its client ID and a client secret.' },
   nas: { user: 'Username', second: 'Password', share: true, help: 'Type the server’s address and the username and password you use for it on your computer, then Browse. Open a share and its folders, then Use this folder: it is added to Game folders on the handheld. It needs SMB 3 with encryption, which most NAS boxes have.' }
 };
+var accountRev = 0, accountReq = 0, nasBrowseRev = 0, nasBrowseHost = '', nasUseReq = 0;
+var nasPath = [], nasSavedShare = null;
 function accountStatus(text, cls) { el('accountStatus').textContent = text; el('accountStatus').className = cls || ''; }
+function hideAccountSecret() { el('accountSecret').type = 'password'; el('showSecret').textContent = 'Show'; }
+function invalidateNasBrowse() {
+  nasBrowseRev++; nasPath = []; nasBrowseHost = ''; nasSavedShare = null;
+  el('nasBrowser').hidden = true; el('nasUse').hidden = true; el('nasUse').disabled = true;
+  el('nasWhere').textContent = '';
+  var list = el('nasFolders'); while (list.firstChild) list.removeChild(list.firstChild);
+}
 function accountFields() {
   var a = ACCOUNTS[el('account').value];
   el('accountUser').hidden = !a.user;
@@ -160,8 +178,18 @@ function accountFields() {
   el('accountSecret').placeholder = a.second; el('accountSecret').setAttribute('aria-label', a.second);
   el('accountHelp').textContent = a.help;
 }
-function clearAccount() { el('accountSecret').value = ''; ['accountUser', 'accountHost', 'accountDomain'].forEach(function (id) { el(id).value = ''; }); }
-el('account').onchange = function () { clearAccount(); accountStatus(''); accountFields(); };
+function clearAccount() {
+  el('accountSecret').value = '';
+  ['accountUser', 'accountHost', 'accountDomain'].forEach(function (id) { el(id).value = ''; });
+  hideAccountSecret();
+}
+el('account').onchange = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; el('findShares').disabled = false; invalidateNasBrowse(); clearAccount(); accountStatus(''); accountFields(); };
+['accountUser', 'accountSecret'].forEach(function (id) {
+  el(id).oninput = function () { accountRev++; if (el('account').value === 'nas') invalidateNasBrowse(); };
+});
+['accountHost', 'accountDomain'].forEach(function (id) {
+  el(id).oninput = function () { accountRev++; invalidateNasBrowse(); };
+});
 accountFields();
 el('showSecret').onclick = function () {
   var hidden = el('accountSecret').type === 'password';
@@ -193,18 +221,17 @@ var ACCOUNT_WORDS = {
 };
 // Browse (INV-825): the handheld signs in, lists the server's shares, then a share's folders; nothing is kept until
 // Use this folder. Names from the server are shown as text only, never as markup.
-var nasPath = [];
 function nasLogin(extra) {
   var v = { account: 'nas', host: el('accountHost').value, user: el('accountUser').value, domain: el('accountDomain').value,
     secret: el('accountSecret').value };
   for (var k in extra) v[k] = extra[k];
   return v;
 }
-function nasShow(path, folders) {
-  nasPath = path;
+function nasShow(path, folders, hostSnapshot) {
+  nasPath = path; nasBrowseHost = hostSnapshot; nasSavedShare = null;
   el('nasBrowser').hidden = false;
-  el('nasWhere').textContent = '\\\\' + el('accountHost').value.trim() + (path.length ? '\\' + path.join('\\') : '');
-  el('nasUp').hidden = path.length === 0; el('nasUse').hidden = path.length === 0;
+  el('nasWhere').textContent = '\\\\' + hostSnapshot + (path.length ? '\\' + path.join('\\') : '');
+  el('nasUp').hidden = path.length === 0; el('nasUse').hidden = path.length === 0; el('nasUse').disabled = path.length === 0;
   var list = el('nasFolders');
   while (list.firstChild) list.removeChild(list.firstChild);
   folders.forEach(function (name) {
@@ -219,45 +246,65 @@ function nasShow(path, folders) {
 function nasBrowse(path) {
   var v = nasLogin({ find: true, path: path.join('/') });
   if (!v.host.trim() || !v.user.trim() || !v.secret) { accountStatus('Fill in the server, username and password first.', 'bad'); return; }
+  var rev = ++nasBrowseRev, acctRev = accountRev, hostSnapshot = v.host.trim();
   el('findShares').disabled = true; accountStatus(path.length ? 'Opening...' : 'Signing in to the server...');
   json('POST', '/account', v).then(function (r) {
     return r.json().then(function (o) {
-      if (o.folders) nasShow(path, o.folders);
+      if (rev !== nasBrowseRev || acctRev !== accountRev) return;
+      if (o.folders) nasShow(path, o.folders, hostSnapshot);
       else accountStatus(ACCOUNT_WORDS[o.refused] || 'Not found. Try again.', 'bad');
     });
-  }, function () { accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
-    .finally(function () { el('findShares').disabled = false; });
+  }, function () { if (rev === nasBrowseRev && acctRev === accountRev) accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
+    .finally(function () { if (rev === nasBrowseRev) el('findShares').disabled = false; });
 }
 el('findShares').onclick = function () { nasBrowse([]); };
 el('nasUp').onclick = function () { nasBrowse(nasPath.slice(0, -1)); };
 el('nasUse').onclick = function () {
-  var v = nasLogin({ share: nasPath.join('/'), use: true });
-  el('nasUse').disabled = true; accountStatus('Signing in to the share...');
-  json('POST', '/account', v).then(function (r) {
+  if (!nasPath.length || !nasBrowseHost || el('accountHost').value.trim() !== nasBrowseHost) {
+    accountStatus('Browse this server first before choosing a folder.', 'bad'); return;
+  }
+  var rev = accountRev, browseRev = nasBrowseRev, req = ++nasUseReq;
+  var payload = nasSavedShare
+    ? { account: 'nas', attachOnly: true, shareId: nasSavedShare.shareId, folder: nasSavedShare.folder }
+    : nasLogin({ share: nasPath.join('/'), use: true });
+  el('nasUse').disabled = true;
+  accountStatus(nasSavedShare ? 'Adding folder to Game folders...' : 'Signing in to the share...');
+  json('POST', '/account', payload).then(function (r) {
     return r.json().then(function (o) {
+      if (rev !== accountRev || browseRev !== nasBrowseRev) return;
       if (o.kept) {
-        clearAccount(); el('accountSecret').type = 'password'; el('showSecret').textContent = 'Show'; el('nasBrowser').hidden = true;
-        accountStatus('Kept: ' + o.kept + '.', 'ok');
+        if (o.folderOutcome === 'scan_running' || o.folderOutcome === 'failed') {
+          el('accountSecret').value = ''; hideAccountSecret();
+          if (o.shareId) nasSavedShare = { shareId: o.shareId, folder: o.shareFolder || '' };
+          accountStatus(o.folderOutcome === 'scan_running'
+            ? 'Sign-in kept for ' + o.kept + ', but the folder was not added because a library scan is running. Wait for the scan to finish, then click Use this folder again.'
+            : 'Sign-in kept for ' + o.kept + ', but the folder could not be added to Game folders. Click Use this folder again to retry, or add it on the handheld.', 'bad');
+        } else {
+          clearAccount(); invalidateNasBrowse();
+          accountStatus('Kept: ' + o.kept + '.', 'ok');
+        }
       } else accountStatus(ACCOUNT_WORDS[o.refused] || 'Not kept. Try again.', 'bad');
     });
-  }, function () { accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
-    .finally(function () { el('nasUse').disabled = false; });
+  }, function () { if (rev === accountRev && browseRev === nasBrowseRev) accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
+    .finally(function () { if (req === nasUseReq) el('nasUse').disabled = nasPath.length === 0; });
 };
 el('sendAccount').onclick = function () {
   var a = ACCOUNTS[el('account').value];
+  var rev = accountRev, req = ++accountReq;
   var value = { account: el('account').value, user: a.user ? el('accountUser').value : '', secret: el('accountSecret').value };
   if (a.share) { el('findShares').onclick(); return; } // A network share is added from Browse, Use this folder.
   if ((a.user && !value.user.trim()) || !value.secret.trim()) { accountStatus('Fill in both boxes first.', 'bad'); return; }
   el('sendAccount').disabled = true; accountStatus('Checking with the service...');
   json('POST', '/account', value).then(function (r) {
     return r.json().then(function (o) {
+      if (rev !== accountRev) return;
       if (o.kept) {
-        clearAccount(); el('accountSecret').type = 'password'; el('showSecret').textContent = 'Show';
+        clearAccount();
         accountStatus('Kept: ' + o.kept + ' is signed in on the handheld.', 'ok');
       } else accountStatus(ACCOUNT_WORDS[o.refused] || 'Not kept. Try again.', 'bad');
     });
-  }, function () { accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
-    .finally(function () { el('sendAccount').disabled = false; });
+  }, function () { if (rev === accountRev) accountStatus('The handheld could not be reached. Check that receiving is still open.', 'bad'); })
+    .finally(function () { if (req === accountReq) el('sendAccount').disabled = false; });
 };
 // The Hop Network Music Libraries (INV-HOP-NET-001, INV-HOP-NET-008, INV-HOP-NET-011): paired + CSRF only, zero credential echo.
 var hopBrowsePath = [], hopBrowseProfileId = '', hopBrowseMinDepth = 0, hopBusy = false;

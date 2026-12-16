@@ -41,10 +41,14 @@ function missingSelectionError(context, text) {
 function selectedMissingPaths(files, missing) {
   var paths = [], seen = new Set();
   for (var i = 0; i < files.length; i++) {
-    var supplied = files[i].webkitRelativePath || files[i].name;
-    var matches = missing.indexOf(supplied) >= 0 ? [supplied] : missing.filter(function (path) {
-      return supplied.indexOf('/') < 0 && path.slice(path.lastIndexOf('/') + 1) === supplied;
-    });
+    var relative = files[i].webkitRelativePath || '';
+    var supplied = relative || files[i].name;
+    var hasRelativePath = relative.indexOf('/') >= 0;
+    var matches = hasRelativePath
+      ? (missing.indexOf(supplied) >= 0 ? [supplied] : [])
+      : missing.filter(function (path) {
+          return supplied.indexOf('/') < 0 && path.slice(path.lastIndexOf('/') + 1) === supplied;
+        });
     if (matches.length !== 1 || seen.has(matches[0])) return null;
     seen.add(matches[0]); paths.push(matches[0]);
   }

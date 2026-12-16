@@ -66,6 +66,7 @@ internal class TransferStreamKeys(context: Context) {
             StreamEdit.KEY_LEFT -> Outcome.Refused(KEY_LEFT)
             StreamEdit.UNCONFIRMED -> Outcome.Refused(UNCONFIRMED)
             StreamEdit.PENDING_UNREADABLE -> Outcome.Refused(PENDING)
+            StreamEdit.AMBIGUOUS -> Outcome.Refused(AMBIGUOUS)
             else -> Outcome.Refused(VAULT)
         }
     }
@@ -82,5 +83,6 @@ internal class TransferStreamKeys(context: Context) {
         const val KEY_LEFT = "keyleft"
         const val UNCONFIRMED = "keyunconfirmed"
         const val PENDING = "keypending"
+        const val AMBIGUOUS = "ambiguous"
     }
 }

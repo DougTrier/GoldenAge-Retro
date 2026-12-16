@@ -38,7 +38,37 @@ import kotlinx.coroutines.withContext
 
 /** What the Steam page last heard. */
 private enum class SteamStatus {
-    Idle, Checking, StoreUnavailable, WrongKey, Unavailable, Private, BadEntry, Listed, NotKept, NotCleared,
+    Idle, Checking, StoreUnavailable, WrongKey, Unavailable, Private, BadEntry, KeyRequiredForNewId, Listed, NotKept, NotCleared,
+}
+
+/**
+ * Resolution of a Steam Refresh/Sign-in action against the edited fields and saved account (INV-EX-09).
+ * Prevents silently querying saved account A while the Steam ID field shows edited account B.
+ */
+internal sealed interface SteamRefreshPlan {
+    data object BadEntry : SteamRefreshPlan
+    data class KeyRequiredForDifferentId(val savedId: String) : SteamRefreshPlan
+    data class RefreshSaved(val savedId: String) : SteamRefreshPlan
+    data class QueryTyped(val steamId: String, val key: String) : SteamRefreshPlan
+}
+
+internal fun planSteamRefresh(
+    signedIn: Boolean,
+    storedId: String?,
+    enteredId: String,
+    enteredKey: String,
+): SteamRefreshPlan {
+    val id = enteredId.trim()
+    val typed = enteredKey.trim()
+    val saved = storedId?.trim().orEmpty()
+    if (!SteamClient.validId(id)) return SteamRefreshPlan.BadEntry
+    if (typed.isNotEmpty()) {
+        return if (SteamClient.validKey(typed)) SteamRefreshPlan.QueryTyped(id, typed)
+        else SteamRefreshPlan.BadEntry
+    }
+    if (!signedIn || saved.isEmpty()) return SteamRefreshPlan.BadEntry
+    if (id != saved) return SteamRefreshPlan.KeyRequiredForDifferentId(saved)
+    return SteamRefreshPlan.RefreshSaved(saved)
 }
 
 /** Page-owned nonsecret state; only a newly typed key is held, and only until it is checked and kept. */
@@ -59,6 +89,8 @@ private class SteamPageState(private val login: UserKeyLogin, private val cache:
     var status by mutableStateOf(SteamStatus.Idle)
         private set
     var games by mutableStateOf<List<SteamGame>>(emptyList())
+        private set
+    var listedAccount by mutableStateOf("")
         private set
     var started by mutableStateOf<SteamStart?>(null)
     private var revision = 0L
@@ -85,32 +117,43 @@ private class SteamPageState(private val login: UserKeyLogin, private val cache:
     fun refresh() {
         if (status == SteamStatus.Checking) return
         val expected = observed ?: return
-        val id = steamId.trim(); val typed = key.trim()
-        if (!SteamClient.validId(id) || (typed.isEmpty() && !signedIn) || (typed.isNotEmpty() && !SteamClient.validKey(typed))) {
-            status = SteamStatus.BadEntry; return
+        val plan = planSteamRefresh(signedIn, expected.user, steamId, key)
+        when (plan) {
+            SteamRefreshPlan.BadEntry -> { status = SteamStatus.BadEntry; return }
+            is SteamRefreshPlan.KeyRequiredForDifferentId -> { status = SteamStatus.KeyRequiredForNewId; return }
+            is SteamRefreshPlan.RefreshSaved, is SteamRefreshPlan.QueryTyped -> Unit
         }
         val request = ++revision
         status = SteamStatus.Checking
         val entryTicket = entryDraft.captureEntry()
         scope.launch {
             val https = AppProviderPauses.client(context)
-            val result = if (typed.isEmpty()) when (val used = login.use(expected) { saved ->
-                withContext(Dispatchers.IO) { SteamClient.owned(https, saved.user, saved.key) }
-            }) {
-                is CredentialResult.Success -> used.value
-                else -> { if (request == revision) status = SteamStatus.StoreUnavailable; return@launch }
-            } else withContext(Dispatchers.IO) { SteamClient.owned(https, id, typed) }
+            val result = when (plan) {
+                is SteamRefreshPlan.RefreshSaved -> when (val used = login.use(expected) { saved ->
+                    withContext(Dispatchers.IO) { SteamClient.owned(https, saved.user, saved.key) }
+                }) {
+                    is CredentialResult.Success -> used.value
+                    else -> { if (request == revision) status = SteamStatus.StoreUnavailable; return@launch }
+                }
+                is SteamRefreshPlan.QueryTyped -> withContext(Dispatchers.IO) { SteamClient.owned(https, plan.steamId, plan.key) }
+                SteamRefreshPlan.BadEntry, is SteamRefreshPlan.KeyRequiredForDifferentId -> return@launch
+            }
             if (request != revision) return@launch
-            if (typed.isNotEmpty() && result is RaResult.Ok) {
+            if (plan is SteamRefreshPlan.QueryTyped && result is RaResult.Ok) {
                 // A refused sign-in keeps the previous account's offline games. The cache checks its owner on read,
                 // including after a process stop between the saved sign-in and the replacement list.
-                if (login.save(expected, id, typed) !is CredentialResult.Success) { status = SteamStatus.StoreUnavailable; return@launch }
+                if (login.save(expected, plan.steamId, plan.key) !is CredentialResult.Success) { status = SteamStatus.StoreUnavailable; return@launch }
                 entryDraft.acceptedEntry(entryTicket)
                 val state = login.observe()
                 if (request != revision) return@launch
                 if (state is CredentialResult.Success) { observed = state.value; signedIn = state.value.signedIn }
             }
-            publishResult(request, result, if (typed.isEmpty()) expected.user.orEmpty() else id)
+            val queriedAccount = when (plan) {
+                is SteamRefreshPlan.RefreshSaved -> plan.savedId
+                is SteamRefreshPlan.QueryTyped -> plan.steamId
+                SteamRefreshPlan.BadEntry, is SteamRefreshPlan.KeyRequiredForDifferentId -> ""
+            }
+            publishResult(request, result, queriedAccount)
         }
     }
 
@@ -119,11 +162,13 @@ private class SteamPageState(private val login: UserKeyLogin, private val cache:
         val nextStatus = when (result) {
             is RaResult.Ok -> result.value?.let { owned ->
                 games = owned
+                listedAccount = account
                 val kept = withContext(Dispatchers.IO) { cache.save(owned, account) }
                 if (kept) SteamStatus.Listed else SteamStatus.NotKept
             } ?: run {
                 // A private profile has no list to show: none is kept for it, and no other account's stays (18-07).
                 games = emptyList()
+                listedAccount = account
                 val kept = withContext(Dispatchers.IO) { cache.save(emptyList(), account) }
                 if (kept) SteamStatus.Private else SteamStatus.NotKept
             }
@@ -218,8 +263,9 @@ private fun statusLine(state: SteamPageState): String = when (state.status) {
     SteamStatus.Unavailable -> stringResource(R.string.steam_unavailable)
     SteamStatus.Private -> stringResource(R.string.steam_private)
     SteamStatus.BadEntry -> stringResource(R.string.steam_bad_entry)
-    SteamStatus.Listed -> stringResource(R.string.steam_listed, state.games.size)
-    SteamStatus.NotKept -> stringResource(R.string.steam_not_kept, state.games.size)
+    SteamStatus.KeyRequiredForNewId -> stringResource(R.string.steam_key_required_for_new_id, state.storedUser)
+    SteamStatus.Listed -> stringResource(R.string.steam_listed, state.listedAccount.ifEmpty { state.storedUser }, state.games.size)
+    SteamStatus.NotKept -> stringResource(R.string.steam_not_kept, state.listedAccount.ifEmpty { state.storedUser }, state.games.size)
     SteamStatus.NotCleared -> stringResource(R.string.steam_not_cleared)
 }
 

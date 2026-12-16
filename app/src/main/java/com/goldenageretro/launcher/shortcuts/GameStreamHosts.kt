@@ -414,6 +414,19 @@ internal object GameStreamHosts {
         GameStreamHostClient(InetAddress.getByName(host.address), null).serverInfo()?.runningApp
     } catch (_: IOException) { null }
 
+    /**
+     * The app [host] is streaming as proven over its pinned HTTPS channel with active pairing (INV-EX-12), 0 for
+     * none, or null when unauthenticated/unreachable.
+     */
+    fun verifiedRunning(host: GameStreamHost): Int? {
+        val identity = GameStreamIdentity.obtain() ?: return null
+        return try {
+            val info = GameStreamHostClient(InetAddress.getByName(host.address), identity.keyManagers, host.certificate)
+                .authenticatedServerInfo()
+            if (info != null && info.paired) info.runningApp else null
+        } catch (_: IOException) { null }
+    }
+
     /** Asks [host] to quit what it streams, over its pinned HTTPS: true quit, false refused, null no answer. */
     fun quit(host: GameStreamHost): Boolean? {
         val identity = GameStreamIdentity.obtain() ?: return null

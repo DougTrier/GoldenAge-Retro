@@ -5,15 +5,18 @@
 # See the LICENSE file in the project root for license information.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Deterministic behavioral gate closing gate-blind defect classes (INV-GB-01..INV-GB-20).
+"""Deterministic behavioral gate closing gate-blind & exploratory defect classes (INV-GB-01..20, INV-EX-01..12).
 
 Unlike static grep/style checks, this gate executes REAL runtime behavioral checks:
 1. In-memory SQLite replays of production schema and SQL queries extracted directly from
    `HopNetworkIndexDb.kt` (album-preserving browse paging, root-scoped queries, exact paired
    Discover lookups with short names outranking competing prefix volume, and interrupted
    scan generation recovery).
-2. Compiled JVM runtime behavioral regression suite (`GateBlindBehavioralRegressionTest`)
-   verifying all 20 `INV-GB-01`..`INV-GB-20` runtime contracts via JUnit XML receipt.
+2. Real Node.js browser-handler replays executing production `TransferPage.SCRIPT` and
+   `TransferFolderPage1200.SCRIPT` against EX-01, EX-03, EX-04, EX-05, and EX-10 failure sequences.
+3. Compiled JVM runtime behavioral regression suites (`GateBlindBehavioralRegressionTest` and
+   `ExploratoryAuditBehavioralRegressionTest`) verifying all 32 `INV-GB-*` and `INV-EX-*`
+   runtime contracts via JUnit XML receipts.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -30,8 +34,12 @@ import xml.etree.ElementTree as ET
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_DB_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/hop/HopNetworkIndexDb.kt"
-TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
-JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{TEST_CLASS}.xml"
+TRANSFER_PAGE_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferPage.kt"
+TRANSFER_FOLDER_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferFolderPage.kt"
+GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
+EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
+GB_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{GB_TEST_CLASS}.xml"
+EX_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{EX_TEST_CLASS}.xml"
 
 
 def _extract_ddls(src: str) -> tuple[list[str], list[str]]:
@@ -261,11 +269,215 @@ def _resolve_build_env() -> dict[str, str]:
     return env
 
 
-def run_jvm_behavioral_suite() -> int:
-    """Executes GateBlindBehavioralRegressionTest via Gradle and verifies every INV-GB-01..20 receipt."""
+def verify_node_browser_handlers() -> int:
+    """Executes production TransferPage.SCRIPT and TransferFolderPage1200.SCRIPT in Node.js (EX-01,03,04,05,10)."""
+    node = shutil.which("node")
+    if not node:
+        raise AssertionError("Node.js is required to execute Local Hub JS behavioral replays (EX-01,03,04,05,10)")
+    tp_src = TRANSFER_PAGE_KT.read_text(encoding="utf-8")
+    tf_src = TRANSFER_FOLDER_KT.read_text(encoding="utf-8")
+    tp_parts = re.findall(r'"""(.*?)"""', tp_src, re.S)
+    tf_match = re.search(r'const val SCRIPT = """(.*?)"""', tf_src, re.S)
+    if len(tp_parts) < 2 or not tf_match:
+        raise AssertionError("Failed to extract production JS from TransferPage.kt / TransferFolderPage.kt")
+    folder_js = tf_match.group(1)
+    # Assemble exact production app.js and expose selectedMissingPaths on globalThis for direct replay.
+    transfer_js = tp_parts[0] + "\n" + folder_js + "\nglobalThis.__selectedMissingPaths = selectedMissingPaths;\n" + tp_parts[1]
+    harness = r"""
+const assert = require('assert');
+function makeEl(id, tag) {
+  const e = {
+    id, tagName: tag || 'DIV', value: '', type: (id === 'streamKey' || id === 'accountSecret') ? 'password' : 'text',
+    hidden: false, disabled: false, textContent: '', className: '', children: [],
+    dataset: {}, attributes: {}, listeners: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] || null; },
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    appendChild(c) { this.children.push(c); this.firstChild = this.children[0] || null; return c; },
+    removeChild(c) { const idx = this.children.indexOf(c); if (idx >= 0) this.children.splice(idx, 1); this.firstChild = this.children[0] || null; return c; },
+    classList: { toggle() {} },
+    click() {}, focus() {}, contains() { return false; },
+  };
+  return e;
+}
+const els = {};
+global.document = {
+  getElementById(id) { return els[id] || (els[id] = makeEl(id)); },
+  querySelectorAll() { return []; },
+  createElement(tag) { return makeEl('', tag); },
+  documentElement: {},
+};
+global.window = { addEventListener() {} };
+global.getComputedStyle = () => ({ getPropertyValue() { return ''; } });
+const pending = [];
+global.fetch = (path, opts) => {
+  if (!opts || !opts.body) {
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ paired: true, csrf: 'test-csrf', destination: 'Download' }) });
+  }
+  return new Promise((resolve, reject) => {
+    pending.push({ path, body: JSON.parse(opts.body), resolve, reject });
+  });
+};
+function flush() { return new Promise((r) => setImmediate(r)); }
+function replyNext(obj, index) {
+  const i = index === undefined ? 0 : index;
+  const req = pending.splice(i, 1)[0];
+  assert(req, 'Expected pending fetch request');
+  req.resolve({ ok: true, status: 200, json: () => Promise.resolve(obj) });
+  return req;
+}
+// Bootstrap defaults
+const svc = document.getElementById('service'); svc.value = 'YouTube';
+const acct = document.getElementById('account'); acct.value = 'retroachievements';
+const el = (id) => document.getElementById(id);
+""" + "\n" + transfer_js + r"""
+const selectedMissingPaths = globalThis.__selectedMissingPaths;
+(async () => {
+  // EX-01: Stream-key draft clears & re-masks on service change
+  el('service').value = 'Kick'; el('service').onchange();
+  el('server').value = 'rtmps://kick.example/app';
+  el('streamKey').value = 'kick-secret-key'; el('streamKey').oninput();
+  el('showKey').onclick();
+  assert.strictEqual(el('streamKey').type, 'text');
+  el('service').value = 'Twitch'; el('service').onchange();
+  assert.strictEqual(el('streamKey').value, '', 'EX-01: streamKey must clear on service switch');
+  assert.strictEqual(el('streamKey').type, 'password', 'EX-01: streamKey must re-mask on service switch');
+  assert.strictEqual(el('showKey').textContent, 'Show');
+  assert.strictEqual(el('server').value, '', 'EX-01: server draft must clear on service switch');
+  el('sendKey').onclick();
+  assert.strictEqual(pending.length, 0, 'EX-01: empty cleared key must not submit');
+
+  // EX-03: NAS browse host binding & out-of-order reply rejection
+  el('account').value = 'nas'; el('account').onchange();
+  el('accountHost').value = 'alpha'; el('accountHost').oninput();
+  el('accountUser').value = 'alice'; el('accountUser').oninput();
+  el('accountSecret').value = 'pw1'; el('accountSecret').oninput();
+  el('findShares').onclick();
+  replyNext({ folders: ['One', 'Two'] });
+  await flush(); await flush();
+  assert.strictEqual(el('nasFolders').children.length, 2);
+  // Click One (slow), then Two (fast); resolve Two first, then One
+  el('nasFolders').children[0].children[0].onclick();
+  el('nasFolders').children[1].children[0].onclick();
+  assert.strictEqual(pending.length, 2);
+  replyNext({ folders: ['SubTwo'] }, 1);
+  await flush(); await flush();
+  assert.strictEqual(el('nasWhere').textContent, '\\\\alpha\\Two');
+  replyNext({ folders: ['SubOne'] }, 0);
+  await flush(); await flush();
+  assert.strictEqual(el('nasWhere').textContent, '\\\\alpha\\Two', 'EX-03: stale browse reply must not overwrite newer path');
+  // Edit host to beta -> must invalidate browse state and prevent Use this folder from submitting to beta
+  el('accountHost').value = 'beta'; el('accountHost').oninput();
+  assert.strictEqual(el('nasBrowser').hidden, true, 'EX-03: host edit must hide stale NAS browser');
+  el('nasUse').onclick();
+  assert.strictEqual(pending.length, 0, 'EX-03: stale path must never submit under edited host');
+
+  // EX-04: Partial NAS save (scan running) preserves browser for passwordless retry
+  el('accountHost').value = 'alpha'; el('accountHost').oninput();
+  el('accountSecret').value = 'pw1'; el('accountSecret').oninput();
+  el('findShares').onclick();
+  replyNext({ folders: ['Games'] }); await flush(); await flush();
+  el('nasFolders').children[0].children[0].onclick();
+  replyNext({ folders: [] }); await flush(); await flush();
+  el('nasUse').onclick();
+  const useReq = replyNext({ kept: '\\\\alpha\\Games', credentialOutcome: 'kept', folderOutcome: 'scan_running', shareId: 'share-1', shareFolder: '' });
+  assert.strictEqual(useReq.body.use, true);
+  await flush(); await flush();
+  assert.strictEqual(el('accountSecret').value, '', 'EX-04: secret clears once credentials saved');
+  assert.strictEqual(el('nasBrowser').hidden, false, 'EX-04: browser stays open when folder attach failed');
+  assert.strictEqual(el('accountStatus').className, 'bad', 'EX-04: partial success must not report ok');
+  el('nasUse').onclick();
+  const retryReq = replyNext({ kept: '\\\\alpha\\Games, added', credentialOutcome: 'kept', folderOutcome: 'added', shareId: 'share-1', shareFolder: '' });
+  assert.strictEqual(retryReq.body.attachOnly, true, 'EX-04: retry attaches saved share without re-entering password');
+  assert.strictEqual(retryReq.body.shareId, 'share-1');
+  await flush(); await flush();
+  assert.strictEqual(el('nasBrowser').hidden, true);
+  assert.strictEqual(el('accountStatus').className, 'ok');
+
+  // EX-05: selectedMissingPaths refuses ambiguous root vs nested bare filename
+  assert.strictEqual(
+    selectedMissingPaths([{ name: 'Disc.cue', webkitRelativePath: '' }], ['Disc.cue', 'Disc2/Disc.cue']),
+    null,
+    'EX-05: bare filename matching root and nested entry must be refused'
+  );
+  assert.deepStrictEqual(
+    selectedMissingPaths([{ name: 'Disc.cue', webkitRelativePath: '' }], ['Disc.cue', 'Disc2/Track.bin']),
+    ['Disc.cue'],
+    'EX-05: unique bare root filename still resolves'
+  );
+  assert.deepStrictEqual(
+    selectedMissingPaths([{ name: 'Disc.cue', webkitRelativePath: 'Disc2/Disc.cue' }], ['Disc.cue', 'Disc2/Disc.cue']),
+    ['Disc2/Disc.cue'],
+    'EX-05: explicit relative path still resolves'
+  );
+
+  // EX-10: Show password reveal resets on account switch + late reply never wipes newer draft
+  el('account').value = 'retroachievements'; el('account').onchange();
+  el('accountUser').value = 'oldUser'; el('accountUser').oninput();
+  el('accountSecret').value = 'oldKey'; el('accountSecret').oninput();
+  el('showSecret').onclick();
+  assert.strictEqual(el('accountSecret').type, 'text');
+  el('sendAccount').onclick();
+  el('account').value = 'screenscraper'; el('account').onchange();
+  assert.strictEqual(el('accountSecret').type, 'password', 'EX-10: Show reveal must reset on account switch');
+  assert.strictEqual(el('showSecret').textContent, 'Show');
+  el('accountUser').value = 'newUser'; el('accountUser').oninput();
+  el('accountSecret').value = 'newPass'; el('accountSecret').oninput();
+  replyNext({ kept: 'RetroAchievements' });
+  await flush(); await flush();
+  assert.strictEqual(el('accountUser').value, 'newUser', 'EX-10: late reply must not clear newer account user draft');
+  assert.strictEqual(el('accountSecret').value, 'newPass', 'EX-10: late reply must not clear newer account secret draft');
+  console.log('NODE_REPLAY_OK:5');
+})().catch((err) => { console.error(err); process.exit(1); });
+"""
+    proc = subprocess.run(
+        [node, "-"],
+        cwd=ROOT,
+        input=harness,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    if proc.returncode != 0 or "NODE_REPLAY_OK:5" not in proc.stdout:
+        raise AssertionError(
+            f"Node.js Local Hub JS behavioral replay failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
+        )
+    return 5
+
+
+def _verify_junit_receipt(xml_path: Path, prefix: str, expected_count: int) -> int:
+    if not xml_path.is_file():
+        raise AssertionError(f"Expected JUnit XML receipt missing: {xml_path}")
+    tree = ET.parse(xml_path)
+    suite = tree.getroot()
+    total = int(suite.attrib.get("tests", "0"))
+    failures = int(suite.attrib.get("failures", "0"))
+    errors = int(suite.attrib.get("errors", "0"))
+    skipped = int(suite.attrib.get("skipped", "0"))
+    names = {tc.attrib.get("name", "") for tc in suite.findall("testcase")}
+    missing = [f"{prefix}{i:02d}_" for i in range(1, expected_count + 1) if not any(n.startswith(f"{prefix}{i:02d}_") for n in names)]
+    if total < expected_count or failures != 0 or errors != 0 or skipped != 0 or missing:
+        raise AssertionError(
+            f"Behavioral suite receipt incomplete ({xml_path.name}): tests={total} failures={failures} errors={errors} skipped={skipped} missing={missing}"
+        )
+    return total
+
+
+def run_jvm_behavioral_suite() -> tuple[int, int]:
+    """Executes GateBlind + ExploratoryAudit behavioral tests via Gradle and verifies all 32 JUnit XML receipts."""
     env = _resolve_build_env()
     gradlew = str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-    cmd = [gradlew, ":app:testDebugUnitTest", "--rerun", "--tests", TEST_CLASS]
+    cmd = [
+        gradlew,
+        ":app:testDebugUnitTest",
+        "--rerun",
+        "--tests",
+        GB_TEST_CLASS,
+        "--tests",
+        EX_TEST_CLASS,
+    ]
     proc = subprocess.run(
         cmd,
         cwd=ROOT,
@@ -279,36 +491,28 @@ def run_jvm_behavioral_suite() -> int:
     if proc.returncode != 0:
         tail = "\n".join((proc.stdout + "\n" + proc.stderr).splitlines()[-25:])
         raise AssertionError(f"Gradle behavioral suite failed (exit {proc.returncode}):\n{tail}")
-    if not JUNIT_XML.is_file():
-        raise AssertionError(f"Expected JUnit XML receipt missing: {JUNIT_XML}")
-    tree = ET.parse(JUNIT_XML)
-    suite = tree.getroot()
-    total = int(suite.attrib.get("tests", "0"))
-    failures = int(suite.attrib.get("failures", "0"))
-    errors = int(suite.attrib.get("errors", "0"))
-    skipped = int(suite.attrib.get("skipped", "0"))
-    names = {tc.attrib.get("name", "") for tc in suite.findall("testcase")}
-    missing = [f"gb{i:02d}_" for i in range(1, 21) if not any(n.startswith(f"gb{i:02d}_") for n in names)]
-    if total < 20 or failures != 0 or errors != 0 or skipped != 0 or missing:
-        raise AssertionError(
-            f"Behavioral suite receipt incomplete: tests={total} failures={failures} errors={errors} skipped={skipped} missing={missing}"
-        )
-    return total
+    gb_total = _verify_junit_receipt(GB_JUNIT_XML, "gb", 20)
+    ex_total = _verify_junit_receipt(EX_JUNIT_XML, "ex", 12)
+    return gb_total, ex_total
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sqlite-only", action="store_true", help="Run only the in-memory SQLite behavioral replays")
+    parser.add_argument("--sqlite-only", action="store_true", help="Run only the in-memory SQLite and Node.js replays")
     args = parser.parse_args(argv)
 
     src = INDEX_DB_KT.read_text(encoding="utf-8")
     verify_sqlite_browse_and_discover(src)
     verify_sqlite_interrupted_scan_recovery(src)
+    node_checks = verify_node_browser_handlers()
     if args.sqlite_only:
-        print("PASS gate-blind SQLite behavioral replays (S-12, S-13, S4)")
+        print(f"PASS gate-blind SQLite (S-12, S-13, S4) + {node_checks} Node.js JS behavioral replays")
         return 0
-    executed = run_jvm_behavioral_suite()
-    print(f"PASS gate-blind behavioral gate: {executed}/20 JVM tests + SQLite replays (S-12, S-13, S4) verified, 0 failures, 0 skipped")
+    gb_executed, ex_executed = run_jvm_behavioral_suite()
+    print(
+        f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX JVM tests + "
+        f"SQLite (S-12, S-13, S4) + {node_checks}/5 Node.js JS replays verified, 0 failures, 0 skipped"
+    )
     return 0
 
 

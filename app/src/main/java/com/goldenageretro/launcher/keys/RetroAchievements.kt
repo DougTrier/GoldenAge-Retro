@@ -17,9 +17,8 @@ import com.goldenageretro.security.http.BoundedHttps
 import com.goldenageretro.security.http.HttpsRequest
 import com.goldenageretro.security.http.HttpsResult
 import com.goldenageretro.security.http.HttpsTarget
-import org.json.JSONArray
-import org.json.JSONException
 import java.net.URLEncoder
+import java.util.Locale
 
 /** A RetroAchievements answer: the value, or a plain reason; never an exception or the key. */
 internal sealed interface RaResult<out T> {
@@ -34,10 +33,24 @@ internal data class RaRecentGame(val gameId: Int, val title: String, val console
 internal data class RaSummary(val points: Int?, val recent: List<RaRecentGame>)
 internal data class RaProgress(val title: String, val achieved: Int, val total: Int)
 
-/** One console's games as RetroAchievements lists them: by file MD5 and by plain title. */
-internal class RaConsoleGames(val byHash: Map<String, Int>, val byTitle: Map<String, Int>) {
-    /** The game for [md5] when RetroAchievements hashes this console's files whole, else by [title]; null when neither. */
-    fun match(md5: String?, title: String): Int? = md5?.let { byHash[it.lowercase()] } ?: byTitle[RetroAchievementsClient.plain(title)]
+/**
+ * One console's games as RetroAchievements lists them: by unique file MD5, by unique edition-preserving title, and by
+ * unique coarse plain title (INV-EX-08). Ambiguous collisions between distinct game IDs are excluded from lookup rather
+ * than resolved by server response order.
+ */
+internal class RaConsoleGames(
+    val byHash: Map<String, Int>,
+    val byTitle: Map<String, Int>,
+    val byExactTitle: Map<String, Int> = emptyMap(),
+) {
+    /**
+     * The game for [md5] when RetroAchievements hashes this console's files whole, else an unambiguous exact title
+     * match, else an unambiguous coarse plain-title match; null when absent or ambiguous across editions.
+     */
+    fun match(md5: String?, title: String): Int? =
+        md5?.lowercase(Locale.ROOT)?.let { byHash[it] }
+            ?: byExactTitle[RetroAchievementsClient.exactTitle(title)]
+            ?: byTitle[RetroAchievementsClient.plain(title)]
 }
 
 /**
@@ -74,9 +87,13 @@ internal object RetroAchievementsClient {
 
     fun hashesWholeFile(console: Int): Boolean = console in WHOLE_FILE
 
+    /** An edition-preserving case-folded title key (keeps punctuation such as `+` or `!`, INV-EX-08). */
+    fun exactTitle(title: String): String =
+        title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
     /** A title reduced for comparison: lower case, without region or version tags in brackets, letters and digits only. */
     fun plain(title: String): String =
-        title.lowercase().replace(Regex("[(\\[][^)\\]]*[)\\]]"), " ").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        title.lowercase(Locale.ROOT).replace(Regex("[(\\[][^)\\]]*[)\\]]"), " ").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     private fun q(text: String) = URLEncoder.encode(text, "UTF-8")
 
@@ -101,59 +118,131 @@ internal object RetroAchievementsClient {
     /** The person's points and up to five recently played games with their progress. */
     fun summary(https: BoundedHttps, user: String, key: String): RaResult<RaSummary> =
         when (val body = get(https, "API_GetUserSummary.php?u=${q(user)}&y=${q(key)}&g=5&a=0")) {
-            is RaResult.Ok -> try {
-                val json = ScreenScraperJson.parseObject(body.value)
-                val awarded = json.optJSONObject("Awarded")
-                val recent = json.optJSONArray("RecentlyPlayed") ?: JSONArray()
-                RaResult.Ok(RaSummary(if (json.has("TotalPoints")) json.optInt("TotalPoints") else null,
-                    (0 until minOf(recent.length(), 5)).map { index ->
-                        val game = recent.getJSONObject(index)
-                        val id = game.getInt("GameID")
-                        val award = awarded?.optJSONObject(id.toString())
-                        RaRecentGame(id, game.optString("Title").take(128), game.optString("ConsoleName").take(64),
-                            award?.optInt("NumAchieved"), award?.optInt("NumPossibleAchievements"))
-                    }))
-            } catch (_: JSONException) { RaResult.Unavailable }
+            is RaResult.Ok -> parseSummaryResponse(body.value)
             RaResult.WrongKey -> RaResult.WrongKey
             RaResult.Unavailable -> RaResult.Unavailable
         }
 
+    /**
+     * Validates and parses a RetroAchievements `API_GetUserSummary.php` response (INV-EX-07).
+     * Requires positive profile summary fields with valid types so unrelated HTTP 200 JSON (such as
+     * `{"maintenance":true}`) returns [RaResult.Unavailable] and never authorizes saving credentials.
+     */
+    internal fun parseSummaryResponse(body: String): RaResult<RaSummary> {
+        if (refusal(body)) return RaResult.WrongKey
+        val json = ScreenScraperJson.parseStrictObject(body) ?: return RaResult.Unavailable
+        if (json["Error"] != null || json["error"] != null) return RaResult.Unavailable
+        val totalPoints: Int? = if (json.containsKey("TotalPoints") && json["TotalPoints"] != null) {
+            (json["TotalPoints"] as? Long)?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+                ?: return RaResult.Unavailable
+        } else null
+        val rawRecent = if (json.containsKey("RecentlyPlayed") && json["RecentlyPlayed"] != null) {
+            json["RecentlyPlayed"] as? List<*> ?: return RaResult.Unavailable
+        } else null
+        val rawAwarded = json["Awarded"]
+        val awarded: Map<*, *>? = when (rawAwarded) {
+            null -> null
+            is Map<*, *> -> rawAwarded
+            is List<*> -> if (rawAwarded.isEmpty()) emptyMap<Any?, Any?>() else return RaResult.Unavailable
+            else -> return RaResult.Unavailable
+        }
+        val hasProfileIdentity =
+            (json["MemberSince"] as? String)?.isNotBlank() == true ||
+                (json["Status"] as? String)?.isNotBlank() == true ||
+                (json["User"] as? String)?.isNotBlank() == true ||
+                (json["ID"] as? Long)?.let { it > 0L } == true ||
+                (json["RecentlyPlayedCount"] as? Long)?.let { it >= 0L } == true ||
+                (json["TotalTruePoints"] as? Long)?.let { it >= 0L } == true
+        if (totalPoints == null && (rawRecent == null || !hasProfileIdentity)) return RaResult.Unavailable
+        val recentList = rawRecent.orEmpty()
+        val parsedRecent = ArrayList<RaRecentGame>(minOf(recentList.size, 5))
+        for (index in 0 until minOf(recentList.size, 5)) {
+            val game = recentList[index] as? Map<*, *> ?: return RaResult.Unavailable
+            val id = (game["GameID"] as? Long)?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+                ?: return RaResult.Unavailable
+            val title = (game["Title"] as? String)?.take(128) ?: return RaResult.Unavailable
+            val consoleName = (game["ConsoleName"] as? String)?.take(64) ?: ""
+            val award = awarded?.get(id.toString()) as? Map<*, *>
+            val achieved = (award?.get("NumAchieved") as? Long)?.toInt()
+            val total = (award?.get("NumPossibleAchievements") as? Long)?.toInt()
+            parsedRecent.add(RaRecentGame(id, title, consoleName, achieved, total))
+        }
+        return RaResult.Ok(RaSummary(totalPoints, parsedRecent))
+    }
+
     /** The person's progress in RetroAchievements' game [gameId]. */
     fun progress(https: BoundedHttps, user: String, key: String, gameId: Int): RaResult<RaProgress> =
         when (val body = get(https, "API_GetGameInfoAndUserProgress.php?g=$gameId&u=${q(user)}&y=${q(key)}")) {
-            is RaResult.Ok -> try {
-                val json = ScreenScraperJson.parseObject(body.value)
-                RaResult.Ok(RaProgress(json.optString("Title").take(128), json.optInt("NumAwardedToUser"),
-                    json.optInt("NumAchievements")))
-            } catch (_: JSONException) { RaResult.Unavailable }
+            is RaResult.Ok -> parseProgressResponse(body.value)
             RaResult.WrongKey -> RaResult.WrongKey
             RaResult.Unavailable -> RaResult.Unavailable
         }
+
+    internal fun parseProgressResponse(body: String): RaResult<RaProgress> {
+        if (refusal(body)) return RaResult.WrongKey
+        val json = ScreenScraperJson.parseStrictObject(body) ?: return RaResult.Unavailable
+        val title = (json["Title"] as? String)?.take(128) ?: return RaResult.Unavailable
+        val awarded = (json["NumAwardedToUser"] as? Long)?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+            ?: return RaResult.Unavailable
+        val total = (json["NumAchievements"] as? Long)?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+            ?: return RaResult.Unavailable
+        return RaResult.Ok(RaProgress(title, awarded, total))
+    }
+
+    /**
+     * Parses a console's `API_GetGameList.php` response into an order-independent lookup table (INV-EX-08).
+     * Any hash, exact title, or coarse plain title claimed by more than one distinct game ID is marked ambiguous and
+     * excluded rather than resolved by array order.
+     */
+    internal fun parseGameList(body: String): RaConsoleGames? {
+        val list = ScreenScraperJson.parseStrictArray(body) ?: return null
+        val byHash = HashMap<String, Int>()
+        val byExact = HashMap<String, Int>()
+        val byPlain = HashMap<String, Int>()
+        fun recordUnique(target: MutableMap<String, Int>, key: String, id: Int) {
+            if (key.isEmpty()) return
+            val existing = target[key]
+            when {
+                existing == null -> target[key] = id
+                existing != id -> target[key] = AMBIGUOUS_ID
+            }
+        }
+        for (entry in list) {
+            val game = entry as? Map<*, *> ?: return null
+            val id = (game["ID"] as? Long)?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt() ?: return null
+            val title = game["Title"] as? String ?: ""
+            // Hacks, homebrew and test kits are marked with a leading tilde; a title never matches them.
+            if (title.isNotBlank() && !title.startsWith("~")) {
+                recordUnique(byExact, exactTitle(title), id)
+                recordUnique(byPlain, plain(title), id)
+            }
+            val hashes = game["Hashes"] as? List<*> ?: continue
+            for (rawHash in hashes) {
+                val hash = rawHash as? String ?: return null
+                recordUnique(byHash, hash.lowercase(Locale.ROOT), id)
+            }
+        }
+        return RaConsoleGames(
+            byHash = byHash.filterValues { it != AMBIGUOUS_ID },
+            byTitle = byPlain.filterValues { it != AMBIGUOUS_ID },
+            byExactTitle = byExact.filterValues { it != AMBIGUOUS_ID },
+        )
+    }
+
+    private const val AMBIGUOUS_ID = -1
 
     /** [console]'s games with achievements, asked once per run and kept for the few consoles used most recently. */
     fun games(https: BoundedHttps, key: String, console: Int): RaResult<RaConsoleGames> {
         synchronized(consoleLists) { consoleLists[console] }?.let { return RaResult.Ok(it) }
         return when (val body = get(https, "API_GetGameList.php?i=$console&h=1&f=1&y=${q(key)}")) {
-            is RaResult.Ok -> try {
-                val list = ScreenScraperJson.parseArray(body.value)
-                val byHash = HashMap<String, Int>()
-                val byTitle = HashMap<String, Int>()
-                for (index in 0 until list.length()) {
-                    val game = list.getJSONObject(index)
-                    val id = game.getInt("ID")
-                    val title = game.optString("Title")
-                    // Hacks, homebrew and test kits are marked with a leading tilde; a title never matches them.
-                    if (title.isNotBlank() && !title.startsWith("~")) byTitle.putIfAbsent(plain(title), id)
-                    val hashes = game.optJSONArray("Hashes") ?: continue
-                    for (h in 0 until hashes.length()) byHash[hashes.getString(h).lowercase()] = id
-                }
-                val games = RaConsoleGames(byHash, byTitle)
+            is RaResult.Ok -> {
+                val games = parseGameList(body.value) ?: return RaResult.Unavailable
                 synchronized(consoleLists) {
                     consoleLists[console] = games
                     while (consoleLists.size > MAX_CACHED_CONSOLES) consoleLists.remove(consoleLists.keys.first())
                 }
                 RaResult.Ok(games)
-            } catch (_: JSONException) { RaResult.Unavailable }
+            }
             RaResult.WrongKey -> RaResult.WrongKey
             RaResult.Unavailable -> RaResult.Unavailable
         }

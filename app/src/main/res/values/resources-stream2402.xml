@@ -27,6 +27,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="stream_full">Eight destinations are kept already. Remove one to add another.</string>
     <string name="stream_unreadable">Your saved stream destinations could not be read, so nothing was changed. They are kept exactly as they are.</string>
     <string name="stream_key_not_forgotten">That destination\'s stream key could not be removed, so the destination is kept. Try again.</string>
+    <string name="stream_ambiguous">More than one destination matches that service. Remove the extra destination in Recordings first so the right key is updated.</string>
     <string name="stream_choose">Choose</string>
     <string name="stream_chosen">Chosen</string>
     <string name="stream_remove">Remove</string>
@@ -51,4 +52,5 @@ SPDX-License-Identifier: Apache-2.0
     <string name="capture_shortcut_press">Press a button now</string>
     <string name="capture_shortcut_remove">Remove</string>
     <string name="capture_shortcut_refused">Goldenage already uses that button. Choose L2, R2, a stick press or the mode button.</string>
+    <string name="capture_shortcut_save_failed">Goldenage could not save the controller shortcut change. Try again.</string>
 </resources>
